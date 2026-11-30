@@ -13,13 +13,7 @@ pub(super) enum Confirmation {
 
 pub(super) fn set_confirmation_pending(ctx: &egui::Context, choice: Confirmation) {
     ctx.data_mut(|data| {
-        data.insert_temp(
-            egui::Id::new("experimental_confirmation_pending"),
-            match choice {
-                Confirmation::Mode => 1_u8,
-                Confirmation::AllTestable => 2_u8,
-            },
-        )
+        data.insert_temp(egui::Id::new("experimental_confirmation_pending"), choice);
     });
 }
 
@@ -30,21 +24,13 @@ pub(super) fn confirmation(
     lock: Option<&ImageLock>,
     reviewer_is_ready: bool,
 ) {
-    let choice = ui
-        .ctx()
-        .data(|data| data.get_temp::<u8>(egui::Id::new("experimental_confirmation_pending")));
+    let pending = egui::Id::new("experimental_confirmation_pending");
+    let choice = ui.ctx().data(|data| data.get_temp::<Confirmation>(pending));
     let Some(choice) = choice else { return };
-    let choice = if choice == 2 {
-        Confirmation::AllTestable
-    } else {
-        Confirmation::Mode
-    };
-    let mut open = true;
-    egui::Window::new("Confirm experimental mode")
-        .collapsible(false)
-        .resizable(false)
-        .open(&mut open)
+    let dialog = egui::Modal::new(egui::Id::new("experimental_confirmation"))
         .show(ui.ctx(), |ui| {
+            ui.set_max_width(420.0);
+            ui.label(theme::section_heading("Confirm experimental mode"));
             ui.colored_label(theme::WARNING, "Experimental QA can exercise unfinished software. It remains isolated, but its results are not release certification.");
             ui.label("This confirmation is stored only in this user's application data.");
             if ui.button("I understand — enable on this machine").clicked() {
@@ -61,14 +47,12 @@ pub(super) fn confirmation(
                     }
                 }
                 save(ui, settings);
-                ui.ctx().data_mut(|data| data.remove::<u8>(egui::Id::new("experimental_confirmation_pending")));
+                return true;
             }
-            if ui.button("Cancel").clicked() {
-                ui.ctx().data_mut(|data| data.remove::<u8>(egui::Id::new("experimental_confirmation_pending")));
-            }
+            ui.button("Cancel").clicked()
         });
-    if !open {
+    if dialog.inner || dialog.should_close() {
         ui.ctx()
-            .data_mut(|data| data.remove::<u8>(egui::Id::new("experimental_confirmation_pending")));
+            .data_mut(|data| data.remove::<Confirmation>(pending));
     }
 }
