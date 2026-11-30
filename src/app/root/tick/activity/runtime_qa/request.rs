@@ -107,7 +107,7 @@ pub(super) fn prepare(project: &Project, task: &TaskRecord) -> Result<PreparedRe
     prepare_at_revision(project, task, request_task_revision(task))
 }
 
-fn prepare_at_revision(
+pub(super) fn prepare_at_revision(
     project: &Project,
     task: &TaskRecord,
     request_task_revision: u64,
