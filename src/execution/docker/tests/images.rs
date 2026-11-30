@@ -16,7 +16,6 @@ fn bundled_profiles_resolve_digest_only_architecture_specific_images() {
     assert_eq!(image.platform, "linux/amd64");
     assert_eq!(image.runtime_user, "10001:10001");
     assert!(image.reference.ends_with(&image.digest));
-    assert!(lock.select(RuntimeProfile::BrowserQa, "amd64").is_err());
     assert!(lock.select(RuntimeProfile::General, "s390x").is_err());
 }
 

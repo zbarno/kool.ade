@@ -12,3 +12,70 @@ fn request_and_scenario_are_bounded_and_cover_requirements() {
     };
     assert!(bad.validate(&request).is_err());
 }
+
+fn browser_binding() -> QaPreviewRelayBindingV1 {
+    let uid = || uuid::Uuid::new_v4().hyphenated().to_string();
+    QaPreviewRelayBindingV1 {
+        schema_version: 1,
+        qa_run_id: uid(),
+        task_uid: uid(),
+        task_execution_id: uid(),
+        task_container_id: "a".repeat(64),
+        relay_container_id: "b".repeat(64),
+        relay_token: "0123456789abcdef".repeat(4),
+        browser_container_id: Some("c".repeat(64)),
+        task_network_id: "d".repeat(64),
+        relay_browser_network_id: "e".repeat(64),
+        target_preview_port: 3000,
+        relay_port: 8080,
+        preview_origin: "http://qa-preview:8080".into(),
+        task_build_sha: "b".repeat(64),
+        approved_spec_hash: "c".repeat(64),
+        startup_recipe_id: "preview-start-v1".into(),
+        startup_recipe_sha256: request().startup_recipe_sha256,
+        internal_networks_only: true,
+        published_ports: false,
+        recorded_at_unix_ms: 1,
+    }
+}
+
+#[test]
+fn browser_preview_requests_are_locked_to_one_internal_task_relay_origin() {
+    let binding = browser_binding();
+    assert!(binding.validate().is_ok());
+    assert!(
+        binding
+            .validate_request_url("http://qa-preview:8080/settings?tab=general")
+            .is_ok()
+    );
+    assert!(
+        binding
+            .validate_request_url("ws://qa-preview:8080/live")
+            .is_ok()
+    );
+    for blocked in [
+        "http://qa-preview:8081/",
+        "http://localhost:8080/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.1:8080/",
+        "https://qa-preview:8080/",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "http://user@qa-preview:8080/",
+    ] {
+        assert!(binding.validate_request_url(blocked).is_err(), "{blocked}");
+    }
+
+    let mut escaped = binding;
+    escaped.published_ports = true;
+    assert!(escaped.validate().is_err());
+    assert!(pinned_browser_qa_image("arm64").is_err());
+    let lock = ImageLock::bundled().unwrap();
+    let variant = &lock.profiles["browser_qa"][0];
+    let selection = pinned_browser_qa_image("amd64");
+    if variant.runtime_enabled {
+        assert_eq!(selection.unwrap().reference, variant.reference);
+    } else {
+        assert!(selection.is_err());
+    }
+}
