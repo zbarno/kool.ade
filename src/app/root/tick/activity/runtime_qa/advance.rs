@@ -9,6 +9,7 @@ mod fixture_target;
 mod queue;
 mod recipe;
 mod record_report;
+mod release;
 mod worker_completion;
 
 pub(in crate::app::root::tick::activity) fn advance_runtime_qa(
@@ -195,6 +196,9 @@ pub(in crate::app::root::tick::activity) fn advance_runtime_qa(
                 }
                 continue;
             }
+        }
+        if release::refresh_pending_request(project, &task, request, &mut notices) {
+            continue;
         }
         let approval_revision = qa_state
             .and_then(|state| state.dispatch_task_revision)
