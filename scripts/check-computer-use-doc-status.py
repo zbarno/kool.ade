@@ -91,8 +91,10 @@ def validate_status(
         if "profiles remain disabled" not in documents.get("README.md", ""):
             errors.append("README does not disclose disabled Runtime QA profiles")
     elif qa_variants:
-        if "unavailable" in runtime_guide.lower():
-            errors.append("Runtime QA guide still says unavailable after a profile is enabled")
+        if "Production Runtime QA is **Available**" not in runtime_guide:
+            errors.append("Runtime QA guide lacks the available production status after a profile is enabled")
+        if "Production Runtime QA remains **Unavailable**" in runtime_guide:
+            errors.append("Runtime QA guide still claims production is unavailable after a profile is enabled")
         if "profiles remain disabled" in readme:
             errors.append("README still says QA profiles are disabled after a profile is enabled")
     return errors

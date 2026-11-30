@@ -3,7 +3,7 @@ use crate::{
         contract::HarnessRole,
         docker::{environment::DockerEnvironmentStatus, images::ImageLock},
     },
-    persistence::harness_settings::{self, HarnessSettings},
+    persistence::harness_settings::{self, DetectedHarness, HarnessSettings},
     runtime_qa::RuntimeQaStore,
     ui::theme,
 };
@@ -18,12 +18,27 @@ pub(super) fn image_lock() -> Option<&'static ImageLock> {
 
 pub(super) fn paint(ui: &mut egui::Ui, docker: &DockerEnvironmentStatus) {
     ui.label(theme::section_heading("Runtime QA"));
-    ui.colored_label(theme::WARNING, "Unavailable — release gates pending (#171)");
-    ui.label(theme::helper_text(
-        "Docker readiness does not mean browser or desktop QA is ready. QA execution stays disabled until the pinned images, isolated lifecycle, and release security checks are approved.",
-    ));
-
     let lock = image_lock();
+    match production_qa_policy(lock) {
+        Some(true) => {
+            ui.label("Production QA image policy enabled for Linux amd64");
+            ui.label(theme::helper_text(
+                "A production run still requires a ready target, reviewer route, and approval of its exact scenarios.",
+            ));
+        }
+        Some(false) => {
+            ui.colored_label(theme::WARNING, "Unavailable — release gates pending (#171)");
+            ui.label(theme::helper_text(
+                "Production QA stays disabled until its release evidence is reviewed and the pinned profiles are activated.",
+            ));
+        }
+        None => {
+            ui.colored_label(
+                theme::WARNING,
+                "Unavailable — bundled image lock could not be validated",
+            );
+        }
+    }
     ui.label(format!(
         "Browser QA image: {}",
         profile_status(lock, "browser_qa", docker)
@@ -47,6 +62,18 @@ pub(super) fn paint(ui: &mut egui::Ui, docker: &DockerEnvironmentStatus) {
     ui.label(theme::metadata_text(
         "Role readiness uses the latest Coding Tools capability probe. Actual QA selection remains workspace and task scoped.",
     ));
+}
+
+fn production_qa_policy(lock: Option<&ImageLock>) -> Option<bool> {
+    lock.map(|lock| {
+        ["browser_qa", "desktop_qa"].into_iter().any(|name| {
+            lock.profiles.get(name).is_some_and(|variants| {
+                variants
+                    .iter()
+                    .any(|variant| variant.platform == "linux/amd64" && variant.runtime_enabled)
+            })
+        })
+    })
 }
 
 fn profile_status(
@@ -84,25 +111,39 @@ fn profile_status(
 }
 
 fn reviewer_status(settings: &HarnessSettings) -> String {
-    let route = settings
-        .work_routes
-        .get(harness_settings::QA)
-        .map(|route| route.harness.as_str())
-        .or(settings.default_harness.as_deref());
-    let Some(id) = route else {
-        return "unavailable; select a QA-capable CLI in Coding Tools".into();
+    let Some((id, detected)) = configured_reviewer(settings) else {
+        return "unavailable; select a CLI for Runtime QA in Models & Routing".into();
     };
-    let Some(detected) = settings.discovered.get(id) else {
+    let Some(detected) = detected else {
         return format!("unverified; refresh {id} in Coding Tools");
     };
-    if detected.supports_role_at(
-        HarnessRole::RuntimeQaReviewer,
-        harness_settings::current_unix_ms(),
-    ) {
+    if fresh_reviewer_capability(detected) {
         format!("ready — {id} has a fresh Runtime QA reviewer capability")
     } else {
         format!("unavailable — {id} has no fresh Runtime QA reviewer capability")
     }
+}
+
+pub(super) fn reviewer_ready(settings: &HarnessSettings) -> bool {
+    configured_reviewer(settings)
+        .and_then(|(_, detected)| detected)
+        .is_some_and(fresh_reviewer_capability)
+}
+
+fn configured_reviewer(settings: &HarnessSettings) -> Option<(&str, Option<&DetectedHarness>)> {
+    let id = settings
+        .work_routes
+        .get(harness_settings::RUNTIME_QA)
+        .map(|route| route.harness.as_str())
+        .or(settings.default_harness.as_deref())?;
+    Some((id, settings.discovered.get(id)))
+}
+
+fn fresh_reviewer_capability(detected: &DetectedHarness) -> bool {
+    detected.supports_role_at(
+        HarnessRole::RuntimeQaReviewer,
+        harness_settings::current_unix_ms(),
+    )
 }
 
 fn relay_status(docker: &DockerEnvironmentStatus) -> String {

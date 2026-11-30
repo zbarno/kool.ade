@@ -53,9 +53,15 @@ class ComputerUseDocStatusTests(unittest.TestCase):
         image_lock, catalog, runtime_lock = flags()
         runtime_lock["profiles"]["browser_qa"][0]["runtime_enabled"] = True
         stale = docs()
-        stale["docs/runtime-qa-operations.md"] = "QA is unavailable"
         errors = STATUS.validate_status(image_lock, catalog, runtime_lock, stale)
-        self.assertTrue(any("still says unavailable" in item for item in errors))
+        self.assertTrue(any("lacks the available production status" in item for item in errors))
+
+        stale["docs/runtime-qa-operations.md"] = (
+            "Production Runtime QA is **Available** for enabled profiles. "
+            "Unsupported drivers and missing evidence remain unavailable."
+        )
+        stale["README.md"] = "Runtime QA is available; signed guest image is published"
+        self.assertEqual(STATUS.validate_status(image_lock, catalog, runtime_lock, stale), [])
 
 
 if __name__ == "__main__":

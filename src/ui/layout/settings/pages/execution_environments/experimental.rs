@@ -1,17 +1,15 @@
 mod confirmation;
+use super::runtime_qa::reviewer_ready;
 use confirmation::{Confirmation, confirmation, set_confirmation_pending};
 
 use crate::{
-    execution::{
-        contract::HarnessRole,
-        docker::{
-            environment::DockerEnvironmentStatus,
-            images::{ImageLock, RuntimeProfile},
-        },
+    execution::docker::{
+        environment::DockerEnvironmentStatus,
+        images::{ImageLock, RuntimeProfile},
     },
     persistence::{
         experimental_features::{self, ExperimentalFeature, ExperimentalFeatureSettingsV1},
-        harness_settings::{self, HarnessSettings},
+        harness_settings,
     },
     ui::theme,
 };
@@ -154,7 +152,7 @@ pub(super) fn paint(ui: &mut egui::Ui, docker: &DockerEnvironmentStatus, lock: O
         if reviewer {
             "fresh reviewer capability"
         } else {
-            "blocked; select and probe a QA reviewer in Coding Tools"
+            "blocked; select a Runtime QA reviewer in Models & Routing and probe it in Coding Tools"
         }
     )));
     ui.label(theme::metadata_text("Scenario proposals and explicit approvals remain task scoped. Runs use the existing isolated Docker worker, bounded resources, private evidence store, preview relay, and cleanup path."));
@@ -229,7 +227,7 @@ fn blocker(
                 Some(image) if !docker.available_images.contains(&image.reference) => format!("Exact image digest {} is not verified locally; explicitly pull this pinned reference from the operator guide.", image.digest),
                 Some(_) if !settings.enabled => "Enable experimental mode on this machine to allow new experimental runs.".into(),
                 Some(_) if !settings.feature_enabled(feature) => "Enable this feature to allow new experimental runs.".into(),
-                Some(_) if !reviewer_is_ready => "Select a QA reviewer in Coding Tools and refresh its capability probe.".into(),
+                Some(_) if !reviewer_is_ready => "Select a Runtime QA reviewer in Models & Routing and refresh its capability probe in Coding Tools.".into(),
                 Some(_) => "The QA reviewer route is not ready for experimental dispatch.".into(),
             }
         }
@@ -244,21 +242,6 @@ fn save(ui: &mut egui::Ui, settings: &ExperimentalFeatureSettingsV1) {
             format!("Could not save experimental settings: {error}"),
         );
     }
-}
-fn reviewer_ready(settings: &HarnessSettings) -> bool {
-    let route = settings
-        .work_routes
-        .get(harness_settings::QA)
-        .map(|route| route.harness.as_str())
-        .or(settings.default_harness.as_deref());
-    route
-        .and_then(|id| settings.discovered.get(id))
-        .is_some_and(|provider| {
-            provider.supports_role_at(
-                HarnessRole::RuntimeQaReviewer,
-                harness_settings::current_unix_ms(),
-            )
-        })
 }
 fn testable(
     profile: &str,

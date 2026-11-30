@@ -7,8 +7,13 @@ Environments > Runtime QA reports image policy, local image presence, reviewer
 route, preview relay, and evidence storage readiness. A ready Docker engine or
 locally present candidate image does not enable QA. The `browser_qa` and
 `desktop_qa` entries in `containers/images.lock.json` must remain
-`runtime_enabled: false` until the #171 release gate is reviewed and trusted
-publication is authorized.
+`runtime_enabled: false` until the #171 release evidence is reviewed. After
+image promotion, use a separate pull request that records the reviewed
+prelaunch evidence and changes the selected profiles' release flags. Keep
+their approved image references, digests and recipes fixed. CI verifies the
+published images' attestations from the trusted executor-images workflow on
+`main`. Update this guide and the README to match the released profiles.
+Task-level scenario approval and runtime prerequisites still apply.
 
 The **Trusted executor images** workflow builds browser and desktop candidates
 on a rootless Linux Docker daemon. Its retained artifacts include the candidate
@@ -90,9 +95,12 @@ Check these items in order:
    remain blocked until an authorized image or preparation is available.
 2. **QA image policy:** In Runtime QA settings, check both profile policies and
    digests. `disabled by reviewed image policy` is an intentional release gate,
-   not a local Docker problem. Do not edit the lock to enable a profile.
-3. **Reviewer route:** In Coding Tools, refresh the selected QA route's
-   capability probe. The Runtime QA page must show a fresh reviewer capability.
+   not a local Docker problem. Enable production profiles through the
+   reviewed release pull request.
+3. **Reviewer route:** Select the Runtime QA route in Models & Routing, then
+   refresh its provider capability probe in Coding Tools. The Runtime QA
+   section must show a fresh reviewer capability. Scenario synthesis uses
+   the QA / Verification route.
 4. **Preview relay:** The relay is created for an individual run. It is not a
    general host port-forward and must not be replaced with a host-published
    service port.
