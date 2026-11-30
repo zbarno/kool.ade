@@ -1,5 +1,41 @@
 # Runtime QA release evidence
 
+## Browser and Linux Desktop activation candidate (2026-11-30)
+
+The proposed release enables the two attested Linux amd64 QA profiles.
+The image references, digests, build recipes, and task-level approval
+requirements are unchanged. The original base is
+[`5977050f`](https://github.com/zbarno/kool.ade/commit/5977050f03167534b6989f436fce6c357b1284f5).
+
+- [Trusted publication and smoke](https://github.com/zbarno/kool.ade/actions/runs/46388020926)
+  published and attested Browser QA digest
+  `sha256:e8fedeb179c308d9b940ab46df72393eae7c1ee16a175346711da1929b983ccb`
+  and Desktop QA digest
+  `sha256:55fdcaef2044399d566b4218289fdd2cfba86ee71ef817d651f709dda68af229`.
+  Both attestations were verified against the trusted workflow and
+  `refs/heads/main`.
+- The [exact-base Linux amd64 package](https://github.com/zbarno/kool.ade/actions/runs/46515793668)
+  was checksum-verified and opened in an isolated native Wayland session using
+  a synthetic repository. Settings reported both pinned images present, both
+  production profiles disabled by policy, a separate reviewer route blocker,
+  and Experimental Mode off. Its native Test environment action passed and
+  removed the approved rootless smoke container. An earlier isolated
+  activation preview showed both profiles release-enabled with Experimental
+  Mode off.
+- The promoted Browser and packaged Linux Desktop rootless fixtures passed
+  with the earlier activation preview. They exercised real interactions,
+  screenshot evidence, and cleanup using synthetic apps.
+
+Release acceptance remains pending. The exact-base
+[quality workflow](https://github.com/zbarno/kool.ade/actions/runs/46515793242)
+failed its persisted Docker cancellation test on the first attempt and
+reported Docker Engine health timeouts in two isolated cases on the second
+attempt. The [trusted-image workflow](https://github.com/zbarno/kool.ade/actions/runs/46515793085)
+could not fetch a pinned Syft release asset on its Desktop candidate job in
+the first two attempts. The visual review of the native task evidence gallery
+and its release disposition remain open. The activation candidate is subject to
+the usual pull request checks and release review.
+
 ## Snapshot (2026-11-01, 10:25 UTC)
 
 Current `main` is [`387b5a71`](https://github.com/zbarno/kool.ade/commit/387b5a71ba760ba66cb380002556a6b04b9db465). Exact-main [quality](https://github.com/zbarno/kool.ade/actions/runs/41249181353), [CodeQL](https://github.com/zbarno/kool.ade/actions/runs/41249181292), [trusted executor images](https://github.com/zbarno/kool.ade/actions/runs/41249181394), and [native desktop packages](https://github.com/zbarno/kool.ade/actions/runs/41249181372) all passed. Browser and desktop Runtime QA profiles remain disabled; the skipped publication jobs and these candidate checks do not authorize release or enable either profile.

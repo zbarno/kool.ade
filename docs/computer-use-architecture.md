@@ -39,7 +39,7 @@ As of the revision above, the boundary is:
 | Persistent personal VM and human login | **Unavailable** | The encrypted profile and consent foundation merged in [PR #571](https://github.com/zbarno/kool.ade/pull/571), but [#387](https://github.com/zbarno/kool.ade/issues/387) remains open. The production R3 gate stays disabled until security and human-login validation are accepted. |
 | Remote VM workers | **Unavailable for supported use** | The separately enrolled worker implementation merged in [PR #572](https://github.com/zbarno/kool.ade/pull/572), but [#390](https://github.com/zbarno/kool.ade/issues/390) remains open pending independent hosted worker verification and release acceptance. |
 | macOS, Windows, Linux arm64 VM hosts | **Unavailable** | The current v1 host claim is x86_64 Linux without nested virtualization. Native unsigned CI packages do not establish VM support. |
-| Production Runtime QA | **Unavailable** | The QA profiles remain disabled by their reviewed image policy; see [Runtime QA operations](runtime-qa-operations.md). Computer Use sessions and QA driver sessions have separate authority. |
+| Production Runtime QA | **Available on Linux amd64** | See [Runtime QA operations](runtime-qa-operations.md) for the pinned images and per-run prerequisites. Computer Use sessions and QA driver sessions have separate authority. |
 
 Do not use a VM as a promise that a logged-in account is protected. A browser
 inside a VM can still act as the account that is signed in. Running a browser
@@ -280,8 +280,8 @@ Computer Use provides an interactive guest-session authority. Runtime QA uses
 an independently approved target/scenario, isolated driver, preview relay,
 reviewer, image policy, and evidence pipeline. A Computer Use session cannot
 satisfy a QA release gate. A QA driver cannot inherit Computer Use permissions
-or a personal login. Production browser and desktop QA profiles remain
-**Unavailable** while their image-lock `runtime_enabled` flags are false.
+or a personal login. Production browser and desktop QA require the
+release-enabled image profiles and a ready rootless Linux amd64 Engine.
 See [Runtime QA operations](runtime-qa-operations.md) and the [release
 evidence](runtime-qa-release-evidence.md).
 
