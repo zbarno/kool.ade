@@ -129,8 +129,8 @@
     "browser_qa": [
       {
         "platform": "linux/amd64",
-        "reference": "ghcr.io/zbarno/koolade-runtime-qa-browser@sha256:a247709202b9af7244392e0fa24268bfb9279afed820d69a18a7261a0ea8c46e",
-        "digest": "sha256:a247709202b9af7244392e0fa24268bfb9279afed820d69a18a7261a0ea8c46e",
+        "reference": "ghcr.io/zbarno/koolade-runtime-qa-browser@sha256:e8fedeb179c308d9b940ab46df72393eae7c1ee16a175346711da1929b983ccb",
+        "digest": "sha256:e8fedeb179c308d9b940ab46df72393eae7c1ee16a175346711da1929b983ccb",
         "tool_versions": {
           "node": "24.11.1",
           "npm": "11.6.2",
@@ -141,14 +141,14 @@
           "base": "mcr.microsoft.com/playwright@sha256:8fb7af3bb488c51364d6554876a8eddf377736608327dbdf4177b4901faf7bc9"
         },
         "runtime_enabled": false,
-        "build_recipe_sha256": "sha256:5aba6bef516af941bfa53366080f28e27a02b11fbeb3508b32e7935afef681d9"
+        "build_recipe_sha256": "sha256:5f244646fa4ae6beb9fe553b15d530e1d12f2ed2e03478cd3f6ae880794be81d"
       }
     ],
     "desktop_qa": [
       {
         "platform": "linux/amd64",
-        "reference": "ghcr.io/zbarno/koolade-runtime-qa-desktop@sha256:541efb7b83f0c55f81533058fe02a7b68e1136eeb2324d21e968e9e93eb30fb6",
-        "digest": "sha256:541efb7b83f0c55f81533058fe02a7b68e1136eeb2324d21e968e9e93eb30fb6",
+        "reference": "ghcr.io/zbarno/koolade-runtime-qa-desktop@sha256:55fdcaef2044399d566b4218289fdd2cfba86ee71ef817d651f709dda68af229",
+        "digest": "sha256:55fdcaef2044399d566b4218289fdd2cfba86ee71ef817d651f709dda68af229",
         "tool_versions": {
           "driver": "linux-x11-driver/v1",
           "xvfb": "2:21.1.12-1ubuntu1.5",
@@ -157,7 +157,7 @@
           "base": "mcr.microsoft.com/playwright@sha256:8fb7af3bb488c51364d6554876a8eddf377736608327dbdf4177b4901faf7bc9"
         },
         "runtime_enabled": false,
-        "build_recipe_sha256": "sha256:86e4d592426dc0877a1ce850ab152c46a0a7045da3cb84653f41d4805f4a5406"
+        "build_recipe_sha256": "sha256:9372848e4ffeee66506d3c7516d484bd96227ef29e4929d3bbc5a58045be516b"
       }
     ]
   }

@@ -34,13 +34,14 @@ available here. See the [Computer Use architecture and operator guide](computer-
 
 On Linux amd64, the app selects only the exact immutable QA digest and recipe
 recorded in `containers/images.lock.json`, and only while that digest is
-already present on a ready rootless Engine. To stage the currently pinned
-images, an operator can explicitly pull the exact references currently listed
-in `containers/images.lock.json`:
+already present on a ready rootless Engine. To stage the pinned images, read the
+exact references with `jq` from the repository root before pulling them.
 
 ```sh
-docker pull --platform linux/amd64 ghcr.io/zbarno/koolade-runtime-qa-browser@sha256:a247709202b9af7244392e0fa24268bfb9279afed820d69a18a7261a0ea8c46e
-docker pull --platform linux/amd64 ghcr.io/zbarno/koolade-runtime-qa-desktop@sha256:541efb7b83f0c55f81533058fe02a7b68e1136eeb2324d21e968e9e93eb30fb6
+browser_image=$(jq -er '.profiles.browser_qa[] | select(.platform == "linux/amd64") | .reference' containers/images.lock.json)
+desktop_image=$(jq -er '.profiles.desktop_qa[] | select(.platform == "linux/amd64") | .reference' containers/images.lock.json)
+docker pull --platform linux/amd64 "$browser_image"
+docker pull --platform linux/amd64 "$desktop_image"
 ```
 
 Dispatch never downloads an image. The local
