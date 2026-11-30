@@ -212,7 +212,7 @@ fn recipe_form(
                     ui.label("Service readiness checks the approved local health endpoint; it does not count as visual QA.");
                 }
                 crate::project_runtime::AppSurface::LinuxDesktop => {
-                    ui.label("Desktop readiness is checked by the launched process.");
+                    ui.label("Start checks the app process on a private display. Kool.ad/e may request to prepare Xvfb.");
                 }
                 crate::project_runtime::AppSurface::UnsupportedTarget => {
                     ui.label("Unsupported surfaces cannot start runtime recipes.");
@@ -225,7 +225,10 @@ fn recipe_form(
         }
         if ui
             .add_enabled(
-                !draft.executable_id.trim().is_empty() && !draft.argv_lines.trim().is_empty(),
+                !draft.executable_id.trim().is_empty()
+                    && ((operation == task_detail::RuntimeRecipeOperation::Start
+                        && target.app_surface == crate::project_runtime::AppSurface::LinuxDesktop)
+                        || !draft.argv_lines.trim().is_empty()),
                 egui::Button::new(format!("Approve {label} recipe")),
             )
             .clicked()

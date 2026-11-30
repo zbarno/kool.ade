@@ -92,6 +92,9 @@ fn paint_with_dispatch(
             ui.text_edit_multiline(&mut draft.artifact_paths);
             recipe_fields(ui, "Test recipe", &mut draft.test);
             recipe_fields(ui, "Start recipe", &mut draft.start);
+            if draft.surface == AppSurface::LinuxDesktop {
+                ui.label("Start checks the app process on a private display. Kool.ad/e may request to prepare Xvfb.");
+            }
             if prepared_dependencies.is_empty() {
                 ui.label("No integrity-checked package cache preparations are available for this task.");
             } else {

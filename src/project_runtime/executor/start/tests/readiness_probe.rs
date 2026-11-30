@@ -57,6 +57,73 @@ fn process_readiness_requires_the_launched_executable_to_survive_startup() {
     }
 }
 
+// Run the app-owned Start wrapper through a POSIX shell. Text matching alone
+// cannot prove that the launcher receives separate arguments and cleared
+// display variables. A local fake Xvfb launcher needs no Docker or real display.
+#[cfg(unix)]
+#[test]
+fn private_display_start_clears_inherited_display_and_checks_the_inner_process() {
+    use crate::project_runtime::{AppSurface, NetworkRequirement, ReadinessProbeV1};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let wrapper = fixture.path().join("xvfb-wrapper.sh");
+    std::fs::write(
+        &wrapper,
+        r#"set -eu
+test -z "${DISPLAY+x}${WAYLAND_DISPLAY+x}${WAYLAND_SOCKET+x}${XAUTHORITY+x}"
+test "$1" = '--auto-servernum'
+test "$2" = '--server-args=-screen 0 1440x900x24 -nolisten tcp'
+shift 2
+exec "$@"
+"#,
+    )
+    .unwrap();
+
+    let mut manifest = manifest();
+    manifest.recipes[0].working_directory_relative = ".".into();
+    manifest.recipes[0].executable_id = "sleep".into();
+    let probe = ReadinessProbeV1::PrivateDisplayProcessAlive {
+        executable_id: "sleep".into(),
+    };
+    let target = &mut manifest.candidate_targets[0];
+    target.app_surface = AppSurface::LinuxDesktop;
+
+    for (duration, expected_code) in [("0.1", 71), ("2", 0)] {
+        manifest.recipes[0].argv = vec![duration.into()];
+        let script = start_script(
+            &manifest,
+            &manifest.candidate_targets[0],
+            &manifest.recipes[0],
+            &probe,
+        )
+        .unwrap();
+        assert!(script.contains("\n'/usr/bin/xvfb-run' "));
+        let script = script.replacen("'/usr/bin/xvfb-run'", "/bin/sh \"$TEST_XVFB_WRAPPER\"", 1);
+        let output = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .env("TEST_XVFB_WRAPPER", &wrapper)
+            .env("DISPLAY", ":42")
+            .env("WAYLAND_DISPLAY", "wayland-42")
+            .env("WAYLAND_SOCKET", "42")
+            .env("XAUTHORITY", "/synthetic/host-authority")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected_code), "{output:?}");
+    }
+
+    manifest.recipes[0].network_requirement = NetworkRequirement::ApprovedServicePorts;
+    assert!(
+        start_script(
+            &manifest,
+            &manifest.candidate_targets[0],
+            &manifest.recipes[0],
+            &probe
+        )
+        .is_err()
+    );
+}
+
 #[test]
 fn go_http_readiness_builds_an_app_owned_stdlib_probe_before_start() {
     let mut manifest = manifest();

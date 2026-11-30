@@ -4,6 +4,7 @@ fn debian_package_for_tool(tool: &str) -> Result<String, String> {
         "python" => "python-is-python3",
         "pip" => "python3-pip",
         "go" => "golang-go",
+        "xvfb-run" => "xvfb",
         "java" | "javac" => "default-jdk-headless",
         "dotnet" => {
             return Err(

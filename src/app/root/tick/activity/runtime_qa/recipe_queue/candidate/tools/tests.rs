@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn path_executable_is_not_resolved_as_an_image_tool_but_probe_tool_is() {
-    let recipe = ExecutionRecipeV1 {
+    let mut recipe = ExecutionRecipeV1 {
         schema_version: 1,
         recipe_id: "start-web".into(),
         source: crate::project_runtime::RecipeSource::UserApproved,
@@ -37,7 +37,7 @@ fn path_executable_is_not_resolved_as_an_image_tool_but_probe_tool_is() {
         environment_policy_ref: "default-deny".into(),
         capability_state: crate::project_runtime::TargetCapabilityState::ReadyButUntested,
     };
-    let manifest = ProjectCapabilityManifestV1 {
+    let mut manifest = ProjectCapabilityManifestV1 {
         schema_version: 1,
         workspace_id: "workspace".into(),
         repository_id: "repo".into(),
@@ -74,4 +74,23 @@ fn path_executable_is_not_resolved_as_an_image_tool_but_probe_tool_is() {
     .unwrap()
     .unwrap();
     assert_eq!(tools, ["python3"]);
+
+    manifest.readiness_probes.insert(
+        "ready".into(),
+        ReadinessProbeV1::PrivateDisplayProcessAlive {
+            executable_id: recipe.executable_id.clone(),
+        },
+    );
+    assert!(required_tools(&manifest, &target, RuntimeOperation::Start, &[&recipe]).is_err());
+
+    let desktop = AppTargetV1 {
+        app_surface: AppSurface::LinuxDesktop,
+        ..target
+    };
+    assert!(required_tools(&manifest, &desktop, RuntimeOperation::Start, &[&recipe]).is_err());
+    recipe.network_requirement = NetworkRequirement::Denied;
+    let tools = required_tools(&manifest, &desktop, RuntimeOperation::Start, &[&recipe])
+        .unwrap()
+        .unwrap();
+    assert_eq!(tools, ["python3", "xauth", "xvfb-run"]);
 }

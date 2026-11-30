@@ -139,7 +139,7 @@ pub(super) fn add(
                 port: parse_port(readiness_port, "service")?,
                 path: readiness_path.trim().to_owned(),
             },
-            AppSurface::LinuxDesktop => ReadinessProbeV1::ProcessAlive {
+            AppSurface::LinuxDesktop => ReadinessProbeV1::PrivateDisplayProcessAlive {
                 executable_id: start.executable_id.trim().to_owned(),
             },
             AppSurface::UnsupportedTarget => {

@@ -3,10 +3,13 @@ use crate::ui::Surface;
 
 struct FixedClarificationHarness(String);
 
-fn suppress_background_manager(app: &mut KooladeApp) {
+fn advance_clarification_turns(app: &mut KooladeApp) {
     if let Screen::Connected(project) = &mut app.screen {
         project.activity.last_update = Some(std::time::Instant::now());
     }
+    // Poll the real Manager-to-Planner handoff before unrelated UI services
+    // can consume the fixture's one-use provider override.
+    crate::app::root::tick::advance_turn_and_planning_activity_for_test(app);
 }
 
 impl crate::harness::AiHarness for FixedClarificationHarness {

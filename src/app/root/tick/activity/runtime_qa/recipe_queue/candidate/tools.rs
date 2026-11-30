@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use crate::project_runtime::{
-    AppTargetV1, ExecutionRecipeV1, ProjectCapabilityManifestV1, ReadinessProbeV1, RuntimeOperation,
+    AppSurface, AppTargetV1, ExecutionRecipeV1, NetworkRequirement, ProjectCapabilityManifestV1,
+    ReadinessProbeV1, RuntimeOperation,
 };
 
 pub(super) fn required_tools(
@@ -11,6 +12,7 @@ pub(super) fn required_tools(
     recipes: &[&ExecutionRecipeV1],
 ) -> Result<Option<Vec<String>>, String> {
     let mut selected = recipes.to_vec();
+    let mut display_tools: &[&str] = &[];
     if operation == RuntimeOperation::Start {
         let probe_id = target
             .readiness_probe_ref
@@ -20,6 +22,19 @@ pub(super) fn required_tools(
             .readiness_probes
             .get(probe_id)
             .ok_or("runtime readiness probe is missing")?;
+        if matches!(probe, ReadinessProbeV1::PrivateDisplayProcessAlive { .. }) {
+            if target.app_surface != AppSurface::LinuxDesktop
+                || recipes
+                    .iter()
+                    .any(|recipe| recipe.network_requirement != NetworkRequirement::Denied)
+            {
+                return Err(
+                    "a private display requires a Linux desktop target with denied networking"
+                        .into(),
+                );
+            }
+            display_tools = &["xvfb-run", "xauth"];
+        }
         if let ReadinessProbeV1::CustomApprovedProbe { recipe_id } = probe {
             let recipe = manifest
                 .recipes
@@ -41,6 +56,7 @@ pub(super) fn required_tools(
                 std::iter::once(recipe.executable_id.as_str())
                     .chain(recipe.prerequisite_tool_ids.iter().map(String::as_str))
             })
+            .chain(display_tools.iter().copied())
             .filter(|tool| crate::project_runtime::is_logical_tool_id(tool))
             .map(str::to_owned)
             .collect::<BTreeSet<_>>()

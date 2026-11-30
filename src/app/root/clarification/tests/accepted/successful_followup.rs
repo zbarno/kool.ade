@@ -166,16 +166,14 @@ fn successful_manager_update_runs_planner_and_persists_follow_up_readiness() {
     // A delayed follow-up can begin after any tick. Reinstall a role-aware
     // fixture so background Manager turns and the Planner pass receive their
     // own response even when scheduler timing shifts under parallel tests.
-    let context = egui::Context::default();
     // This handoff runs two real async turns; allow scheduler contention from
     // parallel tests without treating a still-running Planner as a lost result.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         // Background activity may request a harness during the Manager turn.
         // Keep the deterministic harness available for the completion handoff.
-        super::suppress_background_manager(&mut app);
         app.task_harness = Some(fixture_harness());
-        app.tick(0.016, &context);
+        super::advance_clarification_turns(&mut app);
         let completed = match &app.screen {
             Screen::Connected(project) => {
                 let store = QuestionStore::new(&project.state.planning_store);
