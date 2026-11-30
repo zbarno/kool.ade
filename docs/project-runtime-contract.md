@@ -173,6 +173,11 @@ source SHA. The requests identify the tool but contain no install command,
 preparation, or authority to execute one. An exact compatible reviewed image
 or separately approved broker adapter is still required before execution.
 
+Approved Build and Test recipes that require Cargo have an 8 GiB memory
+ceiling and a 25 GiB temporary-storage budget. The executor uses separate
+bounded mounts for the Cargo cache and compilation outputs. Start and recipes
+without Cargo keep the usual recipe limits.
+
 The generic start executor requires a passing Build receipt for the same task,
 target, source SHA, and recipe. It launches the approved process in the Docker
 workspace, captures the exact build artifact paths again, and requires their
