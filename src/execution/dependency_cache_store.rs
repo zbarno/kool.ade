@@ -116,6 +116,30 @@ impl DependencyCacheSnapshotStore {
         Ok(snapshot)
     }
 
+    /// Check retention for the picker without reading the archive or updating recency.
+    /// Approval and execution must still load the snapshot with `get`.
+    pub(crate) fn check_retained(
+        &self,
+        dependency_request_id: &str,
+        cache_ref: &crate::execution::contract::DependencyCacheRefV1,
+    ) -> anyhow::Result<()> {
+        crate::execution::contract::validate_dependency_request_id(dependency_request_id)?;
+        cache_ref.validate()?;
+        ensure_real_directory(&self.root)?;
+        let directory = self.snapshot_dir(dependency_request_id, cache_ref)?;
+        ensure_real_directory(&directory)?;
+        regular_file_metadata(&directory.join("manifest.json"), MAX_STORED_HEADER_BYTES)?;
+        let archive = regular_file_metadata(
+            &directory.join("snapshot.tar"),
+            crate::harness::resource_bridge::MAX_CACHE_SNAPSHOT_BYTES as usize,
+        )?;
+        anyhow::ensure!(
+            archive.len() == cache_ref.size_bytes,
+            "cache snapshot file size does not match the requested dependency"
+        );
+        Ok(())
+    }
+
     fn get_locked(
         &self,
         dependency_request_id: &str,
@@ -209,12 +233,17 @@ fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()
 }
 
 fn read_regular_file(path: &std::path::Path, limit: usize) -> anyhow::Result<Vec<u8>> {
+    regular_file_metadata(path, limit)?;
+    Ok(fs::read(path)?)
+}
+
+fn regular_file_metadata(path: &std::path::Path, limit: usize) -> anyhow::Result<fs::Metadata> {
     let metadata = fs::symlink_metadata(path)?;
     anyhow::ensure!(
         metadata.is_file() && !metadata.file_type().is_symlink() && metadata.len() <= limit as u64,
         "cache snapshot file is not regular or exceeds its size limit"
     );
-    Ok(fs::read(path)?)
+    Ok(metadata)
 }
 
 #[cfg(unix)]

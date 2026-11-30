@@ -96,7 +96,7 @@ fn paint_with_dispatch(
                 ui.label("Start checks the app process on a private display. Kool.ad/e may request to prepare Xvfb.");
             }
             if prepared_dependencies.is_empty() {
-                ui.label("No integrity-checked package cache preparations are available for this task.");
+                ui.label("No retained package cache preparations are available for this task.");
             } else {
                 ui.collapsing("Prepared dependencies for this target", |ui| {
                     for dependency in prepared_dependencies {
@@ -113,7 +113,7 @@ fn paint_with_dispatch(
                             }
                         }
                     }
-                    ui.label("Only successful same-task broker preparations with intact cache snapshots can be selected.");
+                    ui.label("Kool.ad/e verifies selected same-task cache snapshots before saving the target.");
                 });
             }
             if draft.surface == AppSurface::Web || draft.surface == AppSurface::HeadlessService {

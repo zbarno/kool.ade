@@ -30,7 +30,8 @@ pub(in crate::app::root) fn prepared_broker_dependencies(
             continue;
         }
         let Some(preparation) = request.preparation.as_ref().filter(|preparation| {
-            preparation.status == Some(crate::harness::DependencyPreparationStatus::Prepared)
+            use crate::harness::DependencyPreparationStatus::{AlreadyAvailable, Prepared};
+            matches!(preparation.status, Some(Prepared | AlreadyAvailable))
         }) else {
             continue;
         };
@@ -138,11 +139,10 @@ fn safe_label_value(value: &str, max_chars: usize) -> String {
         .collect()
 }
 
-/// Load the prepared dependency options shown for a task target. A failed
-/// private cache read fails closed by omitting that option.
-pub(in crate::app::root) fn prepared_dependencies_for_ticket(
+fn dependency_candidates_for_ticket(
     project: &crate::app::session::Project,
     ticket: &str,
+    cache_matches: impl Fn(&DependencyCacheSnapshotStore, &str, &DependencyCacheRefV1) -> bool,
 ) -> Vec<PreparedBrokerDependency> {
     let Some(document) = project
         .task_documents
@@ -158,8 +158,8 @@ pub(in crate::app::root) fn prepared_dependencies_for_ticket(
     else {
         return Vec::new();
     };
-    let Ok(task) = crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
-        .load_task(task_id)
+    let Ok(Some(task)) = crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
+        .task_for_planning_item(task_id)
     else {
         return Vec::new();
     };
@@ -179,10 +179,29 @@ pub(in crate::app::root) fn prepared_dependencies_for_ticket(
         .filter_map(|mut candidate| {
             candidate
                 .cache_refs
-                .retain(|cache_ref| store.get(&candidate.request_id, cache_ref).is_ok());
+                .retain(|cache_ref| cache_matches(&store, &candidate.request_id, cache_ref));
             (!candidate.cache_refs.is_empty()).then_some(candidate)
         })
         .collect()
+}
+
+/// Render retained same-task choices without reopening the archive every frame.
+pub(in crate::app::root) fn retained_dependencies_for_ticket(
+    project: &crate::app::session::Project,
+    ticket: &str,
+) -> Vec<PreparedBrokerDependency> {
+    dependency_candidates_for_ticket(project, ticket, |store, request, cache| {
+        store.check_retained(request, cache).is_ok()
+    })
+}
+
+pub(in crate::app::root) fn prepared_dependencies_for_ticket(
+    project: &crate::app::session::Project,
+    ticket: &str,
+) -> Vec<PreparedBrokerDependency> {
+    dependency_candidates_for_ticket(project, ticket, |store, request, cache| {
+        store.get(request, cache).is_ok()
+    })
 }
 
 /// Load only selected, intact cache snapshots from the task's prepared broker
