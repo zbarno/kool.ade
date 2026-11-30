@@ -209,9 +209,10 @@ pub(super) fn desktop_target(
     request: &QaRunRequestV1,
 ) -> Result<QaValidatedTargetV1, String> {
     let executable_id = match prepared.readiness_probe.as_ref() {
-        Some(crate::project_runtime::ReadinessProbeV1::ProcessAlive { executable_id }) => {
-            executable_id
-        }
+        Some(
+            crate::project_runtime::ReadinessProbeV1::ProcessAlive { executable_id }
+            | crate::project_runtime::ReadinessProbeV1::PrivateDisplayProcessAlive { executable_id },
+        ) => executable_id,
         _ => return Err("desktop QA requires an approved ProcessAlive readiness probe".into()),
     };
     if executable_id != &prepared.startup_recipe.executable_id {

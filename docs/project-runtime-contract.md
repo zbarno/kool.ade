@@ -57,7 +57,11 @@ user approval and the executable must be one of the exact files in that
 source-bound Build receipt. Arguments are discrete argv items and may be empty.
 Build artifact paths are relative to the app root. Start recipes also save a
 surface-appropriate readiness probe (HTTP for Web, local health for services,
-process alive for Linux desktop). HTTP readiness declares a locked Node,
+process alive on a private display for newly approved Linux desktop starts).
+Linux desktop Start uses an isolated Xvfb display with TCP disabled. If Xvfb
+or Xauthority tooling is missing, Man.ager uses the existing package approval
+flow. The private display ends with the Start check. Visual QA uses its own
+driver and approval. HTTP readiness declares a locked Node,
 Python, or Go probe tool independently of the app executable, so a compiled
 binary does not need to masquerade as an image tool. The Go probe is built
 before the task process starts. The runner copies itself to a write-sealed

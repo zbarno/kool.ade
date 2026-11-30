@@ -19,6 +19,13 @@ pub(crate) fn poll_display_refresh_for_test(app: &mut KooladeApp, ctx: &egui::Co
     app.poll_display_refresh(ctx);
 }
 
+#[cfg(test)]
+pub(super) fn advance_turn_and_planning_activity_for_test(app: &mut KooladeApp) {
+    let (outcome, task_outcomes) = app.poll_turn_events();
+    app.apply_completed_turns(outcome, task_outcomes);
+    app.advance_activity();
+}
+
 impl KooladeApp {
     pub(super) fn tick(&mut self, _dt: f32, ctx: &egui::Context) {
         self.surface_time_ledger_errors();

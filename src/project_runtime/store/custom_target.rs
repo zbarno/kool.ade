@@ -278,7 +278,11 @@ fn validate_readiness(
     match (target.app_surface, probe) {
         (AppSurface::Web, ReadinessProbeV1::HttpOnApprovedPort { .. })
         | (AppSurface::HeadlessService, ReadinessProbeV1::LocalServiceHealth { .. }) => Ok(()),
-        (AppSurface::LinuxDesktop, ReadinessProbeV1::ProcessAlive { executable_id }) => {
+        (
+            AppSurface::LinuxDesktop,
+            ReadinessProbeV1::ProcessAlive { executable_id }
+            | ReadinessProbeV1::PrivateDisplayProcessAlive { executable_id },
+        ) => {
             let start = recipes
                 .iter()
                 .find(|recipe| recipe.recipe_id == start_id)

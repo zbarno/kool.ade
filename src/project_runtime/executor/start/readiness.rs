@@ -1,7 +1,9 @@
 const READINESS_ATTEMPTS: usize = 40;
 const PROCESS_ALIVE_MIN_POLLS: usize = 4;
 
-use crate::project_runtime::{AppTargetV1, ProjectCapabilityManifestV1};
+use crate::project_runtime::{
+    AppSurface, AppTargetV1, NetworkRequirement, ProjectCapabilityManifestV1, ReadinessProbeV1,
+};
 
 mod go_runner;
 
@@ -32,17 +34,38 @@ pub(super) fn start_script(
     let start_directory = &start.working_directory_relative;
     let start_command = shell_argv(&start.executable_id, &start.argv);
     let mut readiness = readiness_command(manifest, target, probe)?;
+    let private_display = matches!(probe, ReadinessProbeV1::PrivateDisplayProcessAlive { .. });
     if matches!(
         probe,
-        crate::project_runtime::ReadinessProbeV1::ProcessAlive { .. }
+        ReadinessProbeV1::ProcessAlive { .. } | ReadinessProbeV1::PrivateDisplayProcessAlive { .. }
     ) {
         readiness = format!("[ \"$i\" -ge {PROCESS_ALIVE_MIN_POLLS} ] && {readiness}");
     }
-    Ok(format!(
+    let script = format!(
         "set -u\ncd {} || exit 70\n(cd {} && exec {}) >/dev/null 2>&1 &\npid=$!\ni=0\nwhile [ \"$i\" -lt {READINESS_ATTEMPTS} ]; do\n  if ! kill -0 \"$pid\" 2>/dev/null; then printf '%s\\n' 'start process exited before readiness' >&2; exit 71; fi\n  if {readiness}; then printf '%s\\n' 'readiness probe passed'; exit 0; fi\n  sleep 0.25 || exit 70\n  i=$((i + 1))\ndone\nprintf '%s\\n' 'readiness probe timed out' >&2\nexit 124",
         shell_quote(project_root),
         shell_quote(start_directory),
         start_command,
+    );
+    if !private_display {
+        return Ok(script);
+    }
+    anyhow::ensure!(
+        target.app_surface == AppSurface::LinuxDesktop
+            && start.network_requirement == NetworkRequirement::Denied,
+        "a private display requires a Linux desktop target with denied networking"
+    );
+    let argv = [
+        "--auto-servernum".into(),
+        "--server-args=-screen 0 1440x900x24 -nolisten tcp".into(),
+        "/bin/sh".into(),
+        "-c".into(),
+        script,
+    ];
+    // Keep the parent shell so xvfb-run can receive the X server readiness signal.
+    Ok(format!(
+        "unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY\n{}\nexit \"$?\"",
+        shell_argv("/usr/bin/xvfb-run", &argv)
     ))
 }
 
@@ -59,9 +82,9 @@ pub(super) fn readiness_command(
     target: &AppTargetV1,
     probe: &crate::project_runtime::ReadinessProbeV1,
 ) -> anyhow::Result<String> {
-    use crate::project_runtime::ReadinessProbeV1;
     match probe {
-        ReadinessProbeV1::ProcessAlive { executable_id } => {
+        ReadinessProbeV1::ProcessAlive { executable_id }
+        | ReadinessProbeV1::PrivateDisplayProcessAlive { executable_id } => {
             let start_id = target
                 .start_recipe_ref
                 .as_deref()

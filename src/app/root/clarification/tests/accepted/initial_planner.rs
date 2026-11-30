@@ -110,14 +110,12 @@ fn main_chat_spec_update_runs_initial_clarification_planner() {
         "initial Planner turn starts from the fixture's current private-store revision"
     );
 
-    let context = egui::Context::default();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         // Keep the deterministic Planner harness available through the Manager
         // completion tick, when the application starts the initial Planner pass.
-        super::suppress_background_manager(&mut app);
         app.task_harness = Some(Box::new(FixedClarificationHarness(planner_output.clone())));
-        app.tick(0.016, &context);
+        super::advance_clarification_turns(&mut app);
         let completed = match &app.screen {
             Screen::Connected(project) => {
                 let store = QuestionStore::new(&project.state.planning_store);

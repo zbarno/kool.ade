@@ -8,6 +8,9 @@ pub enum ReadinessProbeV1 {
     ProcessAlive {
         executable_id: String,
     },
+    PrivateDisplayProcessAlive {
+        executable_id: String,
+    },
     WindowVisible {
         title_pattern: String,
     },
@@ -28,7 +31,10 @@ pub enum ReadinessProbeV1 {
 impl ReadinessProbeV1 {
     pub fn validate(&self) -> Result<(), String> {
         match self {
-            Self::ProcessAlive { executable_id } if !valid_executable_id(executable_id) => {
+            Self::ProcessAlive { executable_id }
+            | Self::PrivateDisplayProcessAlive { executable_id }
+                if !valid_executable_id(executable_id) =>
+            {
                 Err("process readiness probe has an invalid executable ID".into())
             }
             Self::WindowVisible { title_pattern }

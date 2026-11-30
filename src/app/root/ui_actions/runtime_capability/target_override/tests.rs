@@ -18,7 +18,7 @@ use helpers::{frame, pointer_button, text_position};
 // into file-backed state; store tests cannot prove UI wiring or visible rejection.
 // Uses egui and a synthetic git-backed fixture only (no Docker, SSH, network, or
 // credentials); setup is three in-process click/save flows.
-fn task_details_custom_web_and_headless_targets_persist_matching_readiness() {
+fn task_details_custom_targets_persist_surface_specific_readiness() {
     assert_custom_target_persists(AppSurface::Web);
     assert_custom_target_persists(AppSurface::HeadlessService);
     assert_custom_target_persists(AppSurface::LinuxDesktop);
@@ -224,9 +224,11 @@ fn assert_custom_target_persists(app_surface: AppSurface) {
                 path: "/health".into(),
             }
         }
-        AppSurface::LinuxDesktop => crate::project_runtime::ReadinessProbeV1::ProcessAlive {
-            executable_id: "node".into(),
-        },
+        AppSurface::LinuxDesktop => {
+            crate::project_runtime::ReadinessProbeV1::PrivateDisplayProcessAlive {
+                executable_id: "node".into(),
+            }
+        }
         AppSurface::UnsupportedTarget => panic!("unsupported targets cannot be approved"),
     };
     assert_eq!(

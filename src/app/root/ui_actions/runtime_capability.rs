@@ -239,9 +239,11 @@ impl KooladeApp {
                                 path: readiness_path.trim().to_owned(),
                                 expected_status: 200,
                             },
-                            AppSurface::LinuxDesktop => ReadinessProbeV1::ProcessAlive {
-                                executable_id: executable_id.trim().to_owned(),
-                            },
+                            AppSurface::LinuxDesktop => {
+                                ReadinessProbeV1::PrivateDisplayProcessAlive {
+                                    executable_id: executable_id.trim().to_owned(),
+                                }
+                            }
                             AppSurface::HeadlessService => ReadinessProbeV1::LocalServiceHealth {
                                 port: readiness_port.trim().parse().map_err(|_| {
                                     "Enter a valid approved service port.".to_owned()
