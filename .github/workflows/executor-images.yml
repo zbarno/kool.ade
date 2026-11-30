@@ -17,6 +17,9 @@ jobs:
   changes:
     name: Determine affected trusted-image families
     runs-on: ubuntu-24.04
+    permissions:
+      attestations: read
+      contents: read
     outputs:
       executor: ${{ steps.select.outputs.executor }}
       qa: ${{ steps.select.outputs.qa }}
@@ -34,6 +37,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           executor=true
@@ -68,6 +72,26 @@ jobs:
                 python3 scripts/image_lock_policy.py classify "$previous_lock" containers/images.lock.json > "$RUNNER_TEMP/image-lock-changes.json"
                 executor_lock_changed="$(jq -r '.executor_lock_changed' "$RUNNER_TEMP/image-lock-changes.json")"
                 qa_lock_changed="$(jq -r '.qa_lock_changed' "$RUNNER_TEMP/image-lock-changes.json")"
+                if [[ "$qa_lock_changed" == true ]]; then
+                  qa_release="$RUNNER_TEMP/qa-release-subjects.json"
+                  python3 scripts/image_lock_policy.py qa-release "$previous_lock" containers/images.lock.json > "$qa_release"
+                  if jq -e 'type == "array"' "$qa_release" >/dev/null; then
+                    if jq -e 'length > 0' "$qa_release" >/dev/null; then
+                      if git diff --quiet "$compare_sha" HEAD -- docs/runtime-qa-release-evidence.md; then
+                        echo 'Record reviewed Runtime QA release evidence alongside activation.' >&2
+                        exit 1
+                      fi
+                      jq -r '.[]' "$qa_release" > "$RUNNER_TEMP/qa-release-subjects"
+                      while IFS= read -r image; do
+                        gh attestation verify "oci://$image" --repo zbarno/kool.ade \
+                          --signer-workflow zbarno/kool.ade/.github/workflows/executor-images.yml \
+                          --source-ref refs/heads/main --deny-self-hosted-runners
+                      done < "$RUNNER_TEMP/qa-release-subjects"
+                    fi
+                    qa_lock_changed=false
+                    printf 'Runtime QA release policy changed without republishing images.\n' >> "$GITHUB_STEP_SUMMARY"
+                  fi
+                fi
               else
                 # A newly introduced manifest must pass both promotion gates.
                 executor_lock_changed=true

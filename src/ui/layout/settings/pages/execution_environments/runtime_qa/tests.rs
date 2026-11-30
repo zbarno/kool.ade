@@ -1,4 +1,4 @@
-use super::{profile_status, relay_status, reviewer_status};
+use super::{production_qa_policy, profile_status, relay_status, reviewer_ready, reviewer_status};
 use crate::{
     execution::{
         contract::{HarnessCapabilitySnapshotV1, HarnessRole, ReadinessState},
@@ -7,7 +7,7 @@ use crate::{
             images::{ImageLock, ImageVariant},
         },
     },
-    persistence::harness_settings::{DetectedHarness, HarnessSettings, QA, WorkRoute},
+    persistence::harness_settings::{DetectedHarness, HarnessSettings, QA, RUNTIME_QA, WorkRoute},
 };
 use std::collections::BTreeMap;
 
@@ -68,6 +68,13 @@ fn image_diagnostic_separates_reviewed_policy_from_local_presence() {
     assert!(
         profile_status(Some(&image_lock), "browser_qa", &missing).contains("not verified locally")
     );
+    assert_eq!(production_qa_policy(None), None);
+    assert_eq!(production_qa_policy(Some(&image_lock)), Some(false));
+    assert_eq!(production_qa_policy(Some(&lock(true))), Some(true));
+    assert!(
+        profile_status(Some(&lock(true)), "browser_qa", &missing)
+            .contains("enabled by image policy; not verified locally")
+    );
 }
 
 #[test]
@@ -116,9 +123,9 @@ fn reviewer_diagnostic_uses_the_fresh_qa_route_capability() {
             })
             .collect(),
     };
-    let settings = HarnessSettings {
+    let mut settings = HarnessSettings {
         work_routes: BTreeMap::from([(
-            QA.into(),
+            RUNTIME_QA.into(),
             WorkRoute {
                 harness: id.into(),
                 model: None,
@@ -144,8 +151,16 @@ fn reviewer_diagnostic_uses_the_fresh_qa_route_capability() {
         )]),
         ..Default::default()
     };
-    assert!(reviewer_status(&settings).contains("ready"));
-    assert!(reviewer_status(&HarnessSettings::default()).contains("select a QA-capable CLI"));
+    assert!(reviewer_status(&settings).contains("ready — pi"));
+    assert!(reviewer_ready(&settings));
+
+    let runtime_route = settings.work_routes.remove(RUNTIME_QA).unwrap();
+    settings.work_routes.insert(QA.into(), runtime_route);
+    assert!(reviewer_status(&settings).contains("select a CLI for Runtime QA"));
+    assert!(!reviewer_ready(&settings));
+
+    settings.default_harness = Some(id.into());
+    assert!(reviewer_ready(&settings));
 }
 
 #[test]

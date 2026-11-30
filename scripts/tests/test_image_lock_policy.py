@@ -76,6 +76,32 @@ def candidate(manifest, profile):
 
 
 class ClassificationTests(unittest.TestCase):
+    def test_qa_release_reuses_promoted_artifacts(self):
+        before = lock()
+        after = copy.deepcopy(before)
+        for profile in policy.QA_PROFILES:
+            after["profiles"][profile][0]["runtime_enabled"] = True
+        self.assertEqual(policy.qa_release_transition(before, after), [
+            before["profiles"][profile][0]["reference"] for profile in policy.QA_PROFILES
+        ])
+        self.assertEqual(policy.qa_release_transition(after, before), [])
+        self.assertIsNone(policy.qa_release_transition(before, before))
+
+    def test_qa_release_rejects_other_lock_changes(self):
+        before = lock()
+        after = copy.deepcopy(before)
+        after["profiles"]["desktop_qa"][0]["runtime_enabled"] = True
+        after["profiles"]["desktop_qa"][0]["build_recipe_sha256"] = "sha256:" + "f" * 64
+        self.assertIsNone(policy.qa_release_transition(before, after))
+
+    def test_qa_release_requires_the_trusted_pinned_repository(self):
+        before = lock()
+        before["profiles"]["browser_qa"][0]["reference"] = "example.invalid/other:latest"
+        after = copy.deepcopy(before)
+        after["profiles"]["browser_qa"][0]["runtime_enabled"] = True
+        with self.assertRaisesRegex(ValueError, "already promoted pinned image"):
+            policy.qa_release_transition(before, after)
+
     def test_unchanged_lock_and_source_only_change(self):
         before = lock()
         after = copy.deepcopy(before)

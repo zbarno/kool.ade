@@ -7,6 +7,7 @@ This is deliberately dependency-free so both GitHub CI and local review can run 
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import re
@@ -57,6 +58,36 @@ def image_family_changes(old: dict, new: dict) -> dict[str, bool]:
         "executor_lock_changed": view(old, EXECUTOR_PROFILES) != view(new, EXECUTOR_PROFILES),
         "qa_lock_changed": view(old, QA_PROFILES) != view(new, QA_PROFILES),
     }
+
+
+def qa_release_transition(old: dict, new: dict) -> list[str] | None:
+    """Return attestation subjects for a change confined to QA release policy."""
+    if old == new:
+        return None
+    for lock in (old, new):
+        if lock.get("schema_version") != 1 or not isinstance(lock.get("profiles"), dict):
+            raise ValueError("image manifest requires schema_version 1 and profiles")
+    expected = copy.deepcopy(old)
+    enabled = []
+    for profile in QA_PROFILES:
+        prior = find_variant(expected, profile, "linux/amd64")
+        proposed = find_variant(new, profile, "linux/amd64")
+        before, after = prior.get("runtime_enabled"), proposed.get("runtime_enabled")
+        if not isinstance(before, bool) or not isinstance(after, bool):
+            return None
+        if before == after:
+            continue
+        prior["runtime_enabled"] = after
+        if after:
+            digest = prior.get("digest")
+            if (
+                not isinstance(digest, str)
+                or not SHA256.fullmatch(digest)
+                or prior.get("reference") != REPOSITORIES[profile] + "@" + digest
+            ):
+                raise ValueError(f"{profile}: activation requires an already promoted pinned image")
+            enabled.append(prior["reference"])
+    return enabled if expected == new else None
 
 
 def affected_builds(paths: list[str]) -> dict[str, bool]:
@@ -152,6 +183,9 @@ def main() -> int:
     changed = sub.add_parser("classify", help="print changed family flags as JSON")
     changed.add_argument("old", type=Path)
     changed.add_argument("new", type=Path)
+    release = sub.add_parser("qa-release", help="identify a QA policy-only release transition")
+    release.add_argument("old", type=Path)
+    release.add_argument("new", type=Path)
     verify = sub.add_parser("verify", help="fail closed before authentication or image publication")
     verify.add_argument("--lock", required=True, type=Path)
     verify.add_argument("--base-lock", required=True, type=Path)
@@ -169,6 +203,8 @@ def main() -> int:
             print(json.dumps(affected_builds(paths), sort_keys=True))
         elif args.command == "classify":
             print(json.dumps(image_family_changes(read_json(args.old), read_json(args.new)), sort_keys=True))
+        elif args.command == "qa-release":
+            print(json.dumps(qa_release_transition(read_json(args.old), read_json(args.new))))
         else:
             verify_candidate(
                 read_json(args.lock), read_json(args.base_lock),
