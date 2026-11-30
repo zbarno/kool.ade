@@ -24,7 +24,7 @@ pub(super) fn refresh_pending_request(
     {
         return false;
     }
-    let Ok(prepared) = request::prepare_at_revision(project, task, task.revision) else {
+    let Ok(prepared) = request::prepare_new_request(project, task) else {
         return false;
     };
     let lifecycle = LifecycleStore::new(&project.state.planning_store);

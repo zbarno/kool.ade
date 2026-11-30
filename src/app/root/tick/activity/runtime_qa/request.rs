@@ -73,6 +73,14 @@ pub(super) fn scenario_synthesis_evidence(
             "Runtime QA build, target, or artifact set changed during scenario synthesis.".into(),
         );
     }
+    if let Some(path) = current.request.desktop_git_bundle_path()? {
+        return crate::runtime_qa::scenario_synthesis::QaScenarioSourceEvidenceV1::from_git_fixture(
+            &current.task_clone,
+            &current.artifact_paths,
+            &current.build_receipt.artifact_hashes,
+            path,
+        );
+    }
     crate::runtime_qa::scenario_synthesis::QaScenarioSourceEvidenceV1::from_prepared(
         &current.task_clone,
         &current.artifact_paths,
@@ -107,7 +115,14 @@ pub(super) fn prepare(project: &Project, task: &TaskRecord) -> Result<PreparedRe
     prepare_at_revision(project, task, request_task_revision(task))
 }
 
-pub(super) fn prepare_at_revision(
+pub(super) fn prepare_new_request(
+    project: &Project,
+    task: &TaskRecord,
+) -> Result<PreparedRequest, String> {
+    prepare_at_revision(project, task, task.revision)
+}
+
+fn prepare_at_revision(
     project: &Project,
     task: &TaskRecord,
     request_task_revision: u64,

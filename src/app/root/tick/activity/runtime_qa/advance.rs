@@ -5,6 +5,7 @@ pub(in crate::app::root::tick::activity) mod computer_use_context;
 
 mod blocking;
 mod dispatch;
+mod fixture_target;
 mod queue;
 mod recipe;
 mod record_report;
@@ -149,7 +150,11 @@ pub(in crate::app::root::tick::activity) fn advance_runtime_qa(
                 notices.push(notice);
                 continue;
             }
-            Ok(None) => {}
+            Ok(None) => {
+                if fixture_target::refresh_pending(project, &task, request, &mut notices) {
+                    continue;
+                }
+            }
             Err(error) => {
                 let reason = format!(
                     "a persisted QA report could not be safely accepted ({error}); inspect the exact run evidence and create a fresh reviewed request before retrying."

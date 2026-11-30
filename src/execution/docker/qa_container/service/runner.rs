@@ -6,6 +6,7 @@ use super::super::{QaContainerUpload, denied};
 use crate::execution::errors::ExecutionError;
 
 mod exec;
+mod git_fixture;
 mod mode;
 mod staging;
 use exec::run_driver_exec;
@@ -67,6 +68,30 @@ pub async fn create_driver_container(
     max_output_bytes: usize,
     cancel: &mut tokio::sync::watch::Receiver<bool>,
 ) -> Result<String, ExecutionError> {
+    create_driver_container_with_fixture(
+        docker,
+        container_name,
+        body,
+        uploads,
+        timeout,
+        max_output_bytes,
+        None,
+        cancel,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)] // Keep the fixture, limits and cancellation explicit.
+pub(crate) async fn create_driver_container_with_fixture(
+    docker: &bollard::Docker,
+    container_name: &str,
+    body: ContainerCreateBody,
+    uploads: &[QaContainerUpload],
+    timeout: Duration,
+    max_output_bytes: usize,
+    git_bundle: Option<&str>,
+    cancel: &mut tokio::sync::watch::Receiver<bool>,
+) -> Result<String, ExecutionError> {
     let scoped = container_name
         .strip_prefix("koolade-qa-")
         .unwrap_or_default();
@@ -91,6 +116,19 @@ pub async fn create_driver_container(
     let requested_args = body.cmd.take().unwrap_or_default();
     let mode = approved_driver_mode(driver, &requested_args)
         .ok_or_else(|| denied("QA driver command is not an approved fixed mode"))?;
+    if git_bundle.is_some()
+        && (driver != "desktop"
+            || mode != "default"
+            || body
+                .host_config
+                .as_ref()
+                .and_then(|host| host.network_mode.as_deref())
+                != Some("none"))
+    {
+        return Err(denied(
+            "Git fixture staging requires the network-disabled Desktop QA driver",
+        ));
+    }
     let labels = body.labels.get_or_insert_with(Default::default);
     labels.insert(DRIVER_MODE_LABEL.into(), mode.into());
     body.entrypoint = Some(vec!["/usr/bin/sleep".into()]);
@@ -118,6 +156,13 @@ pub async fn create_driver_container(
         ));
     }
     if let Err(error) = upload_snapshots(docker, &container_id, uploads, timeout, cancel).await {
+        let _ = cleanup_driver_container(docker, &container_id).await;
+        return Err(error);
+    }
+    if let Some(git_bundle) = git_bundle
+        && let Err(error) =
+            git_fixture::materialize(docker, &container_id, git_bundle, timeout, cancel).await
+    {
         let _ = cleanup_driver_container(docker, &container_id).await;
         return Err(error);
     }

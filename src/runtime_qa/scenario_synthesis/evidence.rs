@@ -23,6 +23,35 @@ pub(crate) struct QaScenarioSourceEvidenceV1 {
 }
 
 impl QaScenarioSourceEvidenceV1 {
+    pub(crate) fn from_git_fixture(
+        task_clone: &std::path::Path,
+        artifact_paths: &[String],
+        artifact_hashes: &std::collections::BTreeMap<String, String>,
+        path: &str,
+    ) -> Result<Self, String> {
+        let build_digest = artifact_hashes
+            .get(path)
+            .ok_or("Desktop QA Git fixture is absent from the passing build receipt")?;
+        if build_digest.len() != 64 || !build_digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("Desktop QA Git fixture has an invalid build receipt digest".into());
+        }
+        let destination = crate::runtime_qa::desktop_git_fixture::PRIVATE_CHECKOUT;
+        let content = format!(
+            "The passing build receipt binds this Git bundle to SHA-256 {build_digest}. The isolated Desktop QA driver opens its local main branch at {destination}. The fixture has no live publication service or provider credentials."
+        );
+        let mut artifacts = vec![QaScenarioArtifactEvidenceV1 {
+            path: path.into(),
+            sha256: digest(content.as_bytes()),
+            content,
+        }];
+        let notes_path = format!("{path}.md");
+        if artifact_paths.contains(&notes_path) {
+            let notes = Self::from_prepared(task_clone, &[notes_path], artifact_hashes)?;
+            artifacts.extend(notes.artifacts);
+        }
+        Self::seal(artifacts)
+    }
+
     pub(crate) fn from_prepared(
         task_clone: &std::path::Path,
         artifact_paths: &[String],
@@ -177,6 +206,42 @@ mod tests {
             .content
             .push_str("<script>bad</script>");
         assert!(changed.validate_integrity().is_err());
+    }
+
+    #[test]
+    fn offline_git_fixture_evidence_uses_receipt_bound_notes_without_reading_the_binary() {
+        let temp = tempfile::tempdir().unwrap();
+        let bundle_path = "fixture.bundle".to_owned();
+        let notes_path = format!("{bundle_path}.md");
+        let notes = b"Open the local checkout and inspect its spec.";
+        std::fs::write(temp.path().join(&notes_path), notes).unwrap();
+        let hashes = [
+            (bundle_path.clone(), "a".repeat(64)),
+            (notes_path.clone(), digest(notes)),
+        ]
+        .into();
+        let paths = [bundle_path.clone(), notes_path.clone()];
+        let evidence = QaScenarioSourceEvidenceV1::from_git_fixture(
+            temp.path(),
+            &paths,
+            &hashes,
+            &bundle_path,
+        )
+        .unwrap();
+        evidence.validate_integrity().unwrap();
+        assert!(evidence.artifacts[0].content.contains(&"a".repeat(64)));
+        assert_eq!(evidence.artifacts[1].content.as_bytes(), notes);
+
+        std::fs::write(temp.path().join(notes_path), b"Unapproved notes").unwrap();
+        assert!(
+            QaScenarioSourceEvidenceV1::from_git_fixture(
+                temp.path(),
+                &paths,
+                &hashes,
+                &bundle_path
+            )
+            .is_err()
+        );
     }
 
     #[test]

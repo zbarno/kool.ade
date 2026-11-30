@@ -24,7 +24,7 @@ mod artifact;
 mod driver_cache;
 mod driver_spec;
 mod service;
-pub(crate) use service::run_created_driver_with_status;
+pub(crate) use service::{create_driver_container_with_fixture, run_created_driver_with_status};
 #[cfg(test)]
 #[path = "qa_container/tests.rs"]
 mod tests;

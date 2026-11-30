@@ -530,6 +530,9 @@ jobs:
           test_name=execution::docker::qa_container::tests::desktop_rootless::packaged_linux::rootless_packaged_framework_neutral_linux_app_uses_production_dispatch
           cargo +1.98.1 test --locked --lib "$test_name" -- --ignored --exact --list | grep -Fx "$test_name: test"
           cargo +1.98.1 test --locked --lib "$test_name" -- --ignored --exact
+          test_name=execution::docker::qa_container::tests::desktop_rootless::git_fixture::rootless_desktop_stages_the_approved_git_bundle_before_launch
+          cargo +1.98.1 test --locked --lib "$test_name" -- --ignored --exact --list | grep -Fx "$test_name: test"
+          cargo +1.98.1 test --locked --lib "$test_name" -- --ignored --exact
       - name: Exercise app-owned Python preview, browser run, evidence, and cleanup
         if: matrix.profile == 'browser_qa'
         env:
