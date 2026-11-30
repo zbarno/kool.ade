@@ -62,7 +62,7 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeCapab
     view.manifest_revision = Some(manifest.revision);
     view.selected_target_id = manifest.selected_target_id.clone();
     view.prepared_dependencies =
-        crate::app::root::runtime_dependencies::prepared_dependencies_for_ticket(project, ticket)
+        crate::app::root::runtime_dependencies::retained_dependencies_for_ticket(project, ticket)
             .into_iter()
             .map(
                 |dependency| crate::ui::task_detail::PreparedDependencyChoice {

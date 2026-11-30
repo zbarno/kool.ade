@@ -105,7 +105,27 @@ fn stored_cache_snapshot_rejects_archive_corruption() {
     let request_id = "dependency-33333333-3333-4333-8333-333333333333";
     store.put(request_id, &snapshot).unwrap();
     let directory = store.snapshot_dir(request_id, &snapshot.cache_ref).unwrap();
+    assert!(
+        store
+            .check_retained(request_id, &snapshot.cache_ref)
+            .is_ok()
+    );
+    let mut archive = snapshot.archive.clone();
+    archive[0] ^= 1;
+    fs::write(directory.join("snapshot.tar"), archive).unwrap();
+    assert!(
+        store
+            .check_retained(request_id, &snapshot.cache_ref)
+            .is_ok()
+    );
+    assert!(store.get(request_id, &snapshot.cache_ref).is_err());
+
     fs::write(directory.join("snapshot.tar"), b"tampered").unwrap();
+    assert!(
+        store
+            .check_retained(request_id, &snapshot.cache_ref)
+            .is_err()
+    );
     assert!(store.get(request_id, &snapshot.cache_ref).is_err());
 }
 
