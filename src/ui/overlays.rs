@@ -285,8 +285,7 @@ fn modal(ui: &mut egui::Ui, config: ModalConfig<'_>, body: impl FnOnce(&mut egui
             drag = title_response
                 .on_hover_cursor(egui::CursorIcon::Grab)
                 .drag_delta();
-            closed = close_button(ui).clicked()
-                || ui.input(|input| input.key_pressed(egui::Key::Escape));
+            closed = close_button(ui).clicked();
         });
         let (edge, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
         ui.painter().rect_filled(edge, 0, theme::BORDER);
