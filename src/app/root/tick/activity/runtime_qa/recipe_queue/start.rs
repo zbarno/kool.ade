@@ -19,8 +19,26 @@ pub(crate) fn start(
     project: &Project,
     task: &TaskRecord,
 ) -> Result<crate::runtime_qa::RuntimeRecipeWorkerHandle, String> {
-    let candidate = super::candidate(project, task)?
+    let candidate = super::candidate(project, task, None)?
         .ok_or_else(|| "no approved runtime recipe operation is ready".to_owned())?;
+    start_candidate(project, task, candidate)
+}
+
+pub(crate) fn start_for_selected_target(
+    project: &Project,
+    task: &TaskRecord,
+    target_id: &str,
+) -> Result<Option<crate::runtime_qa::RuntimeRecipeWorkerHandle>, String> {
+    super::candidate(project, task, Some(target_id))?
+        .map(|candidate| start_candidate(project, task, candidate))
+        .transpose()
+}
+
+fn start_candidate(
+    project: &Project,
+    task: &TaskRecord,
+    candidate: super::RecipeCandidate,
+) -> Result<crate::runtime_qa::RuntimeRecipeWorkerHandle, String> {
     let super::RecipeCandidate {
         target_id,
         operation,
@@ -37,6 +55,9 @@ pub(crate) fn start(
         .load_manifest()
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "runtime manifest disappeared before recipe claim".to_owned())?;
+    if !manifest.is_active_target(&workspace.task_id, &target_id) {
+        return Err("the active runtime target changed before recipe claim".into());
+    }
     let target = manifest
         .candidate_targets
         .iter()

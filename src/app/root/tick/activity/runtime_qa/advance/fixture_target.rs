@@ -1,4 +1,4 @@
-use super::super::{Project, event_uid, request};
+use super::super::{Project, event_uid, recipe_queue, request};
 use crate::{
     core::lifecycle::{LifecycleStore, QaExecutionStatusV1, TaskRecord},
     project_runtime::{AppSurface, ProjectRuntimeStore},
@@ -8,7 +8,7 @@ use crate::{
 /// An explicit fixture target selection replaces only an undispatched request.
 /// Leave the old run and its approvals intact until the new receipts exist.
 pub(super) fn refresh_pending(
-    project: &Project,
+    project: &mut Project,
     task: &TaskRecord,
     previous: &QaRunRequestV1,
     notices: &mut Vec<String>,
@@ -39,8 +39,28 @@ pub(super) fn refresh_pending(
         return false;
     }
 
+    match recipe_queue::start_for_selected_target(project, task, selected) {
+        Ok(Some(worker)) => {
+            project.activity.runtime_recipe_worker = Some(worker);
+            notices.push(
+                "An approved runtime recipe started for the selected Git fixture target.".into(),
+            );
+            return true;
+        }
+        Ok(None) => {}
+        Err(reason) => {
+            notices.push(format!(
+                "Runtime QA cannot start a recipe for the selected Git fixture target: {reason}"
+            ));
+            return true;
+        }
+    }
+
     let notice = match request::prepare_new_request(project, task) {
-        Ok(prepared) if preserves_review(previous, &prepared.request) => {
+        Ok(prepared)
+            if prepared.request.target_id.as_deref() == Some(selected)
+                && preserves_review(previous, &prepared.request) =>
+        {
             let id = event_uid(
                 &task.task_uid,
                 task.revision,
