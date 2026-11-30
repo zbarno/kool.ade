@@ -98,7 +98,6 @@ fn new_profile_versions_are_fixed_by_validation() {
 fn enabled_desktop_profile_requires_candidate_chromium_and_dbus_metadata() {
     let mut lock = ImageLock::bundled().unwrap();
     let desktop = lock.profiles.get_mut("desktop_qa").unwrap();
-    assert!(desktop.iter().all(|variant| !variant.runtime_enabled));
 
     desktop[0].tool_versions.remove("chromium");
     desktop[0].tool_versions.remove("dbus");
@@ -122,9 +121,13 @@ fn experimental_qa_selection_requires_feature_opt_in_and_keeps_release_policy_of
         ExperimentalFeature, ExperimentalFeatureSettingsV1,
     };
 
-    let lock = ImageLock::bundled().unwrap();
+    let mut lock = ImageLock::bundled().unwrap();
+    for profile in ["browser_qa", "desktop_qa"] {
+        for variant in lock.profiles.get_mut(profile).unwrap() {
+            variant.runtime_enabled = false;
+        }
+    }
     let browser = &lock.profiles["browser_qa"][0];
-    assert!(!browser.runtime_enabled);
     assert!(lock.select(RuntimeProfile::BrowserQa, "amd64").is_err());
 
     let settings = ExperimentalFeatureSettingsV1 {
@@ -156,4 +159,35 @@ fn experimental_qa_selection_requires_feature_opt_in_and_keeps_release_policy_of
             .iter()
             .all(|variant| !variant.runtime_enabled)
     );
+}
+
+#[test]
+fn rootless_qa_profiles_select_only_the_locked_release_enabled_image() {
+    let mut lock = ImageLock::bundled().unwrap();
+    for (name, profile) in [
+        ("browser_qa", RuntimeProfile::BrowserQa),
+        ("desktop_qa", RuntimeProfile::DesktopQa),
+    ] {
+        let variant = lock
+            .profiles
+            .get(name)
+            .and_then(|variants| variants.first())
+            .expect("rootless candidate is recorded in the image lock");
+        assert_eq!(variant.platform, "linux/amd64");
+        assert!(variant.build_recipe_sha256.is_some());
+        let pinned_digest = variant.digest.clone();
+        let pinned_reference = variant.reference.clone();
+
+        lock.profiles.get_mut(name).unwrap()[0].runtime_enabled = false;
+        assert_eq!(
+            lock.select(profile, "amd64").unwrap_err().code,
+            crate::execution::docker::discovery::PrerequisiteCode::ProfileUnsupported
+        );
+
+        lock.profiles.get_mut(name).unwrap()[0].runtime_enabled = true;
+        let selected = lock.select(profile, "amd64").unwrap();
+        assert_eq!(selected.digest, pinned_digest);
+        assert_eq!(selected.reference, pinned_reference);
+        assert!(lock.select(profile, "arm64").is_err());
+    }
 }
