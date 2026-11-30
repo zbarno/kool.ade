@@ -26,15 +26,15 @@ requirements are unchanged. The original base is
   with the earlier activation preview. They exercised real interactions,
   screenshot evidence, and cleanup using synthetic apps.
 
-Release acceptance remains pending. The exact-base
-[quality workflow](https://github.com/zbarno/kool.ade/actions/runs/46515793242)
-failed its persisted Docker cancellation test on the first attempt and
-reported Docker Engine health timeouts in two isolated cases on the second
-attempt. The [trusted-image workflow](https://github.com/zbarno/kool.ade/actions/runs/46515793085)
-could not fetch a pinned Syft release asset on its Desktop candidate job in
-the first two attempts. The visual review of the native task evidence gallery
-and its release disposition remain open. The activation candidate is subject to
-the usual pull request checks and release review.
+The exact-base [quality workflow](https://github.com/zbarno/kool.ade/actions/runs/46515793242/attempts/3)
+and [trusted-image workflow](https://github.com/zbarno/kool.ade/actions/runs/46515793085/attempts/3)
+passed on their third attempts. Earlier quality attempts encountered a
+persisted Docker cancellation failure and Docker Engine health timeouts.
+Earlier trusted-image attempts could not fetch a pinned Syft release asset.
+
+The visual review of the native task evidence gallery and its release
+disposition remain open. The activation candidate is subject to the usual pull
+request checks and release review.
 
 ## Snapshot (2026-11-01, 10:25 UTC)
 

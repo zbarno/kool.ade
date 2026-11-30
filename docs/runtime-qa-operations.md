@@ -2,8 +2,8 @@
 
 ## Availability
 
-Browser and Linux Desktop Runtime QA are available on Linux amd64 with a
-ready rootless Docker Engine. Settings > Execution Environments > Runtime QA
+Production Runtime QA is **Available** for Browser and Linux Desktop targets
+on Linux amd64 with a ready rootless Docker Engine. Settings > Execution Environments > Runtime QA
 reports image policy, local image presence, reviewer route, preview relay,
 and evidence storage readiness. Each run requires an approved target and
 recipes, matching receipts, a fresh reviewer capability, and explicit approval
