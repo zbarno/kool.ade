@@ -25,6 +25,38 @@ fn process_probe_must_match_the_approved_start_executable() {
     assert!(readiness_command(&manifest, &manifest.candidate_targets[0], &probe).is_err());
 }
 
+// Exercise the generated Start program in a POSIX shell. A string assertion
+// cannot show whether a spawned process exits before the probe accepts it.
+// The two bounded fixtures need only sh and sleep and take about one second.
+#[cfg(unix)]
+#[test]
+fn process_readiness_requires_the_launched_executable_to_survive_startup() {
+    let mut manifest = manifest();
+    let start = &mut manifest.recipes[0];
+    start.working_directory_relative = ".".into();
+    start.executable_id = "sleep".into();
+    let probe = crate::project_runtime::ReadinessProbeV1::ProcessAlive {
+        executable_id: start.executable_id.clone(),
+    };
+
+    for (duration, expected_code) in [("0.1", 71), ("2", 0)] {
+        manifest.recipes[0].argv = vec![duration.into()];
+        let script = start_script(
+            &manifest,
+            &manifest.candidate_targets[0],
+            &manifest.recipes[0],
+            &probe,
+        )
+        .unwrap();
+        let output = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected_code), "{output:?}");
+    }
+}
+
 #[test]
 fn go_http_readiness_builds_an_app_owned_stdlib_probe_before_start() {
     let mut manifest = manifest();

@@ -1,4 +1,5 @@
 const READINESS_ATTEMPTS: usize = 40;
+const PROCESS_ALIVE_MIN_POLLS: usize = 4;
 
 use crate::project_runtime::{AppTargetV1, ProjectCapabilityManifestV1};
 
@@ -30,9 +31,15 @@ pub(super) fn start_script(
     let project_root = ".";
     let start_directory = &start.working_directory_relative;
     let start_command = shell_argv(&start.executable_id, &start.argv);
-    let readiness = readiness_command(manifest, target, probe)?;
+    let mut readiness = readiness_command(manifest, target, probe)?;
+    if matches!(
+        probe,
+        crate::project_runtime::ReadinessProbeV1::ProcessAlive { .. }
+    ) {
+        readiness = format!("[ \"$i\" -ge {PROCESS_ALIVE_MIN_POLLS} ] && {readiness}");
+    }
     Ok(format!(
-        "set -u\ncd {} || exit 70\n(cd {} && exec {}) >/dev/null 2>&1 &\npid=$!\ni=0\nwhile [ \"$i\" -lt {READINESS_ATTEMPTS} ]; do\n  if ! kill -0 \"$pid\" 2>/dev/null; then printf '%s\\n' 'start process exited before readiness' >&2; exit 71; fi\n  if {readiness}; then printf '%s\\n' 'readiness probe passed'; exit 0; fi\n  i=$((i + 1))\n  sleep 0.25\ndone\nprintf '%s\\n' 'readiness probe timed out' >&2\nexit 124",
+        "set -u\ncd {} || exit 70\n(cd {} && exec {}) >/dev/null 2>&1 &\npid=$!\ni=0\nwhile [ \"$i\" -lt {READINESS_ATTEMPTS} ]; do\n  if ! kill -0 \"$pid\" 2>/dev/null; then printf '%s\\n' 'start process exited before readiness' >&2; exit 71; fi\n  if {readiness}; then printf '%s\\n' 'readiness probe passed'; exit 0; fi\n  sleep 0.25 || exit 70\n  i=$((i + 1))\ndone\nprintf '%s\\n' 'readiness probe timed out' >&2\nexit 124",
         shell_quote(project_root),
         shell_quote(start_directory),
         start_command,
