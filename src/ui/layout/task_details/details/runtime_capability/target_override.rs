@@ -81,6 +81,9 @@ fn paint_with_dispatch(
                 ui.label("Runtime QA fixture reference (optional)");
                 ui.text_edit_singleline(&mut draft.fixture_ref);
             });
+            if draft.surface == AppSurface::LinuxDesktop {
+                ui.label("For an offline Git fixture, enter git-bundle-v1: followed by the bundle's repository-relative build artifact path.");
+            }
             ui.label("Choose which environment variable names each recipe may read.");
             let repository_root_error =
                 crate::project_runtime::validate_custom_target_root(draft.root.trim()).err();

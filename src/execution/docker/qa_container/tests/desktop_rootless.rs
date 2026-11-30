@@ -2,6 +2,9 @@ use super::*;
 use futures_util::FutureExt;
 
 #[cfg(target_os = "linux")]
+#[path = "desktop_rootless/git_fixture.rs"]
+mod git_fixture;
+#[cfg(target_os = "linux")]
 #[path = "desktop_rootless/isolation.rs"]
 mod isolation;
 #[cfg(target_os = "linux")]

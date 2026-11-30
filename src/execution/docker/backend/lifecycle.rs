@@ -132,7 +132,11 @@ impl ExecutionBackend for DockerExecutionBackend {
                 spec.driver,
             )
             .await?;
-            crate::execution::docker::qa_container::create_driver_container(
+            let git_bundle = spec
+                .request
+                .desktop_git_bundle_path()
+                .map_err(|_| state_error("checking the Desktop QA Git fixture reference"))?;
+            crate::execution::docker::qa_container::create_driver_container_with_fixture(
                 &self.docker,
                 &name,
                 body,
@@ -144,6 +148,7 @@ impl ExecutionBackend for DockerExecutionBackend {
                     .bounded_limits
                     .max_evidence_bytes
                     .min(64 * 1024 * 1024) as usize,
+                git_bundle,
                 cancel,
             )
             .await

@@ -1,7 +1,7 @@
 mod network;
 mod runner;
 mod web;
-pub(crate) use runner::run_created_driver_with_status;
+pub(crate) use runner::{create_driver_container_with_fixture, run_created_driver_with_status};
 pub(crate) use runner::{stage_qa_uploads, start_detached_exec};
 pub(crate) use web::archive_for_runtime_user;
 
