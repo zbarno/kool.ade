@@ -38,6 +38,9 @@ pub fn verify_prepared_candidate(
     if current_target != prepared.target {
         return Err("approved runtime target changed after QA request preparation".into());
     }
+    if request.test_data_fixture_ref != current_target.fixture_ref {
+        return Err("prepared Runtime QA fixture differs from its approved target".into());
+    }
     verify_provenance_for_request(runtime, manifest, current_target)?;
     let current_readiness_probe = current_target
         .readiness_probe_ref
@@ -57,6 +60,7 @@ pub fn verify_prepared_candidate(
     if current_artifact_paths != prepared.artifact_paths {
         return Err("approved artifact allowlist changed after QA request preparation".into());
     }
+    request.verify_desktop_git_bundle_artifact(prepared.artifact_paths)?;
     let recipe = manifest
         .recipes
         .iter()

@@ -114,6 +114,22 @@ Check these items in order:
    and a global quota are not implemented. Check free disk space before
    retrying a large run.
 
+## Testing a desktop app with an offline Git repository
+
+Add a self-contained Git bundle containing a local `main` branch to the
+target's approved build artifacts. Set the Linux Desktop target's fixture
+reference to `git-bundle-v1:dist/fixture.bundle`, using the bundle's path
+relative to the repository. Each scenario checks out the receipt-bound bundle
+at `/tmp/koolade-qa-fixture` inside its isolated Desktop QA container.
+The scenario can open that directory through the app under test. An optional
+approved text artifact named `fixture.bundle.md` alongside the bundle can
+describe the fixture's refs and expected content for scenario synthesis.
+
+Use synthetic repositories. This fixture is for offline workflows such as
+opening a pinned spec or checking how the app handles a changed local ref.
+Run live GitHub and protected publication checks through the app's authorized
+publication workflow.
+
 ## Reviewing a result
 
 Open the task's Runtime QA section in Task Details. Confirm that the displayed

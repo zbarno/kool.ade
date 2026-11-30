@@ -59,11 +59,23 @@ impl AppTargetV1 {
             .chain(self.start_recipe_ref.iter())
             .chain(self.readiness_probe_ref.iter())
             .chain(self.artifact_spec_ref.iter())
-            .chain(self.fixture_ref.iter())
         {
             if !valid_id(reference) {
                 return Err("application target contains an invalid recipe reference".into());
             }
+        }
+        if crate::runtime_qa::desktop_git_fixture::bundle_path(self.fixture_ref.as_deref())?
+            .is_some()
+        {
+            if self.app_surface != AppSurface::LinuxDesktop {
+                return Err("Git bundle fixtures require a Linux desktop target".into());
+            }
+        } else if self
+            .fixture_ref
+            .as_deref()
+            .is_some_and(|value| !valid_id(value))
+        {
+            return Err("application target contains an invalid fixture reference".into());
         }
         if self.app_surface == AppSurface::UnsupportedTarget
             && !matches!(

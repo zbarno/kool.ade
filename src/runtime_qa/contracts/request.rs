@@ -178,6 +178,7 @@ impl QaRunRequestV1 {
         {
             return Err("runtime QA request is invalid or exceeds limits".into());
         }
+        self.desktop_git_bundle_path()?;
         let mut dependency_arches = std::collections::BTreeSet::new();
         let mut dependency_arch_bytes = std::collections::BTreeMap::<&str, u64>::new();
         let mut dependency_arch_ids =

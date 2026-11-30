@@ -130,6 +130,11 @@ fn validate_approval(
     approval: &GateReceipt,
 ) -> Result<(), String> {
     approval.validate()?;
+    if execution_target == QaExecutionTargetV1::ComputerUseGuest
+        && request.desktop_git_bundle_path()?.is_some()
+    {
+        return Err("Git bundle fixtures require the isolated desktop container".into());
+    }
     if approval.subject_uid != request.parent_task_uid
         || approval.subject_sha256 != scenario_sha256
         || approval.actor != GateActor::User
