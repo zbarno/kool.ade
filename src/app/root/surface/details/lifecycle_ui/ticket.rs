@@ -155,7 +155,7 @@ pub fn for_ticket(
                         || (execution.status
                             == crate::core::lifecycle::QaExecutionStatusV1::Blocked
                             && execution.request.as_ref().is_some_and(|request| {
-                                request.mode == crate::runtime_qa::QaRunMode::Experimental
+                                request.mode == crate::runtime_qa::QaRunMode::LegacyNonGating
                                     && execution.result_sha256.is_some()
                             }))
                 })

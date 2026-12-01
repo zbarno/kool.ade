@@ -90,56 +90,25 @@ impl QaDriverContainerSpec<'_> {
     /// reviewed digest; this check deliberately occurs at launch time.
     pub fn create_body(&self) -> Result<ContainerCreateBody, ExecutionError> {
         let lock = ImageLock::bundled().map_err(|_| denied("QA image lock is invalid"))?;
-        self.create_body_for_lock(&lock)
+        self.create_body_with_lock(&lock)
     }
 
-    #[cfg(test)]
     fn create_body_with_lock(
         &self,
         lock: &ImageLock,
     ) -> Result<ContainerCreateBody, ExecutionError> {
-        let settings = if self.request.mode == crate::runtime_qa::QaRunMode::Experimental {
-            experimental_qa_test_settings(self.image.profile)
-        } else {
-            crate::persistence::experimental_features::load().0
-        };
-        self.create_body_for_lock_with_settings(lock, &settings)
-    }
-
-    fn create_body_for_lock(
-        &self,
-        lock: &ImageLock,
-    ) -> Result<ContainerCreateBody, ExecutionError> {
-        let settings = crate::persistence::experimental_features::load().0;
-        self.create_body_for_lock_with_settings(lock, &settings)
-    }
-
-    #[cfg(test)]
-    fn create_body_with_lock_and_settings(
-        &self,
-        lock: &ImageLock,
-        settings: &crate::persistence::experimental_features::ExperimentalFeatureSettingsV1,
-    ) -> Result<ContainerCreateBody, ExecutionError> {
-        self.create_body_for_lock_with_settings(lock, settings)
-    }
-
-    fn create_body_for_lock_with_settings(
-        &self,
-        lock: &ImageLock,
-        settings: &crate::persistence::experimental_features::ExperimentalFeatureSettingsV1,
-    ) -> Result<ContainerCreateBody, ExecutionError> {
+        self.request
+            .require_runnable()
+            .map_err(|reason| denied(&reason))?;
         self.validate()?;
         let architecture = self
             .image
             .platform
             .strip_prefix("linux/")
             .unwrap_or_default();
-        let approved = if self.request.mode == crate::runtime_qa::QaRunMode::Experimental {
-            lock.select_experimental_qa(self.image.profile, architecture, settings)
-        } else {
-            lock.select(self.image.profile, architecture)
-        }
-        .map_err(|_| denied("QA driver image is not enabled by the reviewed image lock"))?;
+        let approved = lock
+            .select(self.image.profile, architecture)
+            .map_err(|_| denied("QA driver image is not enabled by the reviewed image lock"))?;
         if approved != *self.image
             || !matches!(
                 self.image.profile,
@@ -259,27 +228,6 @@ impl QaDriverContainerSpec<'_> {
 
     fn validate(&self) -> Result<(), ExecutionError> {
         driver_spec::validate(self)
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn experimental_qa_test_settings(
-    profile: RuntimeProfile,
-) -> crate::persistence::experimental_features::ExperimentalFeatureSettingsV1 {
-    use crate::persistence::experimental_features::{
-        ExperimentalFeature, ExperimentalFeatureSettingsV1,
-    };
-
-    let feature = match profile {
-        RuntimeProfile::BrowserQa => ExperimentalFeature::BrowserQa,
-        RuntimeProfile::DesktopQa => ExperimentalFeature::LinuxDesktopQa,
-        _ => return ExperimentalFeatureSettingsV1::default(),
-    };
-    ExperimentalFeatureSettingsV1 {
-        schema_version: 1,
-        enabled: true,
-        confirmed_at_unix_ms: Some(1),
-        enabled_features: [feature].into_iter().collect(),
     }
 }
 

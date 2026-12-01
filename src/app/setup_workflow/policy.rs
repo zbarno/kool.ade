@@ -101,7 +101,7 @@ fn cli_reason(task_id: &str) -> UserActionReasonV1 {
         "signin" | "auth" | "authenticate" | "auth-verify" => {
             UserActionReasonV1::VendorAuthentication
         }
-        "models" | "experimental" => UserActionReasonV1::ProductChoice,
+        "models" => UserActionReasonV1::ProductChoice,
         _ => UserActionReasonV1::ManualInstructions,
     }
 }

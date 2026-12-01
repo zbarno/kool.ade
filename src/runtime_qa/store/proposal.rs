@@ -8,6 +8,7 @@ impl RuntimeQaStore {
         request: &QaRunRequestV1,
         proposal: &QaScenarioProposalV1,
     ) -> Result<(), String> {
+        request.require_runnable()?;
         proposal.validate_for(request)?;
         let run = safe_uuid(&request.qa_run_id)?;
         let dir = self.root.join(run);

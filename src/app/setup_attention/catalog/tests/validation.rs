@@ -13,7 +13,7 @@ fn snapshot_validation_rejects_a_platform_support_claim_without_evidence() {
     );
     assert!(snapshot.validate().is_ok());
 
-    snapshot.capability_matrix.native_controller = SupportClaim::Experimental;
+    snapshot.capability_matrix.native_controller = SupportClaim::RecipeLimited;
     assert!(snapshot.validate().is_err());
 }
 
@@ -47,8 +47,8 @@ fn snapshot_validation_binds_host_matrix_to_typed_probe_observations() {
     );
     snapshot.capability_matrix.linux_distribution =
         crate::app::setup_attention::catalog::EvidenceState::Ready;
-    snapshot.capability_matrix.linux_distribution_support = Some(SupportClaim::Experimental);
-    snapshot.capability_matrix.native_controller = SupportClaim::Experimental;
+    snapshot.capability_matrix.linux_distribution_support = Some(SupportClaim::RecipeLimited);
+    snapshot.capability_matrix.native_controller = SupportClaim::RecipeLimited;
     let distribution = snapshot
         .probe_evidence
         .iter_mut()

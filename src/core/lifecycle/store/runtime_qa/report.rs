@@ -9,9 +9,9 @@ use crate::{
 use super::LifecycleStore;
 
 impl LifecycleStore<'_> {
-    /// Retain a validated local experimental run while keeping the production lifecycle blocked.
+    /// Retain a validated archived run while keeping the production lifecycle blocked.
     #[allow(clippy::too_many_arguments)] // Each argument is a separately validated lifecycle event field.
-    pub fn record_experimental_runtime_qa(
+    pub fn record_archived_runtime_qa(
         &self,
         task_uid: &str,
         expected_revision: u64,
@@ -21,12 +21,12 @@ impl LifecycleStore<'_> {
         evidence_manifest_sha256: String,
         reason: String,
     ) -> Result<TaskRecord, StoreError> {
-        if request.mode != crate::runtime_qa::QaRunMode::Experimental
+        if request.mode != crate::runtime_qa::QaRunMode::LegacyNonGating
             || result_sha256.len() != 64
             || evidence_manifest_sha256.len() != 64
         {
             return Err(StoreError::MalformedState(
-                "experimental Runtime QA evidence identity is invalid".into(),
+                "archived Runtime QA evidence identity is invalid".into(),
             ));
         }
         let task = self.load_task(task_uid)?;
@@ -39,7 +39,7 @@ impl LifecycleStore<'_> {
                 != Some(request)
         {
             return Err(StoreError::MalformedState(
-                "experimental Runtime QA report targets a stale or ineligible task".into(),
+                "archived Runtime QA report targets a stale or ineligible task".into(),
             ));
         }
         self.apply_task_event(
@@ -83,9 +83,9 @@ impl LifecycleStore<'_> {
                 "runtime QA report does not match the queued request".into(),
             ));
         }
-        if request.mode == crate::runtime_qa::QaRunMode::Experimental {
+        if request.mode == crate::runtime_qa::QaRunMode::LegacyNonGating {
             return Err(StoreError::MalformedState(
-                "experimental Runtime QA cannot advance the production task lifecycle".into(),
+                "archived Runtime QA cannot advance the production task lifecycle".into(),
             ));
         }
         validate_current_report(&persisted_request, &scenarios, &evidence, &result)

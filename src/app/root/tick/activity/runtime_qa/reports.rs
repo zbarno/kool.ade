@@ -34,9 +34,9 @@ pub(super) fn record_persisted_report(
     };
     validate_request_identity(request, &persisted_request)?;
     validate_current_report(&persisted_request, &scenarios, &evidence, &result)?;
-    if persisted_request.mode == crate::runtime_qa::QaRunMode::Experimental {
+    if persisted_request.mode == crate::runtime_qa::QaRunMode::LegacyNonGating {
         let namespace = uuid::Uuid::parse_str(&task.task_uid)
-            .map_err(|_| "experimental Runtime QA task identity is invalid")?;
+            .map_err(|_| "archived Runtime QA task identity is invalid")?;
         let event_uid = uuid::Uuid::new_v5(
             &namespace,
             format!("runtime-qa-experimental-v1:{}", request.qa_run_id).as_bytes(),
@@ -44,11 +44,11 @@ pub(super) fn record_persisted_report(
         .hyphenated()
         .to_string();
         let reason = format!(
-            "Experimental Runtime QA {:?} was retained for local verification; it does not satisfy production Runtime QA or release acceptance.",
+            "Archived Runtime QA {:?} is available for reference. A current reviewed run is required for acceptance.",
             result.outcome
         );
         lifecycle
-            .record_experimental_runtime_qa(
+            .record_archived_runtime_qa(
                 &task.task_uid,
                 task.revision,
                 &event_uid,
@@ -64,7 +64,7 @@ pub(super) fn record_persisted_report(
             )
             .map_err(|error| error.to_string())?;
         return Ok(Some(format!(
-            "Experimental Runtime QA {:?} evidence was saved for task {}. It does not advance the task lifecycle or production release gates.",
+            "Archived Runtime QA {:?} evidence for task {} is available in Task Details.",
             result.outcome,
             task.planning_item_uid.as_deref().unwrap_or(&task.task_uid)
         )));
@@ -159,7 +159,7 @@ pub(super) fn record_persisted_report(
 pub(super) enum PersistedReportState {
     Missing,
     Recordable,
-    Experimental,
+    Archived,
     Invalid,
 }
 
@@ -197,8 +197,8 @@ pub(super) fn persisted_report_state(
     if validate_current_report(&persisted, &scenarios, &evidence, &result).is_err() {
         return PersistedReportState::Invalid;
     }
-    if persisted.mode == crate::runtime_qa::QaRunMode::Experimental {
-        return PersistedReportState::Experimental;
+    if persisted.mode == crate::runtime_qa::QaRunMode::LegacyNonGating {
+        return PersistedReportState::Archived;
     }
     match result.outcome {
         QaOutcome::Pass | QaOutcome::Fail

@@ -149,7 +149,7 @@ pub(super) fn validate_capability_matrix(snapshot: &MachineSnapshotV1) -> anyhow
             )
             .is_some() =>
         {
-            SupportClaim::Experimental
+            SupportClaim::RecipeLimited
         }
         HostKind::Linux => SupportClaim::Unverified,
         HostKind::MacOs | HostKind::Windows => SupportClaim::Planned,
@@ -274,7 +274,7 @@ fn distribution_support(
 ) -> SupportClaim {
     if LinuxRootlessRecipeV1::for_host(distribution, version, ImageArchitectureV1::Amd64).is_some()
     {
-        SupportClaim::Experimental
+        SupportClaim::RecipeLimited
     } else {
         SupportClaim::Unverified
     }

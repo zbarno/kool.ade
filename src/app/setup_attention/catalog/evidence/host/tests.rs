@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn only_exact_recipe_linux_matrices_are_marked_experimental() {
+fn only_exact_recipe_linux_matrices_have_limited_support() {
     for (distribution, version) in [
         (Distribution::Ubuntu, (24, 4)),
         (Distribution::Debian, (13, 0)),
@@ -18,7 +18,7 @@ fn only_exact_recipe_linux_matrices_are_marked_experimental() {
                     minor: version.1,
                 }),
             ),
-            SupportClaim::Experimental
+            SupportClaim::RecipeLimited
         );
     }
     for distribution in [None, Some(Distribution::Other)] {

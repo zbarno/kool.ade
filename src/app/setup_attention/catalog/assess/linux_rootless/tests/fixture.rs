@@ -12,7 +12,7 @@ pub(super) const GENERATION: u64 = 4;
 
 pub(super) fn candidate_matrix() -> HostCapabilityMatrixV1 {
     HostCapabilityMatrixV1 {
-        native_controller: SupportClaim::Experimental,
+        native_controller: SupportClaim::RecipeLimited,
         observed_host_architecture: Architecture::Amd64,
         supported_runtime_architectures: vec![Architecture::Amd64],
         linux_distribution: State::Ready,
@@ -21,7 +21,7 @@ pub(super) fn candidate_matrix() -> HostCapabilityMatrixV1 {
             major: 24,
             minor: 4,
         }),
-        linux_distribution_support: Some(SupportClaim::Experimental),
+        linux_distribution_support: Some(SupportClaim::RecipeLimited),
         linux_uid_mappings: State::Ready,
         linux_service_manager: State::Ready,
         linux_package_manager: State::Ready,

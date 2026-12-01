@@ -10,7 +10,7 @@ use crate::{
 
 static IMAGE_LOCK: std::sync::OnceLock<Option<ImageLock>> = std::sync::OnceLock::new();
 
-pub(super) fn image_lock() -> Option<&'static ImageLock> {
+fn image_lock() -> Option<&'static ImageLock> {
     IMAGE_LOCK
         .get_or_init(|| ImageLock::bundled().ok())
         .as_ref()
@@ -122,12 +122,6 @@ fn reviewer_status(settings: &HarnessSettings) -> String {
     } else {
         format!("unavailable — {id} has no fresh Runtime QA reviewer capability")
     }
-}
-
-pub(super) fn reviewer_ready(settings: &HarnessSettings) -> bool {
-    configured_reviewer(settings)
-        .and_then(|(_, detected)| detected)
-        .is_some_and(fresh_reviewer_capability)
 }
 
 fn configured_reviewer(settings: &HarnessSettings) -> Option<(&str, Option<&DetectedHarness>)> {

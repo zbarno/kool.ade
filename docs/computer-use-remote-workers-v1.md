@@ -1,6 +1,6 @@
 # Remote Computer Use workers (v1)
 
-Remote VM workers are experimental and unavailable to product scheduling. The
+Remote VM workers require certification before the app can schedule tasks on them. The
 `remote_computer_use_release_gate_open_v1()` gate remains closed until the
 separate-host recovery, isolation, and two-operator acceptance is certified.
 The local Linux R1 path remains the default. A remote target never silently

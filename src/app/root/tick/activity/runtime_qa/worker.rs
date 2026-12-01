@@ -108,6 +108,7 @@ pub(super) fn acquire_lock_and_claim(
     expected_revision: u64,
     request: &crate::runtime_qa::QaRunRequestV1,
 ) -> Result<(std::fs::File, crate::core::lifecycle::TaskRecord), StartError> {
+    request.require_runnable().map_err(StartError::Failed)?;
     let lock = acquire_worker_lock(lock_path).map_err(StartError::from)?;
     let store_root = lock_path
         .parent()
@@ -125,7 +126,7 @@ pub(super) fn acquire_lock_and_claim(
     match super::reports::persisted_report_state(&store, request, running_restart) {
         super::reports::PersistedReportState::Missing => {}
         super::reports::PersistedReportState::Recordable
-        | super::reports::PersistedReportState::Experimental => {
+        | super::reports::PersistedReportState::Archived => {
             return Err(StartError::ReportPresent);
         }
         super::reports::PersistedReportState::Invalid => {

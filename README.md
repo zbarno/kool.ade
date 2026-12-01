@@ -4,7 +4,7 @@
 
 ---
 
-## Experimental software — use on a test repository 
+## Use on a test repository
 
 > **⚠️ Kool.ad/e isn’t fully mixed yet.**
 >
@@ -13,8 +13,6 @@
 > For now, use disposable clones or test repositories, keep independent backups, review generated changes, and leave automatic publication disabled unless you knowingly accept the risk.
 >
 > The sandbox, independent task clones, human approval gates, and verification checks reduce risk. They are not a guarantee against surprising behavior.
->
-> **Drink responsibly. Code experimentally.**
 
 ---
 
@@ -35,7 +33,7 @@ Turn vague ideas into living specifications, actionable tasks, verified code, an
 
 </div>
 
-> **Currently shipping:** an experimental Linux desktop app with private local task state, isolated task clones, concurrent workers, verification, and six coding CLI adapters. The greenfield architecture cutover is in progress. Runtime QA remains subject to its security and release gates.
+> **Currently shipping:** a Linux desktop app under active development with private local task state, isolated task clones, concurrent workers, verification, and six coding CLI adapters. The greenfield architecture cutover is in progress. Runtime QA remains subject to its security and release gates.
 
 
 
@@ -391,14 +389,14 @@ Current capabilities include:
 | Antigravity CLI | ✅ |
 | OpenCode CLI | ✅ |
 | GitHub Copilot CLI | ✅ |
-| Linux x86_64 | ✅ Current experimental host; locked runtime image preparation requires explicit approval and rootless Docker |
+| Linux x86_64 | ✅ Current host; locked runtime image preparation requires explicit approval and rootless Docker |
 | Linux arm64 | 🧪 Unsigned native CI package only; not released or supported |
 | Private local task and QA records; published specs in code Git | ✅ Issue #484 implementation in PR #490; manual validation remains deferred |
 | Consistent CLI role support + resilient discovery | 🛠️ In progress |
 | Docker-only local execution | 🛠️ In progress |
 | Remote Docker workers | 🛠️ In progress |
-| Interactive UI / runtime QA | 🛠️ Candidate implementation; profiles disabled pending release gates |
-| Computer Use VM | 🧪 Experimental Linux x86_64 QEMU/KVM path; host readiness and real-host release gate still apply |
+| Interactive UI / runtime QA | ✅ Browser and Linux Desktop QA on Linux amd64 with rootless Docker |
+| Computer Use VM | 🧪 Linux x86_64 QEMU/KVM path with real-host acceptance pending |
 | macOS | 🧪 Unsigned native CI packages; Docker Desktop execution and host validation remain gated |
 | Windows | 🧪 Unsigned native CI package; Docker Desktop execution and host validation remain gated |
 | Additional agent CLIs | 🥤 Very much planned |
@@ -417,7 +415,7 @@ Right now Kool.ad/e is deliberately opinionated:
 - a CLI adapter being integrated does not guarantee every role works with every version yet
 - authenticated remote execution is not yet shipped
 - Browser and Linux Desktop Runtime QA are available on Linux amd64 with rootless Docker and the pinned images. Each run requires a ready target, an eligible reviewer, and approved scenarios. See the [operator guide](docs/runtime-qa-operations.md) for setup and evidence.
-- Computer Use is a separate, experimental VM capability. The promoted signed guest image is published, and consent-bound task-app staging/launch is implemented, but real-host acceptance and the Computer QA integration remain open. InternetResearch and persistent personal sessions are unavailable; remote VM workers are implemented but not yet supported pending hosted verification. See the [Computer Use architecture and operator guide](docs/computer-use-architecture.md) for exact status, permissions, and roadmap
+- Computer Use is a separate Linux VM capability. The promoted signed guest image is published, and consent-bound task-app staging/launch is implemented, but real-host acceptance and the Computer QA integration remain open. InternetResearch and persistent personal sessions are unavailable; remote VM workers are implemented but not yet supported pending hosted verification. See the [Computer Use architecture and operator guide](docs/computer-use-architecture.md) for exact status, permissions, and roadmap
 
 If you need something polished, cross-platform, and enterprise-ready today, this is probably early for you.
 
@@ -441,12 +439,11 @@ flowchart LR
 
 Kanban planning, task-specific conversations, living specifications, six CLI integrations, independent Git clones, concurrent local execution, verification, and human-controlled publication. Docker-backed repository tools are in the integrated candidate; platform and release readiness remain under validation.
 
-### Computer Use: a separate experimental VM boundary
+### Computer Use: a separate VM boundary
 
 The app contains typed session and policy contracts, a local Linux QEMU/KVM
 backend, a promoted signed x86_64 guest image, and consent-bound task-app
-staging/launch. Computer Use remains
-experimental until real-host security and lifecycle evidence passes the open
+staging/launch. Real-host security and lifecycle acceptance is tracked in
 [release gate #392](https://github.com/zbarno/kool.ade/issues/392). The current
 guest stays offline. Internet research and persistent personal computers are
 unavailable; remote VM worker support awaits hosted verification. Computer Use does not reuse Docker or Runtime QA

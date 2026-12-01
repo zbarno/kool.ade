@@ -151,6 +151,7 @@ fn request_for_ticket(
         .as_ref()
         .and_then(|state| state.request.clone())
         .ok_or_else(|| "The immutable reviewed build request is not ready.".to_owned())?;
+    request.require_runnable()?;
     request.validate()?;
     let source_evidence = crate::app::root::tick::activity::runtime_qa::scenario_source_evidence(
         project, &task, &request,

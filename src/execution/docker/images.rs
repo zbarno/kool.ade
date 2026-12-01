@@ -166,40 +166,6 @@ impl ImageLock {
         profile: RuntimeProfile,
         daemon_arch: &str,
     ) -> Result<SelectedImage, PrerequisiteFailure> {
-        self.select_inner(profile, daemon_arch, false)
-    }
-
-    pub(crate) fn select_experimental_qa(
-        &self,
-        profile: RuntimeProfile,
-        daemon_arch: &str,
-        settings: &crate::persistence::experimental_features::ExperimentalFeatureSettingsV1,
-    ) -> Result<SelectedImage, PrerequisiteFailure> {
-        let feature = match profile {
-            RuntimeProfile::BrowserQa => {
-                crate::persistence::experimental_features::ExperimentalFeature::BrowserQa
-            }
-            RuntimeProfile::DesktopQa => {
-                crate::persistence::experimental_features::ExperimentalFeature::LinuxDesktopQa
-            }
-            _ => return self.select(profile, daemon_arch),
-        };
-        if !settings.feature_enabled(feature) {
-            return Err(failure(
-                PrerequisiteCode::ProfileUnsupported,
-                "QA runtime remains disabled by release policy; enable local Experimental Mode and this feature to use its pinned digest for dogfooding",
-                false,
-            ));
-        }
-        self.select_inner(profile, daemon_arch, true)
-    }
-
-    fn select_inner(
-        &self,
-        profile: RuntimeProfile,
-        daemon_arch: &str,
-        experimental_authorized: bool,
-    ) -> Result<SelectedImage, PrerequisiteFailure> {
         let architecture = parse_architecture(daemon_arch).ok_or_else(|| {
             failure(
                 PrerequisiteCode::UnsupportedArchitecture,
@@ -212,11 +178,10 @@ impl ImageLock {
             profile,
             RuntimeProfile::BrowserQa | RuntimeProfile::DesktopQa
         ) && !variant.runtime_enabled
-            && !experimental_authorized
         {
             return Err(failure(
                 PrerequisiteCode::ProfileUnsupported,
-                "QA runtime remains disabled until release approval or explicit local experimental authorization",
+                "QA runtime requires release approval",
                 false,
             ));
         }

@@ -8,7 +8,7 @@ GitHub Releases or change the supported-platform claims.
 
 | OS and architecture | CI package | Release state | Runtime state |
 | --- | --- | --- | --- |
-| Linux x86_64 | Debian package | Source installer remains available; native package is an unsigned CI artifact | Current experimental host, Linux-only execution gates apply |
+| Linux x86_64 | Debian package | Source installer remains available; native package is an unsigned CI artifact | Current host with Linux execution prerequisites |
 | Linux arm64 | Debian package | Unsigned CI artifact only | Not supported or advertised |
 | macOS x86_64 | DMG containing a native app bundle | Unsigned CI artifact only; signing and notarization gate release | Desktop Docker transport and native validation remain incomplete |
 | macOS arm64 | DMG containing a native app bundle | Unsigned CI artifact only; signing and notarization gate release | Desktop Docker transport and native validation remain incomplete |

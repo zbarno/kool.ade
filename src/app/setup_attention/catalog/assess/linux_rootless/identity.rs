@@ -50,8 +50,8 @@ pub(super) fn recipe_identity(
         matrix.observed_host_architecture,
     );
     let exact_matrix = expected_recipe.is_some()
-        && matrix.native_controller == SupportClaim::Experimental
-        && matrix.linux_distribution_support == Some(SupportClaim::Experimental);
+        && matrix.native_controller == SupportClaim::RecipeLimited
+        && matrix.linux_distribution_support == Some(SupportClaim::RecipeLimited);
     if exact_matrix
         && recipe_fact.state == State::Ready
         && recipe_fact.code == Code::LinuxRootlessRecipeCandidate
@@ -76,7 +76,7 @@ pub(super) fn recipe_identity(
     )
     .is_some()
     {
-        SupportClaim::Experimental
+        SupportClaim::RecipeLimited
     } else {
         SupportClaim::Unverified
     };

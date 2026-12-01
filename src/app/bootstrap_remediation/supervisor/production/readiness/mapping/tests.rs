@@ -164,7 +164,7 @@ fn source(with_smoke: bool) -> Source {
                 selected_provider: None,
                 checked_at_unix_ms: 100,
                 capability_matrix: setup::HostCapabilityMatrixV1 {
-                    native_controller: setup::SupportClaim::Experimental,
+                    native_controller: setup::SupportClaim::RecipeLimited,
                     observed_host_architecture: Architecture::Amd64,
                     supported_runtime_architectures: vec![Architecture::Amd64],
                     linux_distribution: setup::EvidenceState::Ready,
@@ -173,7 +173,7 @@ fn source(with_smoke: bool) -> Source {
                         major: 24,
                         minor: 4,
                     }),
-                    linux_distribution_support: Some(setup::SupportClaim::Experimental),
+                    linux_distribution_support: Some(setup::SupportClaim::RecipeLimited),
                     linux_uid_mappings: setup::EvidenceState::Ready,
                     linux_service_manager: setup::EvidenceState::Ready,
                     linux_package_manager: setup::EvidenceState::Ready,

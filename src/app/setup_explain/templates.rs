@@ -125,7 +125,7 @@ fn provider_stage(provider: &str, stage: &str) -> Rendered {
             r.reversibility = "Read-only network query.".to_string();
             r.if_declined = "Planning advice stays generic until this succeeds.".to_string();
         }
-        "capability" | "feature" | "flag" | "experimental" | "verify" => {
+        "capability" | "feature" | "flag" | "verify" => {
             r.headline = format!("Sanity-check {who}");
             r.what_changes = vec![
                 "Runs a throwaway verification command confined to the scratchpad area; \

@@ -15,6 +15,7 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaSce
         return None;
     }
     let request = task.qa_execution.as_ref()?.request.as_ref()?;
+    request.require_runnable().ok()?;
     let store = crate::runtime_qa::RuntimeQaStore::new(
         crate::runtime_qa::RuntimeQaStore::local_root_for_workspace(
             project.state.planning_store.project_id,
@@ -39,6 +40,5 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaSce
         computer_qa_available: request.relevant_platforms
             == [crate::runtime_qa::QaPlatform::LinuxDesktop],
         stale,
-        experimental: request.mode == crate::runtime_qa::QaRunMode::Experimental,
     })
 }

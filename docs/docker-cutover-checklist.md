@@ -119,7 +119,7 @@ the release gates below.
   history, and authorization survive restart. Interrupted work resumes only as
   a new Docker execution. Old planning-repository records are not imported.
 - [ ] Linux, macOS Docker Desktop, and Windows Docker Desktop claims match
-  platform tests. Unsupported platforms are labeled experimental/unsupported.
+  platform tests. The platform matrix identifies unverified and unsupported platforms.
 - [ ] Threat model explains that Docker is not a perfect hostile-code boundary
   and that daemon/socket/mount authority is powerful.
 - [ ] Backup, rollback, troubleshooting, worker operator, and image update
