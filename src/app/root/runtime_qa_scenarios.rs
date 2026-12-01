@@ -16,11 +16,40 @@ impl KooladeApp {
             let (request, current_revision, _, _, _, root) = request_for_ticket(project, ticket)?;
             let store = crate::runtime_qa::RuntimeQaStore::new(root);
             let proposal = store.load_scenario_proposal(&request)?;
-            store.ensure_scenarios_unapproved(&request)?;
-            if current_revision != revision
-                || proposal.task_revision != revision
-                || proposal.proposal_sha256()? != digest
-            {
+            let task = LifecycleStore::new(&project.state.planning_store)
+                .load_task(&request.parent_task_uid)
+                .map_err(|error| error.to_string())?;
+            let state = task.qa_execution.as_ref().ok_or("Missing QA state")?;
+            if state.has_blocked_infrastructure_report() {
+                use sha2::Digest as _;
+                let (saved, _, evidence, report) = store.load_current_run(&request.qa_run_id)?;
+                let report_hash = format!(
+                    "{:x}",
+                    sha2::Sha256::digest(
+                        serde_json::to_vec(&report).map_err(|error| error.to_string())?
+                    )
+                );
+                if saved != request
+                    || report.outcome != crate::runtime_qa::QaOutcome::InfrastructureBlocked
+                    || state.dispatch_task_revision != Some(proposal.task_revision)
+                    || state.result_sha256.as_ref() != Some(&report_hash)
+                    || state.evidence_manifest_sha256.as_ref() != Some(&evidence.sha256()?)
+                {
+                    return Err(
+                        "The recorded infrastructure failure no longer matches this attempt."
+                            .into(),
+                    );
+                }
+            } else {
+                store.ensure_scenarios_unapproved(&request)?;
+                if proposal.task_revision != revision {
+                    return Err(
+                        "The scenario proposal changed. Reopen the task before requesting changes."
+                            .into(),
+                    );
+                }
+            }
+            if current_revision != revision || proposal.proposal_sha256()? != digest {
                 return Err(
                     "The scenario proposal changed. Reopen the task before requesting changes."
                         .to_owned(),

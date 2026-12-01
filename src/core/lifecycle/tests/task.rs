@@ -150,6 +150,40 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
             )
             .is_err()
     );
+    let mut interrupted = task.clone();
+    interrupted
+        .apply(
+            interrupted.revision,
+            TaskEvent::RuntimeQaWorkerStarted {
+                request_id: request.qa_run_id.clone(),
+            },
+        )
+        .unwrap();
+    assert!(
+        interrupted
+            .apply(interrupted.revision, revise(replacement.clone()))
+            .is_err()
+    );
+    interrupted
+        .apply(
+            interrupted.revision,
+            TaskEvent::RuntimeQaBlocked {
+                request_id: request.qa_run_id.clone(),
+                reason: "runtime QA outcome: InfrastructureBlocked".into(),
+                result_sha256: Some("6".repeat(64)),
+                evidence_manifest_sha256: Some("7".repeat(64)),
+            },
+        )
+        .unwrap();
+    interrupted
+        .apply(interrupted.revision, revise(replacement.clone()))
+        .unwrap();
+    interrupted.validate().unwrap();
+    let fresh = interrupted.qa_execution.as_ref().unwrap();
+    assert_eq!(fresh.request.as_ref(), Some(&replacement));
+    assert_eq!(fresh.status, QaExecutionStatusV1::Pending);
+    assert!(fresh.dispatch_task_revision.is_none() && fresh.result_sha256.is_none());
+
     let mut stale_head = request.clone();
     stale_head.code_head_sha = request.complete_diff_hash.clone();
     assert!(
