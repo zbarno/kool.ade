@@ -416,7 +416,7 @@ Right now Kool.ad/e is deliberately opinionated:
 - Pi keeps provider authentication and model transport on the controller process
 - a CLI adapter being integrated does not guarantee every role works with every version yet
 - authenticated remote execution is not yet shipped
-- browser and Linux desktop Runtime QA have candidate implementations, but their profiles remain disabled pending security and release gates; they are not supported project capabilities yet. See the [operator guide](docs/runtime-qa-operations.md) for current readiness, evidence, and recovery boundaries
+- Browser and Linux Desktop Runtime QA are available on Linux amd64 with rootless Docker and the pinned images. Each run requires a ready target, an eligible reviewer, and approved scenarios. See the [operator guide](docs/runtime-qa-operations.md) for setup and evidence.
 - Computer Use is a separate, experimental VM capability. The promoted signed guest image is published, and consent-bound task-app staging/launch is implemented, but real-host acceptance and the Computer QA integration remain open. InternetResearch and persistent personal sessions are unavailable; remote VM workers are implemented but not yet supported pending hosted verification. See the [Computer Use architecture and operator guide](docs/computer-use-architecture.md) for exact status, permissions, and roadmap
 
 If you need something polished, cross-platform, and enterprise-ready today, this is probably early for you.
@@ -463,7 +463,7 @@ The shared request/policy/event contract is documented in [Execution architectur
 
 ### Future platform support
 
-The integrated Runtime QA candidate can launch a finished app, interact with its UI, and inspect evidence. Its blocking-finding Manager repair proposal and complete repair loop are still in progress; browser and Linux desktop profiles remain disabled until their security and release gates pass. Native platform-specific testing will need additional workers and drivers.
+Runtime QA can launch a finished app, interact with its UI, and retain evidence on its supported Linux amd64 path. Additional native platforms need their own workers, drivers, and release validation.
 
 Also in the mix: **macOS and Windows controller support**, better completion/blocker alerts, improved context selection and token economics, smarter model and harness routing, and more coding CLIs.
 

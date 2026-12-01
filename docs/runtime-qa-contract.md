@@ -62,15 +62,11 @@ incomplete assertion is recorded as infrastructure blocked instead of passed.
 The verified MCR base digests and offline derived-image recipes are in the
 rootless image workflow. CI builds and exercises candidate browser and desktop
 drivers, including real interactions against synthetic apps. Their reviewed
-candidate digests are recorded in `containers/images.lock.json`, with both QA
-profiles still marked `runtime_enabled: false`. Runtime selection therefore
-continues to fail closed until trusted publication and the separate #171
-release gate are reviewed. This prevents a candidate image or synthetic
-fixture from being treated as a released QA capability. The source contains
-the isolated Docker session, target-recipe checks, lifecycle queue, Manager
-finding routing, and desktop/browser drivers; the complete application-level
-implementation-to-QA-to-repair-to-spec-sync path still needs an end-to-end CI
-run against the pinned images before Runtime QA can be called release-ready.
+and published digests are recorded in `containers/images.lock.json`. Runtime
+selection requires the release-enabled profile and its exact local image.
+The app checks the target recipes and evidence and runs the approved scenarios
+in an isolated Docker session. The lifecycle retains the result and routes
+blocking findings to Man.ager for disposition.
 
 The versioned [Runtime QA release evidence table](runtime-qa-release-evidence.md)
 tracks each #171 release criterion against exact CI runs and states the

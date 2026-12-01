@@ -2,18 +2,19 @@
 
 ## Availability
 
-Production Runtime QA remains **Unavailable**. Settings > Execution
-Environments > Runtime QA reports image policy, local image presence, reviewer
-route, preview relay, and evidence storage readiness. A ready Docker engine or
-locally present candidate image does not enable QA. The `browser_qa` and
-`desktop_qa` entries in `containers/images.lock.json` must remain
-`runtime_enabled: false` until the #171 release evidence is reviewed. After
-image promotion, use a separate pull request that records the reviewed
-prelaunch evidence and changes the selected profiles' release flags. Keep
-their approved image references, digests and recipes fixed. CI verifies the
-published images' attestations from the trusted executor-images workflow on
-`main`. Update this guide and the README to match the released profiles.
-Task-level scenario approval and runtime prerequisites still apply.
+Production Runtime QA is **Available** for Browser and Linux Desktop targets
+on Linux amd64 with a ready rootless Docker Engine. Settings > Execution Environments > Runtime QA
+reports image policy, local image presence, reviewer route, preview relay,
+and evidence storage readiness. Each run requires an approved target and
+recipes, matching receipts, a fresh reviewer capability, and explicit approval
+of its scenarios.
+
+The reviewed `browser_qa` and `desktop_qa` release flags are recorded in
+`containers/images.lock.json`. Changes to release availability require a
+separate pull request with updated prelaunch evidence. Keep the approved image
+references, digests, and recipes fixed during activation. CI verifies both
+published image attestations from the trusted executor-images workflow on
+`main`. See the [release evidence](runtime-qa-release-evidence.md).
 
 The **Trusted executor images** workflow builds browser and desktop candidates
 on a rootless Linux Docker daemon. Its retained artifacts include the candidate
@@ -26,9 +27,9 @@ arbitrary project Dockerfile.
 
 ## Local experimental dogfooding
 
-Settings > Execution Environments > Experimental Features exposes implemented
-Browser QA and Linux desktop QA independently from production image policy.
-The machine-wide switch defaults off and requires a local confirmation. Its
+When a QA profile is disabled by release policy, Settings > Execution
+Environments > Experimental Features can offer a separate local opt-in for that
+profile. The machine-wide switch defaults off and requires a local confirmation. Its
 settings live in the user's application-data directory, outside code and
 planning repositories, with user-only file permissions. The registry continues
 to show blocked and not-implemented capabilities when the switch is off.
@@ -54,8 +55,8 @@ Dispatch never downloads an image. The local
 from a digest-pinned base with isolated BuildKit and fixed synthetic inputs; its
 mutable candidate tag is not selectable unless it matches a locked digest.
 Mutable tags, arbitrary local image names, and rootful or host-execution
-fallbacks are not accepted. The lock's `runtime_enabled: false` values remain
-unchanged.
+fallbacks are not accepted. Experimental settings leave the reviewed release
+policy in the image lock unchanged.
 
 Enable the machine-wide option, then enable only the QA features to exercise.
 “Enable all testable experimental features” sets those opt-ins but does not

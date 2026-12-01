@@ -140,7 +140,7 @@
           "driver": "koolade-runtime-qa-browser-driver-1.1.0",
           "base": "mcr.microsoft.com/playwright@sha256:8fb7af3bb488c51364d6554876a8eddf377736608327dbdf4177b4901faf7bc9"
         },
-        "runtime_enabled": false,
+        "runtime_enabled": true,
         "build_recipe_sha256": "sha256:5f244646fa4ae6beb9fe553b15d530e1d12f2ed2e03478cd3f6ae880794be81d"
       }
     ],
@@ -156,7 +156,7 @@
           "dbus": "1.14.10-4ubuntu4.1",
           "base": "mcr.microsoft.com/playwright@sha256:8fb7af3bb488c51364d6554876a8eddf377736608327dbdf4177b4901faf7bc9"
         },
-        "runtime_enabled": false,
+        "runtime_enabled": true,
         "build_recipe_sha256": "sha256:9372848e4ffeee66506d3c7516d484bd96227ef29e4929d3bbc5a58045be516b"
       }
     ]

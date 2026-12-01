@@ -105,13 +105,13 @@ The same rootless candidate workflow also builds `browser_qa` and
 `executor-image-candidate-desktop_qa-amd64`. The desktop artifact includes the
 exact `koolade-qa-desktop` binary used in its recipe hash. The current runtime
 lock contains both reviewed candidate digests after their real candidate
-evidence was promoted together in a reviewed lock update. Both profiles remain
-`runtime_enabled: false`; a reviewed image digest does not by itself approve
-runtime QA. Trusted-main publication then rebuilds under rootless Docker,
+evidence was promoted together in a reviewed lock update. Runtime QA availability
+is set separately through the release policy. Trusted-main publication rebuilds
+under rootless Docker,
 compares against the reviewed digest, and attaches GitHub provenance and SPDX
-SBOM attestations while the runtime remains disabled. Enable a QA profile only
-after the separate #171 runtime-QA release gate passes and its result has been
-reviewed. No workflow publishes an untrusted PR candidate.
+SBOM attestations. Enable a QA profile only after the separate #171 runtime QA
+release gate passes and its result has been reviewed. Image publication runs
+on trusted main.
 
 ```sh
 gh run download <run-id> --dir candidate-artifacts
