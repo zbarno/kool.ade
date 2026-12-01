@@ -140,24 +140,25 @@
           "driver": "koolade-runtime-qa-browser-driver-1.1.0",
           "base": "mcr.microsoft.com/playwright@sha256:8fb7af3bb488c51364d6554876a8eddf377736608327dbdf4177b4901faf7bc9"
         },
-        "runtime_enabled": true,
-        "build_recipe_sha256": "sha256:5f244646fa4ae6beb9fe553b15d530e1d12f2ed2e03478cd3f6ae880794be81d"
+        "runtime_enabled": false,
+        "build_recipe_sha256": "sha256:20aa06f19d880af733c81b3322897345231987c9b5eb586c7ed042cdd2b1d000"
       }
     ],
     "desktop_qa": [
       {
         "platform": "linux/amd64",
-        "reference": "ghcr.io/zbarno/koolade-runtime-qa-desktop@sha256:55fdcaef2044399d566b4218289fdd2cfba86ee71ef817d651f709dda68af229",
-        "digest": "sha256:55fdcaef2044399d566b4218289fdd2cfba86ee71ef817d651f709dda68af229",
+        "reference": "ghcr.io/zbarno/koolade-runtime-qa-desktop@sha256:b530fd0eafc46602f2522f1050733bf60196b4a54dea3943d7e030f029d02c5e",
+        "digest": "sha256:b530fd0eafc46602f2522f1050733bf60196b4a54dea3943d7e030f029d02c5e",
         "tool_versions": {
           "driver": "linux-x11-driver/v1",
           "xvfb": "2:21.1.12-1ubuntu1.5",
           "chromium": "143.0.7499.4",
           "dbus": "1.14.10-4ubuntu4.1",
+          "zenity": "4.0.1",
           "base": "mcr.microsoft.com/playwright@sha256:8fb7af3bb488c51364d6554876a8eddf377736608327dbdf4177b4901faf7bc9"
         },
-        "runtime_enabled": true,
-        "build_recipe_sha256": "sha256:9372848e4ffeee66506d3c7516d484bd96227ef29e4929d3bbc5a58045be516b"
+        "runtime_enabled": false,
+        "build_recipe_sha256": "sha256:834b1ca8a5c7981aebf4c7c8226063080346515b54f57f6c72e42e46363d310e"
       }
     ]
   }

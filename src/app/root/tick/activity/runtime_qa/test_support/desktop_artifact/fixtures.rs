@@ -75,12 +75,19 @@ fn production_dispatch_uses_reviewed_task_target_and_build_receipts() {
 
     let fixture =
         crate::app::root::test_runtime_qa::DesktopArtifactFixture::from_executable(&executable);
-    let dispatch: crate::app::root::test_runtime_qa::RootlessDesktopDispatch =
-        crate::app::root::test_runtime_qa::prepare_rootless_desktop_dispatch(
-            &fixture.project,
-            &fixture.task,
-        )
-        .unwrap();
+    let dispatch = crate::app::root::test_runtime_qa::prepare_rootless_desktop_dispatch(
+        &fixture.project,
+        &fixture.task,
+    );
+    let lock = crate::execution::docker::images::ImageLock::bundled().unwrap();
+    if !lock.profiles["desktop_qa"][0].runtime_enabled {
+        assert_eq!(
+            dispatch.err().as_deref(),
+            Some("QA runtime requires release approval")
+        );
+        return;
+    }
+    let dispatch = dispatch.unwrap();
 
     assert_eq!(
         dispatch.request.code_head_sha,

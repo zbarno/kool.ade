@@ -119,7 +119,8 @@ fn archived_qa_requests_cannot_launch_a_container() {
     request.relevant_platforms = vec![crate::runtime_qa::QaPlatform::LinuxDesktop];
     request.runtime_image_profile = Some(RuntimeProfile::DesktopQa);
 
-    let lock = ImageLock::bundled().unwrap();
+    let mut lock = ImageLock::bundled().unwrap();
+    lock.profiles.get_mut("desktop_qa").unwrap()[0].runtime_enabled = true;
     let image = lock.select(RuntimeProfile::DesktopQa, "amd64").unwrap();
     request.runtime_image_digest = Some(image.digest.clone());
 
