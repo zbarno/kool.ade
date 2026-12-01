@@ -131,11 +131,14 @@ for profile in ("browser_qa", "desktop_qa"):
         if variant["digest"].encode() in binary:
             raise SystemExit("desktop driver binary embeds its own QA image lock digest")
 PY
+    python3 scripts/stage-desktop-qa-picker.py download "$output_directory/picker-packages"
     recipe_sha256="$(python3 - "$binary" <<'PY'
 import hashlib, pathlib, sys
 files = [
     (pathlib.Path("containers/runtime-qa/desktop/Dockerfile"), "containers/runtime-qa/desktop/Dockerfile"),
     (pathlib.Path(sys.argv[1]), "containers/runtime-qa/desktop/koolade-qa-desktop"),
+    (pathlib.Path("containers/runtime-qa/desktop/picker-packages.lock.json"), "containers/runtime-qa/desktop/picker-packages.lock.json"),
+    (pathlib.Path("scripts/stage-desktop-qa-picker.py"), "scripts/stage-desktop-qa-picker.py"),
     (pathlib.Path("scripts/build-qa-image-candidate.sh"), "scripts/build-qa-image-candidate.sh"),
 ]
 payload = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {name}\n" for path, name in files).encode()
@@ -146,6 +149,7 @@ PY
     mkdir -p "$context"
     cp containers/runtime-qa/desktop/Dockerfile "$context/Dockerfile"
     cp "$binary" "$context/koolade-qa-desktop"
+    cp -r "$output_directory/picker-packages" "$context/picker-packages"
     build_context="$context"
     normalize_build_context "$build_context"
     docker buildx create --name "$builder_name" --driver docker-container \
@@ -233,7 +237,9 @@ PY
     chromium_version="$(docker run --rm --network none --read-only --cap-drop ALL --entrypoint /bin/sh "$tag" -c 'set -- /ms-playwright/chromium-*/chrome-linux64/chrome; [ "$#" -eq 1 ] && [ -x "$1" ] && "$1" --version' | sed 's/[[:space:]]*$//')"
     [[ "$chromium_version" == "Google Chrome for Testing 143.0.7499.4" ]]
     chromium_version="${chromium_version##* }"
-    tool_versions="$(jq -cn --arg driver linux-x11-driver/v1 --arg xvfb "$xvfb_version" --arg chromium "$chromium_version" --arg dbus "$dbus_version" --arg base "$base_image" '{driver:$driver,xvfb:$xvfb,chromium:$chromium,dbus:$dbus,base:$base}')"
+    zenity_version="$(docker run --rm --network none --read-only --cap-drop ALL --entrypoint zenity "$tag" --version)"
+    [[ "$zenity_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    tool_versions="$(jq -cn --arg driver linux-x11-driver/v1 --arg xvfb "$xvfb_version" --arg chromium "$chromium_version" --arg dbus "$dbus_version" --arg zenity "$zenity_version" --arg base "$base_image" '{driver:$driver,xvfb:$xvfb,chromium:$chromium,dbus:$dbus,zenity:$zenity,base:$base}')"
     ;;
   *)
     echo "unsupported QA image profile: $profile" >&2

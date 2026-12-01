@@ -39,6 +39,8 @@ case "$profile" in
     mkdir -p "$build_context"
     cp containers/runtime-qa/desktop/Dockerfile "$build_context/Dockerfile"
     cp "$output_directory/koolade-qa-desktop" "$build_context/koolade-qa-desktop"
+    python3 scripts/stage-desktop-qa-picker.py verify "$output_directory/picker-packages"
+    cp -r "$output_directory/picker-packages" "$build_context/picker-packages"
     ;;
   *)
     echo "unsupported QA image profile: $profile" >&2
