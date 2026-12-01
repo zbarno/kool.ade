@@ -2,6 +2,40 @@ use super::{KooladeApp, Screen};
 use crate::core::lifecycle::{GateActor, GateDecision, GateReceipt, LifecycleStore, TaskPhase};
 
 impl KooladeApp {
+    pub(super) fn revise_runtime_qa_scenarios(
+        &mut self,
+        ticket: &str,
+        revision: u64,
+        digest: &str,
+        feedback: String,
+    ) {
+        let Screen::Connected(project) = &self.screen else {
+            return;
+        };
+        let result = (|| {
+            let (request, current_revision, _, _, _, root) = request_for_ticket(project, ticket)?;
+            let store = crate::runtime_qa::RuntimeQaStore::new(root);
+            let proposal = store.load_scenario_proposal(&request)?;
+            store.ensure_scenarios_unapproved(&request)?;
+            if current_revision != revision
+                || proposal.task_revision != revision
+                || proposal.proposal_sha256()? != digest
+            {
+                return Err(
+                    "The scenario proposal changed. Reopen the task before requesting changes."
+                        .to_owned(),
+                );
+            }
+            crate::app::root::tick::activity::runtime_qa::request_scenario_revision(
+                project, &request, revision, digest, feedback,
+            )
+        })();
+        match result {
+            Ok(()) => self.generate_runtime_qa_scenarios(ticket),
+            Err(error) => self.toasts.warning(error),
+        }
+    }
+
     pub(super) fn generate_runtime_qa_scenarios(&mut self, ticket: &str) {
         let prepared = match &self.screen {
             Screen::Connected(project) => request_for_ticket(project, ticket),

@@ -107,6 +107,7 @@ impl TaskRecord {
                 ) {
                     return Err("completed or running runtime QA cannot be replaced".into());
                 }
+                qa.scenario_feedback = None;
                 qa.request = Some(request);
                 qa.applicability = None;
                 qa.status = QaExecutionStatusV1::Pending;
@@ -118,6 +119,18 @@ impl TaskRecord {
                 qa.applicability = None;
                 qa.request_task_revision = Some(expected_revision);
                 qa.dispatch_task_revision = None;
+            }
+            TaskEvent::RuntimeQaScenarioRevisionRequested {
+                request,
+                previous_proposal_sha256,
+                feedback,
+            } if self.phase == TaskPhase::AwaitingRuntimeQa && self.valid_qa_request(&request) => {
+                self.revise_qa_request(
+                    *request,
+                    previous_proposal_sha256,
+                    feedback,
+                    expected_revision,
+                )?;
             }
             TaskEvent::RuntimeQaWorkerStarted { request_id }
                 if self.phase == TaskPhase::AwaitingRuntimeQa =>

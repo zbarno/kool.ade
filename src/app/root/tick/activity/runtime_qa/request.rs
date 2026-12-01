@@ -70,18 +70,25 @@ pub(super) fn scenario_synthesis_evidence(
             "Runtime QA build, target, or artifact set changed during scenario synthesis.".into(),
         );
     }
-    if let Some(path) = current.request.desktop_git_bundle_path()? {
-        return crate::runtime_qa::scenario_synthesis::QaScenarioSourceEvidenceV1::from_git_fixture(
+    use crate::runtime_qa::scenario_synthesis::QaScenarioSourceEvidenceV1;
+    let evidence = if let Some(path) = current.request.desktop_git_bundle_path()? {
+        QaScenarioSourceEvidenceV1::from_git_fixture(
             &current.task_clone,
             &current.artifact_paths,
             &current.build_receipt.artifact_hashes,
             path,
-        );
-    }
-    crate::runtime_qa::scenario_synthesis::QaScenarioSourceEvidenceV1::from_prepared(
-        &current.task_clone,
-        &current.artifact_paths,
-        &current.build_receipt.artifact_hashes,
+        )?
+    } else {
+        QaScenarioSourceEvidenceV1::from_prepared(
+            &current.task_clone,
+            &current.artifact_paths,
+            &current.build_receipt.artifact_hashes,
+        )?
+    };
+    evidence.with_feedback(
+        task.qa_execution
+            .as_ref()
+            .and_then(|qa| qa.scenario_feedback.clone()),
     )
 }
 

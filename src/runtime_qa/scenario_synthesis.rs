@@ -125,7 +125,7 @@ fn synthesize(
         return Err("scenario synthesis was cancelled".into());
     }
     let request_json = serde_json::to_string(&request).map_err(|error| error.to_string())?;
-    let input = RoleInputV1 {
+    let mut input = RoleInputV1 {
         role: PromptRole::RuntimeQaScenarioSynthesizer,
         workspace_uid: workspace_uid.clone(),
         feature_uid: request.feature_uid.clone(),
@@ -165,6 +165,22 @@ fn synthesize(
             immutable_request_json: request_json,
         },
     };
+    if let Some(feedback) = &source_evidence.operator_feedback {
+        input.evidence_manifest.push(EvidenceItem {
+            id: "operator-scenario-feedback".into(), workspace_uid: workspace_uid.clone(),
+            origin: EvidenceOrigin::User, confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+            source: format!("runtime-qa://{}/scenario-feedback", request.qa_run_id),
+            content: format!("Requested changes to the scenario proposal for the approved criteria and build: {feedback}"),
+        });
+    }
+    if request.desktop_git_bundle_path()?.is_some() {
+        input.evidence_manifest.push(EvidenceItem {
+            id: "desktop-fixture-startup".into(), workspace_uid: workspace_uid.clone(),
+            origin: EvidenceOrigin::Application, confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+            source: format!("runtime-qa://{}/fixture-startup", request.qa_run_id),
+            content: format!("The driver clones the bundle at {} before launching the approved target. Application startup and focus depend on the startup recipe and the application's UI. Include the actions needed to open the checkout and focus observed controls before entering text.", crate::runtime_qa::desktop_git_fixture::PRIVATE_CHECKOUT),
+        });
+    }
     let rendered = render(&input)?;
     let prompt_manifest = rendered.manifest.clone();
     let planning = PlanningRequest {

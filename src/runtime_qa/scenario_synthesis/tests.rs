@@ -29,6 +29,11 @@ impl AiHarness for FakeHarness {
         assert!(
             request
                 .prompt_body
+                .contains("Open the fixture through the repository chooser")
+        );
+        assert!(
+            request
+                .prompt_body
                 .contains("Approved build artifact path: dist/index.html")
         );
         assert!(request.prompt_body.contains("<main>approved page</main>"));
@@ -173,10 +178,15 @@ fn synthesis_worker_validates_typed_response_and_persists_only_current_request()
     let request = request();
     let task_revision = 6;
     let temp = tempfile::tempdir().unwrap();
+    let evidence = super::evidence::test_fixture()
+        .with_feedback(Some(
+            "Open the fixture through the repository chooser".into(),
+        ))
+        .unwrap();
     let handle = ScenarioSynthesisHandle::start(
         request.clone(),
         task_revision,
-        super::evidence::test_fixture(),
+        evidence.clone(),
         request.feature_uid.clone(),
         temp.path().to_owned(),
         Box::new(FakeHarness {
@@ -193,7 +203,11 @@ fn synthesis_worker_validates_typed_response_and_persists_only_current_request()
         std::thread::sleep(Duration::from_millis(5));
     };
     let (snapshot, proposal) = result.unwrap();
-    let evidence = super::evidence::test_fixture();
+    assert!(
+        proposal
+            .validate_source_evidence(&super::evidence::test_fixture())
+            .is_err()
+    );
     let store = crate::runtime_qa::RuntimeQaStore::new(temp.path().join("store"));
     let legacy_dir = temp.path().join("store").join(&request.qa_run_id);
     std::fs::create_dir_all(&legacy_dir).unwrap();

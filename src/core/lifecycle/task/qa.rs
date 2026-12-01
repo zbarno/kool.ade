@@ -37,6 +37,8 @@ pub struct QaExecutionStateV1 {
     pub request_task_revision: Option<u64>,
     #[serde(default)]
     pub dispatch_task_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenario_feedback: Option<String>,
     pub blocked_reason: Option<String>,
     pub result_sha256: Option<String>,
     pub evidence_manifest_sha256: Option<String>,
@@ -54,6 +56,7 @@ impl QaExecutionStateV1 {
             request: None,
             request_task_revision: None,
             dispatch_task_revision: None,
+            scenario_feedback: None,
             blocked_reason: None,
             result_sha256: None,
             evidence_manifest_sha256: None,

@@ -25,6 +25,7 @@ fn missing_gate_receipt_prevents_durable_finding_decisions() {
         request: Some(request.clone()),
         request_task_revision: None,
         dispatch_task_revision: None,
+        scenario_feedback: None,
         blocked_reason: None,
         result_sha256: None,
         evidence_manifest_sha256: None,

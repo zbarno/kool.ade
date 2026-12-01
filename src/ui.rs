@@ -54,6 +54,12 @@ pub enum ApplicationCommand {
     GenerateRuntimeQaScenarios {
         ticket: String,
     },
+    ReviseRuntimeQaScenarios {
+        ticket: String,
+        expected_task_revision: u64,
+        proposal_sha256: String,
+        feedback: String,
+    },
     ApproveRuntimeQaScenarios {
         ticket: String,
         expected_task_revision: u64,

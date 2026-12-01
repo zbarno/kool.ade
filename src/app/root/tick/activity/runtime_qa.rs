@@ -53,6 +53,34 @@ pub(crate) use worker::{
 /// commands, reviewer provenance, or a passing result.
 pub(super) use advance::advance_runtime_qa;
 
+pub(crate) fn request_scenario_revision(
+    project: &Project,
+    previous: &crate::runtime_qa::QaRunRequestV1,
+    revision: u64,
+    digest: &str,
+    feedback: String,
+) -> Result<(), String> {
+    let lifecycle = LifecycleStore::new(&project.state.planning_store);
+    let task = lifecycle
+        .load_task(&previous.parent_task_uid)
+        .map_err(|e| e.to_string())?;
+    let request = request::prepare_new_request(project, &task)?.request;
+    let event = crate::core::lifecycle::TaskEvent::RuntimeQaScenarioRevisionRequested {
+        request: Box::new(request),
+        previous_proposal_sha256: digest.to_owned(),
+        feedback,
+    };
+    lifecycle
+        .apply_task_event(
+            &task.task_uid,
+            revision,
+            &event_uid(&task.task_uid, revision, "revise-runtime-qa-scenarios"),
+            event,
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 pub(crate) fn validate_request_fresh(
     project: &Project,
     task_uid: &str,

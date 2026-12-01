@@ -47,6 +47,20 @@ pub(super) fn paint(
             });
         } else {
             let Some(proposal_sha256) = proposal.proposal_sha256.clone() else { return; };
+            ui.collapsing("Request scenario changes", |ui| {
+                let id = ui.make_persistent_id((ticket, &proposal_sha256, "scenario-feedback"));
+                let mut feedback = ui.data(|data| data.get_temp::<String>(id)).unwrap_or_default();
+                ui.label("What should the revised scenarios exercise?");
+                ui.text_edit_multiline(&mut feedback);
+                let valid = !feedback.trim().is_empty() && feedback.len() <= 4096;
+                if ui.add_enabled(valid, egui::Button::new("Request revised scenarios")).clicked() {
+                    surface.dispatch(crate::ui::ApplicationCommand::ReviseRuntimeQaScenarios {
+                        ticket: ticket.to_owned(), expected_task_revision: proposal.task_revision,
+                        proposal_sha256: proposal_sha256.clone(), feedback: feedback.trim().into(),
+                    });
+                }
+                ui.data_mut(|data| data.insert_temp(id, feedback));
+            });
             if ui.button("Approve these exact scenarios in the isolated QA container").clicked() {
                 surface.dispatch(crate::ui::ApplicationCommand::ApproveRuntimeQaScenarios {
                     ticket: ticket.to_owned(),

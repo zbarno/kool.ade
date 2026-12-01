@@ -72,6 +72,7 @@ pub(super) fn completed(feature_uid: &str, work_uid: &str, head: &str) -> TaskRe
             request: Some(request),
             request_task_revision: None,
             dispatch_task_revision: None,
+            scenario_feedback: None,
             blocked_reason: None,
             result_sha256: Some("2".repeat(64)),
             evidence_manifest_sha256: Some("3".repeat(64)),
