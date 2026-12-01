@@ -201,9 +201,12 @@ def expected_recipe_hash(profile: str, evidence_directory: Path) -> str:
                 "containers/runtime-qa/desktop/koolade-qa-desktop",
             )
         )
-        sources.append(
-            (ROOT / "scripts/build-qa-image-candidate.sh", "scripts/build-qa-image-candidate.sh")
-        )
+        for path in (
+            "containers/runtime-qa/desktop/picker-packages.lock.json",
+            "scripts/stage-desktop-qa-picker.py",
+            "scripts/build-qa-image-candidate.sh",
+        ):
+            sources.append((ROOT / path, path))
     payload = "".join(
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {relative_path}\n"
         for path, relative_path in sources

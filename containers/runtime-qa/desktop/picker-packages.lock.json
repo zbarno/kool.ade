@@ -1,0 +1,40 @@
+{
+  "snapshot": "20261130T120000Z",
+  "packages": [
+    {
+      "path": "pool/main/a/appstream/libappstream5_1.0.2-1build6_amd64.deb",
+      "size": 238266,
+      "sha256": "2c5d097a0ec6e918f986028844fc840d773bcf84a5a685a901f438dd48dcfe17"
+    },
+    {
+      "path": "pool/main/liba/libadwaita-1/libadwaita-1-0_1.5.0-1ubuntu2_amd64.deb",
+      "size": 408094,
+      "sha256": "be012cd1ba28e3a7af04ee857e60a8eda7c2b247024a99ef16ce913ad4b34730"
+    },
+    {
+      "path": "pool/main/libx/libxmlb/libxmlb2_0.3.24-1~ubuntu0.24.04.1_amd64.deb",
+      "size": 67596,
+      "sha256": "69916d794b0aad84ae3d4a7d08caa06e595bcd99c80af32c9b3eaa2eba342d4c"
+    },
+    {
+      "path": "pool/main/liby/libyaml/libyaml-0-2_0.2.5-1build1_amd64.deb",
+      "size": 51492,
+      "sha256": "f5271b120d936dcc7ddf17b9e718df41d55386a6075555d0c634925eaef0b2ac"
+    },
+    {
+      "path": "pool/main/s/snowball/libstemmer0d_2.2.0-4build1_amd64.deb",
+      "size": 160766,
+      "sha256": "131d145e9b110df4b4b953b5ab7b95a6531fab86e6d4b461728a63860fe00d53"
+    },
+    {
+      "path": "pool/main/z/zenity/zenity-common_4.0.1-1build3_all.deb",
+      "size": 258942,
+      "sha256": "e25756d7a3c27af12e905f75df754edf59ea59fce95e7b8d7b66b4a6aade3442"
+    },
+    {
+      "path": "pool/main/z/zenity/zenity_4.0.1-1build3_amd64.deb",
+      "size": 72022,
+      "sha256": "37afad2802c237bed2966a4dbcc6473e30be7cbf84c2cbe22ba8a6a37e059e76"
+    }
+  ]
+}
