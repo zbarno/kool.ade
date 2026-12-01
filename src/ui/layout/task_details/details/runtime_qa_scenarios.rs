@@ -20,7 +20,9 @@ pub(super) fn paint(
             return;
         }
         ui.label(format!("Proposal {} · task revision {}", proposal.proposal_sha256.as_deref().unwrap_or("integrity unavailable"), proposal.task_revision));
-        if proposal.stale {
+        if proposal.infrastructure_retry {
+            ui.label("The previous run stopped at an infrastructure failure. Request revised scenarios for a new run of this reviewed build.");
+        } else if proposal.stale {
             ui.colored_label(crate::ui::theme::WARNING, "This proposal belongs to an earlier task revision and cannot be approved. Create a fresh Runtime QA request before continuing.");
             return;
         }
@@ -61,6 +63,7 @@ pub(super) fn paint(
                 }
                 ui.data_mut(|data| data.insert_temp(id, feedback));
             });
+            if proposal.infrastructure_retry { return; }
             if ui.button("Approve these exact scenarios in the isolated QA container").clicked() {
                 surface.dispatch(crate::ui::ApplicationCommand::ApproveRuntimeQaScenarios {
                     ticket: ticket.to_owned(),

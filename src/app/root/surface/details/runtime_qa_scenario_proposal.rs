@@ -35,6 +35,10 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaSce
             .as_ref()
             .and_then(|proposal| proposal.proposal_sha256().ok()),
         scenarios: proposal.map_or_else(Vec::new, |proposal| proposal.scenarios),
+        infrastructure_retry: task
+            .qa_execution
+            .as_ref()?
+            .has_blocked_infrastructure_report(),
         approved: approved.is_some(),
         approved_execution_target: approved.map(|approved| approved.execution_target),
         computer_qa_available: request.relevant_platforms

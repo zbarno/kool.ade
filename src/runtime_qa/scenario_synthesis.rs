@@ -12,6 +12,7 @@ use crate::{
     harness::{AiHarness, ExecutionMode, LiveProgress, PlanningRequest},
 };
 
+mod desktop;
 mod evidence;
 pub(crate) use evidence::QaScenarioSourceEvidenceV1;
 
@@ -181,6 +182,10 @@ fn synthesize(
             content: format!("The driver clones the bundle at {} before launching the approved target. Application startup and focus depend on the startup recipe and the application's UI. Include the actions needed to open the checkout and focus observed controls before entering text.", crate::runtime_qa::desktop_git_fixture::PRIVATE_CHECKOUT),
         });
     }
+    if request.relevant_platforms.as_slice() == [crate::runtime_qa::QaPlatform::LinuxDesktop] {
+        input.original_goal.push('\n');
+        input.original_goal.push_str(desktop::INSTRUCTIONS);
+    }
     let rendered = render(&input)?;
     let prompt_manifest = rendered.manifest.clone();
     let planning = PlanningRequest {
@@ -215,6 +220,9 @@ fn synthesize(
     };
     if cancel.load(Ordering::Acquire) {
         return Err("scenario synthesis was cancelled".into());
+    }
+    if request.relevant_platforms.as_slice() == [crate::runtime_qa::QaPlatform::LinuxDesktop] {
+        desktop::validate(&scenarios)?;
     }
     let proposal = crate::runtime_qa::QaScenarioProposalV1::new_with_source_evidence(
         &request,

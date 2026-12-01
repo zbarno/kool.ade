@@ -49,6 +49,14 @@ pub struct QaExecutionStateV1 {
 }
 
 impl QaExecutionStateV1 {
+    pub(crate) fn has_blocked_infrastructure_report(&self) -> bool {
+        self.status == QaExecutionStatusV1::Blocked
+            && self.blocked_reason.as_deref() == Some("runtime QA outcome: InfrastructureBlocked")
+            && self.dispatch_task_revision.is_some()
+            && self.result_sha256.is_some()
+            && self.evidence_manifest_sha256.is_some()
+    }
+
     pub(super) fn pending() -> Self {
         Self {
             schema_version: 1,

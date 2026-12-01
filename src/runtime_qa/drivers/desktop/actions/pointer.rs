@@ -86,18 +86,7 @@ pub(super) fn scroll(
 }
 
 pub(super) fn type_character(display: &DesktopDisplay, character: char) -> Result<(), String> {
-    let (keysym, shifted) = match character {
-        'a'..='z' => (character as u32, false),
-        'A'..='Z' => (character.to_ascii_lowercase() as u32, true),
-        '0'..='9' | ' ' => (character as u32, false),
-        '\n' => (0xff0d, false),
-        '\t' => (0xff09, false),
-        _ => {
-            return Err(
-                "typed character is not supported by the deterministic US keyboard map".into(),
-            );
-        }
-    };
+    let (keysym, shifted) = crate::runtime_qa::desktop_keyboard::character(character)?;
     let keycode = display
         .keycode(keysym)
         .ok_or_else(|| "Xvfb keyboard map lacks a requested key".to_owned())?;
@@ -115,18 +104,7 @@ pub(super) fn type_character(display: &DesktopDisplay, character: char) -> Resul
 pub(super) fn chord(display: &DesktopDisplay, keys: &[String]) -> Result<(), String> {
     let mut codes = Vec::with_capacity(keys.len());
     for name in keys {
-        let keysym = match name.to_ascii_lowercase().as_str() {
-            "ctrl" | "control" => 0xffe3,
-            "shift" => 0xffe1,
-            "alt" => 0xffe9,
-            "enter" | "return" => 0xff0d,
-            "escape" | "esc" => 0xff1b,
-            "tab" => 0xff09,
-            "backspace" => 0xff08,
-            "delete" => 0xffff,
-            value if value.len() == 1 => value.as_bytes()[0].to_ascii_lowercase() as u32,
-            _ => return Err("key chord contains an unsupported key name".into()),
-        };
+        let keysym = crate::runtime_qa::desktop_keyboard::key(name)?;
         codes.push(
             display
                 .keycode(keysym)
