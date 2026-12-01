@@ -59,7 +59,7 @@ Architecture: $architecture
 Depends: $dependencies
 Maintainer: Kool.ad/e maintainers <5166344+zbarno@users.noreply.github.com>
 Description: Conversational project planning and implementation desktop application
- Kool.ad/e is an experimental native desktop application for planning software
+ Kool.ad/e is a native desktop application for planning software
  projects through conversation and coordinating Git-based implementation.
 EOF
 cat > "$package_root/usr/share/applications/koolade.desktop" <<'EOF'

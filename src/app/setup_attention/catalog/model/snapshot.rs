@@ -13,7 +13,8 @@ mod validation_tests;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SupportClaim {
-    Experimental,
+    #[serde(rename = "experimental")]
+    RecipeLimited,
     Planned,
     Unverified,
     Unsupported,

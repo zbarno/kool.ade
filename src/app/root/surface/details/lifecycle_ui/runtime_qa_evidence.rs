@@ -15,10 +15,10 @@ pub(super) fn for_task(
     else {
         return (None, None);
     };
-    let experimental = request.mode == crate::runtime_qa::QaRunMode::Experimental;
+    let archived = request.mode == crate::runtime_qa::QaRunMode::LegacyNonGating;
     if task.qa_execution.as_ref().is_none_or(|execution| {
         execution.status != crate::core::lifecycle::QaExecutionStatusV1::Completed
-            && !(experimental
+            && !(archived
                 && execution.status == crate::core::lifecycle::QaExecutionStatusV1::Blocked)
     }) {
         return (None, None);
@@ -92,7 +92,7 @@ pub(super) fn for_task(
     (
         Some(crate::ui::task_detail::RuntimeQaEvidenceView {
             run_id: request.qa_run_id.clone(),
-            experimental,
+            archived,
             outcome: result.outcome,
             target_id: evidence.target_id.clone(),
             code_sha: evidence.code_sha.clone(),

@@ -59,7 +59,7 @@ pub(super) fn paint(
                 if request.target.is_remote_vm_worker() {
                     ui.colored_label(
                         theme::WARNING,
-                        "Remote VM workers are experimental and unavailable until independent worker certification passes.",
+                        "Remote VM workers require independent certification before they can run tasks.",
                     );
                 }
                 ui.label(format!(

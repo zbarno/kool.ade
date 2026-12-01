@@ -1,9 +1,6 @@
 use super::*;
 use crate::domain::OpenItem;
 
-#[path = "workspace_actions/experimental_confirmation.rs"]
-mod experimental_confirmation;
-
 #[test]
 fn open_workspace_spawns_a_detached_sibling_without_touching_the_session() {
     let mut app = fixture();

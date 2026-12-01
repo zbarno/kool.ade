@@ -195,6 +195,9 @@ impl LifecycleStore<'_> {
         event_uid: &str,
         request: &QaRunRequestV1,
     ) -> Result<TaskRecord, StoreError> {
+        request
+            .require_runnable()
+            .map_err(StoreError::MalformedState)?;
         let task = self.load_task(task_uid)?;
         if task.revision != expected_revision || task.phase != TaskPhase::AwaitingRuntimeQa {
             return Err(StoreError::MalformedState(

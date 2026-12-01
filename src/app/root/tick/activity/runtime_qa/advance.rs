@@ -200,17 +200,20 @@ pub(in crate::app::root::tick::activity) fn advance_runtime_qa(
         if release::refresh_pending_request(project, &task, request, &mut notices) {
             continue;
         }
+        let runnable = request.require_runnable();
         let approval_revision = qa_state
             .and_then(|state| state.dispatch_task_revision)
             .unwrap_or(task.revision);
-        if let Err(error) = qa_store.load_approved_scenario_proposal(request, approval_revision) {
+        if runnable.is_ok()
+            && let Err(error) = qa_store.load_approved_scenario_proposal(request, approval_revision)
+        {
             notices.push(format!(
                 "Runtime QA for task {} is waiting for explicit approval of its current synthesized scenario proposal ({error}). No scenarios have been executed.",
                 task.planning_item_uid.as_deref().unwrap_or(task.task_uid.as_str())
             ));
             continue;
         }
-        let prepared = match request::prepare(project, &task) {
+        let prepared = match runnable.and_then(|()| request::prepare(project, &task)) {
             Ok(prepared) if prepared.request == *request => prepared,
             Ok(_) => {
                 let reason = "queued Runtime QA request no longer matches the exact reviewed task, target, recipe, or build receipt; issue a fresh reviewed request.";
@@ -229,9 +232,7 @@ pub(in crate::app::root::tick::activity) fn advance_runtime_qa(
                 continue;
             }
             Err(reason) => {
-                let reason = format!(
-                    "queued Runtime QA request inputs cannot be reconstructed: {reason}; issue a fresh reviewed request."
-                );
+                let reason = format!("the queued Runtime QA request cannot continue. {reason}");
                 match blocking::persist_block_with_work(
                     &project.state.planning_store,
                     blocking::PlanningWorkState {

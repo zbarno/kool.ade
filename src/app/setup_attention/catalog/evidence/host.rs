@@ -295,7 +295,7 @@ fn distribution_support(
 ) -> Option<SupportClaim> {
     let supported = RootlessRecipe::for_host(distribution, version, Architecture::Amd64).is_some();
     (host == HostKind::Linux).then_some(if supported {
-        SupportClaim::Experimental
+        SupportClaim::RecipeLimited
     } else {
         SupportClaim::Unverified
     })
@@ -319,7 +319,7 @@ fn native_support(
         HostKind::Linux
             if RootlessRecipe::for_host(distribution, version, architecture).is_some() =>
         {
-            SupportClaim::Experimental
+            SupportClaim::RecipeLimited
         }
         HostKind::Linux => SupportClaim::Unverified,
         HostKind::MacOs | HostKind::Windows => SupportClaim::Planned,

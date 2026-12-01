@@ -112,28 +112,25 @@ fn only_desktop_driver_workspace_allows_executing_staged_artifacts() {
 }
 
 #[test]
-fn experimental_driver_image_requires_local_feature_opt_in_at_launch() {
-    use crate::persistence::experimental_features::{
-        ExperimentalFeature, ExperimentalFeatureSettingsV1,
-    };
-
+fn archived_qa_requests_cannot_launch_a_container() {
     let mut request = request();
     request.schema_version = 2;
-    request.mode = crate::runtime_qa::QaRunMode::Experimental;
+    request.mode = crate::runtime_qa::QaRunMode::LegacyNonGating;
     request.relevant_platforms = vec![crate::runtime_qa::QaPlatform::LinuxDesktop];
     request.runtime_image_profile = Some(RuntimeProfile::DesktopQa);
 
     let lock = ImageLock::bundled().unwrap();
-    let mut enabled = ExperimentalFeatureSettingsV1 {
-        schema_version: 1,
-        enabled: true,
-        confirmed_at_unix_ms: Some(1),
-        enabled_features: [ExperimentalFeature::LinuxDesktopQa].into_iter().collect(),
-    };
-    let image = lock
-        .select_experimental_qa(RuntimeProfile::DesktopQa, "amd64", &enabled)
-        .unwrap();
+    let image = lock.select(RuntimeProfile::DesktopQa, "amd64").unwrap();
     request.runtime_image_digest = Some(image.digest.clone());
+
+    let mut wire = serde_json::to_value(&request).unwrap();
+    assert_eq!(wire["mode"], "experimental");
+    let historical_request: crate::runtime_qa::QaRunRequestV1 =
+        serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(historical_request, request);
+    wire.as_object_mut().unwrap().remove("mode");
+    let current_request: crate::runtime_qa::QaRunRequestV1 = serde_json::from_value(wire).unwrap();
+    assert!(current_request.require_runnable().is_ok());
 
     let root = tempfile::tempdir().unwrap();
     let artifact = QaArtifactMount::inspect(root.path(), "/workspace").unwrap();
@@ -152,21 +149,8 @@ fn experimental_driver_image_requires_local_feature_opt_in_at_launch() {
         resources: &resources,
     };
 
-    let disabled = ExperimentalFeatureSettingsV1::default();
-    assert!(
-        spec.create_body_with_lock_and_settings(&lock, &disabled)
-            .is_err()
-    );
-    assert!(
-        spec.create_body_with_lock_and_settings(&lock, &enabled)
-            .is_ok()
-    );
-
-    enabled.enabled_features.clear();
-    assert!(
-        spec.create_body_with_lock_and_settings(&lock, &enabled)
-            .is_err()
-    );
+    let error = spec.create_body_with_lock(&lock).unwrap_err();
+    assert!(error.message.contains("archived"), "{}", error.message);
 }
 
 #[test]

@@ -116,52 +116,6 @@ fn enabled_desktop_profile_requires_candidate_chromium_and_dbus_metadata() {
 }
 
 #[test]
-fn experimental_qa_selection_requires_feature_opt_in_and_keeps_release_policy_off() {
-    use crate::persistence::experimental_features::{
-        ExperimentalFeature, ExperimentalFeatureSettingsV1,
-    };
-
-    let mut lock = ImageLock::bundled().unwrap();
-    for profile in ["browser_qa", "desktop_qa"] {
-        for variant in lock.profiles.get_mut(profile).unwrap() {
-            variant.runtime_enabled = false;
-        }
-    }
-    let browser = &lock.profiles["browser_qa"][0];
-    assert!(lock.select(RuntimeProfile::BrowserQa, "amd64").is_err());
-
-    let settings = ExperimentalFeatureSettingsV1 {
-        enabled: true,
-        confirmed_at_unix_ms: Some(1),
-        enabled_features: [ExperimentalFeature::BrowserQa].into(),
-        ..ExperimentalFeatureSettingsV1::default()
-    };
-    let selected = lock
-        .select_experimental_qa(RuntimeProfile::BrowserQa, "amd64", &settings)
-        .unwrap();
-    assert_eq!(selected.digest, browser.digest);
-    assert!(browser.build_recipe_sha256.as_deref().is_some_and(|hash| {
-        hash.strip_prefix("sha256:")
-            .is_some_and(|hex| hex.len() == 64)
-    }));
-    assert!(
-        lock.select_experimental_qa(RuntimeProfile::DesktopQa, "amd64", &settings)
-            .is_err(),
-        "Browser authorization must not enable desktop QA"
-    );
-    assert!(
-        lock.select_experimental_qa(RuntimeProfile::BrowserQa, "arm64", &settings)
-            .is_err(),
-        "unsupported candidate architecture must remain blocked"
-    );
-    assert!(
-        lock.profiles["browser_qa"]
-            .iter()
-            .all(|variant| !variant.runtime_enabled)
-    );
-}
-
-#[test]
 fn rootless_qa_profiles_select_only_the_locked_release_enabled_image() {
     let mut lock = ImageLock::bundled().unwrap();
     for (name, profile) in [
@@ -178,16 +132,15 @@ fn rootless_qa_profiles_select_only_the_locked_release_enabled_image() {
         let pinned_digest = variant.digest.clone();
         let pinned_reference = variant.reference.clone();
 
+        let selected = lock.select(profile, "amd64").unwrap();
+        assert_eq!(selected.digest, pinned_digest);
+        assert_eq!(selected.reference, pinned_reference);
+        assert!(lock.select(profile, "arm64").is_err());
+
         lock.profiles.get_mut(name).unwrap()[0].runtime_enabled = false;
         assert_eq!(
             lock.select(profile, "amd64").unwrap_err().code,
             crate::execution::docker::discovery::PrerequisiteCode::ProfileUnsupported
         );
-
-        lock.profiles.get_mut(name).unwrap()[0].runtime_enabled = true;
-        let selected = lock.select(profile, "amd64").unwrap();
-        assert_eq!(selected.digest, pinned_digest);
-        assert_eq!(selected.reference, pinned_reference);
-        assert!(lock.select(profile, "arm64").is_err());
     }
 }

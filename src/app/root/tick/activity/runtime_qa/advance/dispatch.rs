@@ -77,7 +77,7 @@ fn start_worker_or_block(
                     if matches!(
                         super::super::reports::persisted_report_state(qa_store, request, true),
                         super::super::reports::PersistedReportState::Recordable
-                            | super::super::reports::PersistedReportState::Experimental
+                            | super::super::reports::PersistedReportState::Archived
                     ) {
                         return Ok(DispatchFailureRecovery::ReportPresent);
                     }

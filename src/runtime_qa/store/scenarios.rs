@@ -70,6 +70,7 @@ impl RuntimeQaStore {
         task_revision: Option<u64>,
         approval: &GateReceipt,
     ) -> Result<ApprovedQaScenarioSetV1, String> {
+        request.require_runnable()?;
         request.validate()?;
         validate_scenario_set(request, scenarios)?;
         let request_sha256 = hash(request)?;

@@ -1,4 +1,4 @@
-use super::{production_qa_policy, profile_status, relay_status, reviewer_ready, reviewer_status};
+use super::{production_qa_policy, profile_status, relay_status, reviewer_status};
 use crate::{
     execution::{
         contract::{HarnessCapabilitySnapshotV1, HarnessRole, ReadinessState},
@@ -152,15 +152,13 @@ fn reviewer_diagnostic_uses_the_fresh_qa_route_capability() {
         ..Default::default()
     };
     assert!(reviewer_status(&settings).contains("ready — pi"));
-    assert!(reviewer_ready(&settings));
 
     let runtime_route = settings.work_routes.remove(RUNTIME_QA).unwrap();
     settings.work_routes.insert(QA.into(), runtime_route);
     assert!(reviewer_status(&settings).contains("select a CLI for Runtime QA"));
-    assert!(!reviewer_ready(&settings));
 
     settings.default_harness = Some(id.into());
-    assert!(reviewer_ready(&settings));
+    assert!(reviewer_status(&settings).contains("ready — pi"));
 }
 
 #[test]

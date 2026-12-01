@@ -267,7 +267,7 @@ remain follow-ups under #348 and #349.
 
 ## Platform and operation limits
 
-The experimental Linux matrix is Debian 13 amd64, Ubuntu 24.04 amd64,
+The Linux setup recipe matrix is Debian 13 amd64, Ubuntu 24.04 amd64,
 Pop!_OS 24.04 amd64, and Fedora 45 x86_64. Debian, Ubuntu, and Pop!_OS use
 exact APT sources; Fedora uses only the exact DNF5 recipe. Other releases,
 other architectures, and other RPM-family systems remain manual. The app never
@@ -277,8 +277,7 @@ The upstream package references are Docker's [Debian](https://docs.docker.com/en
 [Ubuntu](https://docs.docker.com/engine/install/ubuntu/), and
 [Fedora](https://docs.docker.com/engine/install/fedora/) guides. Docker does
 not officially support Ubuntu derivative distributions; Pop!_OS therefore
-remains an experimental Noble compatibility recipe until its VM acceptance
-passes.
+uses a Noble compatibility recipe that requires VM acceptance.
 
 The read-only host probe distinguishes missing, inaccessible, malformed, and
 observed facts. Automatic rootless repair requires kernel 4.15 or later, the

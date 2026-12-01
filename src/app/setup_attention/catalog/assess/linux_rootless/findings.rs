@@ -7,7 +7,7 @@ pub(super) fn package(readiness: TaskReadiness) -> Finding {
         TaskReadiness::Actionable => Finding::action(
             PACKAGES_ID,
             "Install rootless Docker prerequisites",
-            "The experimental Linux distribution recipe is missing one or more required rootless Docker helper binaries.",
+            "The Linux distribution recipe is missing one or more required rootless Docker helper binaries.",
             "Install the required rootless Docker packages with the recipe's package manager, then rerun setup checks.",
         ),
         TaskReadiness::Manual | TaskReadiness::NotRequired => Finding::unverified(

@@ -18,7 +18,7 @@ Use these terms consistently in the app, help, and release notes:
 | Status | Meaning to an operator |
 | --- | --- |
 | **Ready** | This exact build and host have current positive evidence for the requested operation, and the app can still deny it when policy, identity, or approval checks fail. It does not guarantee that an account or external site is safe. |
-| **Experimental** | The feature has an implementation, but release acceptance or supported-host evidence is incomplete. Use only with synthetic data and an explicit test decision. |
+| **Acceptance pending** | The feature has an implementation, but release acceptance or supported-host evidence is incomplete. Use only with synthetic data and an explicit test decision. |
 | **Unavailable** | This build or host cannot perform the operation. A permission request, provider response, or manual setting cannot override the missing prerequisite. |
 
 These labels describe capability status, not authorization. A **Ready** machine
@@ -31,11 +31,11 @@ As of the revision above, the boundary is:
 | Capability | Current status | Evidence and limits |
 | --- | --- | --- |
 | Typed Computer Use session contracts, controller authority, action/event fencing, and threat model | Implemented | See the v1 architecture and the test names linked from the threat model. Contract tests do not prove VM isolation. |
-| Local disposable GUI VM | **Experimental** | The app contains a signed x86_64 guest catalog and local QEMU/KVM path. Host readiness requires current QEMU/KVM, storage, image signature, generation-floor, and cache checks. Real KVM security and usability acceptance remains open in #392. |
+| Local disposable GUI VM | **Acceptance pending** | The app contains a signed x86_64 guest catalog and local QEMU/KVM path. Host readiness requires current QEMU/KVM, storage, image signature, generation-floor, and cache checks. Real KVM security and usability acceptance remains open in #392. |
 | Signed guest image | Ready as a published artifact; runtime remains host-gated | The catalog and lock in `containers/computer-use/` pin a promoted x86_64 image. Its availability does not make unsupported hosts ready. |
-| Offline disposable session | Experimental and conditional on current host readiness | Offline is the default network policy. The guest is still untrusted and any host action remains controller-mediated. |
+| Offline disposable session | Requires current host readiness | Offline is the default network policy. The guest is still untrusted and any host action remains controller-mediated. |
 | Internet research guest | **Unavailable** | The published companion protocol is v1 and the app does not offer this network profile for that image. The separately implemented gateway is not permission to browse with the current guest. |
-| Task-approved guest application staging and launch | **Experimental** | Implemented behind explicit consent by merged [#394](https://github.com/zbarno/kool.ade/issues/394). Computer QA dispatch, independent evidence, and repair-loop integration remains open in [#389](https://github.com/zbarno/kool.ade/issues/389); this does not clear real-host acceptance in #392. |
+| Task-approved guest application staging and launch | **Acceptance pending** | Implemented behind explicit consent by merged [#394](https://github.com/zbarno/kool.ade/issues/394). Computer QA dispatch, independent evidence, and repair-loop integration remains open in [#389](https://github.com/zbarno/kool.ade/issues/389); this does not clear real-host acceptance in #392. |
 | Persistent personal VM and human login | **Unavailable** | The encrypted profile and consent foundation merged in [PR #571](https://github.com/zbarno/kool.ade/pull/571), but [#387](https://github.com/zbarno/kool.ade/issues/387) remains open. The production R3 gate stays disabled until security and human-login validation are accepted. |
 | Remote VM workers | **Unavailable for supported use** | The separately enrolled worker implementation merged in [PR #572](https://github.com/zbarno/kool.ade/pull/572), but [#390](https://github.com/zbarno/kool.ade/issues/390) remains open pending independent hosted worker verification and release acceptance. |
 | macOS, Windows, Linux arm64 VM hosts | **Unavailable** | The current v1 host claim is x86_64 Linux without nested virtualization. Native unsigned CI packages do not establish VM support. |
@@ -45,7 +45,7 @@ Do not use a VM as a promise that a logged-in account is protected. A browser
 inside a VM can still act as the account that is signed in. Running a browser
 also does not mean the site has authorized automation. Do not enter passwords,
 payment information, recovery codes, or other secrets into a Computer Use
-session. Do not use experimental sessions on personal accounts or valuable
+session. Do not use test sessions on personal accounts or valuable
 data.
 
 ## Architecture and authority
@@ -261,7 +261,7 @@ typed.
 | What you see | Meaning | Operator action |
 | --- | --- | --- |
 | **Unavailable** | A required platform, image, storage, or release prerequisite is missing or explicitly unsupported. | Keep the operation blocked. Capture the current readiness finding and wait for the owner-approved prerequisite. |
-| **Experimental** | Implementation exists, but release or host validation is incomplete. | Use only with synthetic data and explicit test approval. Preserve the run and its limits. |
+| **Acceptance pending** | Implementation exists, but release or host validation is incomplete. | Use only with synthetic data and explicit test approval. Preserve the run and its limits. |
 | **Starting** | The controller is preparing the verified image and bounded resources. | Wait for readiness; do not issue agent actions during setup. |
 | **Interrupted** | Lease expiry, cancellation, process loss, or another fence stopped delegation. | Review the lifecycle record. Reauthorization must use a fresh request; never reuse stale grants. |
 | **Outcome uncertain** | The action might have completed, but its result was not authenticated or journaled. | Keep the agent paused. Inspect the result or destroy the session; do not retry automatically. |
@@ -289,7 +289,7 @@ evidence](runtime-qa-release-evidence.md).
 
 | Path | State | Next gate |
 | --- | --- | --- |
-| Linux x86_64 local QEMU/KVM, offline disposable guest | Experimental | Complete and merge #392's real-host security, lifecycle, consent, recovery, and release evidence before any Ready/general-availability claim. |
+| Linux x86_64 local QEMU/KVM, offline disposable guest | Acceptance pending | Complete and merge #392's real-host security, lifecycle, consent, recovery, and release evidence before any Ready/general-availability claim. |
 | Linux x86_64 InternetResearch | Unavailable | Compatible signed companion/image, exact network-consent UX, and #392 egress/SSRF/secret-canary tests. |
 | Linux arm64 host | Unavailable | Image and supported host backend plus architecture-specific validation; an arm64 native Kool.ad/e package is not a VM backend. |
 | macOS or Windows host VM | Unavailable; planned | Separate native virtualization backend, reviewed host boundary, image compatibility, and real-host security acceptance. Do not infer support from unsigned desktop packages. |
@@ -297,7 +297,7 @@ evidence](runtime-qa-release-evidence.md).
 | Guest GPU acceleration | Planned research | Define a narrow device policy and validate isolation, driver provenance, reset/recovery, and information-flow implications before enabling passthrough. |
 | Separately enrolled remote VM worker | Implementation merged; #390 open | Independent hosted worker verification and release acceptance remain outstanding. Do not treat the implementation as supported production capability. |
 | Persistent personal VM | Unavailable; #387 open | The encrypted profile foundation merged in #571, but R3 security, protected credentials, exact human login, isolation, and takeover acceptance remain outstanding. Keep the production gate disabled. |
-| Task-approved app install/launch | Experimental; #394 closed | Signed package/catalog and controller-authenticated one-use staging/launch path are implemented. Computer QA dispatch/evidence integration remains in #389; no generic installer command is exposed. |
+| Task-approved app install/launch | Host acceptance pending; #394 closed | Signed package/catalog and controller-authenticated one-use staging/launch path are implemented. Computer QA dispatch/evidence integration remains in #389; no generic installer command is exposed. |
 
 Candidate accelerators and host-specific security prerequisites for the macOS
 and Windows adapters are recorded in [Computer Use host adapter design](computer-use-host-adapters.md).

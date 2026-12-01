@@ -4,9 +4,8 @@ Status checked: 2026-11-10 (`main` revision `c04a0d8b`). The v1 contracts,
 bounded Linux QEMU/KVM lifecycle, authenticated guest transport, and signed
 x86_64 guest image catalog are implemented. The catalog has been promoted and
 the image release is public; local use still depends on host readiness,
-anti-rollback state, and cached image verification. Computer Use remains
-**Experimental** until the separate real-host and release acceptance in #392
-is complete. The published image uses companion protocol v1, so InternetResearch
+anti-rollback state, and cached image verification. Real-host release acceptance
+is tracked in #392. The published image uses companion protocol v1, so InternetResearch
 is not offered. Persistent-personal and high-impact policy variants remain
 unavailable. See the [current operator, permission, and roadmap guide](computer-use-architecture.md)
 for capability-specific status; an open PR or passing fixture is not a release.

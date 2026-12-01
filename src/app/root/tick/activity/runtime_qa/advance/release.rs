@@ -16,7 +16,7 @@ pub(super) fn refresh_pending_request(
     previous: &QaRunRequestV1,
     notices: &mut Vec<String>,
 ) -> bool {
-    if !pending_experimental(task, previous)
+    if !pending_legacy(task, previous)
         || !RELEASE_LOCK
             .get_or_init(|| ImageLock::bundled().ok())
             .as_ref()
@@ -39,15 +39,15 @@ pub(super) fn refresh_pending_request(
         }
         Err(error) => {
             notices.push(format!(
-                "Runtime QA could not replace the pending experimental request: {error}"
+                "Runtime QA could not replace the archived request: {error}"
             ));
             true
         }
     }
 }
 
-fn pending_experimental(task: &TaskRecord, request: &QaRunRequestV1) -> bool {
-    request.mode == QaRunMode::Experimental
+fn pending_legacy(task: &TaskRecord, request: &QaRunRequestV1) -> bool {
+    request.mode == QaRunMode::LegacyNonGating
         && task.qa_execution.as_ref().is_some_and(|execution| {
             execution.status == QaExecutionStatusV1::Pending
                 && execution.dispatch_task_revision.is_none()
@@ -71,7 +71,7 @@ fn queue_replacement(
     previous: &QaRunRequestV1,
     replacement: QaRunRequestV1,
 ) -> Result<bool, StoreError> {
-    if !pending_experimental(task, previous) || !same_reviewed_inputs(previous, &replacement) {
+    if !pending_legacy(task, previous) || !same_reviewed_inputs(previous, &replacement) {
         return Ok(false);
     }
     let id = event_uid(

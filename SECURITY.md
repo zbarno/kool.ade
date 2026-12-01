@@ -1,6 +1,6 @@
 # Security
 
-Kool.ad/e is experimental and has not been fully security-vetted. It runs
+Kool.ad/e is under active development and has not been fully security-vetted. It runs
 external coding agents that can inspect and change repositories. Autonomous
 execution carries risk; use disposable test repositories, keep independent
 backups, review generated changes, and leave automatic publication disabled

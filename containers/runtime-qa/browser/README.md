@@ -33,12 +33,9 @@ browser-driver image.
 
 ## Current availability
 
-The app-owned Runtime QA path is wired through the two-network Docker session,
-and CI builds and exercises this candidate image. Its reviewed digest and build
-recipe hash are recorded in `containers/images.lock.json`, while
-`runtime_enabled` remains false. Runtime selection therefore stays unavailable
-until trusted publication and a later reviewed activation after the remaining
-release gates pass. The current CI fixture proves browser-driver interaction
-in isolation, not the full application implementation-to-QA-to-repair
-lifecycle. Neither the driver source nor fixture alone is a QA pass or release
-claim.
+Browser QA is available on Linux amd64 with a ready rootless Docker Engine.
+The reviewed image digest and build recipe hash are pinned in
+`containers/images.lock.json`. The app verifies the locked image locally and
+requires an approved target and scenarios for each run. The CI fixture
+exercises the browser driver against a synthetic app. Task acceptance
+requires evidence from its own reviewed run.

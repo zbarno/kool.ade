@@ -5,7 +5,7 @@ use super::support::{scan, snapshot};
 
 #[test]
 fn unknown_provider_suffix_does_not_verify_from_generic_provider_readiness() {
-    let task_id = "setup:cli:codex:experimental";
+    let task_id = "setup:cli:codex:unknown-stage";
     let mut store = SetupTaskStoreV1::default();
     scan(
         &mut store,

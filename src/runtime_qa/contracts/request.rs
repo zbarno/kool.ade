@@ -19,7 +19,8 @@ pub enum QaPlatform {
 pub enum QaRunMode {
     #[default]
     Production,
-    Experimental,
+    #[serde(rename = "experimental")]
+    LegacyNonGating,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -59,7 +60,7 @@ impl QaBoundedLimitsV1 {
 #[serde(deny_unknown_fields)]
 pub struct QaRunRequestV1 {
     pub schema_version: u16,
-    /// Experimental runs are retained for local dogfooding but cannot authorize lifecycle gates.
+    /// The historical mode tag is preserved for immutable request and report hashes.
     #[serde(default, skip_serializing_if = "is_production_mode")]
     pub mode: QaRunMode,
     /// Immutable QA runtime image selected for this run; absent only in historical records.
@@ -108,6 +109,15 @@ fn is_image_digest(value: &str) -> bool {
 }
 
 impl QaRunRequestV1 {
+    pub fn require_runnable(&self) -> Result<(), String> {
+        if self.mode == QaRunMode::LegacyNonGating {
+            return Err(
+                "This QA request is archived. Create a fresh reviewed Runtime QA request.".into(),
+            );
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let profile_matches_platform = matches!(
             (
@@ -125,7 +135,7 @@ impl QaRunRequestV1 {
         if !matches!(self.schema_version, 1 | 2)
             || (self.schema_version == 2
                 && (self.runtime_image_digest.is_none() || self.runtime_image_profile.is_none()))
-            || (self.mode == QaRunMode::Experimental && self.schema_version != 2)
+            || (self.mode == QaRunMode::LegacyNonGating && self.schema_version != 2)
             || !profile_matches_platform
             || !is_uuid(&self.qa_run_id)
             || !is_uuid(&self.parent_task_uid)

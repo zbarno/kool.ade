@@ -14,7 +14,6 @@ pub struct RuntimeQaScenarioProposal {
     pub approved_execution_target: Option<crate::runtime_qa::QaExecutionTargetV1>,
     pub computer_qa_available: bool,
     pub stale: bool,
-    pub experimental: bool,
 }
 
 #[derive(Clone)]
@@ -80,7 +79,7 @@ pub struct LifecycleView {
 #[derive(Clone)]
 pub struct RuntimeQaEvidenceView {
     pub run_id: String,
-    pub experimental: bool,
+    pub archived: bool,
     pub outcome: crate::runtime_qa::QaOutcome,
     pub target_id: Option<String>,
     pub code_sha: String,

@@ -96,7 +96,7 @@ pub(super) fn persist_block_with_work(
         if matches!(
             super::super::reports::persisted_report_state(&qa_store, request, running_restart),
             super::super::reports::PersistedReportState::Recordable
-                | super::super::reports::PersistedReportState::Experimental
+                | super::super::reports::PersistedReportState::Archived
         ) {
             let (notice, applied) =
                 report_application_outcome(super::super::reports::record_persisted_report(

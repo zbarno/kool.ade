@@ -14,20 +14,19 @@ const TEST_WORKFLOW: [&str; 5] = [
 pub(super) fn paint(ui: &mut egui::Ui) {
     ui.label(crate::ui::theme::section_heading("Computer Use onboarding"));
     ui.label(crate::ui::theme::helper_text(
-        "Computer Use opens a separate, experimental Linux VM for a task. A VM does not guarantee that a signed-in account is safe, and running a browser does not mean a website permits automation.",
+        "Computer Use opens a separate Linux VM for a task. A VM does not guarantee that a signed-in account is safe, and running a browser does not mean a website permits automation.",
     ));
 
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new("Status terms").strong());
         ui.label("Ready: current evidence supports this operation.");
-        ui.label("Experimental: use synthetic data; release evidence is incomplete.");
         ui.label("Unavailable: the app blocks this operation on this build or host.");
     });
 
     ui.group(|ui| {
-        ui.label(egui::RichText::new("Test an app UI · Experimental").strong());
+        ui.label(egui::RichText::new("Test an app UI in a disposable VM").strong());
         ui.label(
-            "Use a disposable test task and synthetic data. The current guest is offline and can launch only its signed, session-allowed apps.",
+            "Real-host validation is pending. Use a disposable test task and synthetic data. The current guest is offline and can launch only its signed, session-allowed apps.",
         );
         for step in TEST_WORKFLOW {
             ui.label(step);
@@ -87,7 +86,7 @@ fn internet_research_status() -> String {
     match (promoted, protocol) {
         (true, Some(1)) => "Unavailable: the promoted guest image uses companion protocol v1, which does not offer InternetResearch.".to_owned(),
         (true, Some(version)) => format!(
-            "Experimental: the promoted guest image advertises companion protocol v{version}; its network profile still requires current host readiness and release acceptance."
+            "The promoted guest image advertises companion protocol v{version}. To use its network profile, the host must pass current readiness checks and the profile must pass release acceptance."
         ),
         _ => "Unavailable: this build cannot verify a promoted guest image and compatible companion protocol.".to_owned(),
     }

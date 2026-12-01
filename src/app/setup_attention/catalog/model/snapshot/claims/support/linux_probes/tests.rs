@@ -185,7 +185,7 @@ fn valid_snapshot() -> MachineSnapshotV1 {
         selected_provider: None,
         checked_at_unix_ms: 100,
         capability_matrix: HostCapabilityMatrixV1 {
-            native_controller: SupportClaim::Experimental,
+            native_controller: SupportClaim::RecipeLimited,
             observed_host_architecture: Architecture::Amd64,
             supported_runtime_architectures: vec![Architecture::Amd64],
             linux_distribution: State::Ready,
@@ -194,7 +194,7 @@ fn valid_snapshot() -> MachineSnapshotV1 {
                 major: 24,
                 minor: 4,
             }),
-            linux_distribution_support: Some(SupportClaim::Experimental),
+            linux_distribution_support: Some(SupportClaim::RecipeLimited),
             linux_uid_mappings: State::Ready,
             linux_service_manager: State::Ready,
             linux_package_manager: State::Ready,

@@ -32,7 +32,7 @@ platform mismatches do not fall back to host commands.
 ## Linux rootless setup boundary
 
 The readiness checks below run after an Engine is available. The separate #346
-setup controller has experimental rootless recipes for Debian 13, Ubuntu 24.04,
+setup controller has rootless recipes under validation for Debian 13, Ubuntu 24.04,
 Pop!_OS 24.04, and Fedora 45 amd64. Each recipe uses a reviewed, consented
 app-owned operation, an exact distro and package-manager match, pinned Docker
 signing keys, and signed candidate-origin checks. Debian uses Docker's Trixie
@@ -55,9 +55,9 @@ The unit writer only manages `~/.config/systemd/user`; a custom
 
 If the source, signing key, package manager, user mappings, or service state does
 not meet the exact recipe, the task remains manual. All listed recipes remain
-experimental pending disposable-VM acceptance. Docker does not officially
+pending disposable-VM acceptance. Docker does not officially
 support Ubuntu derivative distributions; Pop!_OS uses an explicit Noble
-compatibility recipe and remains experimental until its VM acceptance passes.
+compatibility recipe and still requires VM acceptance.
 
 The read-only readiness probe distinguishes missing, inaccessible, malformed,
 and observed host facts. For automatic rootless repair it requires Linux kernel
@@ -66,7 +66,7 @@ and observed host facts. For automatic rootless repair it requires Linux kernel
 It checks the kernel release, user-namespace controls,
 subordinate UID/GID ranges, rootless helper executables, cgroup v2 controller
 delegation, the current user's systemd runtime sockets, and the package manager
-for the exact experimental recipe. Rootless Engine identity, security options,
+for the exact distro recipe. Rootless Engine identity, security options,
 resource limits, staging capacity, and image digests are checked separately
 after connecting to an Engine.
 
@@ -84,7 +84,7 @@ selection remains while a stopped daemon cannot be re-observed. Rootful
 `/var/run/docker.sock` is not selected as a fallback. Untrusted sockets and
 conflicting overrides fail closed.
 
-The experimental Linux support matrix is Debian 13 amd64, Ubuntu 24.04 amd64,
+The Linux setup recipe matrix is Debian 13 amd64, Ubuntu 24.04 amd64,
 Pop!_OS 24.04 amd64, and Fedora 45 x86_64. The app checks the exact
 distro/version/architecture and package manager, then fails closed elsewhere.
 
