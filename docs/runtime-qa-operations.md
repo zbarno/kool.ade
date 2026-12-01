@@ -2,13 +2,12 @@
 
 ## Availability
 
-Production Runtime QA remains **Unavailable** in builds using the publication
-lock. After activation, Browser and Linux Desktop targets require Linux amd64
-with a ready rootless Docker Engine. Settings > Execution Environments > Runtime QA
+Production Runtime QA is **Available** for Browser and Linux Desktop targets
+on Linux amd64 with a ready rootless Docker Engine. Settings > Execution Environments > Runtime QA
 reports image policy, local image presence, reviewer route, preview relay,
 and evidence storage readiness. Each run requires an approved target and
-recipes, matching receipts, a fresh reviewer capability, and explicit scenario
-approval.
+recipes, matching receipts, a fresh reviewer capability, and explicit approval
+of its scenarios.
 
 The reviewed `browser_qa` and `desktop_qa` release flags are recorded in
 `containers/images.lock.json`. Changes to release availability require a

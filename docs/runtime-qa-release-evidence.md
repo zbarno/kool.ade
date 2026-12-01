@@ -1,5 +1,21 @@
 # Runtime QA release evidence
 
+## Desktop folder picker activation candidate (2026-12-01)
+
+[PR #748](https://github.com/zbarno/kool.ade/pull/748) recorded the pinned
+Linux amd64 Browser and Desktop QA images in
+[`8fe9c1ad`](https://github.com/zbarno/kool.ade/commit/8fe9c1ad73b1c7d786039070dc3e3b8ba0a360c8).
+The [trusted publication workflow](https://github.com/zbarno/kool.ade/actions/runs/46714586661) published both images,
+passed both app-owned rootless smoke jobs, and attested their provenance and SBOMs.
+
+- Browser QA `sha256:e8fedeb179c308d9b940ab46df72393eae7c1ee16a175346711da1929b983ccb`
+- Desktop QA `sha256:801e4a45d0047f98208f5726d8fd23cea9c020afc8007aa925ac6bce1e3e741e`
+
+Both OCI provenance signatures verified against the trusted executor-images
+workflow, `refs/heads/main`, and the exact publication commit. This activation
+changes the two release flags and enables selection of those pinned images.
+Per-task approval, review, isolation, and evidence requirements still apply.
+
 ## Browser and Linux Desktop activation candidate (2026-11-30)
 
 The proposed release enables the two attested Linux amd64 QA profiles.
