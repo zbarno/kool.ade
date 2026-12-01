@@ -124,13 +124,14 @@ fn rootless_qa_profiles_select_only_the_locked_release_enabled_image() {
     ] {
         let variant = lock
             .profiles
-            .get(name)
-            .and_then(|variants| variants.first())
+            .get_mut(name)
+            .and_then(|variants| variants.first_mut())
             .expect("rootless candidate is recorded in the image lock");
         assert_eq!(variant.platform, "linux/amd64");
         assert!(variant.build_recipe_sha256.is_some());
         let pinned_digest = variant.digest.clone();
         let pinned_reference = variant.reference.clone();
+        variant.runtime_enabled = true;
 
         let selected = lock.select(profile, "amd64").unwrap();
         assert_eq!(selected.digest, pinned_digest);

@@ -174,7 +174,7 @@ pub(crate) fn run(
         .as_ref()
         .expect("Web and headless fixtures have reviewed lifecycle tasks");
     let dispatch: crate::app::root::test_runtime_qa::RootlessTaskQaDispatch =
-        crate::app::root::test_runtime_qa::prepare_rootless_task_qa_dispatch(project, task)
+        crate::app::root::test_runtime_qa::prepare_rootless_task_qa_dispatch(project, task, &lock)
             .expect("production request preparation and artifact dispatch accept exact receipts");
     assert_eq!(dispatch.request.code_head_sha, fixture.workspace.source_sha);
     assert_eq!(

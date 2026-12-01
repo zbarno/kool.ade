@@ -32,7 +32,7 @@ pub(super) async fn exercise(
         vec!["--qa-fixture".into()],
     );
     let dispatch: RootlessDesktopDispatch =
-        prepare_rootless_desktop_dispatch(&fixture.project, &fixture.task)
+        prepare_rootless_desktop_dispatch(&fixture.project, &fixture.task, lock)
             .expect("reviewed task and approved desktop artifact are required");
     let request = dispatch.request;
     let scenario = QaScenarioV1 {

@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 #[test]
 fn qa_image_requires_locked_digest_linux_amd64_and_non_root_user() {
-    let lock = ImageLock::bundled().unwrap();
+    let mut lock = ImageLock::bundled().unwrap();
+    lock.profiles.get_mut("browser_qa").unwrap()[0].runtime_enabled = true;
     let selected = lock.select(RuntimeProfile::BrowserQa, "amd64").unwrap();
     let observation = ImageObservation {
         image_id: format!("sha256:{}", "1".repeat(64)),

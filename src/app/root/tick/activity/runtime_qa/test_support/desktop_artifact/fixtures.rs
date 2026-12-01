@@ -75,12 +75,30 @@ fn production_dispatch_uses_reviewed_task_target_and_build_receipts() {
 
     let fixture =
         crate::app::root::test_runtime_qa::DesktopArtifactFixture::from_executable(&executable);
-    let dispatch: crate::app::root::test_runtime_qa::RootlessDesktopDispatch =
-        crate::app::root::test_runtime_qa::prepare_rootless_desktop_dispatch(
-            &fixture.project,
-            &fixture.task,
-        )
-        .unwrap();
+    let mut lock = crate::execution::docker::images::ImageLock::bundled().unwrap();
+    if !lock.profiles["desktop_qa"][0].runtime_enabled {
+        let production = super::super::super::request::prepare(&fixture.project, &fixture.task);
+        assert_eq!(
+            production.err().as_deref(),
+            Some("QA runtime requires release approval")
+        );
+    }
+
+    let variant = &mut lock.profiles.get_mut("desktop_qa").unwrap()[0];
+    variant.runtime_enabled = true;
+    let candidate_digest = format!("sha256:{}", "a".repeat(64));
+    variant.digest = candidate_digest.clone();
+    variant.reference = "koolade-runtime-qa:desktop_qa-candidate".into();
+    let dispatch = crate::app::root::test_runtime_qa::prepare_rootless_desktop_dispatch(
+        &fixture.project,
+        &fixture.task,
+        &lock,
+    )
+    .unwrap();
+    assert_eq!(
+        dispatch.request.runtime_image_digest.as_deref(),
+        Some(candidate_digest.as_str())
+    );
 
     assert_eq!(
         dispatch.request.code_head_sha,

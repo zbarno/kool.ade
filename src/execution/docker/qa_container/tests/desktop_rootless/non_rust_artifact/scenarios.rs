@@ -53,6 +53,7 @@ pub(super) async fn run_scenario(
         crate::app::root::test_runtime_qa::prepare_rootless_desktop_dispatch(
             &fixture.project,
             &fixture.task,
+            lock,
         )
         .expect("production reviewed task request and approved non-Rust artifact dispatch");
     assert_eq!(

@@ -101,9 +101,13 @@ pub(in crate::execution::docker::qa_container::tests::browser_rootless::task_run
         .lifecycle_task
         .as_ref()
         .expect("desktop fixture has a reviewed lifecycle task");
-    let dispatch =
-        crate::app::root::test_runtime_qa::prepare_rootless_desktop_dispatch(project, task)
-            .expect("production dispatch accepts the executor Build/Start receipts");
+    let desktop_lock = super::super::super::super::desktop_rootless::candidate_desktop_lock();
+    let dispatch = crate::app::root::test_runtime_qa::prepare_rootless_desktop_dispatch(
+        project,
+        task,
+        &desktop_lock,
+    )
+    .expect("production dispatch accepts the executor Build/Start receipts");
     assert_eq!(
         dispatch.request.relevant_platforms,
         [crate::runtime_qa::QaPlatform::LinuxDesktop]
@@ -116,7 +120,6 @@ pub(in crate::execution::docker::qa_container::tests::browser_rootless::task_run
     assert!(dispatch.target.arguments.is_empty());
     assert_eq!(dispatch.artifact_upload.target, "/workspace");
 
-    let desktop_lock = super::super::super::super::desktop_rootless::candidate_desktop_lock();
     let desktop_image = desktop_lock
         .select(RuntimeProfile::DesktopQa, "amd64")
         .unwrap();

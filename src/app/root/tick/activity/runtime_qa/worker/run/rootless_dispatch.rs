@@ -1,7 +1,10 @@
 use crate::{
     app::session::Project,
     core::lifecycle::TaskRecord,
-    execution::docker::qa_container::{QaArtifactMount, QaContainerUpload},
+    execution::docker::{
+        images::ImageLock,
+        qa_container::{QaArtifactMount, QaContainerUpload},
+    },
     runtime_qa::{QaPlatform, QaRunRequestV1, QaValidatedTargetV1},
 };
 
@@ -26,8 +29,10 @@ pub(crate) struct RootlessTaskQaDispatch {
 pub(crate) fn prepare_rootless_task_qa_dispatch(
     project: &Project,
     task: &TaskRecord,
+    lock: &ImageLock,
 ) -> Result<RootlessTaskQaDispatch, String> {
-    let prepared = super::super::super::request::prepare(project, task)?;
+    let prepared =
+        super::super::super::request::prepare_with_fixture_image_lock(project, task, lock)?;
     let (request, artifact_upload) = prepare_dispatch_artifacts(&prepared)?;
     let target = if request.relevant_platforms == [QaPlatform::LinuxDesktop] {
         Some(execution::desktop_target(&prepared, &request)?)
@@ -49,8 +54,9 @@ pub(crate) fn prepare_rootless_task_qa_dispatch(
 pub(crate) fn prepare_rootless_desktop_dispatch(
     project: &Project,
     task: &TaskRecord,
+    lock: &ImageLock,
 ) -> Result<RootlessDesktopDispatch, String> {
-    let dispatch = prepare_rootless_task_qa_dispatch(project, task)?;
+    let dispatch = prepare_rootless_task_qa_dispatch(project, task, lock)?;
     let target = dispatch
         .target
         .ok_or_else(|| "the selected runtime target is not a Linux desktop target".to_owned())?;

@@ -58,9 +58,11 @@ async fn rootless_packaged_framework_neutral_linux_app_uses_production_dispatch(
         "packaged-binary"
     );
 
+    let lock = super::candidate_desktop_lock();
     let dispatch = crate::app::root::test_runtime_qa::prepare_rootless_desktop_dispatch(
         &fixture.project,
         &fixture.task,
+        &lock,
     )
     .expect("production dispatch accepts the reviewed packaged-app receipts");
     assert_eq!(
@@ -77,7 +79,6 @@ async fn rootless_packaged_framework_neutral_linux_app_uses_production_dispatch(
     );
     assert_eq!(dispatch.target.arguments, ["--fixture-window".to_owned()]);
 
-    let lock = super::candidate_desktop_lock();
     let image = lock.select(RuntimeProfile::DesktopQa, "amd64").unwrap();
     let mut resources = super::resources();
     resources.process_count = 128;

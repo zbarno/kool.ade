@@ -12,7 +12,10 @@ use super::ReviewedTaskInputs;
 use super::artifact::artifact_bundle_sha256;
 use super::task_spec::{acceptance_criteria, hash_task_spec};
 
-pub(super) fn from_reviewed_task(inputs: ReviewedTaskInputs<'_>) -> Result<QaRunRequestV1, String> {
+pub(super) fn from_reviewed_task(
+    inputs: ReviewedTaskInputs<'_>,
+    lock: &ImageLock,
+) -> Result<QaRunRequestV1, String> {
     let ReviewedTaskInputs {
         task,
         request_task_revision,
@@ -22,7 +25,6 @@ pub(super) fn from_reviewed_task(inputs: ReviewedTaskInputs<'_>) -> Result<QaRun
         startup_recipe_sha256,
         build,
         artifact_paths,
-        driver_profile_version,
         dependency_cache_refs,
     } = inputs;
     if task.phase != TaskPhase::AwaitingRuntimeQa
@@ -77,8 +79,7 @@ pub(super) fn from_reviewed_task(inputs: ReviewedTaskInputs<'_>) -> Result<QaRun
     {
         return Err("runtime QA has no successful build receipt for this reviewed task, head, and approved target".into());
     }
-    if driver_profile_version.trim().is_empty()
-        || startup_recipe_sha256.len() != 64
+    if startup_recipe_sha256.len() != 64
         || !startup_recipe_sha256
             .bytes()
             .all(|byte| byte.is_ascii_hexdigit())
@@ -100,9 +101,16 @@ pub(super) fn from_reviewed_task(inputs: ReviewedTaskInputs<'_>) -> Result<QaRun
         QaPlatform::Web | QaPlatform::HeadlessService => (RuntimeProfile::BrowserQa, "browser_qa"),
         QaPlatform::LinuxDesktop => (RuntimeProfile::DesktopQa, "desktop_qa"),
     };
-    let image = ImageLock::bundled()
-        .and_then(|lock| lock.select(profile, "amd64"))
+    let image = lock
+        .select(profile, "amd64")
         .map_err(|error| error.message)?;
+    let driver_profile_version = image
+        .tool_versions
+        .get("driver")
+        .filter(|version| !version.trim().is_empty())
+        .ok_or_else(|| {
+            format!("the approved {profile_key} image profile has no reviewed driver version")
+        })?;
     let review = task.code_review.as_ref().expect("validated above");
     let cache_refs = qa_dependency_cache_refs(dependency_cache_refs);
     let cache_identity = format!(
@@ -163,7 +171,7 @@ pub(super) fn from_reviewed_task(inputs: ReviewedTaskInputs<'_>) -> Result<QaRun
         )
         .hyphenated()
         .to_string(),
-        driver_profile_version: driver_profile_version.to_owned(),
+        driver_profile_version: driver_profile_version.clone(),
         test_data_fixture_ref: target.fixture_ref.clone(),
         dependency_cache_refs: cache_refs,
         bounded_limits: QaBoundedLimitsV1 {
