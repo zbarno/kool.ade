@@ -125,6 +125,7 @@ pub(super) fn run(fixture: Fixture, dependency_request_id: String) {
             crate::app::root::test_runtime_qa::prepare_rootless_task_qa_dispatch(
                 &fixture.project,
                 &fixture.lifecycle_task,
+                &lock,
             )
             .expect("production request preparation accepts the selected target receipts");
         assert_eq!(dispatch.request.code_head_sha, fixture.workspace.source_sha);

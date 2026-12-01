@@ -40,6 +40,7 @@ pub(super) async fn exercise(
         crate::app::root::test_runtime_qa::prepare_rootless_desktop_dispatch(
             &fixture.project,
             &fixture.task,
+            lock,
         )
         .expect("production reviewed task request and approved artifact dispatch");
     assert_eq!(

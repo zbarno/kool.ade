@@ -1,10 +1,8 @@
 use crate::{
     app::session::Project,
     core::{implementation::Implementation, lifecycle::TaskRecord},
-    execution::docker::images::{ImageLock, RuntimeProfile},
-    project_runtime::{
-        AppSurface, AppTargetV1, ProjectRuntimeStore, RuntimeReceiptState, RuntimeReceiptV1,
-    },
+    execution::docker::images::ImageLock,
+    project_runtime::{AppTargetV1, ProjectRuntimeStore, RuntimeReceiptState, RuntimeReceiptV1},
     runtime_qa::QaRunRequestV1,
 };
 mod artifact;
@@ -32,7 +30,6 @@ pub(super) struct ReviewedTaskInputs<'a> {
     pub startup_recipe_sha256: &'a str,
     pub build: &'a RuntimeReceiptV1,
     pub artifact_paths: &'a [String],
-    pub driver_profile_version: &'a str,
     pub dependency_cache_refs: &'a [(String, crate::execution::contract::DependencyCacheRefV1)],
 }
 
@@ -112,20 +109,32 @@ pub(super) fn request_task_revision(task: &TaskRecord) -> u64 {
 /// Resolve request inputs only from persisted task, review, runtime target,
 /// build receipt, selected artifact snapshot, and explicit scenario approval.
 pub(super) fn prepare(project: &Project, task: &TaskRecord) -> Result<PreparedRequest, String> {
-    prepare_at_revision(project, task, request_task_revision(task))
+    let lock = ImageLock::bundled().map_err(|error| error.message)?;
+    prepare_at_revision(project, task, request_task_revision(task), &lock)
 }
 
 pub(super) fn prepare_new_request(
     project: &Project,
     task: &TaskRecord,
 ) -> Result<PreparedRequest, String> {
-    prepare_at_revision(project, task, task.revision)
+    let lock = ImageLock::bundled().map_err(|error| error.message)?;
+    prepare_at_revision(project, task, task.revision, &lock)
+}
+
+#[cfg(test)]
+pub(super) fn prepare_with_fixture_image_lock(
+    project: &Project,
+    task: &TaskRecord,
+    lock: &ImageLock,
+) -> Result<PreparedRequest, String> {
+    prepare_at_revision(project, task, request_task_revision(task), lock)
 }
 
 fn prepare_at_revision(
     project: &Project,
     task: &TaskRecord,
     request_task_revision: u64,
+    lock: &ImageLock,
 ) -> Result<PreparedRequest, String> {
     let planning_item_uid = task
         .planning_item_uid
@@ -234,27 +243,6 @@ fn prepare_at_revision(
         &target.project_relative_root,
         &recipe.working_directory_relative,
     )?;
-    let profile = match target.app_surface {
-        AppSurface::Web | AppSurface::HeadlessService => RuntimeProfile::BrowserQa,
-        AppSurface::LinuxDesktop => RuntimeProfile::DesktopQa,
-        _ => return Err("the target platform has no supported QA profile".into()),
-    };
-    let profile_key = match profile {
-        RuntimeProfile::BrowserQa => "browser_qa",
-        RuntimeProfile::DesktopQa => "desktop_qa",
-        _ => return Err("the selected image profile is not a QA profile".into()),
-    };
-    let lock = ImageLock::bundled().map_err(|error| error.message)?;
-    let driver_version = lock
-        .profiles
-        .get(profile_key)
-        .and_then(|images| images.first())
-        .and_then(|image| image.tool_versions.get("driver"))
-        .ok_or({
-            format!(
-                "the approved {profile_key} image profile has no reviewed driver version; build and review the pinned QA image, then retry"
-            )
-        })?;
     let workspace_project_id = implementation
         .workspace_uid
         .as_deref()
@@ -265,18 +253,20 @@ fn prepare_at_revision(
         workspace_project_id,
         project.activity.tasks.get(&document.path),
     );
-    let request = from_reviewed_task(ReviewedTaskInputs {
-        task,
-        request_task_revision,
-        task_text: &document.text,
-        implementation,
-        target,
-        startup_recipe_sha256: &recipe_sha256(&startup_recipe)?,
-        build,
-        artifact_paths: &artifact_paths,
-        driver_profile_version: driver_version,
-        dependency_cache_refs: &dependency_cache_refs,
-    })?;
+    let request = from_reviewed_task(
+        ReviewedTaskInputs {
+            task,
+            request_task_revision,
+            task_text: &document.text,
+            implementation,
+            target,
+            startup_recipe_sha256: &recipe_sha256(&startup_recipe)?,
+            build,
+            artifact_paths: &artifact_paths,
+            dependency_cache_refs: &dependency_cache_refs,
+        },
+        lock,
+    )?;
     let readiness_probe = target
         .readiness_probe_ref
         .as_ref()
