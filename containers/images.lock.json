@@ -147,8 +147,8 @@
     "desktop_qa": [
       {
         "platform": "linux/amd64",
-        "reference": "ghcr.io/zbarno/koolade-runtime-qa-desktop@sha256:b530fd0eafc46602f2522f1050733bf60196b4a54dea3943d7e030f029d02c5e",
-        "digest": "sha256:b530fd0eafc46602f2522f1050733bf60196b4a54dea3943d7e030f029d02c5e",
+        "reference": "ghcr.io/zbarno/koolade-runtime-qa-desktop@sha256:801e4a45d0047f98208f5726d8fd23cea9c020afc8007aa925ac6bce1e3e741e",
+        "digest": "sha256:801e4a45d0047f98208f5726d8fd23cea9c020afc8007aa925ac6bce1e3e741e",
         "tool_versions": {
           "driver": "linux-x11-driver/v1",
           "xvfb": "2:21.1.12-1ubuntu1.5",
@@ -158,7 +158,7 @@
           "base": "mcr.microsoft.com/playwright@sha256:8fb7af3bb488c51364d6554876a8eddf377736608327dbdf4177b4901faf7bc9"
         },
         "runtime_enabled": false,
-        "build_recipe_sha256": "sha256:834b1ca8a5c7981aebf4c7c8226063080346515b54f57f6c72e42e46363d310e"
+        "build_recipe_sha256": "sha256:154df045c8619565548a6551110d6e6d6ba7913a3bcf0ca67bc00ce6212f4210"
       }
     ]
   }
