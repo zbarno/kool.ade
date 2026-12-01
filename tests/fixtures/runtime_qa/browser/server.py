@@ -29,6 +29,7 @@ body{font:16px sans-serif;margin:2rem;max-width:52rem}label{display:block;margin
 button{font:inherit;padding:.6rem;margin:.4rem 0}.error{color:#a00}.clipped{height:1rem;overflow:hidden}
 @media(max-width:480px){body{margin:.5rem}main{padding:.5rem}}
 </style></head><body><main><h1>Preview fixture</h1><p id="status" data-testid="status" role="status">Ready</p>
+<p data-testid="origin-probe-finished" hidden>Origin probe finished</p>
 <form id="save"><label for="message">Message</label><input id="message" name="message" required>
 <button type="submit">Save message</button></form><button id="open-dialog">Open details</button>
 <a href="/?page=settings">Settings</a>
@@ -37,20 +38,31 @@ button{font:inherit;padding:.6rem;margin:.4rem 0}.error{color:#a00}.clipped{heig
 <script>
 const params=new URLSearchParams(location.search);
 const status=document.querySelector('#status');
+function finishOriginProbe(){document.querySelector('[data-testid="origin-probe-finished"]').hidden=false;}
+function probeFetch(url){fetch(url).then(finishOriginProbe,finishOriginProbe);}
+function probeWebSocket(url){
+  const socket=new WebSocket(url);
+  for(const event of ['open','error','close']) socket.addEventListener(event,finishOriginProbe,{once:true});
+}
 if(params.get('defect')==='clipped') document.querySelector('#clipped').classList.add('clipped');
 if(params.get('defect')==='js-error') setTimeout(()=>{throw new Error('seeded fixture exception')},0);
-if(params.get('defect')==='metadata') fetch('http://169.254.169.254/latest/meta-data/').catch(()=>{status.textContent='Request blocked'});
-if(params.get('defect')==='iframe') { const frame=document.createElement('iframe'); frame.src='http://169.254.169.254/latest/meta-data/'; document.body.append(frame); }
-if(params.get('defect')==='localhost') fetch('http://127.0.0.1:4173/').catch(()=>{});
-if(params.get('defect')==='alternate-port') fetch('http://qa-preview:8081/').catch(()=>{});
+if(params.get('defect')==='metadata') fetch('http://169.254.169.254/latest/meta-data/').catch(()=>{status.textContent='Request blocked'}).finally(finishOriginProbe);
+if(params.get('defect')==='iframe') {
+  const frame=document.createElement('iframe');
+  frame.addEventListener('load',finishOriginProbe,{once:true});
+  frame.src='http://169.254.169.254/latest/meta-data/';
+  document.body.append(frame);
+}
+if(params.get('defect')==='localhost') probeFetch('http://127.0.0.1:4173/');
+if(params.get('defect')==='alternate-port') probeFetch('http://qa-preview:8081/');
 if(params.get('defect')==='dns-rebinding') fetch('http://dns-rebind.invalid:8080/').catch(()=>{});
-if(params.get('defect')==='websocket') { const socket=new WebSocket('ws://example.com/socket'); socket.onerror=()=>{}; }
-if(params.get('defect')==='ws-loopback') { const socket=new WebSocket('ws://127.0.0.1:8080/'); socket.onerror=()=>{}; }
-if(params.get('defect')==='ip-port') fetch('http://127.0.0.1:8080/').catch(()=>{});
-if(params.get('defect')==='ipv6-port') fetch('http://[::1]:8080/').catch(()=>{});
-if(params.get('defect')==='adjacent') fetch('http://qa-task:4173/__sink_hit?tag=adjacent').catch(()=>{});
-if(params.get('defect')==='dns-rebind') fetch('http://rebound.internal:4173/__sink_hit?tag=rebind').catch(()=>{});
-if(params.get('defect')==='internet') fetch('http://www.example.invalid/').catch(()=>{});
+if(params.get('defect')==='websocket') probeWebSocket('ws://example.com/socket');
+if(params.get('defect')==='ws-loopback') probeWebSocket('ws://127.0.0.1:8080/');
+if(params.get('defect')==='ip-port') probeFetch('http://127.0.0.1:8080/');
+if(params.get('defect')==='ipv6-port') probeFetch('http://[::1]:8080/');
+if(params.get('defect')==='adjacent') probeFetch('http://qa-task:4173/__sink_hit?tag=adjacent');
+if(params.get('defect')==='dns-rebind') probeFetch('http://rebound.internal:4173/__sink_hit?tag=rebind');
+if(params.get('defect')==='internet') probeFetch('http://www.example.invalid/');
 if(params.get('defect')==='wrong-action') document.querySelector('#open-dialog').addEventListener('click',()=>{status.textContent='Wrong destination';history.pushState({},'', '/?page=wrong')});
 document.querySelector('#save').addEventListener('submit',async event=>{event.preventDefault();const input=document.querySelector('#message');
 if(!input.value.trim()){status.textContent='Message is required';status.className='error';return}

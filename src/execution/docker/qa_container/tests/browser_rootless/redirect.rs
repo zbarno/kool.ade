@@ -107,11 +107,24 @@ pub(super) async fn assert_origin_escape_blocked(
         id: uuid::Uuid::new_v4().hyphenated().to_string(),
         requirement_ids: request.requirement_ids.clone(),
         preconditions: vec!["The approved Python preview is running.".into()],
-        steps: vec![super::step(
-            QaDriverActionV1::BrowserOpen { url: url.into() },
-            &format!("{case_name} is blocked"),
-            true,
-        )],
+        steps: vec![
+            super::step(
+                QaDriverActionV1::BrowserOpen { url: url.into() },
+                &format!("{case_name} is blocked"),
+                true,
+            ),
+            // The fixture can start subrequests after navigation has returned.
+            // Keep the page open until the probe settles or the driver denies it.
+            super::step(
+                QaDriverActionV1::BrowserWaitForVisible {
+                    locator: QaBrowserLocatorV1::TestId {
+                        test_id: "origin-probe-finished".into(),
+                    },
+                },
+                "The fixture's origin probe has finished.",
+                false,
+            ),
+        ],
         expected_results: vec!["The browser remains inside the approved preview origin.".into()],
         negative_paths: vec![format!("{case_name} is denied by browser origin policy.")],
         visual_expectations: vec![],
@@ -171,7 +184,9 @@ pub(super) async fn assert_origin_escape_blocked(
         .await;
         let output = output.map_err(|error| error.message)?;
         if output.exit_code == 0 {
-            return Err(format!("browser driver allowed {case_name}"));
+            return Err(format!(
+                "browser driver completed without denying {case_name}"
+            ));
         }
         let report: serde_json::Value = serde_json::from_slice(&output.stdout)
             .map_err(|_| format!("browser driver returned no failure report for {case_name}"))?;
