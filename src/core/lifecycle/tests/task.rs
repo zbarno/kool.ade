@@ -110,6 +110,46 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
         TaskEvent::RuntimeQaRequested(request.clone()),
     )
     .unwrap();
+    // Revising an undispatched proposal preserves all reviewed inputs and isolates old approvals.
+    let mut revised_task = task.clone();
+    let mut replacement = request.clone();
+    replacement.qa_run_id = id();
+    replacement.execution_session_id = id();
+    let revise = |request| TaskEvent::RuntimeQaScenarioRevisionRequested {
+        request: Box::new(request),
+        previous_proposal_sha256: "5".repeat(64),
+        feedback: "Open the staged repository using the folder picker.".into(),
+    };
+    let mut changed = replacement.clone();
+    changed.build_artifact_sha256 = "9".repeat(64);
+    assert!(
+        revised_task
+            .apply(revised_task.revision, revise(changed))
+            .is_err()
+    );
+    revised_task
+        .apply(revised_task.revision, revise(replacement.clone()))
+        .unwrap();
+    let revised = revised_task.qa_execution.as_ref().unwrap();
+    assert_eq!(revised.request.as_ref(), Some(&replacement));
+    assert!(
+        revised
+            .scenario_feedback
+            .as_deref()
+            .unwrap()
+            .contains("folder picker")
+    );
+    assert_eq!(revised.status, QaExecutionStatusV1::Pending);
+    assert!(
+        revised_task
+            .apply(
+                revised_task.revision,
+                TaskEvent::RuntimeQaWorkerStarted {
+                    request_id: request.qa_run_id.clone()
+                }
+            )
+            .is_err()
+    );
     let mut stale_head = request.clone();
     stale_head.code_head_sha = request.complete_diff_hash.clone();
     assert!(

@@ -61,6 +61,9 @@ impl KooladeApp {
             ApplicationCommand::GenerateRuntimeQaScenarios { ticket } => {
                 self.generate_runtime_qa_scenarios(&ticket)
             }
+            ApplicationCommand::ReviseRuntimeQaScenarios { ticket, expected_task_revision, proposal_sha256, feedback } => {
+                self.revise_runtime_qa_scenarios(&ticket, expected_task_revision, &proposal_sha256, feedback)
+            }
             ApplicationCommand::ApproveRuntimeQaScenarios {
                 ticket,
                 expected_task_revision,

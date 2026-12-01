@@ -22,6 +22,11 @@ pub enum TaskEvent {
     },
     BeginRepair,
     RuntimeQaRequested(crate::runtime_qa::QaRunRequestV1),
+    RuntimeQaScenarioRevisionRequested {
+        request: Box<crate::runtime_qa::QaRunRequestV1>,
+        previous_proposal_sha256: String,
+        feedback: String,
+    },
     RuntimeQaWorkerStarted {
         request_id: String,
     },

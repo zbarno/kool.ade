@@ -1,6 +1,42 @@
 use crate::core::lifecycle::{GateActor, GateDecision, GateReceipt, TaskRecord};
 
 impl TaskRecord {
+    pub(super) fn revise_qa_request(
+        &mut self,
+        request: crate::runtime_qa::QaRunRequestV1,
+        previous_proposal_sha256: String,
+        feedback: String,
+        expected_revision: u64,
+    ) -> Result<(), String> {
+        use crate::core::lifecycle::{QaExecutionStatusV1, types::is_sha256};
+        let qa = self.qa_execution.as_mut().ok_or("missing QA state")?;
+        let old = qa.request.as_ref().ok_or("missing QA request")?;
+        if !is_sha256(&previous_proposal_sha256)
+            || feedback.trim().is_empty()
+            || feedback.len() > 4096
+            || feedback.contains('\0')
+            || qa.status != QaExecutionStatusV1::Pending
+            || qa.dispatch_task_revision.is_some()
+            || request.target_id.is_none()
+            || old.qa_run_id == request.qa_run_id
+            || old.execution_session_id == request.execution_session_id
+        {
+            return Err("scenario revision requires a pending request and bounded feedback".into());
+        }
+        let mut comparable = request.clone();
+        comparable.qa_run_id.clone_from(&old.qa_run_id);
+        comparable
+            .execution_session_id
+            .clone_from(&old.execution_session_id);
+        if &comparable != old {
+            return Err("reviewed QA inputs changed before scenario revision".into());
+        }
+        qa.request = Some(request);
+        qa.request_task_revision = Some(expected_revision);
+        qa.scenario_feedback = Some(feedback);
+        Ok(())
+    }
+
     pub(super) fn valid_qa_request(&self, request: &crate::runtime_qa::QaRunRequestV1) -> bool {
         request.validate().is_ok()
             && request.parent_task_uid == self.task_uid

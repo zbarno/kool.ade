@@ -17,6 +17,21 @@ impl RuntimeQaStore {
         create_or_match_json(&self.root, &dir.join("scenario-proposal-v2.json"), proposal)
     }
 
+    pub(crate) fn ensure_scenarios_unapproved(
+        &self,
+        request: &QaRunRequestV1,
+    ) -> Result<(), String> {
+        let path = self
+            .root
+            .join(safe_uuid(&request.qa_run_id)?)
+            .join("approved-scenarios-v2.json");
+        match fs::symlink_metadata(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("cannot inspect scenario approval: {error}")),
+            Ok(_) => Err("These scenarios already have an approval record.".into()),
+        }
+    }
+
     /// Reload and revalidate the persisted proposal against the frozen request.
     pub fn load_scenario_proposal(
         &self,

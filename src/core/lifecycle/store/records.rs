@@ -219,7 +219,9 @@ pub(super) fn task_actor(event: &TaskEvent) -> LifecycleActor {
             LifecycleActor::Worker
         }
         TaskEvent::PublicationHeadChanged { .. } => LifecycleActor::ApplicationPolicy,
-        TaskEvent::Cancel => LifecycleActor::User,
+        TaskEvent::RuntimeQaScenarioRevisionRequested { .. } | TaskEvent::Cancel => {
+            LifecycleActor::User
+        }
     }
 }
 

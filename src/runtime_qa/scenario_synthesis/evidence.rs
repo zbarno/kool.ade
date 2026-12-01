@@ -18,6 +18,8 @@ pub(crate) struct QaScenarioArtifactEvidenceV1 {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct QaScenarioSourceEvidenceV1 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operator_feedback: Option<String>,
     pub artifacts: Vec<QaScenarioArtifactEvidenceV1>,
     pub sha256: String,
 }
@@ -123,11 +125,24 @@ impl QaScenarioSourceEvidenceV1 {
         artifacts.sort_by(|left, right| left.path.cmp(&right.path));
         let mut evidence = Self {
             artifacts,
+            operator_feedback: None,
             sha256: String::new(),
         };
         evidence.sha256 =
             digest(&serde_json::to_vec(&evidence).map_err(|error| error.to_string())?);
         Ok(evidence)
+    }
+
+    pub(crate) fn with_feedback(mut self, feedback: Option<String>) -> Result<Self, String> {
+        if let Some(note) = feedback {
+            if note.trim().is_empty() || note.len() > 4096 || note.contains('\0') {
+                return Err("invalid scenario revision feedback".into());
+            }
+            self.operator_feedback = Some(note);
+            self.sha256.clear();
+            self.sha256 = digest(&serde_json::to_vec(&self).map_err(|error| error.to_string())?);
+        }
+        Ok(self)
     }
 
     pub(crate) fn validate_for(&self, request: &QaRunRequestV1) -> Result<(), String> {

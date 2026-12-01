@@ -175,6 +175,7 @@ pub(super) fn task_record(
             request: Some(request),
             request_task_revision: None,
             dispatch_task_revision: None,
+            scenario_feedback: None,
             blocked_reason: None,
             result_sha256: Some("1".repeat(64)),
             evidence_manifest_sha256: Some("2".repeat(64)),
