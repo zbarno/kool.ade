@@ -8,15 +8,19 @@ use crate::{
 mod candidate;
 use candidate::{ApprovedCandidate as RecipeCandidate, approved_candidate, next_operation};
 mod start;
-pub(crate) use start::start;
+pub(crate) use start::{start, start_for_selected_target};
 mod completion;
 pub(crate) mod prerequisites;
 
 pub(crate) fn ready(project: &Project, task: &TaskRecord) -> Result<bool, String> {
-    candidate(project, task).map(|candidate| candidate.is_some())
+    candidate(project, task, None).map(|candidate| candidate.is_some())
 }
 
-fn candidate(project: &Project, task: &TaskRecord) -> Result<Option<RecipeCandidate>, String> {
+fn candidate(
+    project: &Project,
+    task: &TaskRecord,
+    expected_selection: Option<&str>,
+) -> Result<Option<RecipeCandidate>, String> {
     if task.phase != TaskPhase::AwaitingRuntimeQa {
         return Ok(None);
     }
@@ -69,8 +73,14 @@ fn candidate(project: &Project, task: &TaskRecord) -> Result<Option<RecipeCandid
     if manifest.workspace_id != workspace.project_id || manifest.source_sha != source_sha {
         return Ok(None);
     }
+    if expected_selection
+        .is_some_and(|target_id| manifest.selected_target_id.as_deref() != Some(target_id))
+    {
+        return Err("the selected runtime target changed before recipe recovery".into());
+    }
     let Some(target) = manifest.candidate_targets.iter().find(|target| {
         target.owning_task_id == item_uid
+            && expected_selection.is_none_or(|selected| target.target_id == selected)
             && target.repository_id == manifest.repository_id
             && manifest.is_active_target(item_uid, &target.target_id)
             && candidate::supports_recipe_surface(target.app_surface)

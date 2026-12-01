@@ -193,6 +193,7 @@ pub(super) fn from_reviewed_task(inputs: ReviewedTaskInputs<'_>) -> Result<QaRun
         author_session_id: review.author_session_id.clone().expect("validated above"),
     };
     request.validate()?;
+    request.verify_desktop_git_bundle_artifact(artifact_paths)?;
     Ok(request)
 }
 
