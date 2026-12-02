@@ -632,13 +632,26 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install MSYS2 and its signed QEMU package
+      - name: Install MSYS2
         id: msys2
         uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-qemu
+      - name: Install the pinned signed QEMU archive
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          package=mingw-w64-ucrt-x86_64-qemu-11.1.3-2-any.pkg.tar.zst
+          url="https://repo.msys2.org/mingw/ucrt64/$package"
+          staging=$(mktemp -d)
+          trap 'rm -rf -- "$staging"' EXIT
+          cd "$staging"
+          curl --fail --location --retry 3 --output "$package" "$url"
+          curl --fail --location --retry 3 --output "$package.sig" "$url.sig"
+          echo "f8aa8ee0ca76747e84168a4a90edd8ff5d0e8051ea978d60468914c340986772  $package" | sha256sum --check --strict
+          pacman-key --verify "$package.sig" "$package"
+          pacman --noconfirm -U "./$package"
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.98.1 --profile minimal
       - name: Verify installed QEMU and expose its absolute path
@@ -649,14 +662,6 @@ jobs:
           $package = & msys2 -c 'pacman -Q mingw-w64-ucrt-x86_64-qemu'
           if ($LASTEXITCODE -ne 0 -or ($package -join "`n").Trim() -ne 'mingw-w64-ucrt-x86_64-qemu 11.1.3-2') {
             throw "Unexpected signed MSYS2 QEMU package: $package"
-          }
-          $archive = Join-Path $env:RUNNER_TEMP 'mingw-w64-ucrt-x86_64-qemu-11.1.3-2-any.pkg.tar.zst'
-          Invoke-WebRequest `
-            -Uri 'https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-qemu-11.1.3-2-any.pkg.tar.zst' `
-            -OutFile $archive
-          $archiveSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($archiveSha256 -ne 'f8aa8ee0ca76747e84168a4a90edd8ff5d0e8051ea978d60468914c340986772') {
-            throw 'MSYS2 QEMU package archive did not match its pinned SHA-256'
           }
           $qemu = Join-Path $env:MSYS2_LOCATION 'ucrt64\bin\qemu-system-x86_64.exe'
           if (-not (Test-Path -LiteralPath $qemu -PathType Leaf)) {
