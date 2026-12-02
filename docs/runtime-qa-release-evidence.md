@@ -1,5 +1,12 @@
 # Runtime QA release evidence
 
+## Desktop fixture transition activation
+
+The [image promotion](https://github.com/zbarno/kool.ade/pull/754) pinned the Linux amd64 images. The [trusted publication workflow](https://github.com/zbarno/kool.ade/actions/runs/46898726261) published both images, passed their application smoke tests, and attested their provenance. Both OCI signatures verified against the trusted workflow on main at commit `38bbe813767a40d2598637b4a2d7e3ca13f4d5aa`.
+
+- Browser QA `sha256:e8fedeb179c308d9b940ab46df72393eae7c1ee16a175346711da1929b983ccb`
+- Desktop QA `sha256:d294eca87f404b1ac99cdec1d5ddedceb6920c6574c48b5b0abb8629a0bf83be`
+
 ## Desktop folder picker activation candidate (2026-12-01)
 
 [PR #748](https://github.com/zbarno/kool.ade/pull/748) recorded the pinned

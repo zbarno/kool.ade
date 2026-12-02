@@ -140,7 +140,7 @@
           "driver": "koolade-runtime-qa-browser-driver-1.1.0",
           "base": "mcr.microsoft.com/playwright@sha256:8fb7af3bb488c51364d6554876a8eddf377736608327dbdf4177b4901faf7bc9"
         },
-        "runtime_enabled": false,
+        "runtime_enabled": true,
         "build_recipe_sha256": "sha256:20aa06f19d880af733c81b3322897345231987c9b5eb586c7ed042cdd2b1d000"
       }
     ],
@@ -157,7 +157,7 @@
           "zenity": "4.0.1",
           "base": "mcr.microsoft.com/playwright@sha256:8fb7af3bb488c51364d6554876a8eddf377736608327dbdf4177b4901faf7bc9"
         },
-        "runtime_enabled": false,
+        "runtime_enabled": true,
         "build_recipe_sha256": "sha256:415ab42024cbfa865c9eff5a3f8ba66bb0b9818db2e73e01218fa15c210a4051"
       }
     ]
