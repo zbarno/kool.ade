@@ -650,8 +650,12 @@ jobs:
           curl --fail --location --retry 3 --output "$package" "$url"
           curl --fail --location --retry 3 --output "$package.sig" "$url.sig"
           echo "f8aa8ee0ca76747e84168a4a90edd8ff5d0e8051ea978d60468914c340986772  $package" | sha256sum --check --strict
-          pacman-key --verify "$package.sig" "$package"
-          pacman --noconfirm -U "./$package"
+          # Require a trusted detached signature for the local archive.
+          awk '/^[[:space:]]*LocalFileSigLevel[[:space:]]*=/ { next }
+               { print }
+               /^\[options\]$/ { print "LocalFileSigLevel = Required TrustedOnly"; found = 1 }
+               END { if (!found) exit 1 }' /etc/pacman.conf > pacman-ci.conf
+          pacman --config "$PWD/pacman-ci.conf" --noconfirm -U "./$package"
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.98.1 --profile minimal
       - name: Verify installed QEMU and expose its absolute path
