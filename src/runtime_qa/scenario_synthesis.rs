@@ -179,7 +179,7 @@ fn synthesize(
             id: "desktop-fixture-startup".into(), workspace_uid: workspace_uid.clone(),
             origin: EvidenceOrigin::Application, confidentiality: EvidenceConfidentiality::WorkspacePrivate,
             source: format!("runtime-qa://{}/fixture-startup", request.qa_run_id),
-            content: format!("The driver clones the bundle at {} before launching the approved target. Application startup and focus depend on the startup recipe and the application's UI. Include the actions needed to open the checkout and focus observed controls before entering text.", crate::runtime_qa::desktop_git_fixture::PRIVATE_CHECKOUT),
+            content: format!("The driver clones the bundle at {} before launching the approved target. For a changed published base, advance_fixture_base takes from_commit and to_commit, full commit IDs advertised as branch tips in this approved bundle. It changes only the fixture origin/main tracking ref. Follow the transition with application actions and observations of revalidation. Application startup and focus depend on the startup recipe and the application's UI. Include the actions needed to open the checkout and focus observed controls before entering text.", crate::runtime_qa::desktop_git_fixture::PRIVATE_CHECKOUT),
         });
     }
     if request.relevant_platforms.as_slice() == [crate::runtime_qa::QaPlatform::LinuxDesktop] {

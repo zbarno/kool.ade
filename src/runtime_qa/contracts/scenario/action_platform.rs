@@ -14,6 +14,7 @@ pub(super) fn action_platform(action: &QaDriverActionV1) -> Option<QaPlatform> {
         | QaDriverActionV1::KeyChord { .. }
         | QaDriverActionV1::Scroll { .. }
         | QaDriverActionV1::Screenshot
+        | QaDriverActionV1::AdvanceFixtureBase { .. }
         | QaDriverActionV1::ReadAppLogs
         | QaDriverActionV1::CloseWindow { .. } => Some(QaPlatform::LinuxDesktop),
         QaDriverActionV1::AssertRegionVisible { .. } => Some(QaPlatform::LinuxDesktop),

@@ -13,6 +13,25 @@ fn request_and_scenario_are_bounded_and_cover_requirements() {
     assert!(bad.validate(&request).is_err());
 }
 
+#[test]
+fn fixture_base_transition_requires_the_desktop_bundle_and_exact_commit_ids() {
+    let mut request = request();
+    let mut scenario = scenario(&request);
+    let action = |from: &str| QaDriverActionV1::AdvanceFixtureBase {
+        from_commit: from.into(),
+        to_commit: "b".repeat(40),
+    };
+    scenario.steps[0].driver_action = action(&"a".repeat(40));
+    request.relevant_platforms = vec![QaPlatform::LinuxDesktop];
+    assert!(scenario.validate(&request).is_err());
+    request.test_data_fixture_ref = Some("git-bundle-v1:fixture.bundle".into());
+    scenario.validate(&request).unwrap();
+    for invalid in ["main".to_owned(), "b".repeat(40)] {
+        scenario.steps[0].driver_action = action(&invalid);
+        assert!(scenario.validate(&request).is_err());
+    }
+}
+
 fn browser_binding() -> QaPreviewRelayBindingV1 {
     let uid = || uuid::Uuid::new_v4().hyphenated().to_string();
     QaPreviewRelayBindingV1 {

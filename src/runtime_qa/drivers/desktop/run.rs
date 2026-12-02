@@ -15,6 +15,7 @@ use super::{
 
 mod assertions;
 mod expectation;
+mod fixture_transition;
 mod process_lifecycle;
 pub(super) use expectation::expected_state_met;
 
@@ -98,15 +99,23 @@ pub(crate) fn run(
                 .map(TargetProcess::logs)
                 .unwrap_or_default();
         }
-        let result = actions::execute(
-            &display,
-            step,
-            deadline.saturating_duration_since(Instant::now()),
-            &process
-                .as_ref()
-                .map(TargetProcess::owned_pids)
-                .unwrap_or_default(),
-        );
+        let result = if let QaDriverActionV1::AdvanceFixtureBase {
+            from_commit,
+            to_commit,
+        } = &step.driver_action
+        {
+            fixture_transition::advance(request, from_commit, to_commit).map(ActionResult::State)
+        } else {
+            actions::execute(
+                &display,
+                step,
+                deadline.saturating_duration_since(Instant::now()),
+                &process
+                    .as_ref()
+                    .map(TargetProcess::owned_pids)
+                    .unwrap_or_default(),
+            )
+        };
         let (post_state, screenshot_requested) = match result {
             Ok(ActionResult::State(value)) => (Some(value), false),
             Ok(ActionResult::Screenshot) => (Some(before.clone()), true),
@@ -256,6 +265,7 @@ fn action_name(action: &QaDriverActionV1) -> &'static str {
         QaDriverActionV1::KeyChord { .. } => "key_chord",
         QaDriverActionV1::Scroll { .. } => "scroll",
         QaDriverActionV1::Screenshot => "screenshot",
+        QaDriverActionV1::AdvanceFixtureBase { .. } => "advance_fixture_base",
         QaDriverActionV1::ReadAppLogs => "read_app_logs",
         QaDriverActionV1::CloseWindow { .. } => "close",
         _ => "unsupported",

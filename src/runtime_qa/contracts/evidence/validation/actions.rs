@@ -22,6 +22,7 @@ pub(super) fn valid_action_command(command: &str) -> bool {
             | "select"
             | "screenshot"
             | "read_app_logs"
+            | "advance_fixture_base"
             | "collect_console"
             | "collect_network_failures"
             | "open"
@@ -36,6 +37,7 @@ pub(super) fn requires_state_transition(command: &str) -> bool {
     matches!(
         command,
         "api_request"
+            | "advance_fixture_base"
             | "click"
             | "double_click"
             | "drag"
