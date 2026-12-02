@@ -49,6 +49,22 @@ pub struct QaScenarioV1 {
 
 impl QaScenarioV1 {
     pub fn validate(&self, request: &super::QaRunRequestV1) -> Result<(), String> {
+        for step in &self.steps {
+            if let QaDriverActionV1::AdvanceFixtureBase {
+                from_commit,
+                to_commit,
+            } = &step.driver_action
+                && (request.desktop_git_bundle_path()?.is_none()
+                    || !super::is_git_oid(from_commit)
+                    || !super::is_git_oid(to_commit)
+                    || from_commit.eq_ignore_ascii_case(to_commit))
+            {
+                return Err(
+                    "Fixture transitions require an approved Git bundle and distinct commit IDs"
+                        .into(),
+                );
+            }
+        }
         let limits = &request.bounded_limits;
         if self.schema_version != 1
             || !is_uuid(&self.id)
@@ -131,6 +147,7 @@ fn valid_step(step: &QaScenarioStepV1) -> bool {
                     && (4..=256).contains(width)
                     && (4..=256).contains(height)
             }
+            QaDriverActionV1::AdvanceFixtureBase { .. } => true,
             QaDriverActionV1::TypeText { text } => text.len() <= 16 * 1024 && !text.contains('\0'),
             QaDriverActionV1::KeyChord { keys } => {
                 !keys.is_empty() && keys.len() <= 8 && keys.iter().all(|key| valid_text(key, 32))

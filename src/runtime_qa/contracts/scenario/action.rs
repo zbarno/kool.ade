@@ -90,6 +90,10 @@ pub enum QaDriverActionV1 {
     },
     Screenshot,
     ReadAppLogs,
+    AdvanceFixtureBase {
+        from_commit: String,
+        to_commit: String,
+    },
     CollectConsole,
     CollectNetworkFailures,
     BrowserOpen {

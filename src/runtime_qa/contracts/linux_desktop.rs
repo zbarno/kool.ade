@@ -213,6 +213,7 @@ impl LinuxDesktopSessionV1 {
             | QaDriverActionV1::WaitForWindow
             | QaDriverActionV1::ListWindows
             | QaDriverActionV1::Screenshot
+            | QaDriverActionV1::AdvanceFixtureBase { .. }
             | QaDriverActionV1::ReadAppLogs => true,
             QaDriverActionV1::FocusWindow { window_id }
             | QaDriverActionV1::CloseWindow { window_id } => window(window_id).is_some(),

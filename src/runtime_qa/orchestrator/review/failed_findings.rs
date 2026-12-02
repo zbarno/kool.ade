@@ -77,6 +77,7 @@ fn action_label(action: &QaDriverActionV1) -> &'static str {
         Action::Press { .. } | Action::BrowserPress { .. } => "press an approved key",
         Action::Select { .. } | Action::BrowserSelect { .. } => "select an approved option",
         Action::Screenshot | Action::BrowserScreenshot => "capture a screenshot",
+        Action::AdvanceFixtureBase { .. } => "advance the isolated fixture base",
         Action::ReadAppLogs => "read application logs",
         Action::CollectConsole => "collect browser console output",
         Action::CollectNetworkFailures => "collect failed browser requests",
