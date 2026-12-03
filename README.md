@@ -395,7 +395,7 @@ Current capabilities include:
 | Consistent CLI role support + resilient discovery | 🛠️ In progress |
 | Docker-only local execution | 🛠️ In progress |
 | Remote Docker workers | 🛠️ In progress |
-| Interactive UI / runtime QA | 🛠️ Browser and Linux Desktop QA pending release activation |
+| Interactive UI / runtime QA | ✅ Browser and Linux Desktop QA on Linux amd64 with rootless Docker |
 | Computer Use VM | 🧪 Linux x86_64 QEMU/KVM path with real-host acceptance pending |
 | macOS | 🧪 Unsigned native CI packages; Docker Desktop execution and host validation remain gated |
 | Windows | 🧪 Unsigned native CI package; Docker Desktop execution and host validation remain gated |
@@ -414,7 +414,7 @@ Right now Kool.ad/e is deliberately opinionated:
 - Pi keeps provider authentication and model transport on the controller process
 - a CLI adapter being integrated does not guarantee every role works with every version yet
 - authenticated remote execution is not yet shipped
-- Browser and Linux Desktop Runtime QA profiles remain disabled in the publication lock. After activation, each run requires Linux amd64, rootless Docker, the pinned image, a ready target, an eligible reviewer, and approved scenarios. See the [operator guide](docs/runtime-qa-operations.md) for setup and evidence.
+- Browser and Linux Desktop Runtime QA are available on Linux amd64 with rootless Docker and the pinned images. Each run requires a ready target, an eligible reviewer, and approved scenarios. See the [operator guide](docs/runtime-qa-operations.md) for setup and evidence.
 - Computer Use is a separate Linux VM capability. The promoted signed guest image is published, and consent-bound task-app staging/launch is implemented, but real-host acceptance and the Computer QA integration remain open. InternetResearch and persistent personal sessions are unavailable; remote VM workers are implemented but not yet supported pending hosted verification. See the [Computer Use architecture and operator guide](docs/computer-use-architecture.md) for exact status, permissions, and roadmap
 
 If you need something polished, cross-platform, and enterprise-ready today, this is probably early for you.

@@ -1,5 +1,12 @@
 # Runtime QA release evidence
 
+## Desktop paint wait activation
+
+The [image promotion](https://github.com/zbarno/kool.ade/pull/757) pinned the Linux amd64 images. The [trusted publication workflow](https://github.com/zbarno/kool.ade/actions/runs/47085404413) published both images, passed their application smoke tests, and attested their provenance. Both OCI signatures verified against the trusted workflow on main at commit `48682e995fb45216bd314f8e6c4dffcb437588b7`.
+
+- Browser QA `sha256:e8fedeb179c308d9b940ab46df72393eae7c1ee16a175346711da1929b983ccb`
+- Desktop QA `sha256:992ee04afce9f0b9334d58324b182bcbc537beaf238b2c8e20ce52720855f4cc`
+
 ## Desktop fixture transition activation
 
 The [image promotion](https://github.com/zbarno/kool.ade/pull/754) pinned the Linux amd64 images. The [trusted publication workflow](https://github.com/zbarno/kool.ade/actions/runs/46898726261) published both images, passed their application smoke tests, and attested their provenance. Both OCI signatures verified against the trusted workflow on main at commit `38bbe813767a40d2598637b4a2d7e3ca13f4d5aa`.
