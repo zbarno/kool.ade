@@ -24,6 +24,9 @@ mod drafts;
 mod implementation;
 mod projection;
 mod provider;
+#[cfg(target_os = "linux")]
+mod runtime_qa;
+mod scheduling;
 use projection::transition;
 pub(crate) use projection::{confirm, resume_after_approval};
 
@@ -45,110 +48,14 @@ pub(crate) struct Controller {
     worker: Option<Worker>,
     review_revisions: std::collections::HashMap<Uuid, String>,
     checked_reviews: std::collections::HashSet<Uuid>,
+    #[cfg(target_os = "linux")]
+    recipe_progress: Option<runtime_qa::Progress>,
     next_tick: Option<Instant>,
     group_checks: std::collections::HashMap<Uuid, Instant>,
 }
 
 pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarness>>) {
-    let controller = &mut project.activity.planning_workflow;
-    if controller
-        .next_tick
-        .is_some_and(|time| Instant::now() < time)
-    {
-        return;
-    }
-    controller.next_tick = Some(Instant::now() + Duration::from_millis(300));
-    if let Some(worker) = &controller.worker {
-        let current = project
-            .planning_work
-            .iter()
-            .find(|work| work.uid == worker.task);
-        let invalidated = current.is_none_or(|work| {
-            work.task_intent_archived_at_ms.is_some()
-                || work.planning_workflow.as_ref() != Some(&worker.binding)
-                || worker
-                    .binding
-                    .git_intent_revision
-                    .as_ref()
-                    .is_some_and(|revision| {
-                        work.git_intents.get("root").map(|i| &i.approval_revision) != Some(revision)
-                    })
-        });
-        if invalidated
-            || project
-                .cancelled_work
-                .contains(&crate::persistence::cancelled_work::planning_id(
-                    &worker.task,
-                ))
-        {
-            worker.cancel.store(true, Ordering::Release);
-        }
-        if !worker.handle.as_ref().is_some_and(JoinHandle::is_finished) {
-            return;
-        }
-        let mut worker = controller.worker.take().unwrap();
-        // Keep the handle movable while retaining cancellation on project close.
-        let outcome = worker.handle.take().unwrap().join().unwrap_or_else(|_| {
-            Err(anyhow::anyhow!(
-                "workflow worker stopped before recording a result"
-            ))
-        });
-        let uid = worker.task.clone();
-        let cancelled = worker.cancel.load(Ordering::Acquire);
-        if worker.binding.stage == PlanningStage::ImplementingTasks {
-            controller.group_checks.insert(
-                worker.binding.execution,
-                Instant::now() + Duration::from_secs(2),
-            );
-        }
-        if !cancelled && outcome.as_ref().ok() != Some(&worker.binding.stage) {
-            transition(project, &uid, outcome);
-        }
-        return;
-    }
-    let Some(work) = project
-        .planning_work
-        .iter()
-        .find(|work| {
-            work.planning_workflow.as_ref().is_some_and(|binding| {
-                matches!(
-                    binding.stage,
-                    PlanningStage::Generating
-                        | PlanningStage::PlanApproved
-                        | PlanningStage::ImplementationPlanned
-                        | PlanningStage::WorkspacePrepared
-                        | PlanningStage::WorkValidated
-                        | PlanningStage::WorkReviewed
-                        | PlanningStage::WorkIntegrated
-                        | PlanningStage::TasksGenerated
-                        | PlanningStage::Running
-                        | PlanningStage::PlanReviewReady { .. }
-                ) || (binding.stage == PlanningStage::ImplementingTasks
-                    && controller
-                        .group_checks
-                        .get(&binding.execution)
-                        .is_none_or(|time| Instant::now() >= *time))
-                    || (binding.stage == PlanningStage::Decomposing
-                        && work.feature_uid.is_some()
-                        && project.planning_work.iter().any(|card| {
-                            card.kind == crate::core::planning_work::WorkKind::TaskGeneration
-                                && card.feature_uid == work.feature_uid
-                                && card.status == WorkStatus::Done
-                        }))
-                    || (matches!(binding.stage, PlanningStage::NativePlanReview { .. })
-                        && controller.review_revisions.get(&binding.execution)
-                            != Some(&project.state.baseline_planning_revision))
-                    || (matches!(
-                        binding.stage,
-                        PlanningStage::Review { .. } | PlanningStage::AwaitingPlanApproval { .. }
-                    ) && !controller.checked_reviews.contains(&binding.execution))
-            }) && work.task_intent_archived_at_ms.is_none()
-                && !project
-                    .cancelled_work
-                    .contains(&crate::persistence::cancelled_work::planning_id(&work.uid))
-        })
-        .cloned()
-    else {
+    let Some(work) = scheduling::next(project) else {
         return;
     };
     let binding = work.planning_workflow.unwrap();
@@ -160,6 +67,18 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             version: std::num::NonZeroU32::MIN,
         };
         let store = &project.state.planning_store;
+        #[cfg(target_os = "linux")]
+        if binding.stage.configuring_runtime_qa() {
+            return runtime_qa::start(
+                project,
+                &work.uid,
+                &binding,
+                DefinitionKey {
+                    phase: SourceFile::Implementation,
+                    ..key
+                },
+            );
+        }
         if binding.stage == PlanningStage::WorkValidated {
             let reviewer = super::configured_harness_for_project_task(
                 harness,

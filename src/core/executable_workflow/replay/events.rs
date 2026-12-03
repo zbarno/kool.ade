@@ -41,6 +41,12 @@ pub enum Transition {
         subject: String,
         receipt: Box<crate::core::lifecycle::GateReceipt>,
     },
+    RuntimeArtifactsVerified {
+        request: String,
+        node: String,
+        assignment: String,
+        digest: String,
+    },
     RuntimeQaAssigned {
         node: String,
         review: String,

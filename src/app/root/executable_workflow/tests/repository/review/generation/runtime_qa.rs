@@ -1,3 +1,5 @@
+mod recipes;
+mod scenarios;
 use super::*;
 use crate::{
     artifacts::planning_store::PlanningStore, project_runtime::ProjectRuntimeStore, ui::Surface,
@@ -92,4 +94,5 @@ pub(super) fn verify(
         ProjectRuntimeStore::new(store).load_manifest().unwrap(),
         old_project_manifest
     );
+    recipes::verify(app, &runtime, &reference, &assignment, selected.revision);
 }

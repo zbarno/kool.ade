@@ -1,5 +1,6 @@
 //! Bind Runtime QA to the independently reviewed combined revision and the approved plan.
 use super::*;
+pub(crate) mod recipes;
 use crate::core::lifecycle::plan_snapshot::PlanRequirementV1;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -216,8 +217,7 @@ pub(crate) fn load_current(
     let root = crate::core::planning_work::load_one(store, key.task_intent)?;
     anyhow::ensure!(
         root.planning_workflow
-            .is_some_and(|b| b.execution == execution
-                && b.stage == super::super::PlanningStage::AwaitingRuntimeQa),
+            .is_some_and(|b| b.execution == execution && b.stage.configuring_runtime_qa()),
         "workflow is no longer awaiting this QA assignment"
     );
     let definition = StoredDefinition::load(store, key)?;

@@ -144,6 +144,7 @@ impl ExecutionView {
             IntegrationReviewed { .. }
             | ValidationChecked { .. }
             | GroupIntegrated { .. }
+            | RuntimeArtifactsVerified { .. }
             | RuntimeQaAssigned { .. } => self.aggregate(graph, transition)?,
             ChildStarted {
                 node,

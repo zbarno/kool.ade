@@ -47,10 +47,21 @@ pub enum PlanningStage {
     WorkValidated,
     WorkReviewed,
     AwaitingRuntimeQa,
+    RuntimeQaRecipeAttention { revision: u64, reason: String },
+    RuntimeQaArtifactsReady,
     ReviewFindings,
     ValidationFailed,
     NeedsAttention,
     Finished,
+}
+
+impl PlanningStage {
+    pub(crate) fn configuring_runtime_qa(&self) -> bool {
+        matches!(
+            self,
+            Self::AwaitingRuntimeQa | Self::RuntimeQaRecipeAttention { .. }
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
