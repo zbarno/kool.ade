@@ -103,6 +103,7 @@ pub(crate) fn prepare_workflow_clone(
     Ok((destination, branch))
 }
 
+#[cfg(target_os = "linux")]
 impl RepositoryCache {
     pub(in crate::core::implementation) fn verify_workflow_target(
         &self,
