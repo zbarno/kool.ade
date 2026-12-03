@@ -8,6 +8,41 @@ impl ExecutionView {
     ) -> Result<(), String> {
         use Transition::*;
         match transition {
+            RuntimeQaReported {
+                node,
+                request,
+                digest: sha,
+                outcome,
+            } => {
+                if !digest(sha)
+                    || self
+                        .artifacts
+                        .get(node)
+                        .and_then(|fields| fields.get("runtime_request_ref"))
+                        != Some(request)
+                {
+                    return Err("QA report requires the exact recorded runtime request".into());
+                }
+                let passed = *outcome == crate::runtime_qa::QaOutcome::Pass;
+                self.advance(
+                    node,
+                    NodeStatus::Running,
+                    if passed {
+                        NodeStatus::Succeeded
+                    } else {
+                        NodeStatus::Waiting
+                    },
+                )?;
+                let field = if passed {
+                    "evidence_ref"
+                } else {
+                    "qa_findings_ref"
+                };
+                self.artifacts
+                    .entry(node.clone())
+                    .or_default()
+                    .insert(field.into(), sha.clone());
+            }
             RuntimeArtifactsVerified {
                 request,
                 node,

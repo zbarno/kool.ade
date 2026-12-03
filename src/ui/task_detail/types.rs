@@ -7,6 +7,9 @@ pub struct RuntimeQaApplicabilityProposal {
 
 #[derive(Clone)]
 pub struct RuntimeQaScenarioProposal {
+    pub headless_workflow: bool,
+    pub visual_decision_recorded: bool,
+    pub visual_review: Option<(String, String)>,
     pub task_revision: u64,
     pub proposal_sha256: Option<String>,
     pub scenarios: Vec<crate::runtime_qa::QaScenarioV1>,

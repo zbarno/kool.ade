@@ -11,6 +11,10 @@ mod request;
 #[path = "runtime_qa/test_support.rs"]
 pub(crate) mod test_support;
 mod worker;
+#[cfg(target_os = "linux")]
+pub(in crate::app::root) mod workflow_applicability;
+#[cfg(target_os = "linux")]
+pub(crate) mod workflow_dispatch;
 
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]

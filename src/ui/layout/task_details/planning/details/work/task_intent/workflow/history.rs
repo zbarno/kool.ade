@@ -142,6 +142,8 @@ pub(super) fn paint(
                 && let Some(digest) = view.artifacts.get(&node).and_then(|fields| {
                     fields
                         .get("artifact_ref")
+                        .or_else(|| fields.get("evidence_ref"))
+                        .or_else(|| fields.get("qa_findings_ref"))
                         .or_else(|| fields.get("runtime_artifacts_ref"))
                         .or_else(|| fields.get("qa_assignment_ref"))
                         .or_else(|| fields.get("workspace_ref"))
@@ -149,7 +151,6 @@ pub(super) fn paint(
                         .or_else(|| fields.get("merged_work_ref"))
                         .or_else(|| fields.get("validated_work_ref"))
                         .or_else(|| fields.get("failed_validation_ref"))
-                        .or_else(|| fields.get("evidence_ref"))
                         .or_else(|| fields.get("review_findings_ref"))
                 })
             {

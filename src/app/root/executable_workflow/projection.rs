@@ -39,6 +39,15 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         Ok(PlanningStage::RuntimeQaRecipeAttention {revision,reason}) => (
             PlanningStage::RuntimeQaRecipeAttention {revision,reason:reason.clone()},WorkStatus::NeedsAttention,reason
         ),
+        Ok(PlanningStage::RuntimeQaReported {outcome}) => {
+            let (status,detail) = match outcome {
+                crate::runtime_qa::QaOutcome::Pass => (WorkStatus::InProgress, "Runtime QA passed. The reviewed revision is ready for specification reconciliation."),
+                crate::runtime_qa::QaOutcome::Fail => (WorkStatus::NeedsAttention, "The Runtime QA reviewer requested changes. Open the findings for this revision."),
+                crate::runtime_qa::QaOutcome::InfrastructureBlocked => (WorkStatus::NeedsAttention, "Runtime QA reported an infrastructure blocker. Inspect the run evidence."),
+                crate::runtime_qa::QaOutcome::Incomplete => (WorkStatus::NeedsAttention, "Runtime QA was incomplete. Inspect the run evidence."),
+            };
+            (PlanningStage::RuntimeQaReported {outcome},status,detail.into())
+        }
         Ok(PlanningStage::RuntimeQaArtifactsReady) => (PlanningStage::RuntimeQaArtifactsReady,WorkStatus::InProgress,
             "The reviewed runtime artifacts passed their build and startup checks. Runtime QA scenarios are pending.".into()),
         Ok(PlanningStage::AwaitingRuntimeQa) => (
@@ -124,6 +133,8 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             | PlanningStage::WorkReviewed
             | PlanningStage::AwaitingRuntimeQa
             | PlanningStage::RuntimeQaRecipeAttention { .. }
+            | PlanningStage::RuntimeQaArtifactsReady
+            | PlanningStage::RuntimeQaReported { .. }
     ) {
         let expected = binding.clone();
         match save_integration_stage(

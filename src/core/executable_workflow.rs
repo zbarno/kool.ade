@@ -33,10 +33,21 @@ pub struct PlanningBinding {
 pub enum PlanningStage {
     Generating,
     Running,
-    Review { subject: String },
-    PlanReviewReady { node: String, subject: String },
-    NativePlanReview { node: String, subject: String },
-    AwaitingPlanApproval { node: String, subject: String },
+    Review {
+        subject: String,
+    },
+    PlanReviewReady {
+        node: String,
+        subject: String,
+    },
+    NativePlanReview {
+        node: String,
+        subject: String,
+    },
+    AwaitingPlanApproval {
+        node: String,
+        subject: String,
+    },
     PlanApproved,
     ImplementationPlanned,
     WorkspacePrepared,
@@ -47,8 +58,14 @@ pub enum PlanningStage {
     WorkValidated,
     WorkReviewed,
     AwaitingRuntimeQa,
-    RuntimeQaRecipeAttention { revision: u64, reason: String },
+    RuntimeQaRecipeAttention {
+        revision: u64,
+        reason: String,
+    },
     RuntimeQaArtifactsReady,
+    RuntimeQaReported {
+        outcome: crate::runtime_qa::QaOutcome,
+    },
     ReviewFindings,
     ValidationFailed,
     NeedsAttention,

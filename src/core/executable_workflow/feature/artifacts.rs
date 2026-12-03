@@ -53,6 +53,11 @@ pub fn read_presentation(
         let output = events
             .iter()
             .find_map(|e| match &e.transition {
+                Transition::RuntimeQaReported {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("qa_report"),
                 Transition::RuntimeArtifactsVerified {
                     node: n,
                     digest: hash,
@@ -110,6 +115,15 @@ pub fn read_presentation(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing implementation evidence field"))
         };
+        if output == "qa_report" {
+            return Ok(format!(
+                "Runtime QA {} for {}\nOutcome {}\nEvidence {}",
+                field("run")?,
+                field("code")?,
+                field("outcome")?,
+                field("evidence")?
+            ));
+        }
         if output == "runtime_artifacts_ref" {
             return Ok(format!(
                 "Verified runtime artifacts for {} at {}\nArtifact snapshot {}\nStartup receipt {}",

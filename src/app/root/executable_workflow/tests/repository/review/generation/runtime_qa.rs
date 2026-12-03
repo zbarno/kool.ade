@@ -1,3 +1,4 @@
+mod driver;
 mod recipes;
 mod scenarios;
 use super::*;

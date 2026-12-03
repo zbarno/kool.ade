@@ -79,7 +79,9 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
                         | PlanningStage::Running
                         | PlanningStage::PlanReviewReady { .. }
                 ) || ((binding.stage == PlanningStage::ImplementingTasks
-                    || (cfg!(target_os = "linux") && binding.stage.configuring_runtime_qa()))
+                    || (cfg!(target_os = "linux")
+                        && (binding.stage.configuring_runtime_qa()
+                            || binding.stage == PlanningStage::RuntimeQaArtifactsReady)))
                     && controller
                         .group_checks
                         .get(&binding.execution)

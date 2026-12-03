@@ -68,6 +68,10 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
         };
         let store = &project.state.planning_store;
         #[cfg(target_os = "linux")]
+        if binding.stage == PlanningStage::RuntimeQaArtifactsReady {
+            return runtime_qa::dispatch(project, &work.uid, &binding, harness);
+        }
+        #[cfg(target_os = "linux")]
         if binding.stage.configuring_runtime_qa() {
             return runtime_qa::start(
                 project,

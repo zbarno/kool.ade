@@ -102,3 +102,77 @@ pub(super) fn start(
     });
     Ok(None)
 }
+
+pub(super) fn dispatch(
+    project: &mut Project,
+    uid: &str,
+    binding: &PlanningBinding,
+    harness: &mut Option<Box<dyn AiHarness>>,
+) -> anyhow::Result<Option<PlanningStage>> {
+    use crate::app::root::tick::activity::runtime_qa::workflow_dispatch::{self, Dispatch};
+    project
+        .activity
+        .planning_workflow
+        .group_checks
+        .insert(binding.execution, Instant::now() + Duration::from_secs(2));
+    let worker = match workflow_dispatch::advance(
+        project,
+        Uuid::parse_str(uid)?,
+        binding.execution,
+        harness,
+    )? {
+        Dispatch::Waiting => return Ok(None),
+        Dispatch::ReportReady(outcome) => {
+            return Ok(Some(PlanningStage::RuntimeQaReported { outcome }));
+        }
+        Dispatch::Started(worker) => worker,
+    };
+    let workspace = project.state.planning_store.project_id;
+    let ticket = format!("workflow-run/{uid}/{}", worker.qa_run_id);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = cancel.clone();
+    let (sender, updates) = mpsc::channel();
+    let handle = std::thread::Builder::new()
+        .name("workflow-runtime-qa".into())
+        .spawn(move || {
+            loop {
+                if worker_cancel.load(Ordering::Acquire) {
+                    worker.cancel();
+                }
+                while let Some(update) = worker.take_progress() {
+                    let _ = sender.send(update);
+                }
+                match worker.take_result() {
+                    Ok(Some(result)) => {
+                        // The next tick applies the independently persisted report under the run lock.
+                        if let Err(error) = result {
+                            let root = crate::runtime_qa::RuntimeQaStore::local_root_for_workspace(
+                                workspace,
+                            )
+                            .map_err(anyhow::Error::msg)?;
+                            if crate::runtime_qa::RuntimeQaStore::new(root)
+                                .load_current_run(&worker.qa_run_id)
+                                .is_err()
+                            {
+                                anyhow::bail!(
+                                    "Runtime QA stopped before recording a report: {error}"
+                                );
+                            }
+                        }
+                        break Ok(PlanningStage::RuntimeQaArtifactsReady);
+                    }
+                    Err(()) => anyhow::bail!("Runtime QA worker stopped without a result"),
+                    Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+                }
+            }
+        })?;
+    let controller = &mut project.activity.planning_workflow;
+    controller.recipe_progress = Some(Progress { ticket, updates });
+    controller.worker = Some(Worker {
+        task: uid.into(),
+        binding: binding.clone(),
+        cancel,
+        handle: Some(handle),
+    });
+    Ok(None)
+}

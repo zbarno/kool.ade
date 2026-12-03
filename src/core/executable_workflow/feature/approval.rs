@@ -49,6 +49,7 @@ pub(crate) fn operator_approved(
                 | crate::core::executable_workflow::PlanningStage::WorkValidated
                 | crate::core::executable_workflow::PlanningStage::WorkReviewed
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaRecipeAttention { .. }
+                | crate::core::executable_workflow::PlanningStage::RuntimeQaReported { .. }
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaArtifactsReady
                 | crate::core::executable_workflow::PlanningStage::AwaitingRuntimeQa
                 | crate::core::executable_workflow::PlanningStage::ReviewFindings

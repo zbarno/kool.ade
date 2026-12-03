@@ -56,6 +56,13 @@ fn prepare(
     ),
     String,
 > {
+    #[cfg(target_os = "linux")]
+    if ticket.starts_with("workflow-run/") {
+        return crate::app::root::tick::activity::runtime_qa::workflow_applicability::prepare(
+            project, ticket,
+        )
+        .map_err(|e| e.to_string());
+    }
     let document = project
         .task_documents
         .iter()

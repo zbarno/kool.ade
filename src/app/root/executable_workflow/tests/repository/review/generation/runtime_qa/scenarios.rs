@@ -98,4 +98,5 @@ pub(super) fn verify(
         crate::runtime_qa::QaExecutionTargetV1::IsolatedContainer
     );
     assert!(qa.load_gate_receipt(&request.qa_run_id).is_err());
+    super::driver::verify(app, assignment, request, &ticket, &qa);
 }
