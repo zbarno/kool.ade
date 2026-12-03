@@ -74,3 +74,48 @@ fn moved_source_ref_does_not_change_the_approved_task_starting_commit() {
     );
     assert!(state.task_repository.join("implemented.txt").is_file());
 }
+
+/// Exercise native task startup with separate planning and lifecycle identities.
+/// Local Git and a temporary planning store are needed to reach the child gate
+/// before clone creation. No provider, Docker runtime or network is required.
+#[test]
+fn generated_parent_checks_child_evidence_before_allocating_its_first_clone() {
+    use crate::core::lifecycle::LifecycleStore;
+    let sandbox = Sandbox::new();
+    let store = &sandbox.planning_store;
+    let lifecycle = LifecycleStore::new(store);
+    let mut parent = lifecycle.list_tasks().unwrap().pop().unwrap();
+    let planning = parent.planning_item_uid.clone().unwrap();
+    let original = format!("state/lifecycle_tasks/{}.json", parent.task_uid);
+    store.remove(&original).unwrap();
+    parent.task_uid = uuid::Uuid::new_v4().to_string();
+    let mut child = parent.clone();
+    child.task_uid = uuid::Uuid::new_v4().to_string();
+    child.planning_item_uid = Some(uuid::Uuid::new_v4().to_string());
+    child.parent_task_uid = Some(parent.task_uid.clone());
+    parent.subtask_uids.push(child.task_uid.clone());
+    for record in [parent, child] {
+        let wrapper = serde_json::json!({
+            "uid": record.task_uid, "schemaVersion": 1, "createdAtMs": 1,
+            "updatedAtMs": 1, "revision": 0, "record": record
+        });
+        store
+            .atomic_write(
+                format!("state/lifecycle_tasks/{}.json", record.task_uid),
+                &serde_json::to_vec(&wrapper).unwrap(),
+            )
+            .unwrap();
+    }
+    let outcome = run_on_worker(&sandbox, &sandbox.ticket);
+    let message = match outcome {
+        Ok(state) => state.detail,
+        Err(err) => format!("{err:#}"),
+    };
+    assert!(message.contains("every owned subtask"), "{message}");
+    assert!(
+        lifecycle
+            .task_for_planning_item(&planning)
+            .unwrap()
+            .is_some()
+    );
+}

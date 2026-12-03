@@ -21,8 +21,9 @@ struct ChildState {
 pub fn integrate_subtasks(
     planning_store: &crate::artifacts::planning_store::PlanningStore,
     state_root: &Path,
+    repo: &Path,
     dir: &Path,
-    parent_state: &Implementation,
+    parent_state: &mut Implementation,
     runner: &Runner,
 ) -> anyhow::Result<()> {
     let Some(planning_uid) = parent_state.task_uid.as_deref() else {
@@ -36,18 +37,15 @@ pub fn integrate_subtasks(
         return Ok(());
     }
     anyhow::ensure!(
-        parent.parent_task_uid.is_none()
-            && parent.planning_item_uid.as_deref() == Some(planning_uid)
-            && parent.task_uid == planning_uid,
+        parent.parent_task_uid.is_none(),
         "Only a standalone lifecycle task can integrate subtasks"
     );
     anyhow::ensure!(
-        parent_state.task_repository_kind == TaskRepositoryKind::Clone
-            && parent_state.task_repository.exists(),
-        "Subtasks must be integrated into a fresh, controlled parent clone before implementation verification"
+        parent_state.task_repository_kind == TaskRepositoryKind::Clone,
+        "Subtasks require a controlled parent clone"
     );
-    task_repository::validate_clone_path_at(parent_state, &parent_state.task_repository)?;
     let children = load_children(state_root, planning_store, &parent, parent_state, runner)?;
+    verification::prepare_task_workspace(repo, dir, parent_state, runner)?;
     let planned = children
         .iter()
         .map(|child| IntegratedSubtask {
