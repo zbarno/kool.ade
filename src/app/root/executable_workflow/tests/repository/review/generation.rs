@@ -238,4 +238,38 @@ pub(super) fn verify_batch(
         .is_err()
     );
     std::fs::write(&result_path, original).unwrap();
+    app.task_harness = Some(crate::core::implementation::workflow_reviewer_fixture());
+    until(app, |s| {
+        matches!(
+            s,
+            PlanningStage::WorkReviewed | PlanningStage::ReviewFindings
+        )
+    });
+    let reviewed = journal.read().unwrap();
+    let Transition::IntegrationReviewed {
+        node: review_node,
+        subject,
+        digest: review_digest,
+        approved,
+    } = &reviewed.last().unwrap().transition
+    else {
+        panic!("aggregate review missing")
+    };
+    assert_eq!(subject, digest);
+    let details =
+        feature::read_presentation(&store, key, execution, review_node, review_digest).unwrap();
+    assert!(*approved, "{details}");
+    assert!(details.contains(commit));
+    assert!(
+        feature::review::run(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false)),
+            crate::core::implementation::workflow_reviewer_fixture().as_ref()
+        )
+        .unwrap()
+    );
+    assert_eq!(reviewed.len(), journal.read().unwrap().len());
 }

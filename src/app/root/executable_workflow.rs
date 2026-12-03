@@ -117,6 +117,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                         | PlanningStage::PlanApproved
                         | PlanningStage::ImplementationPlanned
                         | PlanningStage::WorkspacePrepared
+                        | PlanningStage::WorkValidated
                         | PlanningStage::WorkIntegrated
                         | PlanningStage::TasksGenerated
                         | PlanningStage::Running
@@ -158,6 +159,25 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             version: std::num::NonZeroU32::MIN,
         };
         let store = &project.state.planning_store;
+        if binding.stage == PlanningStage::WorkValidated {
+            let reviewer = super::configured_harness_for_project_task(
+                harness,
+                Some(crate::persistence::harness_settings::IMPLEMENTATION),
+                &project.state.harness_routes.routes,
+                &work.routing_overrides,
+            );
+            implementation::start_review(
+                project,
+                &work.uid,
+                &binding,
+                DefinitionKey {
+                    phase: SourceFile::Implementation,
+                    ..key
+                },
+                reviewer,
+            )?;
+            return Ok(None);
+        }
         if matches!(
             binding.stage,
             PlanningStage::WorkspacePrepared

@@ -297,8 +297,11 @@ struct ExecutionPolicy<'a> {
 #[path = "implementation/tests.rs"]
 mod tests;
 #[cfg(all(test, target_os = "linux"))]
-pub(crate) use tests::run_generated_child;
+pub(crate) use tests::{run_generated_child, workflow_reviewer_fixture};
 
 #[cfg(test)]
 #[path = "implementation/activity_persist_trims.rs"]
 mod activity_persist_trims;
+
+#[cfg(target_os = "linux")]
+pub(crate) use code_review::{AggregateContext, AggregateReview, review_aggregate};

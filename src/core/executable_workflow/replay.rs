@@ -140,6 +140,39 @@ impl ExecutionView {
                 subject,
                 receipt,
             } => self.record_plan_approval(graph, node, subject, receipt)?,
+            IntegrationReviewed {
+                node,
+                subject,
+                digest: sha,
+                approved,
+            } => {
+                let upstream = graph
+                    .nodes()
+                    .iter()
+                    .find(|n| n.node_id == *node && n.node_type == NodeType::ReviewLoop)
+                    .and_then(|n| n.arguments["subject"]["node"].as_str());
+                if !digest(sha)
+                    || upstream.and_then(|id| self.artifacts.get(id)?.get("validated_work_ref"))
+                        != Some(subject)
+                {
+                    return Err("review result has no matching validated subject".into());
+                }
+                let target = if *approved {
+                    NodeStatus::Succeeded
+                } else {
+                    NodeStatus::Waiting
+                };
+                self.advance(node, NodeStatus::Running, target)?;
+                let output = if *approved {
+                    "evidence_ref"
+                } else {
+                    "review_findings_ref"
+                };
+                self.artifacts
+                    .entry(node.clone())
+                    .or_default()
+                    .insert(output.into(), sha.clone());
+            }
             ValidationChecked {
                 node,
                 subject,
