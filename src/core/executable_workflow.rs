@@ -35,6 +35,7 @@ pub enum PlanningStage {
     Running,
     Review { subject: String },
     PlanReviewReady { node: String, subject: String },
+    NativePlanReview { node: String, subject: String },
     NeedsAttention,
     Finished,
 }

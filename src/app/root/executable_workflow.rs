@@ -104,7 +104,9 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             work.planning_workflow.as_ref().is_some_and(|binding| {
                 matches!(
                     binding.stage,
-                    PlanningStage::Generating | PlanningStage::Running
+                    PlanningStage::Generating
+                        | PlanningStage::Running
+                        | PlanningStage::PlanReviewReady { .. }
                 ) || (matches!(binding.stage, PlanningStage::Review { .. })
                     && !controller.checked_reviews.contains(&binding.execution))
             }) && work.task_intent_archived_at_ms.is_none()
@@ -125,6 +127,45 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             version: std::num::NonZeroU32::MIN,
         };
         let store = &project.state.planning_store;
+        if let PlanningStage::PlanReviewReady { node, subject } = &binding.stage {
+            anyhow::ensure!(
+                binding.template == PlanningTemplate::Feature,
+                "unexpected plan review assignment"
+            );
+            anyhow::ensure!(
+                work.feature_id.is_none() && work.feature_uid.is_none(),
+                "task already has a native feature; reconcile before binding another plan"
+            );
+            let draft = feature::bind_native_plan(
+                store,
+                key,
+                binding.execution,
+                node,
+                subject,
+                work.original_goal.as_deref().unwrap_or(&work.request),
+                &project.state.baseline_planning_revision,
+            )?;
+            let root = project
+                .planning_work
+                .iter_mut()
+                .find(|w| w.uid == work.uid)
+                .expect("selected work");
+            root.feature_id = Some(draft.feature_id.clone());
+            root.feature_uid = Some(draft.feature_uid);
+            project
+                .state
+                .active_features
+                .retain(|(id, _)| id != &draft.feature_id);
+            project
+                .state
+                .active_features
+                .push((draft.feature_id, draft.markdown));
+            project.state.baseline_planning_revision = draft.revision;
+            return Ok(Some(PlanningStage::NativePlanReview {
+                node: node.clone(),
+                subject: subject.clone(),
+            }));
+        }
         if let PlanningStage::Review { subject } = &binding.stage {
             use crate::core::executable_workflow::{Transition, WorkflowJournal};
             let events = WorkflowJournal::open(store, key, binding.execution)?.read()?;

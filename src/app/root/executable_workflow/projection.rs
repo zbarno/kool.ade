@@ -22,6 +22,11 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             WorkStatus::InReview,
             "Planning draft ready for independent review.".into(),
         ),
+        Ok(stage @ PlanningStage::NativePlanReview { .. }) => (
+            stage,
+            WorkStatus::InReview,
+            "Open the Review and approve plan card for readiness and confirmation.".into(),
+        ),
         Ok(PlanningStage::Finished) => (
             PlanningStage::Finished,
             WorkStatus::InReview,
@@ -34,6 +39,7 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         ),
         _ => return,
     };
+    let sync = matches!(stage, PlanningStage::NativePlanReview { .. });
     binding.stage = stage;
     work.status = status;
     work.detail = detail;
@@ -43,6 +49,9 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             .activity
             .pending
             .push(format!("Could not save workflow progress: {error}"));
+    } else if sync {
+        let effects = crate::app::root::plan_confirmation_sync::sync_for_announcement(project);
+        project.activity.pending.extend(effects.announcements);
     }
 }
 

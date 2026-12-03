@@ -60,6 +60,18 @@ pub fn validate_layout(markdown: &str) -> Result<(), String> {
 }
 
 pub fn validate_feature(id: &str, markdown: &str) -> anyhow::Result<()> {
+    validate_feature_sections(id, markdown, true)
+}
+
+pub(crate) fn validate_unadopted_feature(id: &str, markdown: &str) -> anyhow::Result<()> {
+    validate_feature_sections(id, markdown, false)
+}
+
+fn validate_feature_sections(
+    id: &str,
+    markdown: &str,
+    allow_plan_decisions: bool,
+) -> anyhow::Result<()> {
     let mut headings = Vec::new();
     let mut current = None;
     for event in Parser::new(markdown) {
@@ -114,6 +126,10 @@ pub fn validate_feature(id: &str, markdown: &str) -> anyhow::Result<()> {
     ];
     let mut seen = std::collections::BTreeSet::new();
     for extra in extras {
+        anyhow::ensure!(
+            allow_plan_decisions || *extra == "Capability ID",
+            "plan selection requires the native adoption workflow"
+        );
         anyhow::ensure!(
             allowed.contains(extra),
             "feature has an unsupported section {extra:?}"

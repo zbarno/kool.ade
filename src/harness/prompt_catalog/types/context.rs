@@ -72,6 +72,8 @@ impl RoleInputV1 {
 #[serde(tag = "kind", content = "request", rename_all = "snake_case")]
 pub enum RolePayloadV1 {
     WorkflowDraft {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        document_format: Option<String>,
         operation: String,
         input_sha256: String,
     },
