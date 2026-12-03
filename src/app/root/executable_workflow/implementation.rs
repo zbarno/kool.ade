@@ -32,9 +32,19 @@ pub(super) fn advance(
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
     let execution = binding.execution;
+    let integrating = binding.stage == PlanningStage::ImplementingTasks;
     let handle = std::thread::Builder::new()
         .name("workflow-workspace".into())
         .spawn(move || {
+            if integrating {
+                return Ok(
+                    if feature::group::integrate(&store, &root, key, execution, worker_cancel)? {
+                        PlanningStage::WorkIntegrated
+                    } else {
+                        PlanningStage::ImplementingTasks
+                    },
+                );
+            }
             feature::prepare_workspace(&store, &root, key, execution, worker_cancel)?;
             Ok(PlanningStage::WorkspacePrepared)
         })?;

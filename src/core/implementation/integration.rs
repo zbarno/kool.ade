@@ -4,9 +4,13 @@ mod change_set;
 mod prepare;
 mod reviewed;
 mod subtasks;
+#[cfg(target_os = "linux")]
+mod workflow;
 use prepare::prepare_integration;
 pub(super) use reviewed::prepare_reviewed_for_pull_request;
 pub(super) use subtasks::integrate_subtasks;
+#[cfg(target_os = "linux")]
+pub(crate) use workflow::integrate_workflow_heads;
 
 pub(super) fn validate_subtasks_for_pr(
     dir: &Path,

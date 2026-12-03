@@ -43,6 +43,7 @@ pub enum PlanningStage {
     Decomposing,
     TasksGenerated,
     ImplementingTasks,
+    WorkIntegrated,
     NeedsAttention,
     Finished,
 }

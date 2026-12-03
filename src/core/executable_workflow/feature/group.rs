@@ -1,7 +1,11 @@
 //! Native child dispatch requires an active task group and a slot in this execution.
 mod attempt;
 mod expansion;
+#[cfg(target_os = "linux")]
+mod integration;
 pub use expansion::{GroupMember, members};
+#[cfg(target_os = "linux")]
+pub(crate) use integration::integrate;
 mod slot;
 use super::*;
 use crate::artifacts::task_docs::TaskMetadata;
@@ -167,4 +171,24 @@ pub(crate) fn claim(
         "workflow task group is at its parallel limit",
     )
     .into())
+}
+
+fn lock_children(
+    store: &PlanningStore,
+    key: DefinitionKey,
+    execution: Uuid,
+) -> anyhow::Result<fs::File> {
+    let lock_path = store.resolve(Path::new(&format!(
+        "{}/executions/{}-child-events.lock",
+        key.directory(),
+        execution
+    )))?;
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)?;
+    lock.lock()?;
+    Ok(lock)
 }

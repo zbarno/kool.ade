@@ -77,3 +77,5 @@ Task group expansion references the immutable task graph by its digest. Selectin
 The journal records each native child start with its task and attempt IDs. After a successful native review, it records the exact reviewed Git head. A stopped attempt remains visible in replay. The child graph shows these states at the selected event, and selecting a verified child displays its commit.
 
 [View the implementation task group in Task Details](../../ui-review/implementation-workflow-group.png).
+
+Once every child has a reviewed head, the controller checks each task clone against its allocation, approved source and independent review receipt. It combines the commits in the workflow repository using local Git objects. A conflict preserves both child histories and the checked-out files. The group records the resulting commit, input graph and child heads as `merged_work_ref`. Aggregate validation and publication consume their own evidence.

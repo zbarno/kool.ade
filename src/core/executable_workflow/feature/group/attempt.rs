@@ -41,18 +41,7 @@ impl ChildAttempt {
 
     fn record(&self, transition: Transition) -> anyhow::Result<()> {
         let slot = &self.slot;
-        let lock_path = slot.store.resolve(Path::new(&format!(
-            "{}/executions/{}-child-events.lock",
-            slot.key.directory(),
-            slot.execution
-        )))?;
-        let lock = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(lock_path)?;
-        lock.lock()?;
+        let _lock = super::lock_children(&slot.store, slot.key, slot.execution)?;
         let journal = WorkflowJournal::open(&slot.store, slot.key, slot.execution)?;
         let definition = StoredDefinition::load(&slot.store, slot.key)?;
         let events = journal.read()?;

@@ -80,6 +80,7 @@ pub(super) fn paint(
                         .get("artifact_ref")
                         .or_else(|| fields.get("workspace_ref"))
                         .or_else(|| fields.get("task_graph_ref"))
+                        .or_else(|| fields.get("merged_work_ref"))
                 })
             {
                 egui::CollapsingHeader::new("Recorded output")

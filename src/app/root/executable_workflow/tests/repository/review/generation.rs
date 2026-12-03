@@ -138,4 +138,55 @@ pub(super) fn verify_batch(
         std::fs::read_to_string(state.task_repository.join("implemented.txt")).unwrap(),
         "implemented\n"
     );
+    for other in &documents {
+        if other.path != ticket.path
+            && other
+                .metadata
+                .as_ref()
+                .is_some_and(|m| m.task_intent_uid == meta.task_intent_uid)
+        {
+            crate::core::implementation::run_generated_child(&store, &code, &other.path).unwrap();
+        }
+    }
+    until(app, |s| *s == PlanningStage::WorkIntegrated);
+    let events = journal.read().unwrap();
+    let Transition::GroupIntegrated { node, digest, .. } = &events.last().unwrap().transition
+    else {
+        panic!("no integrated child work")
+    };
+    let report = feature::read_presentation(&store, key, execution, node, digest).unwrap();
+    let commit = report
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("Reviewed integration commit ")
+        .unwrap();
+    let (workflow, _) = crate::core::implementation::prepare_workflow_clone(
+        &store,
+        &code,
+        execution,
+        &input.git_intent,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap();
+    let output = std::process::Command::new("git")
+        .args(["show", &format!("{commit}:implemented.txt")])
+        .current_dir(&workflow)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"implemented\n");
+    assert!(!workflow.join("implemented.txt").exists());
+    assert!(
+        feature::group::integrate(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .unwrap()
+    );
+    assert_eq!(events.len(), journal.read().unwrap().len());
+    assert!(!code.join("implemented.txt").exists());
 }
