@@ -67,6 +67,9 @@ impl StoredDefinition {
             &WorkflowSource::new(key.phase, source),
         )
         .map_err(StoreError::MalformedState)?;
+        graph
+            .validate_phase_contract(key.phase)
+            .map_err(StoreError::MalformedState)?;
         let record = Record {
             schema_version: 1,
             project: store.project_id,
