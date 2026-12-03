@@ -142,9 +142,10 @@ pub(crate) fn run(
         let bytes = artifacts::read(store, &result_path)?;
         anyhow::ensure!(
             store.read(format!("{attempt}/intent.json"))? == intent
-                && view.artifacts[id][output] == format!("{:x}", Sha256::digest(bytes)),
+                && view.artifacts[id][output] == format!("{:x}", Sha256::digest(&bytes)),
             "recorded validation evidence differs from its dispatch or result"
         );
+        verify_logs(store, &attempt, &serde_json::from_slice(&bytes)?)?;
         return Ok(output == "validated_work_ref");
     }
     let fence = Arc::new(Fence {
@@ -166,6 +167,7 @@ pub(crate) fn run(
                 task: key.task_intent,
                 execution,
                 intent: &input.git_intent,
+                attempt_dir: &attempt,
                 head,
                 cancel,
                 fence: fence.clone(),
@@ -204,6 +206,7 @@ pub(crate) fn run(
         result.operation == operation && result.subject == *subject && result.head == head,
         "validation result belongs to another revision"
     );
+    verify_logs(store, &attempt, &result)?;
     let passed = result.preparation_error.is_none()
         && !result.checks.is_empty()
         && result.checks.iter().all(|check| check.passed);
@@ -222,4 +225,13 @@ pub(crate) fn run(
         },
     })?;
     Ok(passed)
+}
+
+fn verify_logs(store: &PlanningStore, attempt: &str, result: &Evidence) -> anyhow::Result<()> {
+    for (index, check) in result.checks.iter().enumerate() {
+        if let Some(bytes) = check.output_bytes {
+            artifacts::verified_log_path(store, attempt, index, &check.output_sha256, bytes)?;
+        }
+    }
+    Ok(())
 }
