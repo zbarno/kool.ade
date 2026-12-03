@@ -41,6 +41,12 @@ pub enum Transition {
         subject: String,
         receipt: Box<crate::core::lifecycle::GateReceipt>,
     },
+    ValidationChecked {
+        node: String,
+        subject: String,
+        digest: String,
+        passed: bool,
+    },
     GroupIntegrated {
         node: String,
         batch: String,

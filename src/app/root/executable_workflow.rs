@@ -117,6 +117,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                         | PlanningStage::PlanApproved
                         | PlanningStage::ImplementationPlanned
                         | PlanningStage::WorkspacePrepared
+                        | PlanningStage::WorkIntegrated
                         | PlanningStage::TasksGenerated
                         | PlanningStage::Running
                         | PlanningStage::PlanReviewReady { .. }
@@ -164,6 +165,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 | PlanningStage::Decomposing
                 | PlanningStage::TasksGenerated
                 | PlanningStage::ImplementingTasks
+                | PlanningStage::WorkIntegrated
         ) {
             return implementation::advance(
                 project,

@@ -48,6 +48,11 @@ pub fn read_presentation(
         let output = events
             .iter()
             .find_map(|e| match &e.transition {
+                Transition::ValidationChecked {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("validation_result"),
                 Transition::GroupIntegrated {
                     node: n,
                     digest: hash,
@@ -66,10 +71,12 @@ pub fn read_presentation(
             .ok_or_else(|| {
                 anyhow::anyhow!("implementation output is not recorded for this node")
             })?;
-        let path = format!(
-            "{}/results/{execution}/{node}/{output}.json",
-            key.directory()
-        );
+        let file = if output == "validation_result" {
+            "attempt-1/result.json".to_owned()
+        } else {
+            format!("{output}.json")
+        };
+        let path = format!("{}/results/{execution}/{node}/{file}", key.directory());
         let bytes = read(store, &path)?;
         anyhow::ensure!(
             format!("{:x}", Sha256::digest(&bytes)) == digest,
@@ -81,6 +88,30 @@ pub fn read_presentation(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing implementation evidence field"))
         };
+        if output == "validation_result" {
+            let mut lines = vec![format!("Integrated revision {}", field("head")?)];
+            if let Some(reason) = body["preparation_error"].as_str() {
+                lines.push(reason.to_owned());
+            }
+            for gate in body["checks"]
+                .as_array()
+                .ok_or_else(|| anyhow::anyhow!("missing recorded project checks"))?
+            {
+                let status = if gate["passed"].as_bool() == Some(true) {
+                    "Passed"
+                } else {
+                    "Failed"
+                };
+                lines.push(format!(
+                    "{status} · {}",
+                    gate["command"].as_str().unwrap_or_default()
+                ));
+                if let Some(detail) = gate["detail"].as_str().filter(|s| !s.is_empty()) {
+                    lines.push(detail.to_owned());
+                }
+            }
+            return Ok(lines.join("\n"));
+        }
         if output == "merged_work_ref" {
             return Ok(format!(
                 "Reviewed integration commit {}\nApproved base {}",

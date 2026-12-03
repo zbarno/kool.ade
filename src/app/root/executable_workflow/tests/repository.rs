@@ -47,9 +47,11 @@ impl AiHarness for Drafter {
 /// Native Feature creation, source generation, real rootless compilation and
 /// controller dispatch must agree on the approved branch while HEAD is on a
 /// different commit. A scanner unit test cannot establish that binding.
-/// Uses a temporary Git repository, fake author and a local locked Docker image.
+/// Uses temporary Git and application storage, scripted authors and reviews,
+/// and real rootless Docker compilation, image smoke and aggregate verification.
+/// Set KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1 to prepare the disposable test home.
 #[test]
-#[ignore = "requires Linux rootless Docker with the locked Python image"]
+#[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
 fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
@@ -63,14 +65,27 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
         unreachable!()
     };
     project.state.bootstrap_missing().unwrap();
-    assert!(
-        std::process::Command::new("git")
-            .args(["branch", "work-base", "main"])
-            .current_dir(&project.state.repo_root)
-            .status()
-            .unwrap()
-            .success()
-    );
+    let fixture_repo = &project.state.repo_root;
+    std::fs::write(
+        fixture_repo.join("AGENTS.md"),
+        "## Quality gates\n\n- Run `test -f implemented.txt`.\n",
+    )
+    .unwrap();
+    for args in [
+        vec!["switch", "-q", "-c", "work-base", "main"],
+        vec!["add", "AGENTS.md"],
+        vec!["commit", "-qm", "Define synthetic project check"],
+        vec!["switch", "-q", "main"],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(fixture_repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
     create_feature_from(&mut app, "work-base");
     let Screen::Connected(project) = &app.screen else {
         unreachable!()

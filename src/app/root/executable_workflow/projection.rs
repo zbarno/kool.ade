@@ -36,6 +36,16 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             "Review the approved snapshot in Planning workflow and authorize implementation."
                 .into(),
         ),
+        Ok(PlanningStage::WorkValidated) => (
+            PlanningStage::WorkValidated,
+            WorkStatus::InProgress,
+            "The integrated changes passed the project quality gates.".into(),
+        ),
+        Ok(PlanningStage::ValidationFailed) => (
+            PlanningStage::ValidationFailed,
+            WorkStatus::NeedsAttention,
+            "Integrated verification failed. Inspect the validation result before repair.".into(),
+        ),
         Ok(PlanningStage::WorkIntegrated) => (
             PlanningStage::WorkIntegrated,
             WorkStatus::InProgress,

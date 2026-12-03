@@ -44,6 +44,8 @@ pub enum PlanningStage {
     TasksGenerated,
     ImplementingTasks,
     WorkIntegrated,
+    WorkValidated,
+    ValidationFailed,
     NeedsAttention,
     Finished,
 }

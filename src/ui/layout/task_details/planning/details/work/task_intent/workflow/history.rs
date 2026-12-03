@@ -81,6 +81,8 @@ pub(super) fn paint(
                         .or_else(|| fields.get("workspace_ref"))
                         .or_else(|| fields.get("task_graph_ref"))
                         .or_else(|| fields.get("merged_work_ref"))
+                        .or_else(|| fields.get("validated_work_ref"))
+                        .or_else(|| fields.get("failed_validation_ref"))
                 })
             {
                 egui::CollapsingHeader::new("Recorded output")

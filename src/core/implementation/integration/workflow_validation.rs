@@ -1,0 +1,131 @@
+//! Run the project's pinned quality gates on an isolated copy of an integrated commit.
+use super::super::*;
+use crate::{
+    artifacts::planning_store::PlanningStore,
+    core::git_intent::GitIntentV1,
+    execution::{contract::WorkspaceRef, session::AuthorizationGenerationVerifier},
+};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct GateResult {
+    pub command: String,
+    pub passed: bool,
+    pub output_sha256: String,
+    pub detail: String,
+}
+
+pub(crate) struct ValidationContext<'a> {
+    pub store: &'a PlanningStore,
+    pub code: &'a Path,
+    pub task: Uuid,
+    pub execution: Uuid,
+    pub intent: &'a GitIntentV1,
+    pub head: &'a str,
+    pub cancel: Arc<AtomicBool>,
+    pub fence: Arc<dyn AuthorizationGenerationVerifier>,
+}
+
+pub(crate) fn validate_integration(ctx: ValidationContext<'_>) -> anyhow::Result<Vec<GateResult>> {
+    let ValidationContext {
+        store,
+        code,
+        task,
+        execution,
+        intent,
+        head,
+        cancel,
+        fence,
+    } = ctx;
+    anyhow::ensure!(
+        crate::execution::contract::is_valid_sha(head),
+        "invalid integration revision"
+    );
+    let (workspace, _) =
+        repository_cache::prepare_workflow_clone(store, code, execution, intent, cancel.clone())?;
+    let source = crate::core::project_repos::ProjectManifest::load(store)?.target(
+        store,
+        code,
+        &intent.repository_id,
+    )?;
+    let runner = Runner {
+        gh: "gh".into(),
+        runtime_config_source: Some(source.clone()),
+        deadline: Instant::now() + crate::core::turn::configured_turn_timeout(),
+        cancel,
+        progress: std::sync::mpsc::channel().0,
+        authorization_verifier: Some(fence.clone()),
+    };
+    let cache =
+        repository_cache::RepositoryCache::open(&source, store, &intent.repository_id, &runner)?;
+    let destination = cache
+        .destination_head(&intent.destination_ref, &runner)?
+        .ok_or_else(|| anyhow::anyhow!("authorized destination ref is unavailable"))?;
+    let scratch = tempfile::Builder::new()
+        .prefix("workflow-validation-")
+        .tempdir_in(
+            workspace
+                .parent()
+                .ok_or_else(|| anyhow::anyhow!("missing workflow allocation"))?,
+        )?;
+    let copy = scratch.path();
+    let source_path = workspace
+        .to_str()
+        .ok_or_else(|| anyhow::anyhow!("invalid workflow path"))?;
+    runner.git(copy, &["init", "-q"])?;
+    runner.git(
+        copy,
+        &[
+            "fetch",
+            "--no-tags",
+            "--no-write-fetch-head",
+            source_path,
+            head,
+        ],
+    )?;
+    runner.git(copy, &["checkout", "--detach", head])?;
+    repository_cache::RepositoryCache::verify_task_repository(copy, &runner)?;
+    runner.git(
+        copy,
+        &["merge-base", "--is-ancestor", &intent.source_sha, head],
+    )?;
+    let checks = initial_reconciliation::support::required_task_checks_at_commit(
+        copy,
+        &runner,
+        &intent.source_sha,
+    )?;
+    anyhow::ensure!(
+        !checks.is_empty(),
+        "no project quality gates are defined for the approved changes"
+    );
+    anyhow::ensure!(checks.len() <= 128, "project quality gate budget exceeded");
+    let workspace_ref = WorkspaceRef {
+        project_id: store.project_id.to_string(),
+        task_id: task.to_string(),
+        source_sha: head.to_owned(),
+    };
+    let generation = fence.generation();
+    let mut results = Vec::new();
+    for command in checks {
+        fence.verify(&generation)?;
+        let outcome = runner.verify(copy, &command, &workspace_ref, Some(destination.clone()));
+        let passed = outcome.is_ok();
+        let text = outcome.unwrap_or_else(|e| format!("{e:#}"));
+        results.push(GateResult {
+            command,
+            passed,
+            output_sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
+            detail: if passed {
+                String::new()
+            } else {
+                text.chars().take(2048).collect()
+            },
+        });
+        fence.verify(&generation)?;
+        if !passed {
+            break;
+        }
+    }
+    Ok(results)
+}
