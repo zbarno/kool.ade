@@ -253,6 +253,7 @@ fn now_ms() -> u64 {
 fn action_name(action: &QaDriverActionV1) -> &'static str {
     match action {
         QaDriverActionV1::LaunchValidatedTarget => "launch_validated_target",
+        QaDriverActionV1::WaitForPaint { .. } => "wait_for_paint",
         QaDriverActionV1::WaitForWindow => "wait_for_window",
         QaDriverActionV1::ListWindows => "list_windows",
         QaDriverActionV1::AssertRegionVisible { .. } => "assert_region_visible",
@@ -275,6 +276,13 @@ fn action_name(action: &QaDriverActionV1) -> &'static str {
 fn redacted_arguments(action: &QaDriverActionV1) -> std::collections::BTreeMap<String, String> {
     let mut result = std::collections::BTreeMap::new();
     match action {
+        QaDriverActionV1::WaitForPaint {
+            window_id,
+            milliseconds,
+        } => {
+            result.insert("window_id".into(), window_id.clone());
+            result.insert("milliseconds".into(), milliseconds.to_string());
+        }
         QaDriverActionV1::TypeText { text } => {
             result.insert(
                 "text".into(),

@@ -4,6 +4,7 @@ pub(super) fn valid_action_command(command: &str) -> bool {
         "api_request"
             | "launch_validated_target"
             | "wait_for_window"
+            | "wait_for_paint"
             | "list_windows"
             | "focus_window"
             | "resize_window"

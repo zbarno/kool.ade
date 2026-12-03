@@ -58,6 +58,7 @@ fn action_label(action: &QaDriverActionV1) -> &'static str {
     use QaDriverActionV1 as Action;
     match action {
         Action::LaunchValidatedTarget => "launch the validated application",
+        Action::WaitForPaint { .. } => "allow the application window to repaint",
         Action::WaitForWindow => "wait for the application window",
         Action::ListWindows => "inspect available windows",
         Action::FocusWindow { .. } => "focus the application window",
