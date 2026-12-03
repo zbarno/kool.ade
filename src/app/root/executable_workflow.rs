@@ -23,7 +23,7 @@ mod author;
 mod drafts;
 mod implementation;
 mod projection;
-mod provider;
+pub(in crate::app::root) mod provider;
 #[cfg(target_os = "linux")]
 mod runtime_qa;
 mod scheduling;
@@ -67,6 +67,19 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             version: std::num::NonZeroU32::MIN,
         };
         let store = &project.state.planning_store;
+        #[cfg(target_os = "linux")]
+        if binding.stage.reconciling_specification() {
+            return implementation::start_reconciliation(
+                project,
+                &work.uid,
+                &binding,
+                DefinitionKey {
+                    phase: SourceFile::Implementation,
+                    ..key
+                },
+                harness,
+            );
+        }
         #[cfg(target_os = "linux")]
         if binding.stage == PlanningStage::RuntimeQaArtifactsReady {
             return runtime_qa::dispatch(project, &work.uid, &binding, harness);

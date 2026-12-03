@@ -8,6 +8,66 @@ impl ExecutionView {
     ) -> Result<(), String> {
         use Transition::*;
         match transition {
+            SpecificationReconciled {
+                node,
+                qa,
+                digest: sha,
+                sequence,
+                synchronized,
+            } => {
+                let producer = graph
+                    .nodes()
+                    .iter()
+                    .find(|n| {
+                        n.node_id == *node
+                            && n.arguments
+                                .get("capability")
+                                .and_then(|value| value.as_str())
+                                == Some("specification.reconcile")
+                    })
+                    .and_then(|n| n.arguments["inputs"]["qa_evidence"]["node"].as_str());
+                if *sequence == 0
+                    || !digest(sha)
+                    || producer.and_then(|n| self.artifacts.get(n)?.get("evidence_ref")) != Some(qa)
+                {
+                    return Err("specification reconciliation requires a passing report from the selected QA activity".into());
+                }
+                if self
+                    .reconciliation_sequences
+                    .get(node)
+                    .is_some_and(|previous| sequence <= previous)
+                {
+                    return Err(
+                        "specification reconciliation requires a newer native revision".into(),
+                    );
+                }
+                let prior = *self.nodes.get(node).ok_or("unknown reconciliation node")?;
+                if prior != NodeStatus::Running && prior != NodeStatus::Waiting {
+                    return Err("reconciliation node is not active".into());
+                }
+                self.advance(
+                    node,
+                    prior,
+                    if *synchronized {
+                        NodeStatus::Succeeded
+                    } else {
+                        NodeStatus::Waiting
+                    },
+                )?;
+                self.reconciliation_sequences
+                    .insert(node.clone(), *sequence);
+                let outputs = self.artifacts.entry(node.clone()).or_default();
+                outputs.remove("spec_findings_ref");
+                outputs.insert(
+                    if *synchronized {
+                        "result_ref"
+                    } else {
+                        "spec_findings_ref"
+                    }
+                    .into(),
+                    sha.clone(),
+                );
+            }
             RuntimeQaReported {
                 node,
                 request,

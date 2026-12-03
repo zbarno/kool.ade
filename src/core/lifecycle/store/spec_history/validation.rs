@@ -146,10 +146,24 @@ pub(super) fn validate_draft(
         .map(String::as_str)
         .collect::<HashSet<_>>();
     let mut known_evidence = HashSet::new();
+    let mut reviewed_workflow_heads = HashSet::new();
     for event in &events {
         known_evidence.insert(event.uid.clone());
         known_evidence.insert(format!("lifecycle-event:{}", event.uid));
         match &event.event {
+            LifecycleEventKind::Feature(FeatureEvent::WorkflowQaObserved {
+                plan,
+                head,
+                review,
+                run,
+                ..
+            }) if draft.origin_events.contains(&event.uid)
+                && feature.approved_plan_sha256.as_ref() == Some(plan) =>
+            {
+                reviewed_workflow_heads.insert(head.as_str());
+                known_evidence.insert(format!("review:{review}"));
+                known_evidence.insert(format!("qa:{run}"));
+            }
             LifecycleEventKind::Feature(FeatureEvent::UserPlanDecision(receipt)) => {
                 add_receipt(&mut known_evidence, receipt);
             }
@@ -270,6 +284,7 @@ pub(super) fn validate_draft(
     }
 
     if let Some(head) = &draft.implementation_head_sha
+        && !reviewed_workflow_heads.contains(head.as_str())
         && !tasks.iter().any(|task| {
             task.reviewed_code_head_sha.as_deref() == Some(head)
                 && task.code_review.as_ref().is_some_and(|receipt| {

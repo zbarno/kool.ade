@@ -66,6 +66,10 @@ pub enum PlanningStage {
     RuntimeQaReported {
         outcome: crate::runtime_qa::QaOutcome,
     },
+    SpecificationReconciled,
+    SpecificationFindings {
+        sequence: u64,
+    },
     ReviewFindings,
     ValidationFailed,
     NeedsAttention,
@@ -73,6 +77,15 @@ pub enum PlanningStage {
 }
 
 impl PlanningStage {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn reconciling_specification(&self) -> bool {
+        matches!(
+            self,
+            Self::RuntimeQaReported {
+                outcome: crate::runtime_qa::QaOutcome::Pass
+            } | Self::SpecificationFindings { .. }
+        )
+    }
     pub(crate) fn configuring_runtime_qa(&self) -> bool {
         matches!(
             self,

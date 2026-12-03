@@ -110,3 +110,60 @@ pub(super) fn start_review(
     });
     Ok(())
 }
+
+pub(super) fn start_reconciliation(
+    project: &mut Project,
+    uid: &str,
+    binding: &PlanningBinding,
+    key: DefinitionKey,
+    harness: &mut Option<Box<dyn AiHarness>>,
+) -> anyhow::Result<Option<PlanningStage>> {
+    let store = project.state.planning_store.clone();
+    let execution = binding.execution;
+    project
+        .activity
+        .planning_workflow
+        .group_checks
+        .insert(execution, Instant::now() + Duration::from_secs(2));
+    let work = crate::core::planning_work::load_one(&store, key.task_intent)?;
+    if let PlanningStage::SpecificationFindings { sequence } = binding.stage {
+        let feature = work
+            .feature_uid
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("workflow Feature is missing"))?;
+        if crate::core::lifecycle::LifecycleStore::new(&store)
+            .load_spec_revision(feature)?
+            .is_some_and(|r| r.seq == sequence)
+        {
+            return Ok(None);
+        }
+    }
+    let reconciler = crate::app::root::configured_harness_for_project_task(
+        harness,
+        Some(crate::persistence::harness_settings::PLAN_REVIEW),
+        &project.state.harness_routes.routes,
+        &work.routing_overrides,
+    );
+    let code = project.state.repo_root.clone();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = cancel.clone();
+    let handle = std::thread::Builder::new()
+        .name("workflow-spec-reconciliation".into())
+        .spawn(move || {
+            crate::app::root::spec_reconciliation::workflow::run(
+                &store,
+                &code,
+                key,
+                execution,
+                worker_cancel,
+                reconciler.as_ref(),
+            )
+        })?;
+    project.activity.planning_workflow.worker = Some(Worker {
+        task: uid.into(),
+        binding: binding.clone(),
+        cancel,
+        handle: Some(handle),
+    });
+    Ok(None)
+}

@@ -21,6 +21,7 @@ pub enum NodeStatus {
 pub struct ExecutionView {
     pub child_attempts: BTreeMap<(String, Uuid), ChildExecution>,
     pub expanded_groups: BTreeMap<String, String>,
+    reconciliation_sequences: BTreeMap<String, u64>,
     pub reviewed_plans: BTreeMap<String, ReviewedPlan>,
     pub artifacts: BTreeMap<String, BTreeMap<String, String>>,
     pub active: bool,
@@ -39,6 +40,7 @@ impl ExecutionView {
         let mut view = Self {
             child_attempts: BTreeMap::new(),
             expanded_groups: BTreeMap::new(),
+            reconciliation_sequences: BTreeMap::new(),
             reviewed_plans: BTreeMap::new(),
             artifacts: BTreeMap::new(),
             active: false,
@@ -144,6 +146,7 @@ impl ExecutionView {
             IntegrationReviewed { .. }
             | ValidationChecked { .. }
             | GroupIntegrated { .. }
+            | SpecificationReconciled { .. }
             | RuntimeQaReported { .. }
             | RuntimeArtifactsVerified { .. }
             | RuntimeQaAssigned { .. } => self.aggregate(graph, transition)?,
