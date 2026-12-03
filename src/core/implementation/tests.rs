@@ -76,3 +76,11 @@ pub(crate) fn run_generated_child(
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     Ok(state)
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) fn workflow_reviewer_fixture() -> Box<dyn AiHarness> {
+    Box::new(Fixture {
+        mode: "workflow_child",
+        calls: Arc::new(AtomicUsize::new(0)),
+    })
+}

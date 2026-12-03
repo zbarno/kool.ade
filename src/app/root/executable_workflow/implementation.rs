@@ -66,3 +66,42 @@ pub(super) fn advance(
     });
     Ok(None)
 }
+
+pub(super) fn start_review(
+    project: &mut Project,
+    uid: &str,
+    binding: &PlanningBinding,
+    key: DefinitionKey,
+    harness: Box<dyn AiHarness>,
+) -> anyhow::Result<()> {
+    let store = project.state.planning_store.clone();
+    let root = project.state.repo_root.clone();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = cancel.clone();
+    let execution = binding.execution;
+    let handle = std::thread::Builder::new()
+        .name("workflow-code-review".into())
+        .spawn(move || {
+            Ok(
+                if feature::review::run(
+                    &store,
+                    &root,
+                    key,
+                    execution,
+                    worker_cancel,
+                    harness.as_ref(),
+                )? {
+                    PlanningStage::WorkReviewed
+                } else {
+                    PlanningStage::ReviewFindings
+                },
+            )
+        })?;
+    project.activity.planning_workflow.worker = Some(Worker {
+        task: uid.to_owned(),
+        binding: binding.clone(),
+        cancel,
+        handle: Some(handle),
+    });
+    Ok(())
+}

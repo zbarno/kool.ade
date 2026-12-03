@@ -34,6 +34,8 @@ pub(super) fn paint(
                 | crate::core::executable_workflow::PlanningStage::ImplementingTasks
                 | crate::core::executable_workflow::PlanningStage::WorkIntegrated
                 | crate::core::executable_workflow::PlanningStage::WorkValidated
+                | crate::core::executable_workflow::PlanningStage::WorkReviewed
+                | crate::core::executable_workflow::PlanningStage::ReviewFindings
                 | crate::core::executable_workflow::PlanningStage::ValidationFailed
         )
     }) {

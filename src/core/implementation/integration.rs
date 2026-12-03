@@ -268,3 +268,6 @@ fn integrate(
 mod workflow_validation;
 #[cfg(target_os = "linux")]
 pub(crate) use workflow_validation::{GateResult, ValidationContext, validate_integration};
+
+#[cfg(target_os = "linux")]
+pub(super) use workflow_validation::integrated_checkout;

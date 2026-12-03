@@ -62,34 +62,8 @@ pub(crate) fn validate_integration(ctx: ValidationContext<'_>) -> anyhow::Result
     let destination = cache
         .destination_head(&intent.destination_ref, &runner)?
         .ok_or_else(|| anyhow::anyhow!("authorized destination ref is unavailable"))?;
-    let scratch = tempfile::Builder::new()
-        .prefix("workflow-validation-")
-        .tempdir_in(
-            workspace
-                .parent()
-                .ok_or_else(|| anyhow::anyhow!("missing workflow allocation"))?,
-        )?;
+    let scratch = integrated_checkout(&workspace, head, &intent.source_sha, &runner)?;
     let copy = scratch.path();
-    let source_path = workspace
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("invalid workflow path"))?;
-    runner.git(copy, &["init", "-q"])?;
-    runner.git(
-        copy,
-        &[
-            "fetch",
-            "--no-tags",
-            "--no-write-fetch-head",
-            source_path,
-            head,
-        ],
-    )?;
-    runner.git(copy, &["checkout", "--detach", head])?;
-    repository_cache::RepositoryCache::verify_task_repository(copy, &runner)?;
-    runner.git(
-        copy,
-        &["merge-base", "--is-ancestor", &intent.source_sha, head],
-    )?;
     let checks = initial_reconciliation::support::required_task_checks_at_commit(
         copy,
         &runner,
@@ -128,4 +102,38 @@ pub(crate) fn validate_integration(ctx: ValidationContext<'_>) -> anyhow::Result
         }
     }
     Ok(results)
+}
+
+pub(in crate::core::implementation) fn integrated_checkout(
+    workspace: &Path,
+    head: &str,
+    base: &str,
+    runner: &Runner,
+) -> anyhow::Result<tempfile::TempDir> {
+    let scratch = tempfile::Builder::new()
+        .prefix("workflow-inspection-")
+        .tempdir_in(
+            workspace
+                .parent()
+                .ok_or_else(|| anyhow::anyhow!("missing workflow allocation"))?,
+        )?;
+    let copy = scratch.path();
+    let source_path = workspace
+        .to_str()
+        .ok_or_else(|| anyhow::anyhow!("invalid workflow path"))?;
+    runner.git(copy, &["init", "-q"])?;
+    runner.git(
+        copy,
+        &[
+            "fetch",
+            "--no-tags",
+            "--no-write-fetch-head",
+            source_path,
+            head,
+        ],
+    )?;
+    runner.git(copy, &["checkout", "--detach", head])?;
+    repository_cache::RepositoryCache::verify_task_repository(copy, runner)?;
+    runner.git(copy, &["merge-base", "--is-ancestor", base, head])?;
+    Ok(scratch)
 }

@@ -48,6 +48,11 @@ pub fn read_presentation(
         let output = events
             .iter()
             .find_map(|e| match &e.transition {
+                Transition::IntegrationReviewed {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("review_result"),
                 Transition::ValidationChecked {
                     node: n,
                     digest: hash,
@@ -71,7 +76,7 @@ pub fn read_presentation(
             .ok_or_else(|| {
                 anyhow::anyhow!("implementation output is not recorded for this node")
             })?;
-        let file = if output == "validation_result" {
+        let file = if matches!(output, "validation_result" | "review_result") {
             "attempt-1/result.json".to_owned()
         } else {
             format!("{output}.json")
@@ -88,6 +93,19 @@ pub fn read_presentation(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing implementation evidence field"))
         };
+        if output == "review_result" {
+            let mut lines = vec![format!(
+                "Independent review of integrated revision {}",
+                field("head")?
+            )];
+            lines.push(format!("Review session {}", field("reviewer_session")?));
+            for finding in body["verdict"]["findings"].as_array().into_iter().flatten() {
+                if let Some(summary) = finding["proposed_correction"].as_str() {
+                    lines.push(summary.to_owned());
+                }
+            }
+            return Ok(lines.join("\n"));
+        }
         if output == "validation_result" {
             let mut lines = vec![format!("Integrated revision {}", field("head")?)];
             if let Some(reason) = body["preparation_error"].as_str() {

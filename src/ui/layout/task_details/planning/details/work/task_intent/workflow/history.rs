@@ -83,6 +83,8 @@ pub(super) fn paint(
                         .or_else(|| fields.get("merged_work_ref"))
                         .or_else(|| fields.get("validated_work_ref"))
                         .or_else(|| fields.get("failed_validation_ref"))
+                        .or_else(|| fields.get("evidence_ref"))
+                        .or_else(|| fields.get("review_findings_ref"))
                 })
             {
                 egui::CollapsingHeader::new("Recorded output")
