@@ -58,7 +58,9 @@ pub(super) struct PreparedCandidate<'a> {
 }
 
 mod scenario_evidence;
-pub(super) use scenario_evidence::{scenario_synthesis_evidence, source_evidence};
+pub(super) use scenario_evidence::scenario_synthesis_evidence;
+#[cfg(target_os = "linux")]
+pub(super) use scenario_evidence::source_evidence;
 pub(super) fn request_task_revision(task: &TaskRecord) -> u64 {
     let Some(execution) = task.qa_execution.as_ref() else {
         return task.revision;
