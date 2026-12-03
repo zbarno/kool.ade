@@ -6,16 +6,6 @@ pub(crate) use eligibility::{PublicationCandidate, publication_scope};
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Arc};
 
-/// The first nonempty heading or line is already included in every saved PR proposal.
-pub(super) fn proposed_title(body: &str) -> anyhow::Result<String> {
-    let first = body
-        .lines()
-        .map(|line| line.trim().trim_start_matches('#').trim())
-        .find(|line| !line.is_empty())
-        .ok_or_else(|| anyhow::anyhow!("PR proposal has no title"))?;
-    Ok(first.chars().take(120).collect())
-}
-
 pub(crate) fn prepare(
     store: &PlanningStore,
     code: &Path,

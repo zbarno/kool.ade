@@ -4,6 +4,16 @@ use std::io::Read;
 
 pub(super) const MAX_BYTES: usize = 2 * 1024 * 1024;
 
+/// The first nonempty heading or line is already included in every saved PR proposal.
+pub(super) fn proposed_title(body: &str) -> anyhow::Result<String> {
+    let first = body
+        .lines()
+        .map(|line| line.trim().trim_start_matches('#').trim())
+        .find(|line| !line.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("PR proposal has no title"))?;
+    Ok(first.chars().take(120).collect())
+}
+
 fn path(key: DefinitionKey, execution: Uuid, node: &str) -> String {
     format!(
         "{}/results/{execution}/{node}/artifact_ref.json",
@@ -168,7 +178,7 @@ pub fn read_presentation(
                 body["destination_sha"].as_str().unwrap_or("unrecorded"),
                 field("head")?,
                 body["spec_revision"],
-                publication::proposed_title(field("public_body")?)?,
+                proposed_title(field("public_body")?)?,
                 commits.join("\n"),
                 files.join("\n"),
                 field("public_body")?

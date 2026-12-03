@@ -156,7 +156,7 @@ pub(crate) fn publication_scope(
     Ok(PublicationCandidate {
         work_item: definition.graph.publication_work_item(execution, node),
         preview: subject.to_owned(),
-        public_title: proposed_title(&field("public_body")?)?,
+        public_title: artifacts::proposed_title(&field("public_body")?)?,
         node: node.clone(),
         repository_identity: field("repository_identity")?,
         hosted_repository: candidate["hosted_repository"].as_str()
