@@ -45,6 +45,7 @@ pub fn members(
     Ok(serde_json::from_slice::<Batch>(&bytes)?.tasks)
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn record(
     store: &PlanningStore,
     key: DefinitionKey,

@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 pub(crate) use slot::ChildSlot;
 use std::{fs, io, path::Path};
 
+#[cfg(target_os = "linux")]
 pub(crate) fn start(
     store: &PlanningStore,
     key: DefinitionKey,
