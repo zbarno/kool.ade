@@ -14,7 +14,7 @@ pub struct DefinitionKey {
 }
 
 impl DefinitionKey {
-    pub(super) fn directory(self) -> String {
+    pub(crate) fn directory(self) -> String {
         let phase = match self.phase {
             SourceFile::Planning => "planning",
             SourceFile::Implementation => "implementation",

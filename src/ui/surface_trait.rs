@@ -376,6 +376,23 @@ pub trait Surface {
         Ok(vec![])
     }
 
+    fn workflow_publication_readiness(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _subject: &str,
+    ) -> Result<(String, bool), String> {
+        Err("Workflow publication is unavailable.".into())
+    }
+    fn authorize_workflow_publication(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _subject: &str,
+        _scope: &str,
+    ) -> Result<(), String> {
+        Err("Workflow publication is unavailable.".into())
+    }
     fn reviewed_workflow_plan(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,

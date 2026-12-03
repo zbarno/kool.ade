@@ -1,4 +1,5 @@
 mod children;
+mod publication;
 use crate::core::executable_workflow::{
     DefinitionKey, ExecutionView, ObservedEvent, PlanningBinding, PlanningStage, StoredDefinition,
 };
@@ -137,6 +138,15 @@ pub(super) fn paint(
                         ui, surface, &ticket, &proposal, false,
                     );
                 }
+            }
+            if selected.is_none()
+                && let PlanningStage::AwaitingPublication { subject } = &binding.stage
+                && let Some((node, _)) = view
+                    .waiting_for
+                    .iter()
+                    .find(|(_, waiting)| *waiting == subject)
+            {
+                publication::paint(ui, surface, id, key, binding.execution, node, subject);
             }
             if let Some(node) = selected_node
                 && let Some(digest) = view.artifacts.get(&node).and_then(|fields| {

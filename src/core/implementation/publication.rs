@@ -10,6 +10,8 @@ mod payload;
 mod pr_preparer;
 mod snapshot;
 pub(super) use snapshot::build_publication_scope;
+#[cfg(target_os = "linux")]
+pub(crate) use snapshot::completed_task_evidence;
 mod pull_request;
 pub(super) use lifecycle::{
     LifecyclePublicationGate, finish_lifecycle_publication, implementation_is_done,

@@ -4,6 +4,16 @@ use std::io::Read;
 
 pub(super) const MAX_BYTES: usize = 2 * 1024 * 1024;
 
+/// The first nonempty heading or line is already included in every saved PR proposal.
+pub(super) fn proposed_title(body: &str) -> anyhow::Result<String> {
+    let first = body
+        .lines()
+        .map(|line| line.trim().trim_start_matches('#').trim())
+        .find(|line| !line.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("PR proposal has no title"))?;
+    Ok(first.chars().take(120).collect())
+}
+
 fn path(key: DefinitionKey, execution: Uuid, node: &str) -> String {
     format!(
         "{}/results/{execution}/{node}/artifact_ref.json",
@@ -159,12 +169,16 @@ pub fn read_presentation(
             let files: Vec<String> = serde_json::from_value(body["files"].clone())?;
             let commits: Vec<String> = serde_json::from_value(body["commits"].clone())?;
             return Ok(format!(
-                "Pull request preparation for {}\n{} → {}\nReviewed commit {}\nApproved specification revision {}\nCommits\n{}\nChanged files\n{}\n\nProposed pull request body\n{}",
-                intent.repository_id,
+                "Pull request preparation for {}\n{} → {}\nDestination commit {}\nReviewed commit {}\nApproved specification revision {}\nPull request title {}\nCommits\n{}\nChanged files\n{}\n\nProposed pull request body\n{}",
+                body["hosted_repository"]
+                    .as_str()
+                    .unwrap_or(&intent.repository_id),
                 field("branch")?,
                 intent.destination_ref,
+                body["destination_sha"].as_str().unwrap_or("unrecorded"),
                 field("head")?,
                 body["spec_revision"],
+                proposed_title(field("public_body")?)?,
                 commits.join("\n"),
                 files.join("\n"),
                 field("public_body")?

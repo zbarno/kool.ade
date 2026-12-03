@@ -40,39 +40,8 @@ pub(in crate::core::implementation) fn build_publication_scope(
         .load_spec_revision(&task.feature_uid)?
         .ok_or_else(|| anyhow::anyhow!("accepted specification revision is unavailable"))?;
 
-    let mut task_evidence = Vec::with_capacity(work.included_task_uids.len());
-    for included_uid in &work.included_task_uids {
-        let included = lifecycle.load_task(included_uid)?;
-        included.validate().map_err(anyhow::Error::msg)?;
-        anyhow::ensure!(
-            included.phase == TaskPhase::Done && included.feature_uid == task.feature_uid,
-            "publication scope contains a task without current completion gates"
-        );
-        let reviewed_head_sha = included
-            .reviewed_code_head_sha
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("included task has no reviewed head"))?;
-        let reviewed_diff_hash = included
-            .implementation_sha256
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("included task has no reviewed diff hash"))?;
-        task_evidence.push(PrPublicationTaskEvidenceV1 {
-            task_uid: included.task_uid,
-            task_revision: included.revision,
-            reviewed_head_sha,
-            reviewed_diff_hash,
-            code_review_receipt: included
-                .code_review
-                .ok_or_else(|| anyhow::anyhow!("included task has no code-review receipt"))?,
-            qa_receipt: included
-                .runtime_qa
-                .ok_or_else(|| anyhow::anyhow!("included task has no QA receipt"))?,
-            spec_sync_receipt: included.spec_reconciliation.ok_or_else(|| {
-                anyhow::anyhow!("included task has no specification-sync receipt")
-            })?,
-        });
-    }
-
+    let task_evidence =
+        completed_task_evidence(&lifecycle, &task.feature_uid, &work.included_task_uids)?;
     let scope = PrPublicationScopeV1 {
         schema_version: 1,
         publication_generation: 1,
@@ -97,4 +66,53 @@ pub(in crate::core::implementation) fn build_publication_scope(
         "frozen PR scope differs from the completed parent diff"
     );
     Ok(scope)
+}
+
+/// Capture the same native completion receipts for each task included in an authorized PR.
+pub(crate) fn completed_task_evidence(
+    lifecycle: &LifecycleStore<'_>,
+    feature_uid: &str,
+    task_uids: &[String],
+) -> anyhow::Result<Vec<PrPublicationTaskEvidenceV1>> {
+    let mut task_evidence = Vec::with_capacity(task_uids.len());
+    for included_uid in task_uids {
+        let included = lifecycle.load_task(included_uid)?;
+        included.validate().map_err(anyhow::Error::msg)?;
+        anyhow::ensure!(
+            included.phase == TaskPhase::Done && included.feature_uid == feature_uid,
+            "publication scope contains a task without current completion gates: {} is {:?}",
+            included.task_uid,
+            included.phase
+        );
+        let reviewed_head_sha = included
+            .reviewed_code_head_sha
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("included task has no reviewed head"))?;
+        let reviewed_diff_hash = included
+            .implementation_sha256
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("included task has no reviewed diff hash"))?;
+        let evidence = PrPublicationTaskEvidenceV1 {
+            task_uid: included.task_uid,
+            task_revision: included.revision,
+            reviewed_head_sha,
+            reviewed_diff_hash,
+            code_review_receipt: included
+                .code_review
+                .ok_or_else(|| anyhow::anyhow!("included task has no code-review receipt"))?,
+            qa_receipt: included
+                .runtime_qa
+                .ok_or_else(|| anyhow::anyhow!("included task has no QA receipt"))?,
+            spec_sync_receipt: included.spec_reconciliation.ok_or_else(|| {
+                anyhow::anyhow!("included task has no specification-sync receipt")
+            })?,
+        };
+        anyhow::ensure!(
+            evidence.valid_for(included_uid),
+            "current completion receipts differ from the reviewed task"
+        );
+        task_evidence.push(evidence);
+    }
+
+    Ok(task_evidence)
 }

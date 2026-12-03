@@ -1,6 +1,8 @@
 //! Freeze the reviewed evidence needed by the controller's PR preparation workflow.
 use super::*;
+mod eligibility;
 use crate::core::lifecycle::{LifecycleStore, SpecReconciliationStatusV1};
+pub(crate) use eligibility::{PublicationCandidate, publication_scope};
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Arc};
 
@@ -70,7 +72,7 @@ pub(crate) fn prepare(
             == super::super::PlanningStage::SpecificationReconciled,
         "native reconciliation evidence changed"
     );
-    let (workspace, branch) = crate::core::implementation::prepare_workflow_clone(
+    let (_, branch) = crate::core::implementation::prepare_workflow_clone(
         store,
         code,
         execution,
@@ -82,12 +84,25 @@ pub(crate) fn prepare(
         branch != intent.destination_ref && !cancel.load(Ordering::Acquire),
         "publication branch conflicts with the destination or preparation was cancelled"
     );
-    let (commits, files, diff) = crate::core::implementation::workflow_publication_changes(
-        &workspace,
-        &intent.source_sha,
+    let checkout = crate::core::implementation::workflow_qa_checkout(
+        store,
+        code,
+        execution,
+        intent,
         &a.qa.head,
         cancel.clone(),
     )?;
+    let (destination, changes) = crate::core::implementation::workflow_publication_changes(
+        checkout.path(),
+        store,
+        code,
+        intent,
+        &a.qa.head,
+        cancel.clone(),
+    )?;
+    let commits = changes.commits;
+    let files = changes.files;
+    let diff = changes.diff;
     let verification_node = view
         .artifacts
         .iter()
@@ -108,17 +123,9 @@ pub(crate) fn prepare(
     let mut frozen = serde_json::json!({
         "schema_version":1, "project":store.project_id, "task":key.task_intent, "execution":execution,
         "graph":def.graph.digest(),"node":node.node_id, "feature":a.qa.feature,"git_intent":intent,
-        "commits":commits,"files":files,"publication_diff":format!("{:x}", Sha256::digest(diff.as_bytes())),"branch":branch, "head":a.qa.head, "diff":a.qa.diff_sha256,"plan":a.qa.plan,
+        "repository_identity":destination.repository_identity,"hosted_repository":destination.hosted_repository,"destination_sha":destination.sha,"commits":commits,"files":files,"publication_diff":format!("{:x}", Sha256::digest(diff.as_bytes())),"branch":branch, "head":a.qa.head, "diff":a.qa.diff_sha256,"plan":a.qa.plan,
         "review":a.qa.review_evidence,"qa":a.report,"reconciliation":spec,"spec_revision":revision.seq
     });
-    let checkout = crate::core::implementation::workflow_qa_checkout(
-        store,
-        code,
-        execution,
-        intent,
-        &a.qa.head,
-        cancel.clone(),
-    )?;
     let proposal = crate::core::implementation::prepare_workflow_proposal(
         store,
         crate::core::implementation::WorkflowProposalInput {

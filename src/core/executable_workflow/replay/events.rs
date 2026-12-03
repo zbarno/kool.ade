@@ -41,6 +41,12 @@ pub enum Transition {
         subject: String,
         receipt: Box<crate::core::lifecycle::GateReceipt>,
     },
+    PublicationAuthorized {
+        node: String,
+        preview: String,
+        scope: String,
+        receipt: Box<crate::core::lifecycle::GateReceipt>,
+    },
     PublicationPrepared {
         node: String,
         subject: String,

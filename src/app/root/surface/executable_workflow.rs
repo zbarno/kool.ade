@@ -100,6 +100,35 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|error| error.to_string())
         }
 
+        #[cfg(target_os = "linux")]
+        fn workflow_publication_readiness(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            subject: &str,
+        ) -> Result<(String, bool), String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
+                .workflow_pr_readiness(key, execution, subject)
+                .map_err(|error| error.to_string())
+        }
+        #[cfg(target_os = "linux")]
+        fn authorize_workflow_publication(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            subject: &str,
+            scope: &str,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
+                .authorize_workflow_pr(key, execution, subject, scope)
+                .map_err(|error| error.to_string())
+        }
         fn reviewed_workflow_plan(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,
