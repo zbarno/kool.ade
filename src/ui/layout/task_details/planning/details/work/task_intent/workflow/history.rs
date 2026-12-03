@@ -74,10 +74,45 @@ pub(super) fn paint(
             {
                 children::paint(ui, surface, key, binding.execution, node, digest, &view);
             }
+            if selected.is_none()
+                && binding.stage == PlanningStage::AwaitingRuntimeQa
+                && let Some(node) = selected_node.as_ref()
+                && let Some(assignment) = view
+                    .artifacts
+                    .get(node)
+                    .and_then(|m| m.get("qa_assignment_ref"))
+            {
+                let reference = format!(
+                    "workflow-qa/{}/{}/{assignment}",
+                    key.task_intent, binding.execution
+                );
+                let cache_id = id.with(("runtime-targets", &reference));
+                type RuntimeCache = (
+                    Instant,
+                    Option<crate::ui::task_detail::RuntimeCapabilityView>,
+                );
+                let (_, runtime) = ui
+                    .data_mut(|d| d.get_temp::<RuntimeCache>(cache_id))
+                    .filter(|(at, _)| at.elapsed() < Duration::from_secs(1))
+                    .unwrap_or_else(|| {
+                        let value = (
+                            Instant::now(),
+                            surface.workflow_runtime_capability(&reference),
+                        );
+                        ui.data_mut(|d| d.insert_temp(cache_id, value.clone()));
+                        value
+                    });
+                if let Some(runtime) = runtime {
+                    crate::ui::layout::task_details::details::runtime_capability::paint_runtime(
+                        ui, surface, &reference, &runtime,
+                    );
+                }
+            }
             if let Some(node) = selected_node
                 && let Some(digest) = view.artifacts.get(&node).and_then(|fields| {
                     fields
                         .get("artifact_ref")
+                        .or_else(|| fields.get("qa_assignment_ref"))
                         .or_else(|| fields.get("workspace_ref"))
                         .or_else(|| fields.get("task_graph_ref"))
                         .or_else(|| fields.get("merged_work_ref"))

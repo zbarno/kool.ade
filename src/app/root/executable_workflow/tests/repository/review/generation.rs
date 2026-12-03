@@ -1,3 +1,4 @@
+mod runtime_qa;
 use super::*;
 use crate::app::root::feature_approval::{publication, tests as native};
 
@@ -272,4 +273,14 @@ pub(super) fn verify_batch(
         .unwrap()
     );
     assert_eq!(reviewed.len(), journal.read().unwrap().len());
+    runtime_qa::verify(
+        app,
+        &store,
+        &code,
+        key,
+        execution,
+        commit,
+        review_digest,
+        input,
+    );
 }

@@ -48,6 +48,11 @@ pub fn read_presentation(
         let output = events
             .iter()
             .find_map(|e| match &e.transition {
+                Transition::RuntimeQaAssigned {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("qa_assignment_ref"),
                 Transition::IntegrationReviewed {
                     node: n,
                     digest: hash,
@@ -78,6 +83,8 @@ pub fn read_presentation(
             })?;
         let file = if matches!(output, "validation_result" | "review_result") {
             "attempt-1/result.json".to_owned()
+        } else if output == "qa_assignment_ref" {
+            "assignment.json".to_owned()
         } else {
             format!("{output}.json")
         };
@@ -93,6 +100,21 @@ pub fn read_presentation(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing implementation evidence field"))
         };
+        if output == "qa_assignment_ref" {
+            return Ok(format!(
+                "Runtime QA assignment {}\nReviewed revision {}\nApproved plan {}\nAcceptance criteria\n{}",
+                field("operation")?,
+                field("head")?,
+                field("plan")?,
+                body["acceptance_criteria"]
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("missing acceptance criteria"))?
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ));
+        }
         if output == "review_result" {
             let mut lines = vec![format!(
                 "Independent review of integrated revision {}",

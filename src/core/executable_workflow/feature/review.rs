@@ -15,6 +15,18 @@ pub(crate) fn run(
     cancel: Arc<AtomicBool>,
     harness: &dyn AiHarness,
 ) -> anyhow::Result<bool> {
+    Ok(resolve(store, code, key, execution, cancel, Some(harness))?.approved())
+}
+
+/// Rebuild a recorded aggregate review for a downstream gate without a provider dispatch.
+pub(super) fn resolve(
+    store: &PlanningStore,
+    code: &Path,
+    key: DefinitionKey,
+    execution: Uuid,
+    cancel: Arc<AtomicBool>,
+    harness: Option<&dyn AiHarness>,
+) -> anyhow::Result<AggregateReview> {
     let definition = StoredDefinition::load(store, key)?;
     let graph = &definition.graph;
     let node = graph
@@ -46,6 +58,10 @@ pub(crate) fn run(
         NodeStatus::Waiting => Some("review_findings_ref"),
         _ => None,
     };
+    anyhow::ensure!(
+        recorded.is_some() || harness.is_some(),
+        "aggregate review has no recorded result"
+    );
     let input = if recorded.is_some() {
         implementation_input(store, key, execution)?
     } else {
@@ -134,7 +150,7 @@ pub(crate) fn run(
                 && review.approved() == (output == "evidence_ref"),
             "recorded review evidence changed"
         );
-        return Ok(review.approved());
+        return Ok(review);
     }
     anyhow::ensure!(!cancel.load(Ordering::Acquire), "review cancelled");
     let (review, bytes) = match store.atomic_create(format!("{attempt}/intent.json"), &intent) {
@@ -169,5 +185,5 @@ pub(crate) fn run(
             approved,
         },
     })?;
-    Ok(approved)
+    Ok(review)
 }

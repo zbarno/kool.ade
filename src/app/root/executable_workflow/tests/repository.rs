@@ -71,9 +71,15 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
         "## Quality gates\n\n- Run `test -f implemented.txt`.\n",
     )
     .unwrap();
+    std::fs::create_dir(fixture_repo.join("qa-fixture")).unwrap();
+    std::fs::write(
+        fixture_repo.join("qa-fixture/package.json"),
+        r#"{"dependencies":{"react":"1"}}"#,
+    )
+    .unwrap();
     for args in [
         vec!["switch", "-q", "-c", "work-base", "main"],
-        vec!["add", "AGENTS.md"],
+        vec!["add", "AGENTS.md", "qa-fixture/package.json"],
         vec!["commit", "-qm", "Define synthetic project check"],
         vec!["switch", "-q", "main"],
     ] {

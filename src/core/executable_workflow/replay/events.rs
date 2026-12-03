@@ -41,6 +41,11 @@ pub enum Transition {
         subject: String,
         receipt: Box<crate::core::lifecycle::GateReceipt>,
     },
+    RuntimeQaAssigned {
+        node: String,
+        review: String,
+        digest: String,
+    },
     IntegrationReviewed {
         node: String,
         subject: String,

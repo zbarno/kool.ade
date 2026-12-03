@@ -32,11 +32,16 @@ pub(super) fn advance(
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
     let execution = binding.execution;
+    let preparing_qa = binding.stage == PlanningStage::WorkReviewed;
     let validating = binding.stage == PlanningStage::WorkIntegrated;
     let integrating = binding.stage == PlanningStage::ImplementingTasks;
     let handle = std::thread::Builder::new()
         .name("workflow-workspace".into())
         .spawn(move || {
+            if preparing_qa {
+                feature::qa::prepare(&store, &root, key, execution, worker_cancel)?;
+                return Ok(PlanningStage::AwaitingRuntimeQa);
+            }
             if validating {
                 return Ok(
                     if feature::validation::run(&store, &root, key, execution, worker_cancel)? {

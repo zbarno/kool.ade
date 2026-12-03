@@ -331,6 +331,13 @@ pub trait Surface {
         None
     }
 
+    fn workflow_runtime_capability(
+        &self,
+        _reference: &str,
+    ) -> Option<task_detail::RuntimeCapabilityView> {
+        None
+    }
+
     fn workflow_group_members(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,

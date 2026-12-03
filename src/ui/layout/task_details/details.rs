@@ -6,7 +6,7 @@ mod lifecycle_qa;
 mod lifecycle_spec;
 mod linkage;
 mod metrics;
-pub(super) mod runtime_capability;
+pub(in crate::ui::layout::task_details) mod runtime_capability;
 mod runtime_qa_applicability;
 mod runtime_qa_scenarios;
 mod target;

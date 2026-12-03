@@ -15,6 +15,7 @@ mod integration;
 #[cfg(target_os = "linux")]
 pub(crate) use integration::{
     GateResult, ValidationContext, integrate_workflow_heads, validate_integration,
+    workflow_qa_checkout,
 };
 mod lifecycle;
 mod pr_refresh;

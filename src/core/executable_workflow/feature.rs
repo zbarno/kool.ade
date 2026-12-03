@@ -244,3 +244,6 @@ pub(crate) mod validation;
 
 #[cfg(target_os = "linux")]
 pub(crate) mod review;
+
+#[cfg(target_os = "linux")]
+pub(crate) mod qa;

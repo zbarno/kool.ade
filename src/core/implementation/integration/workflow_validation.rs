@@ -137,3 +137,29 @@ pub(in crate::core::implementation) fn integrated_checkout(
     runner.git(copy, &["merge-base", "--is-ancestor", base, head])?;
     Ok(scratch)
 }
+
+/// Materialize only the aggregate revision selected by the workflow for runtime inspection.
+pub(crate) fn workflow_qa_checkout(
+    store: &PlanningStore,
+    code: &Path,
+    execution: Uuid,
+    intent: &GitIntentV1,
+    head: &str,
+    cancel: Arc<AtomicBool>,
+) -> anyhow::Result<tempfile::TempDir> {
+    anyhow::ensure!(
+        crate::execution::contract::is_valid_sha(head),
+        "invalid integrated QA revision"
+    );
+    let (workspace, _) =
+        repository_cache::prepare_workflow_clone(store, code, execution, intent, cancel.clone())?;
+    let runner = Runner {
+        gh: "gh".into(),
+        runtime_config_source: Some(code.to_owned()),
+        deadline: Instant::now() + crate::core::turn::configured_turn_timeout(),
+        cancel,
+        progress: std::sync::mpsc::channel().0,
+        authorization_verifier: None,
+    };
+    integrated_checkout(&workspace, head, &intent.source_sha, &runner)
+}

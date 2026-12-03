@@ -7,6 +7,16 @@ macro_rules! executable_workflow_surface_methods {
             }
         }
 
+        #[cfg(target_os = "linux")]
+        fn workflow_runtime_capability(
+            &self,
+            reference: &str,
+        ) -> Option<crate::ui::task_detail::RuntimeCapabilityView> {
+            let Screen::Connected(project) = &self.screen else {
+                return None;
+            };
+            details::runtime_capability::for_ticket(project, reference)
+        }
         fn workflow_group_members(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

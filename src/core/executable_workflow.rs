@@ -46,6 +46,7 @@ pub enum PlanningStage {
     WorkIntegrated,
     WorkValidated,
     WorkReviewed,
+    AwaitingRuntimeQa,
     ReviewFindings,
     ValidationFailed,
     NeedsAttention,

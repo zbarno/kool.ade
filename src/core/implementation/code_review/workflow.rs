@@ -9,6 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct AggregateReview {
+    #[serde(skip)]
+    pub diff_sha256: String,
+    #[serde(skip)]
+    pub authors: BTreeSet<(String, String)>,
     pub subject: String,
     pub head: String,
     pub validation: String,
@@ -33,7 +37,7 @@ pub(crate) struct AggregateContext<'a> {
     pub report: &'a str,
     pub validation: &'a str,
     pub reviewer: &'a ReviewExecutionIdentity,
-    pub harness: &'a dyn AiHarness,
+    pub harness: Option<&'a dyn AiHarness>,
     pub cancel: Arc<AtomicBool>,
 }
 
@@ -170,10 +174,15 @@ pub(crate) fn review_aggregate(
         );
         serde_json::to_string(&prior.verdict)?
     } else {
-        harness.execute_review(&request, reviewer)?.final_text
+        harness
+            .ok_or_else(|| anyhow::anyhow!("missing reviewer for new dispatch"))?
+            .execute_review(&request, reviewer)?
+            .final_text
     };
     let verdict = super::verdict::check(&response, &subject, &evidence_ids, &requirements, &paths)?;
     Ok(AggregateReview {
+        diff_sha256: digest(diff.as_bytes()),
+        authors,
         subject,
         head: head.to_owned(),
         validation: validation.to_owned(),

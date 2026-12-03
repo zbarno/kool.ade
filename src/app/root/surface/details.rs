@@ -7,7 +7,7 @@ mod lifecycle_spec;
 mod lifecycle_ui;
 mod planning_board;
 mod private_file_grants;
-mod runtime_capability;
+pub(in crate::app::root::surface) mod runtime_capability;
 mod runtime_qa_applicability_proposal;
 mod runtime_qa_scenario_proposal;
 pub(super) mod specification_status;
