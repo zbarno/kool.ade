@@ -2,10 +2,12 @@
 use super::*;
 pub(crate) mod recipes;
 pub(crate) mod report;
+mod verified;
 use crate::core::lifecycle::plan_snapshot::PlanRequirementV1;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::Path, sync::Arc};
+pub(crate) use verified::passed;
 
 #[derive(Serialize, Deserialize, Eq, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]

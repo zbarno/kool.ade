@@ -23,7 +23,7 @@ pub(super) fn invoke(
     path: &str,
     phase: &str,
 ) -> anyhow::Result<String> {
-    let (progress_tx, updates) = mpsc::channel::<LiveProgress>();
+    let (progress_tx, _) = mpsc::channel::<LiveProgress>();
     let request = PlanningRequest {
         mode: ExecutionMode::Manager,
         task_id: Some(call.workspace.task_id.clone()),
@@ -44,6 +44,17 @@ pub(super) fn invoke(
         review_identity: None,
         computer_use: None,
     };
+    invoke_prepared(call.store, harness, request, path)
+}
+
+pub(in crate::app::root) fn invoke_prepared(
+    store: &PlanningStore,
+    harness: &dyn AiHarness,
+    mut request: PlanningRequest,
+    path: &str,
+) -> anyhow::Result<String> {
+    let (progress, updates) = mpsc::channel();
+    request.progress_tx = progress;
     let (output, calls) = std::thread::scope(|scope| {
         let observer = scope.spawn(move || {
             let mut progress = LiveProgress::default();
@@ -57,8 +68,7 @@ pub(super) fn invoke(
         (result, observer.join())
     });
     let calls = calls.map_err(|_| anyhow::anyhow!("workflow usage observer stopped"))?;
-    call.store
-        .atomic_create(format!("{path}/usage.json"), &serde_json::to_vec(&calls)?)?;
+    store.atomic_create(format!("{path}/usage.json"), &serde_json::to_vec(&calls)?)?;
     let response = output
         .map_err(|error| anyhow::anyhow!(error.detail()))?
         .final_text;
@@ -66,7 +76,6 @@ pub(super) fn invoke(
         response.len() <= 1024 * 1024,
         "workflow provider response exceeds limit"
     );
-    call.store
-        .atomic_create(format!("{path}/response.txt"), response.as_bytes())?;
+    store.atomic_create(format!("{path}/response.txt"), response.as_bytes())?;
     Ok(response)
 }

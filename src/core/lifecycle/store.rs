@@ -261,6 +261,11 @@ impl<'a> LifecycleStore<'a> {
         event_uid: &str,
         proposal: FeatureEvent,
     ) -> Result<FeatureGoal, StoreError> {
+        if matches!(proposal, FeatureEvent::WorkflowQaObserved { .. }) {
+            return Err(StoreError::MalformedState(
+                "workflow QA observations require verified native evidence".into(),
+            ));
+        }
         feature_event::apply(
             self.store,
             feature_uid,

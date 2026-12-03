@@ -4,8 +4,7 @@ use crate::artifacts::{
 };
 use sha2::Digest as _;
 
-/// Hash the exact rendered product document representation used by history.
-pub(crate) fn current_product_hash(store: &PlanningStore) -> Result<String, StoreError> {
+pub(crate) fn current_product_text(store: &PlanningStore) -> Result<String, StoreError> {
     let updates = crate::core::apply::load_current(store)
         .map_err(|error| StoreError::MalformedState(error.to_string()))?
         .map(|draft| {
@@ -17,9 +16,14 @@ pub(crate) fn current_product_hash(store: &PlanningStore) -> Result<String, Stor
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let rendered = product_docs::render_product_with_updates(store, &updates)
+    product_docs::render_product_with_updates(store, &updates)
         .map_err(|error| StoreError::MalformedState(error.to_string()))?
-        .ok_or_else(|| StoreError::MalformedState("product specification is unavailable".into()))?;
+        .ok_or_else(|| StoreError::MalformedState("product specification is unavailable".into()))
+}
+
+/// Hash the exact rendered product document representation used by history.
+pub(crate) fn current_product_hash(store: &PlanningStore) -> Result<String, StoreError> {
+    let rendered = current_product_text(store)?;
     let encoded = serde_json::to_vec(&Some(rendered))
         .map_err(|error| StoreError::MalformedState(error.to_string()))?;
     Ok(format!("{:x}", sha2::Sha256::digest(encoded)))

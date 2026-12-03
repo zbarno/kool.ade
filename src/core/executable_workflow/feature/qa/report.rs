@@ -23,6 +23,62 @@ pub(crate) fn record(
         recipes::read_request(store, key, execution, node, request_digest)? == *expected,
         "QA request changed before report acceptance"
     );
+    let (bytes, outcome) = report_bytes(expected, qa, request_digest, claim)?;
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let path = format!(
+        "{}/results/{execution}/{node}/qa_report.json",
+        key.directory()
+    );
+    match store.atomic_create(&path, &bytes) {
+        Ok(()) => {}
+        Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
+            if source.kind() == std::io::ErrorKind::AlreadyExists =>
+        {
+            anyhow::ensure!(
+                artifacts::read(store, &path)? == bytes,
+                "saved QA report binding changed"
+            );
+        }
+        Err(error) => return Err(error.into()),
+    }
+    if let Some((recorded, prior_outcome)) = events.iter().find_map(|e| match &e.transition {
+        Transition::RuntimeQaReported {
+            node: n,
+            request,
+            digest,
+            outcome,
+        } if n == node && request == request_digest => Some((digest, *outcome)),
+        _ => None,
+    }) {
+        anyhow::ensure!(
+            recorded == &digest && prior_outcome == outcome,
+            "recorded QA result changed"
+        );
+    } else {
+        let definition = StoredDefinition::load(store, key)?;
+        journal.append(ObservedEvent {
+            schema_version: 1,
+            execution,
+            graph_digest: definition.graph.digest().into(),
+            sequence: events.len() as u64 + 1,
+            observed_at: chrono::Utc::now(),
+            transition: Transition::RuntimeQaReported {
+                node: node.clone(),
+                request: request_digest.clone(),
+                digest,
+                outcome,
+            },
+        })?;
+    }
+    Ok(outcome)
+}
+
+pub(super) fn report_bytes(
+    expected: &QaRunRequestV1,
+    qa: &RuntimeQaStore,
+    request_digest: &str,
+    claim: &[u8],
+) -> anyhow::Result<(Vec<u8>, QaOutcome)> {
     let (request, scenarios, _, result) = qa
         .load_current_run(&expected.qa_run_id)
         .map_err(anyhow::Error::msg)?;
@@ -58,51 +114,5 @@ pub(crate) fn record(
         "evidence":result.evidence_manifest_sha256,"result":format!("{:x}",Sha256::digest(serde_json::to_vec(&result)?)),
         "outcome":result.outcome,"receipt":receipt,
     }))?;
-    let digest = format!("{:x}", Sha256::digest(&bytes));
-    let path = format!(
-        "{}/results/{execution}/{node}/qa_report.json",
-        key.directory()
-    );
-    match store.atomic_create(&path, &bytes) {
-        Ok(()) => {}
-        Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
-            if source.kind() == std::io::ErrorKind::AlreadyExists =>
-        {
-            anyhow::ensure!(
-                artifacts::read(store, &path)? == bytes,
-                "saved QA report binding changed"
-            );
-        }
-        Err(error) => return Err(error.into()),
-    }
-    if let Some((recorded, outcome)) = events.iter().find_map(|e| match &e.transition {
-        Transition::RuntimeQaReported {
-            node: n,
-            request,
-            digest,
-            outcome,
-        } if n == node && request == request_digest => Some((digest, *outcome)),
-        _ => None,
-    }) {
-        anyhow::ensure!(
-            recorded == &digest && outcome == result.outcome,
-            "recorded QA result changed"
-        );
-    } else {
-        let definition = StoredDefinition::load(store, key)?;
-        journal.append(ObservedEvent {
-            schema_version: 1,
-            execution,
-            graph_digest: definition.graph.digest().into(),
-            sequence: events.len() as u64 + 1,
-            observed_at: chrono::Utc::now(),
-            transition: Transition::RuntimeQaReported {
-                node: node.clone(),
-                request: request_digest.clone(),
-                digest,
-                outcome: result.outcome,
-            },
-        })?;
-    }
-    Ok(result.outcome)
+    Ok((bytes, result.outcome))
 }

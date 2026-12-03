@@ -50,6 +50,40 @@ pub fn read_presentation(
             let request=super::qa::recipes::read_request(store,key,execution,node,digest)?;
             return Ok(format!("Runtime QA request {}\nReviewed revision {}\nApproved criteria\n{}",request.qa_run_id,request.code_head_sha,request.acceptance_criteria.join("\n")));
         }
+        if let Some(sequence) = events.iter().find_map(|e| match &e.transition {
+            Transition::SpecificationReconciled {
+                node: n,
+                digest: sha,
+                sequence,
+                ..
+            } if n == node && sha == digest => Some(sequence),
+            _ => None,
+        }) {
+            let bytes = read(
+                store,
+                &format!(
+                    "{}/results/{execution}/{node}/spec_result-{sequence}.json",
+                    key.directory()
+                ),
+            )?;
+            anyhow::ensure!(
+                format!("{:x}", Sha256::digest(&bytes)) == digest,
+                "specification reconciliation evidence changed"
+            );
+            let evidence: serde_json::Value = serde_json::from_slice(&bytes)?;
+            let revision: crate::core::lifecycle::SpecRevisionV1 =
+                serde_json::from_value(evidence["revision"].clone())?;
+            return Ok(format!(
+                "Feature specification revision {}\nReviewed commit {}\nReconciliation {:?}\n{}",
+                revision.seq,
+                revision
+                    .implementation_head_sha
+                    .as_deref()
+                    .unwrap_or_default(),
+                revision.reconciliation_status,
+                revision.outcome_reason.as_deref().unwrap_or_default()
+            ));
+        }
         let output = events
             .iter()
             .find_map(|e| match &e.transition {

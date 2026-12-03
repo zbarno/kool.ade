@@ -41,6 +41,13 @@ pub enum Transition {
         subject: String,
         receipt: Box<crate::core::lifecycle::GateReceipt>,
     },
+    SpecificationReconciled {
+        node: String,
+        qa: String,
+        digest: String,
+        sequence: u64,
+        synchronized: bool,
+    },
     RuntimeQaReported {
         node: String,
         request: String,

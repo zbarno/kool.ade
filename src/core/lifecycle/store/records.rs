@@ -189,9 +189,9 @@ pub(super) fn feature_actor(event: &FeatureEvent) -> LifecycleActor {
         | FeatureEvent::UserPlanDecision(_)
         | FeatureEvent::Cancel => LifecycleActor::User,
         FeatureEvent::PlanReview(_) => LifecycleActor::IndependentReviewer,
-        FeatureEvent::TaskGraphCreated { .. } | FeatureEvent::TasksCompleted => {
-            LifecycleActor::ApplicationPolicy
-        }
+        FeatureEvent::TaskGraphCreated { .. }
+        | FeatureEvent::WorkflowQaObserved { .. }
+        | FeatureEvent::TasksCompleted => LifecycleActor::ApplicationPolicy,
         FeatureEvent::QuestionsRaised { .. } | FeatureEvent::PlanReady { .. } => {
             LifecycleActor::Manager
         }
