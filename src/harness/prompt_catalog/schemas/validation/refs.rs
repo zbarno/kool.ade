@@ -6,6 +6,17 @@ pub(super) fn validate_output_refs(
     context: &OutputValidationContext<'_>,
 ) -> Result<(), String> {
     match output {
+        RoleOutputV1::WorkflowSource(value) => {
+            if value.schema_version != 1
+                || value.source.trim().is_empty()
+                || value.source.len() > 65536
+                || value.source.contains('\0')
+            {
+                return Err(
+                    "workflow source response has an invalid version, size or content".into(),
+                );
+            }
+        }
         RoleOutputV1::Manager(value) => {
             if context.require_grounded_manager_answer {
                 if value.what_exists.trim().is_empty()

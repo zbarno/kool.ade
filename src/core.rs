@@ -16,6 +16,7 @@ pub mod board_actions;
 pub mod context_build;
 pub mod context_retrieval;
 pub mod contract_snapshot;
+pub mod executable_workflow;
 pub mod fs_publish;
 pub mod git_commands;
 pub mod git_intent;

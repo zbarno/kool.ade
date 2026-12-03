@@ -1,0 +1,142 @@
+//! Immutable task-scoped display definitions. Creating one never activates a run.
+use super::{PlannedGraph, SourceFile, WorkflowSource};
+use crate::artifacts::planning_store::{PlanningStore, StoreError};
+use serde::{Deserialize, Serialize};
+use std::{io::Read, num::NonZeroU32, path::Path};
+use uuid::Uuid;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefinitionKey {
+    pub task_intent: Uuid,
+    pub phase: SourceFile,
+    pub version: NonZeroU32,
+}
+
+impl DefinitionKey {
+    pub(super) fn directory(self) -> String {
+        let phase = match self.phase {
+            SourceFile::Planning => "planning",
+            SourceFile::Implementation => "implementation",
+        };
+        format!(
+            "workflows/definitions/{}/{phase}/{}",
+            self.task_intent, self.version
+        )
+    }
+    fn path(self) -> String {
+        format!("{}/definition.json", self.directory())
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    schema_version: u32,
+    project: Uuid,
+    key: DefinitionKey,
+    graph_digest: String,
+    source: String,
+    graph: Box<serde_json::value::RawValue>,
+}
+
+pub struct StoredDefinition {
+    pub graph: PlannedGraph,
+    source: String,
+    file: SourceFile,
+}
+
+impl StoredDefinition {
+    pub fn source(&self) -> WorkflowSource<'_> {
+        WorkflowSource::new(self.file, &self.source)
+    }
+
+    pub fn create(
+        store: &PlanningStore,
+        key: DefinitionKey,
+        source: &str,
+        compiler_json: &str,
+    ) -> Result<(), StoreError> {
+        if source.len() > 65536 {
+            return Err(StoreError::MalformedState(
+                "workflow source exceeds limit".into(),
+            ));
+        }
+        let graph = PlannedGraph::from_compiler(
+            compiler_json.as_bytes(),
+            &WorkflowSource::new(key.phase, source),
+        )
+        .map_err(StoreError::MalformedState)?;
+        let record = Record {
+            schema_version: 1,
+            project: store.project_id,
+            key,
+            graph_digest: graph.digest().into(),
+            source: source.into(),
+            graph: serde_json::value::RawValue::from_string(compiler_json.into())
+                .map_err(|e| StoreError::MalformedState(e.to_string()))?,
+        };
+        let bytes =
+            serde_json::to_vec(&record).map_err(|e| StoreError::MalformedState(e.to_string()))?;
+        match store.atomic_create(key.path(), &bytes) {
+            Err(StoreError::Io { source, .. })
+                if source.kind() == std::io::ErrorKind::AlreadyExists =>
+            {
+                let prior = Self::load(store, key)?;
+                if prior.graph.digest() == graph.digest() {
+                    Ok(())
+                } else {
+                    Err(StoreError::MalformedState(
+                        "workflow version already exists with different content".into(),
+                    ))
+                }
+            }
+            result => result,
+        }
+    }
+
+    pub fn load(store: &PlanningStore, key: DefinitionKey) -> Result<Self, StoreError> {
+        const MAX_BYTES: u64 = 1024 * 1024;
+        let path = store.resolve(Path::new(&key.path()))?;
+        let read_error = |source| StoreError::Io {
+            path: path.clone(),
+            source,
+        };
+        let file = std::fs::File::open(&path).map_err(read_error)?;
+        let mut bytes = Vec::new();
+        file.take(MAX_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(read_error)?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(StoreError::MalformedState(
+                "workflow definition exceeds limit".into(),
+            ));
+        }
+        let record: Record = serde_json::from_slice(&bytes)
+            .map_err(|e| StoreError::MalformedState(e.to_string()))?;
+        if record.schema_version != 1
+            || record.project != store.project_id
+            || record.key != key
+            || record.source.len() > 65536
+        {
+            return Err(StoreError::MalformedState(
+                "workflow definition identity mismatch".into(),
+            ));
+        }
+        let graph = PlannedGraph::from_compiler(
+            record.graph.get().as_bytes(),
+            &WorkflowSource::new(key.phase, &record.source),
+        )
+        .map_err(StoreError::MalformedState)?;
+        if graph.digest() != record.graph_digest {
+            return Err(StoreError::MalformedState(
+                "workflow definition digest mismatch".into(),
+            ));
+        }
+        Ok(Self {
+            graph,
+            source: record.source,
+            file: key.phase,
+        })
+    }
+}

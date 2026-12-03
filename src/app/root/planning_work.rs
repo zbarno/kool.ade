@@ -196,6 +196,18 @@ impl KooladeApp {
                         "Building project context before planning".into(),
                     );
                     work.kind = kind;
+                    if cfg!(target_os = "linux")
+                        && std::env::var("KOOLADE_EXECUTABLE_WORKFLOW_PILOT").as_deref() == Ok("1")
+                        && parent_uid.is_none()
+                        && kind == WorkKind::Feature
+                    {
+                        work.planning_workflow =
+                            Some(crate::core::executable_workflow::PlanningBinding {
+                                execution: uuid::Uuid::new_v4(),
+                                stage: crate::core::executable_workflow::PlanningStage::Generating,
+                            });
+                        work.detail = "Man.ager is preparing the planning workflow.".into();
+                    }
                     work.parent_uid = parent_uid.clone();
                     work.task_intent_uid = inherited_task_intent_uid
                         .or_else(|| kind.starts_task_intent().then(|| work.uid.clone()));
@@ -249,6 +261,13 @@ impl KooladeApp {
         }
         let Some(key) = key else { return };
         if let Screen::Connected(project) = &mut self.screen {
+            if project
+                .planning_work
+                .iter()
+                .any(|work| work.key == key && work.planning_workflow.is_some())
+            {
+                return;
+            }
             project
                 .task_chats
                 .drafts

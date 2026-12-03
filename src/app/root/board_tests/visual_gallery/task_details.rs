@@ -96,3 +96,55 @@ fn render_simplified_task_details_reference() {
         }
     }
 }
+
+/// Opens Task Details through the production app surface, loads a private graph
+/// and clicks a node. The rendered frames exercise clipping, connectors and
+/// source inspection together. Requires a wgpu adapter and isolated app home.
+#[test]
+#[ignore = "GPU screenshot review; requires isolated KOOLADE_HOME and KOOLADE_UI_REVIEW_DIR"]
+fn render_executable_workflow_planned_graph_and_source() {
+    use crate::core::executable_workflow::{DefinitionKey, SourceFile, StoredDefinition};
+    assert!(std::env::var_os("KOOLADE_HOME").is_some());
+    let dir = std::path::PathBuf::from(std::env::var_os("KOOLADE_UI_REVIEW_DIR").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut gallery = Gallery::new([1600, 900], dir);
+    fixtures::planning(&mut gallery.app);
+    let Screen::Connected(project) = &gallery.app.screen else {
+        unreachable!()
+    };
+    let work = &project.planning_work[0];
+    let key = DefinitionKey {
+        task_intent: uuid::Uuid::parse_str(&work.uid).unwrap(),
+        phase: SourceFile::Planning,
+        version: std::num::NonZeroU32::MIN,
+    };
+    StoredDefinition::create(
+        &project.state.planning_store,
+        key,
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/executable-workflow/planning.py"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/executable-workflow/compiled.json"
+        )),
+    )
+    .unwrap();
+    gallery.ctx.data_mut(|data| {
+        data.insert_temp(egui::Id::new("koolade_selected_planning"), work.key.clone());
+    });
+    gallery.save("planning-workflow-closed");
+    gallery.click("Planning workflow");
+    gallery.save("planning-workflow");
+    gallery.click("Activity\nDiscover project context");
+    gallery.save("planning-workflow-source");
+    let output = gallery.frame(vec![]);
+    assert!(
+        output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Text(t)
+        if t.galley.text().starts_with("w.activity(")))
+    );
+}

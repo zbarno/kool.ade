@@ -1,0 +1,195 @@
+use super::*;
+use crate::app::root::{KooladeApp, Screen, board_tests};
+use crate::core::git_intent::{GitIntentSelectionV1, PublicationModeV1};
+use crate::core::planning_work::WorkKind;
+use crate::harness::{HarnessOutcome, PlanningRequest};
+use std::sync::atomic::AtomicUsize;
+
+struct Author(Arc<AtomicUsize>);
+impl AiHarness for Author {
+    fn label(&self) -> String {
+        "fixture workflow author".into()
+    }
+    fn check_available(&self) -> Result<String, crate::error::AppError> {
+        Ok(self.label())
+    }
+    fn execute(&self, request: &PlanningRequest) -> Result<HarnessOutcome, crate::error::AppError> {
+        assert_eq!(request.mode, crate::harness::ExecutionMode::Manager);
+        assert_eq!(
+            request.prompt_manifest.as_ref().unwrap().role_version,
+            "workflow_author/v1"
+        );
+        assert!(request.prompt_body.contains("Improve the project outline"));
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(HarnessOutcome { final_text:serde_json::json!({"schema_version":1,
+            "source":include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/tests/fixtures/executable-workflow/planning.py"))
+        }).to_string(),envelope:None,stderr_tail:String::new() })
+    }
+}
+
+fn until(app: &mut KooladeApp, stages: impl Fn(&PlanningStage) -> bool) {
+    let limit = Instant::now() + Duration::from_secs(25);
+    let Screen::Connected(project) = &mut app.screen else {
+        panic!()
+    };
+    loop {
+        project.activity.planning_workflow.next_tick = None;
+        advance(project, &mut app.task_harness);
+        let work = project
+            .planning_work
+            .iter()
+            .find(|work| work.planning_workflow.is_some())
+            .unwrap();
+        let stage = &work.planning_workflow.as_ref().unwrap().stage;
+        if stages(stage) {
+            return;
+        }
+        assert_ne!(stage, &PlanningStage::NeedsAttention, "{}", work.detail);
+        assert!(Instant::now() < limit, "timed out in {stage:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Exercises native creation, app-owned provider routing, the isolated compiler,
+/// durable restart, egui approval and terminal replay. A reducer test cannot
+/// prove these entry points agree. Uses one fake provider, real local rootless
+/// Docker with the locked Python image, a synthetic Git repo, and egui frames.
+#[test]
+#[ignore = "requires Linux rootless Docker with the locked Python image"]
+fn created_feature_runs_discovery_and_restores_the_ui_approval_after_restart() {
+    let _env_lock = crate::test_support::lock_process_environment();
+    let mut env = crate::test_support::ProcessEnvironmentGuard::new();
+    env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "1");
+    let mut app = board_tests::fixture();
+    let calls = Arc::new(AtomicUsize::new(0));
+    app.task_harness = Some(Box::new(Author(calls.clone())));
+    app.create_planning_task(
+        WorkKind::Feature,
+        "Improve the project outline",
+        None,
+        [(
+            "root".into(),
+            GitIntentSelectionV1 {
+                source_ref: "main".into(),
+                destination_ref: "main".into(),
+                publication_mode: PublicationModeV1::HoldForReview,
+            },
+        )]
+        .into(),
+        Default::default(),
+    );
+    until(&mut app, |s| matches!(s, PlanningStage::Review { .. }));
+    let Screen::Connected(project) = &app.screen else {
+        panic!()
+    };
+    let key = project
+        .planning_work
+        .iter()
+        .find(|w| w.planning_workflow.is_some())
+        .unwrap()
+        .key
+        .clone();
+    let mut app = board_tests::restart_fixture(app);
+    let Screen::Connected(project) = &mut app.screen else {
+        panic!()
+    };
+    project.planning_work =
+        crate::core::planning_work::load(&project.state.planning_store).unwrap();
+    let ctx = egui::Context::default();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("koolade_selected_planning"), key));
+    board_tests::frame(&mut app, &ctx, vec![]);
+    board_tests::click_text(&mut app, &ctx, "Approve discovery report");
+    until(&mut app, |s| *s == PlanningStage::Finished);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let Screen::Connected(project) = &app.screen else {
+        panic!()
+    };
+    let work = project
+        .planning_work
+        .iter()
+        .find(|w| w.planning_workflow.is_some())
+        .unwrap();
+    let binding = work.planning_workflow.as_ref().unwrap();
+    let key = DefinitionKey {
+        task_intent: Uuid::parse_str(&work.uid).unwrap(),
+        phase: SourceFile::Planning,
+        version: std::num::NonZeroU32::MIN,
+    };
+    let graph = StoredDefinition::load(&project.state.planning_store, key)
+        .unwrap()
+        .graph;
+    let events = crate::core::executable_workflow::WorkflowJournal::open(
+        &project.state.planning_store,
+        key,
+        binding.execution,
+    )
+    .unwrap()
+    .read()
+    .unwrap();
+    assert!(
+        crate::core::executable_workflow::ExecutionView::replay(&graph, binding.execution, &events)
+            .unwrap()
+            .completed
+    );
+}
+
+/// Exercises the crash window between the journal append and board save with
+/// the native controller and private planning store. No provider or Docker needed.
+#[test]
+fn recorded_approval_resumes_after_a_stale_board_projection() {
+    use crate::core::{executable_workflow::PlanningBinding, planning_work::Work};
+    let mut app = board_tests::fixture();
+    let Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    let mut work = Work::new(
+        "recovery".into(),
+        "Discovery".into(),
+        "Discover".into(),
+        String::new(),
+    );
+    let key = DefinitionKey {
+        task_intent: Uuid::parse_str(&work.uid).unwrap(),
+        phase: SourceFile::Planning,
+        version: std::num::NonZeroU32::MIN,
+    };
+    let execution = Uuid::new_v4();
+    let store = &project.state.planning_store;
+    StoredDefinition::create(
+        store,
+        key,
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/executable-workflow/planning.py"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/executable-workflow/compiled.json"
+        )),
+    )
+    .unwrap();
+    let subject = loop {
+        match discovery::advance(store, key, execution).unwrap() {
+            discovery::DiscoveryProgress::Advanced => continue,
+            discovery::DiscoveryProgress::AwaitingReview { subject } => break subject,
+            discovery::DiscoveryProgress::Completed => panic!("approval was skipped"),
+        }
+    };
+    work.planning_workflow = Some(PlanningBinding {
+        execution,
+        stage: PlanningStage::Review {
+            subject: subject.clone(),
+        },
+    });
+    project.planning_work.push(work);
+    project.save_planning_work().unwrap();
+    discovery::approve(&project.state.planning_store, key, execution, &subject).unwrap();
+
+    let mut app = board_tests::restart_fixture(app);
+    let Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    project.planning_work =
+        crate::core::planning_work::load(&project.state.planning_store).unwrap();
+    until(&mut app, |s| *s == PlanningStage::Finished);
+}

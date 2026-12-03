@@ -76,6 +76,10 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
         (input.role, &input.payload),
         (PromptRole::Manager, RolePayloadV1::Manager { .. })
             | (
+                PromptRole::WorkflowAuthor,
+                RolePayloadV1::WorkflowAuthor { .. }
+            )
+            | (
                 PromptRole::Planner,
                 RolePayloadV1::PlannerOpportunity { .. }
             )

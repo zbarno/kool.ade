@@ -1,0 +1,168 @@
+use crate::core::executable_workflow::{
+    DefinitionKey, NodeType, PlannedGraph, SourceFile, StoredDefinition,
+};
+use std::{collections::BTreeMap, sync::Arc};
+
+mod history;
+
+pub(super) fn paint(
+    ui: &mut egui::Ui,
+    surface: &mut dyn crate::ui::Surface,
+    work: &crate::core::planning_work::Work,
+) {
+    let uid = work.uid.as_str();
+    let (Some(project), Ok(task_intent)) =
+        (surface.workflow_project_id(), uuid::Uuid::parse_str(uid))
+    else {
+        return;
+    };
+    let id = ui.make_persistent_id(("planning_workflow", project, task_intent));
+    egui::CollapsingHeader::new("Planning workflow")
+        .default_open(work.planning_workflow.is_some())
+        .id_salt(id)
+        .show(ui, |ui| {
+            type Loaded = Result<Option<Arc<StoredDefinition>>, String>;
+            let key = DefinitionKey {
+                task_intent,
+                phase: SourceFile::Planning,
+                version: std::num::NonZeroU32::MIN,
+            };
+            let cache_id = id.with(("definition", format!("{:?}", work.planning_workflow)));
+            let cached = ui.data_mut(|data| data.get_temp::<Loaded>(cache_id));
+            let loaded = cached.unwrap_or_else(|| {
+                let result = surface
+                    .planned_workflow(key)
+                    .map(|graph| graph.map(Arc::new));
+                ui.data_mut(|data| data.insert_temp(cache_id, result.clone()));
+                result
+            });
+            match loaded {
+                Ok(Some(definition)) => {
+                    if let Some(binding) = &work.planning_workflow {
+                        history::paint(ui, surface, key, binding, id, &definition);
+                    } else {
+                        render(ui, id, &definition, None);
+                    }
+                }
+                missing => {
+                    match missing {
+                        Err(error) => {
+                            ui.label(format!("Could not load the workflow: {error}"));
+                        }
+                        _ => {
+                            ui.label("No planning graph has been recorded for this request.");
+                        }
+                    }
+                    if ui.button("Refresh workflow").clicked() {
+                        ui.data_mut(|data| data.remove::<Loaded>(cache_id));
+                    }
+                }
+            }
+        });
+}
+
+fn placement(graph: &PlannedGraph) -> BTreeMap<&str, (usize, usize)> {
+    let mut rows = BTreeMap::<usize, usize>::new();
+    graph
+        .levels()
+        .iter()
+        .map(|(key, &level)| {
+            let row = rows.entry(level).or_default();
+            let position = (level, *row);
+            *row += 1;
+            (key.as_str(), position)
+        })
+        .collect()
+}
+
+fn render(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    definition: &StoredDefinition,
+    view: Option<&crate::core::executable_workflow::ExecutionView>,
+) {
+    let graph = &definition.graph;
+    let positions = placement(graph);
+    let pitch = egui::vec2(185., 68.);
+    let size = egui::vec2(152., 50.);
+    let columns = positions
+        .values()
+        .map(|(column, _)| *column)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let rows = positions.values().map(|(_, row)| *row).max().unwrap_or(0) + 1;
+    let selected_id = id.with(("selected", graph.digest()));
+    let mut selected = ui.data_mut(|data| data.get_temp::<String>(selected_id));
+    egui::ScrollArea::both()
+        .id_salt(id.with("graph"))
+        .max_height(320.)
+        .show(ui, |ui| {
+            let (canvas, _) = ui.allocate_exact_size(
+                egui::vec2(columns as f32 * pitch.x, rows as f32 * pitch.y),
+                egui::Sense::hover(),
+            );
+            let rect = |node: &str| {
+                let (column, row) = positions[node];
+                egui::Rect::from_min_size(
+                    canvas.min + egui::vec2(column as f32 * pitch.x, row as f32 * pitch.y),
+                    size,
+                )
+            };
+            for edge in graph.edges() {
+                let start = rect(&edge.from).right_center();
+                let end = rect(&edge.to).left_center();
+                ui.painter().arrow(
+                    start,
+                    end - start,
+                    if view.is_some_and(|v| v.traversed.contains(&edge.edge_id)) {
+                        egui::Stroke::new(3., ui.visuals().selection.stroke.color)
+                    } else {
+                        ui.visuals().widgets.noninteractive.fg_stroke
+                    },
+                );
+            }
+            for node in graph.nodes() {
+                let kind = match node.node_type {
+                    NodeType::Activity => "Activity",
+                    NodeType::Agent => "Agent",
+                    NodeType::Approval => "Approval",
+                    NodeType::Complete => "Complete",
+                    NodeType::TaskGroup => "Task group",
+                    NodeType::ReviewLoop => "Review loop",
+                    NodeType::RepairLoop => "Repair loop",
+                };
+                let button = egui::Button::new(
+                    view.map(|v| {
+                        format!(
+                            "{kind} · {:?}\n{}",
+                            v.nodes[&node.node_id], node.display_name
+                        )
+                    })
+                    .unwrap_or_else(|| format!("{kind}\n{}", node.display_name)),
+                )
+                .selected(selected.as_ref() == Some(&node.node_id));
+                if ui.put(rect(&node.node_id), button).clicked() {
+                    selected = Some(node.node_id.clone());
+                    ui.data_mut(|data| data.insert_temp(selected_id, node.node_id.clone()));
+                }
+            }
+        });
+    if let Some(node) = graph
+        .nodes()
+        .iter()
+        .find(|node| Some(&node.node_id) == selected.as_ref())
+    {
+        ui.strong(&node.display_name);
+        ui.label(format!(
+            "planning.py · lines {}–{}",
+            node.span.start.line, node.span.end.line
+        ));
+        if let Some(source) = definition.source().excerpt(&node.span) {
+            ui.monospace(source);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

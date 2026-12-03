@@ -71,6 +71,13 @@ impl RoleInputV1 {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", content = "request", rename_all = "snake_case")]
 pub enum RolePayloadV1 {
+    WorkflowAuthor {
+        phase: crate::core::executable_workflow::SourceFile,
+        template_id: String,
+        capability_contract: Vec<String>,
+        required_gates: Vec<String>,
+        compiler_diagnostics: Vec<String>,
+    },
     Manager {
         board_event_cursor: String,
         work_graph: Vec<String>,

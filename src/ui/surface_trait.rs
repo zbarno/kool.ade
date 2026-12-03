@@ -326,6 +326,35 @@ pub trait Surface {
     fn require_independent_checks(&self) -> bool;
     fn queue_status(&self) -> &str;
     fn live_progress(&self) -> Option<&crate::harness::LiveProgress>;
+    /// Private project scope for immutable workflow projections in Task Details.
+    fn workflow_project_id(&self) -> Option<uuid::Uuid> {
+        None
+    }
+
+    fn workflow_history(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+    ) -> Result<Vec<crate::core::executable_workflow::ObservedEvent>, String> {
+        Ok(vec![])
+    }
+
+    fn approve_discovery_report(
+        &mut self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _subject: &str,
+    ) -> Result<(), String> {
+        Err("Workflow approval is unavailable.".into())
+    }
+
+    fn planned_workflow(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+    ) -> Result<Option<crate::core::executable_workflow::StoredDefinition>, String> {
+        Ok(None)
+    }
+
     fn active_planning_work(&self) -> Option<&str> {
         None
     }

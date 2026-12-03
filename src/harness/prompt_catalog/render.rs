@@ -40,6 +40,7 @@ pub struct RenderedPrompt {
 pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole, String> {
     let role = [
         PromptRole::Manager,
+        PromptRole::WorkflowAuthor,
         PromptRole::Planner,
         PromptRole::PlannerConversationV6,
         PromptRole::PlanReviewer,
