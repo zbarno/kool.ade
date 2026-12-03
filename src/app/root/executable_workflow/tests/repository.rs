@@ -68,7 +68,7 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
     let fixture_repo = &project.state.repo_root;
     std::fs::write(
         fixture_repo.join("AGENTS.md"),
-        "## Quality gates\n\n- Run `test -f implemented.txt`.\n",
+        "## Quality gates\n\n- Run `cat implemented.txt`.\n",
     )
     .unwrap();
     for args in [
