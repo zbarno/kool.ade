@@ -1,0 +1,118 @@
+use super::*;
+use crate::core::executable_workflow::*;
+use sha2::{Digest, Sha256};
+
+/// The production Task Details surface must resolve group members from the
+/// selected journal prefix and render their dependency edges. A reducer unit
+/// test cannot verify clipping and selection in the egui viewport. Uses an
+/// isolated synthetic planning store and a local wgpu adapter, with no provider.
+#[test]
+#[ignore = "GPU screenshot review; requires isolated KOOLADE_HOME and KOOLADE_UI_REVIEW_DIR"]
+fn render_implementation_workflow_group() {
+    assert!(std::env::var_os("KOOLADE_HOME").is_some());
+    let dir = std::path::PathBuf::from(std::env::var_os("KOOLADE_UI_REVIEW_DIR").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut gallery = Gallery::new([1600, 1080], dir);
+    fixtures::planning(&mut gallery.app);
+    let Screen::Connected(project) = &mut gallery.app.screen else {
+        unreachable!()
+    };
+    let work = &mut project.planning_work[0];
+    let store = &project.state.planning_store;
+    let key = DefinitionKey {
+        task_intent: uuid::Uuid::parse_str(&work.uid).unwrap(),
+        phase: SourceFile::Implementation,
+        version: std::num::NonZeroU32::MIN,
+    };
+    StoredDefinition::create(
+        store,
+        key,
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/executable-workflow/feature-implementation.py"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/executable-workflow/feature-implementation.json"
+        )),
+    )
+    .unwrap();
+    let definition = StoredDefinition::load(store, key).unwrap();
+    let execution = uuid::Uuid::new_v4();
+    let first = uuid::Uuid::new_v4().to_string();
+    let second = uuid::Uuid::new_v4().to_string();
+    let joined = uuid::Uuid::new_v4().to_string();
+    let bytes = serde_json::to_vec(&serde_json::json!({"tasks":{
+        (first.clone()):{"title":"Add invitation storage","parent":null,"dependencies":[]},
+        (second.clone()):{"title":"Build invitation form","parent":null,"dependencies":[]},
+        (joined):{"title":"Connect invitation flow","parent":null,"dependencies":[first,second]}
+    }}))
+    .unwrap();
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    store.atomic_create(format!("workflows/definitions/{}/implementation/1/results/{execution}/decompose/task_graph_ref.json",key.task_intent),&bytes).unwrap();
+    let journal = WorkflowJournal::open(store, key, execution).unwrap();
+    use Transition::*;
+    for (index, transition) in [
+        Activated,
+        Started {
+            node: "prepare_workspace".into(),
+        },
+        WorkspacePrepared {
+            node: "prepare_workspace".into(),
+            digest: "a".repeat(64),
+        },
+        Traversed {
+            edge: "prepare_workspace.decompose".into(),
+        },
+        Started {
+            node: "decompose".into(),
+        },
+        TaskGraphProduced {
+            node: "decompose".into(),
+            digest: digest.clone(),
+        },
+        Traversed {
+            edge: "decompose.implement_children".into(),
+        },
+        Started {
+            node: "implement_children".into(),
+        },
+        TaskGroupExpanded {
+            node: "implement_children".into(),
+            digest,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        journal
+            .append(ObservedEvent {
+                schema_version: 1,
+                sequence: index as u64 + 1,
+                execution,
+                graph_digest: definition.graph.digest().into(),
+                observed_at: chrono::Utc::now(),
+                transition,
+            })
+            .unwrap();
+    }
+    work.planning_workflow = Some(PlanningBinding {
+        execution,
+        stage: PlanningStage::ImplementingTasks,
+        template: PlanningTemplate::Feature,
+        git_intent_revision: None,
+    });
+    work.detail = "Implementation tasks are ready.".into();
+    work.status = crate::core::planning_work::WorkStatus::InProgress;
+    gallery
+        .ctx
+        .data_mut(|d| d.insert_temp(egui::Id::new("koolade_selected_planning"), work.key.clone()));
+    for _ in 0..5 {
+        gallery.frame(vec![]);
+    }
+    gallery.click("Task group · Running\nimplement children");
+    gallery.click("Implementation tasks");
+    gallery.save("implementation-workflow-group");
+    let frame = gallery.frame(vec![]);
+    assert!(text_position(&frame, "Connect invitation flow").is_some());
+}

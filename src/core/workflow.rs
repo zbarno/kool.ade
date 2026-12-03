@@ -251,13 +251,13 @@ pub struct TaskRoutingSnapshot {
     pub inherited_from: Option<String>,
 }
 
-pub(crate) use feature_approval::native_approved_snapshot;
 pub use feature_approval::{
     approve_feature, approve_feature_if_current, approve_feature_if_current_with_revision,
     approve_feature_if_current_with_snapshot_with_revision, feature_approval_lapsed,
     feature_approved, feature_contract, record_plan_arbitration_if_current,
     record_plan_review_if_current,
 };
+pub(crate) use feature_approval::{native_approved_snapshot, task_generation_approved};
 
 impl Workflow {
     pub fn ready(&self, specification: Option<&str>) -> bool {

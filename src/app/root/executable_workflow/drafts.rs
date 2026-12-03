@@ -40,6 +40,22 @@ pub(super) fn generate(
         });
         remaining = rest;
     }
+    if input.operation == "planning.generate" {
+        let documents =
+            crate::artifacts::product_docs::load_documents(&assignment.store)?.unwrap_or_default();
+        let ids = documents
+            .into_iter()
+            .map(|d| format!("product:{}", d.module.id))
+            .collect::<Vec<_>>();
+        evidence_manifest.push(EvidenceItem {
+            id: "product-module-identifiers".into(),
+            workspace_uid: workspace.project_id.clone(),
+            origin: EvidenceOrigin::Repository,
+            confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+            source: "assigned product documentation".into(),
+            content: serde_json::to_string(&ids)?,
+        });
+    }
     let rendered = render(&RoleInputV1 {
         role,
         workspace_uid: workspace.project_id.clone(),
@@ -55,7 +71,7 @@ pub(super) fn generate(
         payload: RolePayloadV1::WorkflowDraft {
             operation: input.operation.clone(),
             input_sha256: input.input_sha256.clone(),
-            document_format: (input.operation=="planning.generate").then(||"Return the complete feature proposal as Markdown, beginning with ## Intent and no H1. Use these H2 sections exactly in order: Intent, Current Behavior, Desired Behavior, Scope, Affected Product Areas, Requirements, Decisions and Assumptions, Acceptance Criteria. Include the actionable implementation and verification plan in Decisions and Assumptions. Use bullet lists for requirements and acceptance criteria. Preserve the original goal and unresolved issues. Omit hidden metadata and approval or selection claims.".into()),
+            document_format: (input.operation=="planning.generate").then(||"Return the complete feature proposal as Markdown, beginning with ## Intent and no H1. Use these H2 sections exactly in order: Intent, Current Behavior, Desired Behavior, Scope, Affected Product Areas, Requirements, Decisions and Assumptions, Acceptance Criteria. Identify the affected product modules by their recorded product identifiers. Include the actionable implementation and verification plan in Decisions and Assumptions. Use bullet lists for requirements and acceptance criteria. Preserve the original goal and unresolved issues. Omit hidden metadata and approval or selection claims.".into()),
         },
     })
     .map_err(anyhow::Error::msg)?;

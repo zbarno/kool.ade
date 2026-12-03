@@ -5,7 +5,7 @@ use crate::domain::OpenItem;
 mod store;
 pub(crate) use store::{planning_store, private_store_root};
 
-pub(in crate::app::root::feature_approval::tests) fn decomposer_graph(app: &KooladeApp) -> String {
+pub(in crate::app::root) fn decomposer_graph(app: &KooladeApp) -> String {
     use crate::harness::prompt_catalog::{TaskDraftV1, TaskGraphV1};
     let Screen::Connected(project) = &app.screen else {
         panic!("project remains connected")

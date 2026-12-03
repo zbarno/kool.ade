@@ -1,0 +1,108 @@
+use super::*;
+use crate::app::root::feature_approval::{publication, tests as native};
+
+pub(super) fn verify_batch(
+    app: &mut KooladeApp,
+    feature_id: &str,
+    input: &feature::ImplementationInput,
+    key: DefinitionKey,
+    execution: Uuid,
+    card: &str,
+) {
+    let Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    let snapshot = &input.snapshot;
+    let markdown = project
+        .state
+        .active_features
+        .iter()
+        .find(|(id, _)| id == feature_id)
+        .unwrap()
+        .1
+        .clone();
+    assert!(feature::decomposition::observe(&project.state, key, execution).is_err());
+    // Model the external documentation merge only in this disposable Git
+    // repository. The implementation branch stays pinned to its original SHA.
+    assert!(
+        std::process::Command::new("git")
+            .args(["switch", "main"])
+            .current_dir(&project.state.repo_root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    publication::stage(
+        project,
+        feature_id,
+        &snapshot.feature_uid,
+        &snapshot.content_hash,
+        &markdown,
+    )
+    .unwrap();
+    publication::simulate_merged_feature(project, &snapshot.feature_uid, &snapshot.content_hash)
+        .unwrap();
+    let mut reply: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/interview-ready.json"
+    )))
+    .unwrap();
+    reply["updated_specification"] = serde_json::Value::Null;
+    reply["document_updates"] = serde_json::Value::Null;
+    reply["interview"]["feature_name"] =
+        format!("{feature_id}: Improve the project outline").into();
+    let (harness, _) = native::harness(vec![reply.to_string()]);
+    app.task_harness = Some(harness);
+    app.start_task_generation(card, feature_id);
+    assert!(native::finish(app));
+    let (harness, generated) = native::harness(vec![native::decomposer_graph(app)]);
+    app.task_harness = Some(harness);
+    app.continue_feature_generation(true);
+    assert!(native::finish(app));
+    assert_eq!(generated.lock().unwrap().len(), 1);
+    until(app, |s| *s == PlanningStage::TasksGenerated);
+    let Screen::Connected(project) = &app.screen else {
+        unreachable!()
+    };
+    let journal = WorkflowJournal::open(&project.state.planning_store, key, execution).unwrap();
+    let events = journal.read().unwrap();
+    let Transition::TaskGraphProduced { node, digest } = &events.last().unwrap().transition else {
+        panic!("native task graph missing")
+    };
+    let text =
+        feature::read_presentation(&project.state.planning_store, key, execution, node, digest)
+            .unwrap();
+    assert!(text.contains(&snapshot.content_hash));
+    feature::decomposition::observe(&project.state, key, execution).unwrap();
+    assert_eq!(events.len(), journal.read().unwrap().len());
+    let contract = crate::core::contract_snapshot::freeze(&project.state)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        contract.repository_bases.get("root"),
+        Some(&input.git_intent.source_sha)
+    );
+    let documents = crate::artifacts::task_docs::load_board(
+        &project.state.planning_store,
+        &project.state.workflow,
+    );
+    let ticket = documents
+        .iter()
+        .find(|d| {
+            d.metadata
+                .as_ref()
+                .is_some_and(|m| m.task_intent_uid.as_deref() == Some(&key.task_intent.to_string()))
+        })
+        .expect("generated child document");
+    let meta = ticket.metadata.as_ref().unwrap();
+    let store = project.state.planning_store.clone();
+    let child_text = crate::artifacts::task_docs::visible_content(&ticket.text);
+    let claim = |text: &str| feature::group::claim(&store, Some(&meta.uid), Some(meta), text);
+    assert!(
+        claim(&child_text).is_err(),
+        "child must wait for task-group activation"
+    );
+    until(app, |s| *s == PlanningStage::ImplementingTasks);
+    assert!(claim("unrelated task").is_err());
+    assert!(claim(&child_text).unwrap().is_some());
+}

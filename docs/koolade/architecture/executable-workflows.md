@@ -63,3 +63,15 @@ The configured Man.ager generates the private specification from the goal and bo
 The review node creates a private native Feature draft linked to the original TaskIntent and author invocation. Readiness, plan adoption, operator confirmation and independent review run through the native plan workflow. The graph records the snapshot identifier, hash and effective confirmation and reviewer receipt identifiers. Task Details then presents the reviewed plan for a separate decision to begin implementation. This action records a user gate receipt against the same snapshot and completes the planning phase. A superseded snapshot or cancelled request requires fresh authorization.
 
 ![Task Details showing the planning nodes, selected plan source and recorded plan text](../../ui-review/feature-planning-output.png)
+
+## Feature implementation handoff
+
+Man.ager receives the approved plan text, snapshot, review and operator receipts, and root Git intent when generating `implementation.py`. The private generation record binds a provider attempt to its prompt, phase and execution. Recovery uses its recorded response if present. An interrupted invocation with an unknown result requires reconciliation.
+
+The workspace activity prepares an independent Git clone at the approved commit on a task-owned local branch. It records the workspace allocation and checks ownership, branch, commit and clean state before reusing the clone. The clone has no Git remotes.
+
+The decomposition activity delegates to the native Generate tasks card. The card requires the approved Feature document in the published specification tree. The controller checks the resulting task documents against the native lifecycle records, plan snapshot and Git assignment before recording `task_graph_ref`. Task Details can display the recorded batch identity and task count from the event history.
+
+Task group expansion references the immutable task graph by its digest. Selecting the group in Task Details shows the recorded children, dependencies and subtask joins at that point in replay. Each native child requires a matching task identity, content hash and Git intent. A local slot enforces the group's parallel limit while the native execution owns the child. Child runs retain their changes locally for the subsequent integration and publication gates.
+
+[View the implementation task group in Task Details](../../ui-review/implementation-workflow-group.png).

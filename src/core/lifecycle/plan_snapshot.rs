@@ -19,7 +19,7 @@ pub(crate) use persistence::{
 };
 pub(crate) use persistence::{latest_plan_arbitration, plan_review_verdict};
 pub(crate) use readiness::require_current_readiness;
-pub(crate) use task_goal::prepare as prepare_task_goal;
+pub(crate) use task_goal::{prepare as prepare_task_goal, workflow_task_intent};
 
 pub(crate) fn current_readiness(
     store: &crate::artifacts::planning_store::PlanningStore,

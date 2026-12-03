@@ -38,6 +38,11 @@ pub enum PlanningStage {
     NativePlanReview { node: String, subject: String },
     AwaitingPlanApproval { node: String, subject: String },
     PlanApproved,
+    ImplementationPlanned,
+    WorkspacePrepared,
+    Decomposing,
+    TasksGenerated,
+    ImplementingTasks,
     NeedsAttention,
     Finished,
 }

@@ -7,6 +7,31 @@ macro_rules! executable_workflow_surface_methods {
             }
         }
 
+        fn workflow_group_members(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            node: &str,
+            digest: &str,
+        ) -> Result<
+            std::collections::BTreeMap<
+                String,
+                crate::core::executable_workflow::feature::GroupMember,
+            >,
+            String,
+        > {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::feature::group_members(
+                &project.state.planning_store,
+                key,
+                execution,
+                node,
+                digest,
+            )
+            .map_err(|err| err.to_string())
+        }
         fn workflow_artifact(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

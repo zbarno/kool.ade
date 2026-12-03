@@ -331,6 +331,18 @@ pub trait Surface {
         None
     }
 
+    fn workflow_group_members(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _node: &str,
+        _digest: &str,
+    ) -> Result<
+        std::collections::BTreeMap<String, crate::core::executable_workflow::feature::GroupMember>,
+        String,
+    > {
+        Err("Workflow task group is unavailable.".into())
+    }
     fn workflow_artifact(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,

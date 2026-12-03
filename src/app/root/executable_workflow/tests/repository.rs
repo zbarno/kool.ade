@@ -4,7 +4,7 @@ use crate::core::executable_workflow::{Transition, WorkflowJournal};
 use review::confirm_reviewed_plan;
 use sha2::{Digest, Sha256};
 
-const NATIVE_PLAN: &str = "## Intent\nImprove the project outline.\n\n## Current Behavior\nThe outline is hard to scan.\n\n## Desired Behavior\nReaders can find each project phase.\n\n## Scope\n- Update outline headings.\n\n## Affected Product Areas\nProject outline\n\n## Requirements\n- Identify each project phase.\n\n## Decisions and Assumptions\nAdd phase headings and verify navigation with the existing outline test.\n\n## Acceptance Criteria\n- The outline lists the project phases in order.";
+const NATIVE_PLAN: &str = "## Intent\nImprove the project outline.\n\n## Current Behavior\nThe outline is hard to scan.\n\n## Desired Behavior\nReaders can find each project phase.\n\n## Scope\n- Update outline headings.\n\n## Affected Product Areas\nProject outline in `product:overview`\n\n## Requirements\n- Identify each project phase.\n\n## Decisions and Assumptions\nAdd phase headings and verify navigation with the existing outline test.\n\n## Acceptance Criteria\n- The outline lists the project phases in order.";
 
 struct Drafter(Arc<AtomicUsize>);
 impl AiHarness for Drafter {
@@ -57,7 +57,19 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
     let mut app = board_tests::fixture();
     let calls = Arc::new(AtomicUsize::new(0));
     app.task_harness = Some(Box::new(Author(calls.clone())));
-    create_feature(&mut app);
+    let Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    project.state.bootstrap_missing().unwrap();
+    assert!(
+        std::process::Command::new("git")
+            .args(["branch", "work-base", "main"])
+            .current_dir(&project.state.repo_root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    create_feature_from(&mut app, "work-base");
     let Screen::Connected(project) = &app.screen else {
         unreachable!()
     };

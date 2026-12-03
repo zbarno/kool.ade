@@ -1,3 +1,5 @@
+mod workflow;
+pub(crate) use workflow::prepare_workflow_clone;
 mod commit_identity;
 mod endpoints;
 mod identity;
@@ -259,6 +261,7 @@ impl RepositoryCache {
         create_independent_clone(
             &self.path,
             CloneRequest {
+                workflow_owner: None,
                 source_branch,
                 source_commit,
                 task_branch,

@@ -37,7 +37,15 @@ pub(crate) fn operator_approved(
         return Ok(false);
     };
     if binding.template != crate::core::executable_workflow::PlanningTemplate::Feature
-        || binding.stage != crate::core::executable_workflow::PlanningStage::PlanApproved
+        || !matches!(
+            binding.stage,
+            crate::core::executable_workflow::PlanningStage::PlanApproved
+                | crate::core::executable_workflow::PlanningStage::ImplementationPlanned
+                | crate::core::executable_workflow::PlanningStage::WorkspacePrepared
+                | crate::core::executable_workflow::PlanningStage::Decomposing
+                | crate::core::executable_workflow::PlanningStage::TasksGenerated
+                | crate::core::executable_workflow::PlanningStage::ImplementingTasks
+        )
         || root.feature_uid.as_ref() != Some(&snapshot.feature_uid)
         || root.task_intent_archived_at_ms.is_some()
         || crate::persistence::cancelled_work::load(store)?

@@ -103,6 +103,22 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         }),
     };
     let (text, task_uid, metadata) = read_ticket_and_identity(planning_store, ticket)?;
+    let group_slot = crate::core::executable_workflow::feature::group::claim(
+        planning_store,
+        task_uid.as_deref(),
+        metadata.as_ref(),
+        &text,
+    )?;
+    // Child work stays local until the graph's publication activity obtains
+    // independent authority for the reviewed, integrated change.
+    let publication_mode = if group_slot.is_some() {
+        PublicationMode::HoldForReview
+    } else {
+        publication_mode
+    };
+    if let Some(slot) = group_slot {
+        runner.authorization_verifier = Some(slot.fence(runner.authorization_verifier.take()));
+    }
     let telemetry_harness = super::telemetry::CaptureHarness::new(
         harness,
         state_root,

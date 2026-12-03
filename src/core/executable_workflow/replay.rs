@@ -1,4 +1,5 @@
 //! Pure projection of observed dependency-graph events. A prefix never dispatches work.
+mod group;
 mod plan;
 use super::{NodeType, PlannedGraph};
 use serde::{Deserialize, Serialize};
@@ -52,6 +53,18 @@ pub enum Transition {
         subject: String,
         receipt: Box<crate::core::lifecycle::GateReceipt>,
     },
+    TaskGroupExpanded {
+        node: String,
+        digest: String,
+    },
+    TaskGraphProduced {
+        node: String,
+        digest: String,
+    },
+    WorkspacePrepared {
+        node: String,
+        digest: String,
+    },
     ArtifactProduced {
         node: String,
         output: String,
@@ -79,6 +92,7 @@ pub struct ObservedEvent {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct ExecutionView {
+    pub expanded_groups: BTreeMap<String, String>,
     pub reviewed_plans: BTreeMap<String, ReviewedPlan>,
     pub artifacts: BTreeMap<String, BTreeMap<String, String>>,
     pub active: bool,
@@ -95,6 +109,7 @@ impl ExecutionView {
         prefix: &[ObservedEvent],
     ) -> Result<Self, String> {
         let mut view = Self {
+            expanded_groups: BTreeMap::new(),
             reviewed_plans: BTreeMap::new(),
             artifacts: BTreeMap::new(),
             active: false,
@@ -197,6 +212,30 @@ impl ExecutionView {
                 subject,
                 receipt,
             } => self.record_plan_approval(graph, node, subject, receipt)?,
+            TaskGroupExpanded { node, digest } => self.expand_group(graph, node, digest)?,
+            TaskGraphProduced { node, digest: sha } | WorkspacePrepared { node, digest: sha } => {
+                let (capability, output) = if matches!(transition, TaskGraphProduced { .. }) {
+                    ("implementation.decompose", "task_graph_ref")
+                } else {
+                    ("workspace.prepare", "workspace_ref")
+                };
+                if graph.template() != "feature-implementation-v1"
+                    || !digest(sha)
+                    || !graph.nodes().iter().any(|n| {
+                        n.node_id == *node
+                            && n.node_type == NodeType::Activity
+                            && n.arguments.get("capability").and_then(|v| v.as_str())
+                                == Some(capability)
+                    })
+                {
+                    return Err("invalid implementation capability evidence".into());
+                }
+                self.advance(node, NodeStatus::Running, NodeStatus::Succeeded)?;
+                self.artifacts
+                    .entry(node.clone())
+                    .or_default()
+                    .insert(output.into(), sha.clone());
+            }
             ArtifactProduced {
                 node,
                 output,
@@ -235,6 +274,14 @@ impl ExecutionView {
                     .insert(output.clone(), hash.clone());
             }
             Succeeded { node } => {
+                if graph.template().starts_with("feature-")
+                    && !graph
+                        .nodes()
+                        .iter()
+                        .any(|n| n.node_id == *node && n.node_type == NodeType::Complete)
+                {
+                    return Err("Feature node requires its capability evidence".into());
+                }
                 if is_approval(graph, node)
                     || graph
                         .nodes()

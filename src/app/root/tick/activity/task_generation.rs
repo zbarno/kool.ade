@@ -50,7 +50,7 @@ pub(super) fn next_approved(
                     crate::persistence::harness_settings::TASK_GENERATION,
                     &work.routing_overrides,
                 ))
-            || !crate::core::workflow::feature_approved(
+            || !crate::core::workflow::task_generation_approved(
                 &project.state.planning_store,
                 &project.state.workflow,
                 feature_id,
