@@ -159,12 +159,16 @@ pub fn read_presentation(
             let files: Vec<String> = serde_json::from_value(body["files"].clone())?;
             let commits: Vec<String> = serde_json::from_value(body["commits"].clone())?;
             return Ok(format!(
-                "Pull request preparation for {}\n{} → {}\nReviewed commit {}\nApproved specification revision {}\nCommits\n{}\nChanged files\n{}\n\nProposed pull request body\n{}",
-                intent.repository_id,
+                "Pull request preparation for {}\n{} → {}\nDestination commit {}\nReviewed commit {}\nApproved specification revision {}\nPull request title {}\nCommits\n{}\nChanged files\n{}\n\nProposed pull request body\n{}",
+                body["hosted_repository"]
+                    .as_str()
+                    .unwrap_or(&intent.repository_id),
                 field("branch")?,
                 intent.destination_ref,
+                body["destination_sha"].as_str().unwrap_or("unrecorded"),
                 field("head")?,
                 body["spec_revision"],
+                publication::proposed_title(field("public_body")?)?,
                 commits.join("\n"),
                 files.join("\n"),
                 field("public_body")?

@@ -3,6 +3,7 @@ mod aggregate;
 mod group;
 pub use group::{ChildExecution, ChildState};
 mod plan;
+mod publication;
 use super::{NodeType, PlannedGraph};
 mod events;
 pub use events::{ObservedEvent, ReviewedPlan, Transition};
@@ -61,12 +62,17 @@ impl ExecutionView {
             {
                 return Err("workflow event identity or sequence mismatch".into());
             }
-            view.apply(graph, &event.transition)?;
+            view.apply(graph, execution, &event.transition)?;
         }
         Ok(view)
     }
 
-    fn apply(&mut self, graph: &PlannedGraph, transition: &Transition) -> Result<(), String> {
+    fn apply(
+        &mut self,
+        graph: &PlannedGraph,
+        execution: Uuid,
+        transition: &Transition,
+    ) -> Result<(), String> {
         use Transition::*;
         if self.completed || !self.active && !matches!(transition, Activated) {
             return Err("transition outside active workflow".into());
@@ -143,10 +149,12 @@ impl ExecutionView {
                 subject,
                 receipt,
             } => self.record_plan_approval(graph, node, subject, receipt)?,
+            PublicationAuthorized { .. } | PublicationPrepared { .. } => {
+                self.publication(graph, execution, transition)?
+            }
             IntegrationReviewed { .. }
             | ValidationChecked { .. }
             | GroupIntegrated { .. }
-            | PublicationPrepared { .. }
             | SpecificationReconciled { .. }
             | RuntimeQaReported { .. }
             | RuntimeArtifactsVerified { .. }

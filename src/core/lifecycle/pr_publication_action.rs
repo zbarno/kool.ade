@@ -30,6 +30,44 @@ pub fn pull_request_gate_refresh_action_enabled(
         && !has_pull_request_url
 }
 
+impl super::GateReceipt {
+    /// Only the explicit controller-side Create PR action issues this receipt.
+    pub(crate) fn approve_pull_request(
+        work_item_uid: &str,
+        subject_sha256: &str,
+        recorded_at_unix_ms: u64,
+    ) -> Self {
+        Self {
+            receipt_uid: uuid::Uuid::new_v4().hyphenated().to_string(),
+            subject_uid: work_item_uid.to_owned(),
+            subject_sha256: subject_sha256.to_owned(),
+            actor: super::GateActor::User,
+            decision: super::GateDecision::Approved,
+            recorded_at_unix_ms,
+            evidence_refs: vec![format!("user-action:create-pr:{work_item_uid}")],
+            prompt_sha256: None,
+            prompt_manifest: None,
+            reviewer_run_id: None,
+            author_run_id: None,
+            reviewer_session_id: None,
+            author_session_id: None,
+        }
+    }
+
+    pub(crate) fn approves_pull_request(
+        &self,
+        work_item_uid: &str,
+        subject_sha256: Option<&str>,
+    ) -> bool {
+        self.validate().is_ok()
+            && self.actor == super::GateActor::User
+            && self.decision == super::GateDecision::Approved
+            && self.subject_uid == work_item_uid
+            && Some(self.subject_sha256.as_str()) == subject_sha256
+            && self.evidence_refs == [format!("user-action:create-pr:{work_item_uid}")]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::pull_request_publication_action_enabled as enabled;

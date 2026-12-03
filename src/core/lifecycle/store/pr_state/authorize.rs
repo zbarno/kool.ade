@@ -89,11 +89,7 @@ pub(in crate::core::lifecycle) fn authorize_before_commit(
         )
         || task.phase != TaskPhase::Done
         || task.pr_work_item_uid.as_deref() != Some(work_item_uid)
-        || receipt.actor != GateActor::User
-        || receipt.decision != GateDecision::Approved
-        || receipt.subject_uid != work_item_uid
-        || Some(receipt.subject_sha256.as_str()) != task.implementation_sha256.as_deref()
-        || receipt.evidence_refs != [format!("user-action:create-pr:{work_item_uid}")]
+        || !receipt.approves_pull_request(work_item_uid, task.implementation_sha256.as_deref())
         || record
             .publication_authorization
             .as_ref()

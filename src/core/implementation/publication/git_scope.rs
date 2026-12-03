@@ -6,7 +6,8 @@ use std::{
 };
 
 const MAX_DIFF_BYTES: u64 = 48 * 1024;
-pub(in crate::core::implementation) struct GitChanges {
+#[derive(PartialEq, Eq)]
+pub(crate) struct GitChanges {
     pub commits: Vec<String>,
     pub files: Vec<String>,
     pub diff: String,
@@ -98,22 +99,133 @@ impl Drop for TemporaryCapture {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) struct WorkflowPublicationDestination {
+    pub sha: String,
+    pub repository_identity: String,
+    pub hosted_repository: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn workflow_publication_changes(
     repository: &Path,
-    base: &str,
+    store: &crate::artifacts::planning_store::PlanningStore,
+    code: &Path,
+    intent: &crate::core::git_intent::GitIntentV1,
     head: &str,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
-) -> anyhow::Result<(Vec<String>, Vec<String>, String)> {
+) -> anyhow::Result<(WorkflowPublicationDestination, GitChanges)> {
     let scratch = tempfile::tempdir()?;
+    let source = crate::core::project_repos::ProjectManifest::load(store)?.target(
+        store,
+        code,
+        &intent.repository_id,
+    )?;
     let runner = Runner {
         gh: "gh".into(),
-        runtime_config_source: None,
+        runtime_config_source: Some(source.clone()),
         deadline: std::time::Instant::now() + crate::core::turn::configured_turn_timeout(),
         cancel,
         progress: std::sync::mpsc::channel().0,
         authorization_verifier: None,
     };
-    runner.git(repository, &["merge-base", "--is-ancestor", base, head])?;
-    let changes = collect(repository, scratch.path(), base, head, &runner)?;
-    Ok((changes.commits, changes.files, changes.diff))
+    runner.git(
+        repository,
+        &["merge-base", "--is-ancestor", &intent.source_sha, head],
+    )?;
+    let reviewed = collect(
+        repository,
+        scratch.path(),
+        &intent.source_sha,
+        head,
+        &runner,
+    )?;
+    let cache = super::super::repository_cache::RepositoryCache::open(
+        &source,
+        store,
+        &intent.repository_id,
+        &runner,
+    )?;
+    let destination = cache
+        .destination_head(&intent.destination_ref, &runner)?
+        .ok_or_else(|| anyhow::anyhow!("selected publication destination is unavailable"))?;
+    if destination != intent.source_sha {
+        // The destination may contain unrelated work. Import its objects only into
+        // a controller-owned scratch repository, separate from the PR Preparer checkout.
+        let comparison = tempfile::tempdir()?;
+        let comparison = comparison.path();
+        runner.git(comparison, &["init", "-q"])?;
+        let reviewed_repository = repository
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("invalid reviewed repository path"))?;
+        runner.git(
+            comparison,
+            &[
+                "fetch",
+                "--no-tags",
+                "--no-write-fetch-head",
+                reviewed_repository,
+                head,
+            ],
+        )?;
+        let objects = if cache.fetch_url.is_some() {
+            &cache.path
+        } else {
+            &source
+        };
+        let path = objects
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("invalid repository path"))?;
+        runner.git(
+            comparison,
+            &[
+                "fetch",
+                "--no-tags",
+                "--no-write-fetch-head",
+                path,
+                &destination,
+            ],
+        )?;
+        let proposed = collect(comparison, scratch.path(), &destination, head, &runner)?;
+        anyhow::ensure!(
+            proposed == reviewed,
+            "the destination branch changes the reviewed commits, files or diff; refresh integration and review before publication"
+        );
+    }
+    let hosted_repository = match cache.origin_url.as_deref() {
+        None => None,
+        Some(origin) => {
+            let push = cache.push_identity_url.as_deref().unwrap_or(origin);
+            let effective = cache.push_url.as_deref().unwrap_or(origin);
+            let name = super::validate_target_remotes(origin, push, effective)?;
+            let fetch = cache.fetch_url.as_deref().unwrap_or(origin);
+            super::validate_target_remotes(origin, fetch, effective)?;
+            // Local Git transports can verify a preview but have no hosted PR identity.
+            let network_origin = origin.starts_with("https://")
+                || origin.starts_with("ssh://")
+                || origin.starts_with("git@");
+            if network_origin {
+                let mut parts = name.split('/');
+                let valid = (0..3).all(|_| {
+                    parts.next().is_some_and(|part| {
+                        !matches!(part, "" | "." | "..")
+                            && part
+                                .bytes()
+                                .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
+                    })
+                }) && parts.next().is_none();
+                anyhow::ensure!(valid, "invalid hosted repository identity");
+                Some(name)
+            } else {
+                None
+            }
+        }
+    };
+    Ok((
+        WorkflowPublicationDestination {
+            sha: destination,
+            repository_identity: cache.identity,
+            hosted_repository,
+        },
+        reviewed,
+    ))
 }

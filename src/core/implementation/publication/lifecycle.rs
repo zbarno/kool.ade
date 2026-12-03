@@ -1,9 +1,7 @@
 use super::super::{Implementation, PullRequestState};
 use crate::{
     artifacts::planning_store::PlanningStore,
-    core::lifecycle::{
-        GateActor, GateDecision, GateReceipt, LifecycleStore, PullRequestPreparationStatus,
-    },
+    core::lifecycle::{GateReceipt, LifecycleStore, PullRequestPreparationStatus},
 };
 
 mod recovery;
@@ -87,21 +85,8 @@ pub(in crate::core::implementation) fn prepare_lifecycle_publication(
                 .implementation_sha256
                 .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("lifecycle task has no reviewed code hash"))?;
-            let receipt = GateReceipt {
-                receipt_uid: uuid::Uuid::new_v4().hyphenated().to_string(),
-                subject_uid: work_item_uid.clone(),
-                subject_sha256: subject_sha256.to_owned(),
-                actor: GateActor::User,
-                decision: GateDecision::Approved,
-                recorded_at_unix_ms: now_ms(),
-                evidence_refs: vec![format!("user-action:create-pr:{work_item_uid}")],
-                prompt_sha256: None,
-                prompt_manifest: None,
-                reviewer_run_id: None,
-                author_run_id: None,
-                reviewer_session_id: None,
-                author_session_id: None,
-            };
+            let receipt =
+                GateReceipt::approve_pull_request(&work_item_uid, subject_sha256, now_ms());
             let event_uid = event_uid(&work_item_uid, &receipt.receipt_uid);
             lifecycle.authorize_pr_publication_with_scope(
                 &work_item_uid,
