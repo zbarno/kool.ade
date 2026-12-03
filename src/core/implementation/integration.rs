@@ -263,3 +263,8 @@ fn integrate(
         "Auto publication could not complete after retries; verified work is preserved: {last_error}"
     )
 }
+
+#[cfg(target_os = "linux")]
+mod workflow_validation;
+#[cfg(target_os = "linux")]
+pub(crate) use workflow_validation::{GateResult, ValidationContext, validate_integration};

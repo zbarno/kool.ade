@@ -13,7 +13,9 @@ mod execution;
 mod initial_reconciliation;
 mod integration;
 #[cfg(target_os = "linux")]
-pub(crate) use integration::integrate_workflow_heads;
+pub(crate) use integration::{
+    GateResult, ValidationContext, integrate_workflow_heads, validate_integration,
+};
 mod lifecycle;
 mod pr_refresh;
 mod publication;

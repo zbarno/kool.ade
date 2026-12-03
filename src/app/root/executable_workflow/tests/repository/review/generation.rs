@@ -189,4 +189,53 @@ pub(super) fn verify_batch(
     );
     assert_eq!(events.len(), journal.read().unwrap().len());
     assert!(!code.join("implemented.txt").exists());
+    until(app, |s| {
+        matches!(
+            s,
+            PlanningStage::WorkValidated | PlanningStage::ValidationFailed
+        )
+    });
+    let checked = journal.read().unwrap();
+    let Transition::ValidationChecked {
+        node,
+        digest,
+        passed,
+        ..
+    } = &checked.last().unwrap().transition
+    else {
+        panic!("missing validation result")
+    };
+    let output = feature::read_presentation(&store, key, execution, node, digest).unwrap();
+    assert!(*passed, "{output}");
+    assert!(output.contains("Passed · test -f implemented.txt"));
+    assert!(
+        feature::validation::run(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .unwrap()
+    );
+    assert_eq!(checked.len(), journal.read().unwrap().len());
+    let result_path = store
+        .resolve(std::path::Path::new(&format!(
+            "workflows/definitions/{}/implementation/1/results/{execution}/{node}/attempt-1/result.json",
+            key.task_intent
+        )))
+        .unwrap();
+    let original = std::fs::read(&result_path).unwrap();
+    std::fs::write(&result_path, b"{}").unwrap();
+    assert!(
+        feature::validation::run(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .is_err()
+    );
+    std::fs::write(&result_path, original).unwrap();
 }
