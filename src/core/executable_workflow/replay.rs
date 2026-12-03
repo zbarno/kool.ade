@@ -149,9 +149,9 @@ impl ExecutionView {
                 subject,
                 receipt,
             } => self.record_plan_approval(graph, node, subject, receipt)?,
-            PublicationAuthorized { .. } | PublicationPrepared { .. } => {
-                self.publication(graph, execution, transition)?
-            }
+            PullRequestOpened { .. }
+            | PublicationAuthorized { .. }
+            | PublicationPrepared { .. } => self.publication(graph, execution, transition)?,
             IntegrationReviewed { .. }
             | ValidationChecked { .. }
             | GroupIntegrated { .. }

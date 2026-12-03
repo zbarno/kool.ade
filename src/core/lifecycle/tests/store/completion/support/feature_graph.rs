@@ -1,4 +1,4 @@
-use super::runtime_qa::record_completed_qa;
+use crate::core::lifecycle::tests::qa_evidence::record_completed_qa;
 use crate::core::lifecycle::{
     FeatureEvent, GateActor, GateDecision, GateReceipt, LifecycleStore, TaskEvent, TaskPhase,
     TaskRecord,

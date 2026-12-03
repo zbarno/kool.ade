@@ -150,7 +150,6 @@ pub(super) fn verify(
             .count(),
         1
     );
-    super::reconciliation::verify(app, assignment, request);
 }
 
 fn recover_before_projection(

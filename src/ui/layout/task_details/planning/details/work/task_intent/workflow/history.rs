@@ -140,7 +140,8 @@ pub(super) fn paint(
                 }
             }
             if selected.is_none()
-                && let PlanningStage::AwaitingPublication { subject } = &binding.stage
+                && let PlanningStage::AwaitingPublication { subject }
+                | PlanningStage::PublicationPending { subject, .. } = &binding.stage
                 && let Some((node, _)) = view
                     .waiting_for
                     .iter()
@@ -148,10 +149,28 @@ pub(super) fn paint(
             {
                 publication::paint(ui, surface, id, key, binding.execution, node, subject);
             }
+            if selected.is_none() {
+                match &binding.stage {
+                    PlanningStage::PullRequestOpened { url }
+                        if key.phase
+                            == crate::core::executable_workflow::SourceFile::Implementation =>
+                    {
+                        ui.hyperlink_to("Open pull request", url);
+                    }
+                    PlanningStage::PublicationPending { reason, .. }
+                        if key.phase
+                            == crate::core::executable_workflow::SourceFile::Implementation =>
+                    {
+                        ui.label(reason);
+                    }
+                    _ => {}
+                }
+            }
             if let Some(node) = selected_node
                 && let Some(digest) = view.artifacts.get(&node).and_then(|fields| {
                     fields
-                        .get("publication_input")
+                        .get("pull_request_ref")
+                        .or_else(|| fields.get("publication_input"))
                         .or_else(|| fields.get("result_ref"))
                         .or_else(|| fields.get("spec_findings_ref"))
                         .or_else(|| fields.get("artifact_ref"))

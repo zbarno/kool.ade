@@ -24,7 +24,7 @@ pub(crate) fn publication_scope(
     let input = dispatch::checked_input(store, key, execution)?;
     let work = crate::core::planning_work::load_one(store, key.task_intent)?;
     anyhow::ensure!(work.planning_workflow.as_ref().is_some_and(|binding|binding.execution==execution
-        && matches!(&binding.stage,super::super::super::PlanningStage::AwaitingPublication{subject:expected} if expected==subject)),
+        && matches!(&binding.stage,super::super::super::PlanningStage::AwaitingPublication{subject:expected} | super::super::super::PlanningStage::PublicationPending{subject:expected,..} if expected==subject)),
         "this pull request preview is no longer current");
     let definition = StoredDefinition::load(store, key)?;
     let events = WorkflowJournal::open(store, key, execution)?.read()?;

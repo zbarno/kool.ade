@@ -1,7 +1,9 @@
 //! Freeze the reviewed evidence needed by the controller's PR preparation workflow.
 use super::*;
+mod delivery;
 mod eligibility;
 use crate::core::lifecycle::{LifecycleStore, SpecReconciliationStatusV1};
+pub(crate) use delivery::{approval_recorded, deliver};
 pub(crate) use eligibility::{PublicationCandidate, publication_scope};
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Arc};

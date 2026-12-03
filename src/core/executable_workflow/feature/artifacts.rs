@@ -97,6 +97,9 @@ pub fn read_presentation(
         let output = events
             .iter()
             .find_map(|e| match &e.transition {
+                Transition::PullRequestOpened {
+                    node: id, result, ..
+                } if id == node && result == digest => Some("pull_request_ref"),
                 Transition::PublicationPrepared {
                     node: id, subject, ..
                 } if id == node && subject == digest => Some("publication-input"),
@@ -162,6 +165,15 @@ pub fn read_presentation(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing implementation evidence field"))
         };
+        if output == "pull_request_ref" {
+            return Ok(format!(
+                "Open pull request {}\nRepository {}\nReviewed commit {}\nDestination commit {}",
+                field("url")?,
+                field("repository")?,
+                field("head")?,
+                field("base")?
+            ));
+        }
         if output == "publication-input" {
             let intent: crate::core::git_intent::GitIntentV1 =
                 serde_json::from_value(body["git_intent"].clone())?;

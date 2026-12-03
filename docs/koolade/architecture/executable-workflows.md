@@ -95,3 +95,9 @@ Task Details lets the operator approve the exact proposed scenarios for isolated
 The workflow accepts a passing report only after the native QA store validates the observed evidence and independent reviewer receipt against that request. A failed, incomplete or infrastructure-blocked result leaves the QA node waiting. Recovery reuses the saved result and its matching claim. An interrupted attempt with missing evidence needs investigation before another launch.
 
 A passed workflow QA result can become a Feature lifecycle observation after the controller rechecks the aggregate review, dispatch claim, native scenario evidence and reviewer receipt. The SpecReconciler compares that evidence with the approved plan and the current product specification, including pending product drafts. The native Feature history records the resulting requirement deltas and the integrated commit. Task Details exposes the observed history revision. A response or approval for a different subject requires reconciliation before publication can proceed.
+
+### Feature publication
+
+Child completion can advance the native specification history. The scheduler waits for every generated task's completion before it starts aggregate reconciliation and freezes the revision for publication. The PR Preparer receives the commit list and diff against the destination. The operator reviews the public text and authorizes that exact scope in Task Details.
+
+The controller rechecks native authority, the assigned Git endpoints and the expected destination before pushing the reviewed commit to its dedicated branch and requesting a PR. It persists the creation attempt before calling GitHub. On recovery it looks up that branch and checks the open PR's repository, number, source and destination revisions, title and body. The private journal records the observed PR before workflow completion. Terminal replay uses the saved observation.

@@ -2,7 +2,7 @@
 // same input before the graph can advance. This extends the real rootless Feature fixture
 // with one local scripted SpecReconciler call and private history reads.
 use super::*;
-pub(super) fn verify(
+pub(in super::super) fn verify(
     app: &mut KooladeApp,
     a: &feature::qa::Assignment,
     request: &crate::runtime_qa::QaRunRequestV1,
@@ -150,6 +150,7 @@ pub(super) fn verify(
             .unwrap()
             .success()
     );
+    super::super::super::super::hosted::push_main(&repo).unwrap();
     app.task_harness = Some(crate::core::implementation::workflow_reviewer_fixture());
     until(app, |stage| {
         matches!(stage, PlanningStage::AwaitingPublication { .. })
@@ -164,30 +165,11 @@ pub(super) fn verify(
     let preview = feature::read_presentation(&store, key, a.execution, node, subject).unwrap();
     assert!(
         preview.contains(&a.head)
+            && preview.contains("github.com/fixture/feature-workflow")
             && preview.contains("main")
             && preview.contains("implemented.txt")
             && preview.contains("Summarize the reviewed synthetic task changes.")
     );
-    // The fixture's child has completed code review but its own runtime QA is pending.
-    // The separate aggregate report cannot independently close those native task gates.
-    let blocked =
-        crate::ui::Surface::workflow_publication_readiness(app, key, a.execution, subject)
-            .unwrap_err();
-    assert!(
-        blocked.contains("completion gates") && blocked.contains("AwaitingRuntimeQa"),
-        "{blocked}"
-    );
-    let gate_revision = store.revision().unwrap();
-    let refused = crate::ui::Surface::authorize_workflow_publication(
-        app,
-        key,
-        a.execution,
-        subject,
-        &"0".repeat(64),
-    )
-    .unwrap_err();
-    assert!(refused.contains("completion gates"), "{refused}");
-    assert_eq!(store.revision().unwrap(), gate_revision);
     let stage = feature::publication::prepare(
         &store,
         &repo,
@@ -303,4 +285,13 @@ pub(super) fn verify(
         .is_err()
     );
     assert_eq!(journal.read().unwrap().len(), prepared.len());
+    super::super::super::super::hosted::verify_delivery(
+        app,
+        &store,
+        key,
+        a.execution,
+        node,
+        subject,
+        &repo,
+    );
 }

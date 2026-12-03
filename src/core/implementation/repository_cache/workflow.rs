@@ -102,3 +102,42 @@ pub(crate) fn prepare_workflow_clone(
     );
     Ok((destination, branch))
 }
+
+impl RepositoryCache {
+    pub(in crate::core::implementation) fn verify_workflow_target(
+        &self,
+        store: &PlanningStore,
+        code_root: &Path,
+        intent: &GitIntentV1,
+        expected_base: &str,
+        runner: &Runner,
+    ) -> anyhow::Result<()> {
+        let manifest = crate::core::project_repos::ProjectManifest::load(store)?;
+        let repo = manifest
+            .repositories
+            .iter()
+            .find(|r| r.id == intent.repository_id)
+            .ok_or_else(|| anyhow::anyhow!("assigned publication repository was removed"))?;
+        let checkout = manifest.target(store, code_root, &repo.id)?;
+        let fetch = effective_remote_url(&checkout, false, runner)?;
+        let push = effective_remote_url(&checkout, true, runner)?;
+        let configured_push = configured_value(&checkout, "remote.origin.pushurl", runner)?
+            .or_else(|| self.origin_url.clone());
+        anyhow::ensure!(
+            identity_for_repository(&repo.remote, fetch.as_deref(), push.as_deref(), &checkout)?
+                == self.identity
+                && configured_push == self.push_identity_url,
+            "assigned repository or endpoints changed after approval"
+        );
+        let remote = fetch
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("publication has no hosted fetch endpoint"))?;
+        let reference = format!("refs/heads/{}", intent.destination_ref);
+        let observed = runner.git(&self.path, &["ls-remote", "--heads", remote, &reference])?;
+        anyhow::ensure!(
+            observed.split_once('\t') == Some((expected_base, reference.as_str())),
+            "destination branch moved after publication approval"
+        );
+        Ok(())
+    }
+}
