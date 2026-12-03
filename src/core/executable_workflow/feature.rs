@@ -18,7 +18,9 @@ mod artifacts;
 pub use artifacts::read_presentation;
 mod draft;
 mod inspection;
+mod native;
 pub use draft::DraftInput;
+pub use native::{PlanInvocation, bind_native_plan};
 
 pub struct Assignment {
     pub store: PlanningStore,
@@ -77,7 +79,12 @@ impl Assignment {
             let node = graph
                 .nodes()
                 .iter()
-                .find(|n| view.nodes[&n.node_id] == NodeStatus::Running)
+                .find(|n| {
+                    matches!(
+                        view.nodes[&n.node_id],
+                        NodeStatus::Running | NodeStatus::Waiting
+                    )
+                })
                 .or_else(|| {
                     graph.nodes().iter().find(|n| {
                         view.nodes[&n.node_id] == NodeStatus::Pending
@@ -98,30 +105,45 @@ impl Assignment {
                     .get(producer)
                     .and_then(|outputs| outputs.get("artifact_ref"))
                     .ok_or_else(|| anyhow::anyhow!("review has no recorded plan artifact"))?;
-                return Ok(Some(super::PlanningStage::PlanReviewReady {
-                    node: node.node_id.clone(),
-                    subject: subject.clone(),
-                }));
-            }
-            anyhow::ensure!(
-                matches!(node.node_type, NodeType::Activity | NodeType::Agent),
-                "no planning adapter for {:?}",
-                node.node_type
-            );
-            if view.nodes[&node.node_id] == NodeStatus::Pending {
-                Transition::Started {
-                    node: node.node_id.clone(),
+                match view.nodes[&node.node_id] {
+                    NodeStatus::Pending => Transition::Started {
+                        node: node.node_id.clone(),
+                    },
+                    NodeStatus::Running => Transition::PlanReviewRequested {
+                        node: node.node_id.clone(),
+                        subject: subject.clone(),
+                    },
+                    NodeStatus::Waiting => {
+                        return Ok(Some(super::PlanningStage::PlanReviewReady {
+                            node: node.node_id.clone(),
+                            subject: subject.clone(),
+                        }));
+                    }
+                    NodeStatus::Succeeded => anyhow::bail!("completed review cannot be dispatched"),
                 }
             } else {
-                let digest = match node.node_type {
-                    NodeType::Activity => self.inspect(graph.digest(), node, cancel)?,
-                    NodeType::Agent => self.draft(graph.digest(), node, &view, cancel, generate)?,
-                    _ => unreachable!("validated dispatch"),
-                };
-                Transition::ArtifactProduced {
-                    node: node.node_id.clone(),
-                    output: "artifact_ref".into(),
-                    digest,
+                anyhow::ensure!(
+                    matches!(node.node_type, NodeType::Activity | NodeType::Agent),
+                    "no planning adapter for {:?}",
+                    node.node_type
+                );
+                if view.nodes[&node.node_id] == NodeStatus::Pending {
+                    Transition::Started {
+                        node: node.node_id.clone(),
+                    }
+                } else {
+                    let digest = match node.node_type {
+                        NodeType::Activity => self.inspect(graph.digest(), node, cancel)?,
+                        NodeType::Agent => {
+                            self.draft(graph.digest(), node, &view, cancel, generate)?
+                        }
+                        _ => unreachable!("validated dispatch"),
+                    };
+                    Transition::ArtifactProduced {
+                        node: node.node_id.clone(),
+                        output: "artifact_ref".into(),
+                        digest,
+                    }
                 }
             }
         };

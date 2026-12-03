@@ -19,6 +19,10 @@ pub enum Transition {
     Started {
         node: String,
     },
+    PlanReviewRequested {
+        node: String,
+        subject: String,
+    },
     ApprovalRequested {
         node: String,
         subject: String,
@@ -125,6 +129,19 @@ impl ExecutionView {
                     return Err("dependency traversal disagrees with node states".into());
                 }
             }
+            PlanReviewRequested { node, subject } => {
+                let producer = graph
+                    .nodes()
+                    .iter()
+                    .find(|n| n.node_id == *node && n.node_type == NodeType::ReviewLoop)
+                    .and_then(|review| review.arguments["subject"]["node"].as_str());
+                let expected = producer.and_then(|id| self.artifacts.get(id)?.get("artifact_ref"));
+                if graph.template() != "feature-planning-v1" || expected != Some(subject) {
+                    return Err("plan review subject differs from its recorded input".into());
+                }
+                self.advance(node, NodeStatus::Running, NodeStatus::Waiting)?;
+                self.waiting_for.insert(node.clone(), subject.clone());
+            }
             ApprovalRequested { node, subject } => {
                 if !is_approval(graph, node) || !digest(subject) {
                     return Err("approval request has invalid node or subject".into());
@@ -137,7 +154,10 @@ impl ExecutionView {
                 subject,
                 receipt,
             } => {
-                if receipt.is_nil() || self.waiting_for.get(node) != Some(subject) {
+                if !is_approval(graph, node)
+                    || receipt.is_nil()
+                    || self.waiting_for.get(node) != Some(subject)
+                {
                     return Err("approval event does not match its durable wait".into());
                 }
                 self.advance(node, NodeStatus::Waiting, NodeStatus::Succeeded)?;
@@ -181,8 +201,13 @@ impl ExecutionView {
                     .insert(output.clone(), hash.clone());
             }
             Succeeded { node } => {
-                if is_approval(graph, node) {
-                    return Err("approval node requires a receipt".into());
+                if is_approval(graph, node)
+                    || graph
+                        .nodes()
+                        .iter()
+                        .any(|n| n.node_id == *node && n.node_type == NodeType::ReviewLoop)
+                {
+                    return Err("gate node requires a receipt".into());
                 }
                 self.advance(node, NodeStatus::Running, NodeStatus::Succeeded)?;
             }

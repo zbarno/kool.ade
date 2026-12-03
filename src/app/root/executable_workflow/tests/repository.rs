@@ -2,6 +2,8 @@ use super::*;
 use crate::core::executable_workflow::{Transition, WorkflowJournal};
 use sha2::{Digest, Sha256};
 
+const NATIVE_PLAN: &str = "## Intent\nImprove the project outline.\n\n## Current Behavior\nThe outline is hard to scan.\n\n## Desired Behavior\nReaders can find each project phase.\n\n## Scope\n- Update outline headings.\n\n## Affected Product Areas\nProject outline\n\n## Requirements\n- Identify each project phase.\n\n## Decisions and Assumptions\nAdd phase headings and verify navigation with the existing outline test.\n\n## Acceptance Criteria\n- The outline lists the project phases in order.";
+
 struct Drafter(Arc<AtomicUsize>);
 impl AiHarness for Drafter {
     fn label(&self) -> String {
@@ -28,7 +30,7 @@ impl AiHarness for Drafter {
                         .prompt_body
                         .contains("Feature specification for a clearer project outline.")
                 );
-                "Implementation and verification plan for the project outline."
+                NATIVE_PLAN
             }
             _ => panic!("unexpected generation"),
         };
@@ -122,18 +124,10 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
             .any(|entry| entry["path"] == "package.json")
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    let Screen::Connected(project) = &app.screen else {
-        unreachable!()
-    };
-    let work = project
-        .planning_work
-        .iter()
-        .find(|w| w.planning_workflow.is_some())
-        .unwrap();
     let plan_digest = &outputs["generate_plan"];
     assert_eq!(
         feature::read_presentation(&store, key, execution, "generate_plan", plan_digest).unwrap(),
-        "Implementation and verification plan for the project outline."
+        NATIVE_PLAN
     );
     assert!(
         feature::read_presentation(&store, key, execution, "generate_spec", plan_digest).is_err()
@@ -148,6 +142,81 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
         )
         .unwrap()
         .contains(&sha)
+    );
+    until(&mut app, |stage| {
+        matches!(stage, PlanningStage::NativePlanReview { .. })
+    });
+    let Screen::Connected(project) = &app.screen else {
+        unreachable!()
+    };
+    let work = project
+        .planning_work
+        .iter()
+        .find(|w| w.planning_workflow.is_some())
+        .unwrap();
+    let feature_id = work.feature_id.as_ref().unwrap();
+    let feature_uid = work.feature_uid.as_ref().unwrap();
+    let card = project
+        .planning_work
+        .iter()
+        .find(|w| {
+            w.kind == WorkKind::PlanConfirmation && w.feature_uid.as_ref() == Some(feature_uid)
+        })
+        .expect("native confirmation card");
+    assert!(!card.plan_confirmation.as_ref().unwrap().ready);
+    let definition = crate::core::executable_workflow::StoredDefinition::load(&store, key).unwrap();
+    let journal = WorkflowJournal::open(&store, key, execution).unwrap();
+    let history = journal.read().unwrap();
+    let view = crate::core::executable_workflow::ExecutionView::replay(
+        &definition.graph,
+        execution,
+        &history,
+    )
+    .unwrap();
+    assert_eq!(view.waiting_for.get("review_plan"), Some(plan_digest));
+    let mut invalid = history.last().unwrap().clone();
+    invalid.sequence += 1;
+    invalid.transition = Transition::ApprovalRecorded {
+        node: "review_plan".into(),
+        subject: plan_digest.clone(),
+        receipt: Uuid::new_v4(),
+    };
+    assert!(journal.append(invalid).is_err());
+    let revision = store.revision().unwrap();
+    let again = feature::bind_native_plan(
+        &store,
+        key,
+        execution,
+        "review_plan",
+        plan_digest,
+        "Recovered project outline",
+        &revision,
+    )
+    .unwrap();
+    assert_eq!(&again.feature_id, feature_id);
+    assert_eq!(again.revision, revision);
+    assert!(again.markdown.contains(NATIVE_PLAN));
+    let native_identity = crate::domain::ArtifactIdentity::from_markdown(&again.markdown)
+        .unwrap()
+        .unwrap();
+    let native_snapshot = crate::core::lifecycle::plan_snapshot::from_feature_with_author(
+        &store,
+        feature_id,
+        &native_identity,
+        &again.markdown,
+        &crate::core::workflow::feature_contract(&again.markdown),
+    )
+    .unwrap();
+    assert_eq!(
+        native_snapshot.original_goal_ref,
+        format!("task_intent:{}#original_goal", key.task_intent)
+    );
+    assert_eq!(native_snapshot.original_goal, "Improve the project outline");
+    assert!(native_snapshot.author_run_id.is_some());
+    assert!(
+        crate::artifacts::product_docs::current_document(&store, &format!("feature:{feature_id}"))
+            .unwrap()
+            .is_some()
     );
     let assignment = feature::Assignment {
         store,
