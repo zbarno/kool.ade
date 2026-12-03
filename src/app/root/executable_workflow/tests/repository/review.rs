@@ -269,9 +269,11 @@ pub(super) fn confirm_reviewed_plan(
         .is_err()
     );
     assert_eq!(
-        std::fs::read_to_string(preserved).unwrap(),
+        std::fs::read_to_string(&preserved).unwrap(),
         "preserve unrelated edits"
     );
+    // The fixture owns this sentinel and has verified the controller preserved it.
+    std::fs::remove_file(preserved).unwrap();
     generation::verify_batch(app, feature_id, &handoff, implementation, execution, &card);
     assert_eq!(draft_calls.load(Ordering::SeqCst), 2);
 }

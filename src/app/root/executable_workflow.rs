@@ -46,6 +46,7 @@ pub(crate) struct Controller {
     review_revisions: std::collections::HashMap<Uuid, String>,
     checked_reviews: std::collections::HashSet<Uuid>,
     next_tick: Option<Instant>,
+    group_checks: std::collections::HashMap<Uuid, Instant>,
 }
 
 pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarness>>) {
@@ -94,7 +95,13 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
         });
         let uid = worker.task.clone();
         let cancelled = worker.cancel.load(Ordering::Acquire);
-        if !cancelled {
+        if worker.binding.stage == PlanningStage::ImplementingTasks {
+            controller.group_checks.insert(
+                worker.binding.execution,
+                Instant::now() + Duration::from_secs(2),
+            );
+        }
+        if !cancelled && outcome.as_ref().ok() != Some(&worker.binding.stage) {
             transition(project, &uid, outcome);
         }
         return;
@@ -113,13 +120,18 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                         | PlanningStage::TasksGenerated
                         | PlanningStage::Running
                         | PlanningStage::PlanReviewReady { .. }
-                ) || (binding.stage == PlanningStage::Decomposing
-                    && work.feature_uid.is_some()
-                    && project.planning_work.iter().any(|card| {
-                        card.kind == crate::core::planning_work::WorkKind::TaskGeneration
-                            && card.feature_uid == work.feature_uid
-                            && card.status == WorkStatus::Done
-                    }))
+                ) || (binding.stage == PlanningStage::ImplementingTasks
+                    && controller
+                        .group_checks
+                        .get(&binding.execution)
+                        .is_none_or(|time| Instant::now() >= *time))
+                    || (binding.stage == PlanningStage::Decomposing
+                        && work.feature_uid.is_some()
+                        && project.planning_work.iter().any(|card| {
+                            card.kind == crate::core::planning_work::WorkKind::TaskGeneration
+                                && card.feature_uid == work.feature_uid
+                                && card.status == WorkStatus::Done
+                        }))
                     || (matches!(binding.stage, PlanningStage::NativePlanReview { .. })
                         && controller.review_revisions.get(&binding.execution)
                             != Some(&project.state.baseline_planning_revision))
@@ -151,6 +163,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 | PlanningStage::ImplementationPlanned
                 | PlanningStage::Decomposing
                 | PlanningStage::TasksGenerated
+                | PlanningStage::ImplementingTasks
         ) {
             return implementation::advance(
                 project,

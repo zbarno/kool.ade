@@ -32,6 +32,7 @@ pub(super) fn paint(
                 | crate::core::executable_workflow::PlanningStage::Decomposing
                 | crate::core::executable_workflow::PlanningStage::TasksGenerated
                 | crate::core::executable_workflow::PlanningStage::ImplementingTasks
+                | crate::core::executable_workflow::PlanningStage::WorkIntegrated
         )
     }) {
         paint_phase(

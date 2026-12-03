@@ -48,6 +48,11 @@ pub fn read_presentation(
         let output = events
             .iter()
             .find_map(|e| match &e.transition {
+                Transition::GroupIntegrated {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("merged_work_ref"),
                 Transition::WorkspacePrepared {
                     node: n,
                     digest: hash,
@@ -76,6 +81,13 @@ pub fn read_presentation(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing implementation evidence field"))
         };
+        if output == "merged_work_ref" {
+            return Ok(format!(
+                "Reviewed integration commit {}\nApproved base {}",
+                field("commit")?,
+                field("base")?
+            ));
+        }
         if output == "task_graph_ref" {
             let count = body["tasks"]
                 .as_object()

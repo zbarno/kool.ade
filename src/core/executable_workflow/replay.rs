@@ -140,6 +140,28 @@ impl ExecutionView {
                 subject,
                 receipt,
             } => self.record_plan_approval(graph, node, subject, receipt)?,
+            GroupIntegrated {
+                node,
+                batch,
+                digest: sha,
+            } => {
+                if !digest(sha)
+                    || self.expanded_groups.get(node) != Some(batch)
+                    || !self.child_attempts.keys().any(|(group, _)| group == node)
+                    || self.child_attempts.iter().any(|((group, _), child)| {
+                        group == node && !matches!(child.state, ChildState::Verified(_))
+                    })
+                {
+                    return Err(
+                        "group integration requires reviewed children in its expanded batch".into(),
+                    );
+                }
+                self.advance(node, NodeStatus::Running, NodeStatus::Succeeded)?;
+                self.artifacts
+                    .entry(node.clone())
+                    .or_default()
+                    .insert("merged_work_ref".into(), sha.clone());
+            }
             ChildStarted {
                 node,
                 task,

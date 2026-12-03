@@ -41,6 +41,11 @@ pub enum Transition {
         subject: String,
         receipt: Box<crate::core::lifecycle::GateReceipt>,
     },
+    GroupIntegrated {
+        node: String,
+        batch: String,
+        digest: String,
+    },
     ChildStarted {
         node: String,
         task: Uuid,

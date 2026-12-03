@@ -45,6 +45,7 @@ pub(crate) fn operator_approved(
                 | crate::core::executable_workflow::PlanningStage::Decomposing
                 | crate::core::executable_workflow::PlanningStage::TasksGenerated
                 | crate::core::executable_workflow::PlanningStage::ImplementingTasks
+                | crate::core::executable_workflow::PlanningStage::WorkIntegrated
         )
         || root.feature_uid.as_ref() != Some(&snapshot.feature_uid)
         || root.task_intent_archived_at_ms.is_some()

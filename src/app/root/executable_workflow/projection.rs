@@ -36,6 +36,11 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             "Review the approved snapshot in Planning workflow and authorize implementation."
                 .into(),
         ),
+        Ok(PlanningStage::WorkIntegrated) => (
+            PlanningStage::WorkIntegrated,
+            WorkStatus::InProgress,
+            "The reviewed child changes are integrated locally and ready for validation.".into(),
+        ),
         Ok(PlanningStage::ImplementingTasks) => (
             PlanningStage::ImplementingTasks,
             WorkStatus::InProgress,

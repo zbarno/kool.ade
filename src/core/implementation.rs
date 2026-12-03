@@ -12,6 +12,8 @@ pub(crate) use deployment_refresh::needs_refresh as deployment_needs_refresh;
 mod execution;
 mod initial_reconciliation;
 mod integration;
+#[cfg(target_os = "linux")]
+pub(crate) use integration::integrate_workflow_heads;
 mod lifecycle;
 mod pr_refresh;
 mod publication;
