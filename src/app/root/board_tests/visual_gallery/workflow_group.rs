@@ -55,6 +55,7 @@ fn render_implementation_workflow_group() {
     let storage = uuid::Uuid::parse_str(&first).unwrap();
     let form = uuid::Uuid::parse_str(&second).unwrap();
     let stored = uuid::Uuid::new_v4();
+    let start = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
     for (index, transition) in [
         Activated,
         Started {
@@ -110,7 +111,7 @@ fn render_implementation_workflow_group() {
                 sequence: index as u64 + 1,
                 execution,
                 graph_digest: definition.graph.digest().into(),
-                observed_at: chrono::Utc::now(),
+                observed_at: start + chrono::Duration::seconds(index as i64 * 60),
                 transition,
             })
             .unwrap();
@@ -134,4 +135,16 @@ fn render_implementation_workflow_group() {
     gallery.save("implementation-workflow-group");
     let frame = gallery.frame(vec![]);
     assert!(text_position(&frame, "Connect invitation flow").is_some());
+    gallery.click("Replay");
+    gallery.click("Previous event");
+    let frame = gallery.frame(vec![]);
+    assert!(
+        text_position(
+            &frame,
+            "Recorded 2023-11-14T22:23:20+00:00 · 600 s from first event"
+        )
+        .is_some()
+    );
+    gallery.save("implementation-workflow-replay");
+    gallery.click("Live");
 }

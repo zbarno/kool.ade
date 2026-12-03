@@ -60,6 +60,8 @@ On Linux, `KOOLADE_EXECUTABLE_WORKFLOW_PILOT=feature` selects the full Feature p
 
 The configured Man.ager generates the private specification from the goal and bounded repository evidence, then generates an implementation plan from that specification. Each call records its manifest, input digest, provider usage and raw response. The graph journal identifies each output by digest. Reopening the project reuses recorded outputs. An interrupted call without a recorded response requires reconciliation. Task Details exposes the recorded output for a selected node in Live and Replay modes.
 
+In Task Details, select **Replay** to inspect a recorded execution. Drag the Event slider or step one event at a time. **Play** advances at the selected number of events per second. Playback compresses idle time, while the recorded timestamp and elapsed seconds show when each event actually occurred. Seeking pauses playback. At the last event, **Play** starts again from the beginning. Select **Live** to follow new observations.
+
 The review node creates a private native Feature draft linked to the original TaskIntent and author invocation. Readiness, plan adoption, operator confirmation and independent review run through the native plan workflow. The graph records the snapshot identifier, hash and effective confirmation and reviewer receipt identifiers. Task Details then presents the reviewed plan for a separate decision to begin implementation. This action records a user gate receipt against the same snapshot and completes the planning phase. A superseded snapshot or cancelled request requires fresh authorization.
 
 ![Task Details showing the planning nodes, selected plan source and recorded plan text](../../ui-review/feature-planning-output.png)

@@ -1,5 +1,6 @@
 mod children;
 mod publication;
+mod replay_controls;
 use crate::core::executable_workflow::{
     DefinitionKey, ExecutionView, ObservedEvent, PlanningBinding, PlanningStage, StoredDefinition,
 };
@@ -22,7 +23,7 @@ pub(super) fn paint(
     id: egui::Id,
     definition: &StoredDefinition,
 ) {
-    let cache_id = id.with(("history", binding.execution));
+    let cache_id = id.with(("history", binding.execution, definition.graph.digest()));
     let cached = ui
         .data_mut(|d| d.get_temp::<Cached>(cache_id))
         .filter(|c| c.read_at.elapsed() < Duration::from_millis(300))
@@ -43,26 +44,11 @@ pub(super) fn paint(
             return;
         }
     };
-    let playhead = id.with(("replay", binding.execution));
-    let mut selected = ui.data_mut(|d| d.get_temp::<usize>(playhead));
-    ui.horizontal(|ui| {
-        if ui.selectable_label(selected.is_none(), "Live").clicked() {
-            selected = None;
-        }
-        if ui.selectable_label(selected.is_some(), "Replay").clicked() {
-            selected = Some(events.len());
-        }
-        if let Some(n) = &mut selected {
-            ui.add(egui::Slider::new(n, 0..=events.len()).text("Event"));
-        }
-    });
-    ui.data_mut(|d| {
-        if let Some(n) = selected {
-            d.insert_temp(playhead, n);
-        } else {
-            d.remove::<usize>(playhead)
-        }
-    });
+    let selected = replay_controls::paint(
+        ui,
+        id.with(("replay", binding.execution, definition.graph.digest())),
+        &events,
+    );
     let end = selected.unwrap_or(events.len()).min(events.len());
     match ExecutionView::replay(&definition.graph, binding.execution, &events[..end]) {
         Ok(view) => {
