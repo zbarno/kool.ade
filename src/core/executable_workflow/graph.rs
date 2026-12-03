@@ -1,5 +1,6 @@
 //! The compiler is outside the controller trust boundary. Only a structurally
 //! checked candidate can be projected. Displayability grants no dispatch rights.
+mod contract;
 use super::{SourceSpan, WorkflowSource};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -95,6 +96,24 @@ impl PlannedGraph {
             levels,
             digest: format!("{:x}", Sha256::digest(bytes)),
         })
+    }
+
+    /// Current authoring policy applies to new definitions. Historical replay
+    /// continues to use the structural decoder and the stored graph identity.
+    pub fn validate_phase_contract(&self, phase: super::SourceFile) -> Result<(), String> {
+        use super::SourceFile;
+        let required_phase = match self.template() {
+            "feature-planning-v1" => SourceFile::Planning,
+            "feature-implementation-v1" => SourceFile::Implementation,
+            super::discovery::TEMPLATE if phase == SourceFile::Planning => {
+                return super::discovery::DiscoveryPlan::validate(self).map(|_| ());
+            }
+            _ => return Err("unregistered template for this workflow phase".into()),
+        };
+        if phase != required_phase {
+            return Err("workflow phase does not match the selected template".into());
+        }
+        contract::validate(&self.candidate, &self.levels, phase)
     }
 
     pub fn template(&self) -> &str {

@@ -45,3 +45,11 @@ Man.ager authors the source against the assigned repository revision. The contro
 ## Measurement baseline
 
 ModelCallUsage merges partial observations for each call. Preserve input, output, cache, reasoning and reported total fields independently. Count each invocation once. Docker samples describe resource use and cannot supply missing model usage. Compare matching legacy and workflow TaskIntents through the same accepted outcome and quality gates, separating active time, approval waits and time without progress. Token savings, success rate and render budgets remain unmeasured.
+
+## Feature phase contracts
+
+New definitions for `feature-planning-v1` and `feature-implementation-v1` undergo controller-side checks after structural decoding. The controller resolves typed references in dependency order. A node can consume named workflow inputs for its phase and outputs of its ancestors. The v1 templates bound review and repair loops to three attempts and task groups to three parallel children.
+
+Planning links repository context, specification, plan, independent review and approval. The completion node must identify the approved plan and receipt from the same decision. Implementation links the approved plan and prepared workspace to decomposition, implementation, validation, independent review, QA, reconciliation and PR preparation/publication. The publication input must cite the review used by QA and the QA result used by reconciliation. Actual launch, review, user approval and Git publication still require runtime authorization from the existing lifecycle owners.
+
+The isolated compiler and private definition creation both validate new definitions. Loading a previously recorded definition continues to use its stored graph identity for historical inspection and replay.

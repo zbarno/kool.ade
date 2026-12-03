@@ -28,3 +28,35 @@ fn production_workflow_compiler_accepts_fixture_and_rejects_unsupported_source()
         assert!(error.contains("unsupported statement"), "{error}");
     });
 }
+
+/// Exercise both Feature examples through the real isolated compiler and the
+/// controller's typed phase checks. Capturing the compiler/source-map boundary
+/// requires rootless Docker with the locked Python image. Warm runs take seconds.
+#[test]
+#[ignore = "requires rootless Docker and the locked Python image"]
+fn feature_examples_match_the_controller_contract_fixtures() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        for (phase, source, expected) in [
+            (
+                SourceFile::Planning,
+                include_str!("fixtures/executable-workflow/feature-planning.py"),
+                include_str!("fixtures/executable-workflow/feature-planning.json"),
+            ),
+            (
+                SourceFile::Implementation,
+                include_str!("fixtures/executable-workflow/feature-implementation.py"),
+                include_str!("fixtures/executable-workflow/feature-implementation.json"),
+            ),
+        ] {
+            let graph = compile(phase, source).await.unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&graph).unwrap(),
+                serde_json::from_str::<serde_json::Value>(expected).unwrap()
+            );
+        }
+    });
+}

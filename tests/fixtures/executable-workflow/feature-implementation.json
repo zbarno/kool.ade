@@ -1,0 +1,299 @@
+{
+  "edges": [
+    {
+      "edge_id": "prepare_workspace.decompose",
+      "edge_type": "dependency",
+      "from": "prepare_workspace",
+      "to": "decompose"
+    },
+    {
+      "edge_id": "decompose.implement_children",
+      "edge_type": "dependency",
+      "from": "decompose",
+      "to": "implement_children"
+    },
+    {
+      "edge_id": "implement_children.validate_and_repair",
+      "edge_type": "dependency",
+      "from": "implement_children",
+      "to": "validate_and_repair"
+    },
+    {
+      "edge_id": "validate_and_repair.independent_code_review",
+      "edge_type": "dependency",
+      "from": "validate_and_repair",
+      "to": "independent_code_review"
+    },
+    {
+      "edge_id": "independent_code_review.runtime_qa",
+      "edge_type": "dependency",
+      "from": "independent_code_review",
+      "to": "runtime_qa"
+    },
+    {
+      "edge_id": "runtime_qa.spec_reconciliation",
+      "edge_type": "dependency",
+      "from": "runtime_qa",
+      "to": "spec_reconciliation"
+    },
+    {
+      "edge_id": "spec_reconciliation.prepare_and_publish_pr",
+      "edge_type": "dependency",
+      "from": "spec_reconciliation",
+      "to": "prepare_and_publish_pr"
+    },
+    {
+      "edge_id": "prepare_and_publish_pr.implementation_phase_complete",
+      "edge_type": "dependency",
+      "from": "prepare_and_publish_pr",
+      "to": "implementation_phase_complete"
+    }
+  ],
+  "name": "feature_implementation",
+  "nodes": [
+    {
+      "arguments": {
+        "capability": "workspace.prepare",
+        "inputs": {
+          "plan": {
+            "workflow_input": "approved_plan"
+          }
+        }
+      },
+      "display_name": "prepare workspace",
+      "node_id": "prepare_workspace",
+      "node_type": "activity",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 13
+        },
+        "file": "implementation.py",
+        "source_digest": "0ab53dbed595ac1fae8e86298799800bcabb9e99ce88d5e820b7b216daf91645",
+        "start": {
+          "column": 12,
+          "line": 9
+        }
+      }
+    },
+    {
+      "arguments": {
+        "capability": "implementation.decompose",
+        "inputs": {
+          "plan": {
+            "workflow_input": "approved_plan"
+          }
+        }
+      },
+      "display_name": "decompose",
+      "node_id": "decompose",
+      "node_type": "activity",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 20
+        },
+        "file": "implementation.py",
+        "source_digest": "0ab53dbed595ac1fae8e86298799800bcabb9e99ce88d5e820b7b216daf91645",
+        "start": {
+          "column": 13,
+          "line": 15
+        }
+      }
+    },
+    {
+      "arguments": {
+        "agent_role": "implementation",
+        "max_parallel": 3,
+        "task_source": {
+          "node": "decompose",
+          "output": "task_graph_ref"
+        }
+      },
+      "display_name": "implement children",
+      "node_id": "implement_children",
+      "node_type": "task_group",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 28
+        },
+        "file": "implementation.py",
+        "source_digest": "0ab53dbed595ac1fae8e86298799800bcabb9e99ce88d5e820b7b216daf91645",
+        "start": {
+          "column": 17,
+          "line": 22
+        }
+      }
+    },
+    {
+      "arguments": {
+        "max_attempts": 3,
+        "repair_role": "implementation",
+        "subject": {
+          "node": "implement_children",
+          "output": "merged_work_ref"
+        },
+        "validation_recipe": "project_quality_gates"
+      },
+      "display_name": "validate and repair",
+      "node_id": "validate_and_repair",
+      "node_type": "repair_loop",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 37
+        },
+        "file": "implementation.py",
+        "source_digest": "0ab53dbed595ac1fae8e86298799800bcabb9e99ce88d5e820b7b216daf91645",
+        "start": {
+          "column": 13,
+          "line": 30
+        }
+      }
+    },
+    {
+      "arguments": {
+        "max_attempts": 3,
+        "remediation_role": "implementation",
+        "reviewer_role": "code_reviewer",
+        "subject": {
+          "node": "validate_and_repair",
+          "output": "validated_work_ref"
+        }
+      },
+      "display_name": "independent code review",
+      "node_id": "independent_code_review",
+      "node_type": "review_loop",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 46
+        },
+        "file": "implementation.py",
+        "source_digest": "0ab53dbed595ac1fae8e86298799800bcabb9e99ce88d5e820b7b216daf91645",
+        "start": {
+          "column": 9,
+          "line": 39
+        }
+      }
+    },
+    {
+      "arguments": {
+        "capability": "qa.execute_required",
+        "inputs": {
+          "review": {
+            "node": "independent_code_review",
+            "output": "evidence_ref"
+          }
+        }
+      },
+      "display_name": "runtime qa",
+      "node_id": "runtime_qa",
+      "node_type": "activity",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 53
+        },
+        "file": "implementation.py",
+        "source_digest": "0ab53dbed595ac1fae8e86298799800bcabb9e99ce88d5e820b7b216daf91645",
+        "start": {
+          "column": 5,
+          "line": 48
+        }
+      }
+    },
+    {
+      "arguments": {
+        "capability": "specification.reconcile",
+        "inputs": {
+          "plan": {
+            "workflow_input": "approved_plan"
+          },
+          "qa_evidence": {
+            "node": "runtime_qa",
+            "output": "evidence_ref"
+          }
+        }
+      },
+      "display_name": "spec reconciliation",
+      "node_id": "spec_reconciliation",
+      "node_type": "activity",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 63
+        },
+        "file": "implementation.py",
+        "source_digest": "0ab53dbed595ac1fae8e86298799800bcabb9e99ce88d5e820b7b216daf91645",
+        "start": {
+          "column": 17,
+          "line": 55
+        }
+      }
+    },
+    {
+      "arguments": {
+        "capability": "github.publish_pr_if_authorized",
+        "inputs": {
+          "qa": {
+            "node": "runtime_qa",
+            "output": "evidence_ref"
+          },
+          "reconciliation": {
+            "node": "spec_reconciliation",
+            "output": "result_ref"
+          },
+          "review": {
+            "node": "independent_code_review",
+            "output": "evidence_ref"
+          }
+        }
+      },
+      "display_name": "prepare and publish pr",
+      "node_id": "prepare_and_publish_pr",
+      "node_type": "activity",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 74
+        },
+        "file": "implementation.py",
+        "source_digest": "0ab53dbed595ac1fae8e86298799800bcabb9e99ce88d5e820b7b216daf91645",
+        "start": {
+          "column": 14,
+          "line": 65
+        }
+      }
+    },
+    {
+      "arguments": {
+        "outputs": {
+          "pr_ref": {
+            "node": "prepare_and_publish_pr",
+            "output": "pull_request_ref"
+          }
+        }
+      },
+      "display_name": "implementation phase complete",
+      "node_id": "implementation_phase_complete",
+      "node_type": "complete",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 80
+        },
+        "file": "implementation.py",
+        "source_digest": "0ab53dbed595ac1fae8e86298799800bcabb9e99ce88d5e820b7b216daf91645",
+        "start": {
+          "column": 0,
+          "line": 76
+        }
+      }
+    }
+  ],
+  "schema_version": 1,
+  "source_digest": "0ab53dbed595ac1fae8e86298799800bcabb9e99ce88d5e820b7b216daf91645",
+  "template": "feature-implementation-v1"
+}

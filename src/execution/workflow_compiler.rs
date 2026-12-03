@@ -107,7 +107,8 @@ pub async fn compile(file: SourceFile, source: &str) -> anyhow::Result<String> {
         .await?;
     let result = result??;
     PlannedGraph::from_compiler(result.as_bytes(), &WorkflowSource::new(file, source))
-        .map_err(anyhow::Error::msg)?;
+        .and_then(|graph| graph.validate_phase_contract(file))
+        .map_err(InvalidSource)?;
     Ok(result)
 }
 
