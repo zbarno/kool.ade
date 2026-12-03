@@ -313,7 +313,8 @@ mod tests {
                     .expect("write QMP control response");
             }
         });
-        let command = Command::new("/bin/sleep");
+        let mut command = Command::new("/bin/sleep");
+        command.arg("60");
         let mut process = MacOsVmProcessV1::spawn_with_qmp(
             command,
             1 << 30,
