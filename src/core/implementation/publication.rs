@@ -1,8 +1,11 @@
 use super::*;
+mod git_scope;
 #[cfg(not(test))]
 mod lifecycle;
 #[cfg(test)]
 pub(in crate::core::implementation) mod lifecycle;
+#[cfg(target_os = "linux")]
+pub(crate) use git_scope::workflow_publication_changes;
 mod payload;
 mod pr_preparer;
 mod snapshot;
@@ -115,3 +118,6 @@ pub(super) fn finish_auto_publish(
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) use pr_preparer::{WorkflowProposalInput, prepare_workflow_proposal};

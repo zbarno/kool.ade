@@ -146,6 +146,7 @@ impl ExecutionView {
             IntegrationReviewed { .. }
             | ValidationChecked { .. }
             | GroupIntegrated { .. }
+            | PublicationPrepared { .. }
             | SpecificationReconciled { .. }
             | RuntimeQaReported { .. }
             | RuntimeArtifactsVerified { .. }

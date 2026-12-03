@@ -141,7 +141,8 @@ pub(super) fn paint(
             if let Some(node) = selected_node
                 && let Some(digest) = view.artifacts.get(&node).and_then(|fields| {
                     fields
-                        .get("result_ref")
+                        .get("publication_input")
+                        .or_else(|| fields.get("result_ref"))
                         .or_else(|| fields.get("spec_findings_ref"))
                         .or_else(|| fields.get("artifact_ref"))
                         .or_else(|| fields.get("evidence_ref"))

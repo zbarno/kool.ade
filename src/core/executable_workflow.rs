@@ -67,6 +67,9 @@ pub enum PlanningStage {
         outcome: crate::runtime_qa::QaOutcome,
     },
     SpecificationReconciled,
+    AwaitingPublication {
+        subject: String,
+    },
     SpecificationFindings {
         sequence: u64,
     },

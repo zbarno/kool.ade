@@ -87,6 +87,9 @@ pub fn read_presentation(
         let output = events
             .iter()
             .find_map(|e| match &e.transition {
+                Transition::PublicationPrepared {
+                    node: id, subject, ..
+                } if id == node && subject == digest => Some("publication-input"),
                 Transition::RuntimeQaReported {
                     node: n,
                     digest: hash,
@@ -149,6 +152,24 @@ pub fn read_presentation(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing implementation evidence field"))
         };
+        if output == "publication-input" {
+            let intent: crate::core::git_intent::GitIntentV1 =
+                serde_json::from_value(body["git_intent"].clone())?;
+            intent.validate()?;
+            let files: Vec<String> = serde_json::from_value(body["files"].clone())?;
+            let commits: Vec<String> = serde_json::from_value(body["commits"].clone())?;
+            return Ok(format!(
+                "Pull request preparation for {}\n{} → {}\nReviewed commit {}\nApproved specification revision {}\nCommits\n{}\nChanged files\n{}\n\nProposed pull request body\n{}",
+                intent.repository_id,
+                field("branch")?,
+                intent.destination_ref,
+                field("head")?,
+                body["spec_revision"],
+                commits.join("\n"),
+                files.join("\n"),
+                field("public_body")?
+            ));
+        }
         if output == "qa_report" {
             return Ok(format!(
                 "Runtime QA {} for {}\nOutcome {}\nEvidence {}",

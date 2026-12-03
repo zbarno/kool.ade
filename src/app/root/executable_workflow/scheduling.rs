@@ -72,6 +72,7 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
                     PlanningStage::Generating
                         | PlanningStage::PlanApproved
                         | PlanningStage::ImplementationPlanned
+                        | PlanningStage::SpecificationReconciled
                         | PlanningStage::WorkspacePrepared
                         | PlanningStage::WorkValidated
                         | PlanningStage::WorkReviewed

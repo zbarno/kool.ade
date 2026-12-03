@@ -68,8 +68,10 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
         };
         let store = &project.state.planning_store;
         #[cfg(target_os = "linux")]
-        if binding.stage.reconciling_specification() {
-            return implementation::start_reconciliation(
+        if binding.stage.reconciling_specification()
+            || binding.stage == PlanningStage::SpecificationReconciled
+        {
+            return implementation::start_after_qa(
                 project,
                 &work.uid,
                 &binding,

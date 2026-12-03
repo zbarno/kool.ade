@@ -249,4 +249,6 @@ pub(crate) mod review;
 pub(crate) mod qa;
 
 #[cfg(target_os = "linux")]
+pub(crate) mod publication;
+#[cfg(target_os = "linux")]
 pub(crate) mod reconciliation;

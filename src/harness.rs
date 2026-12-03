@@ -282,3 +282,6 @@ pub(crate) fn manager_dependency_decision_allowed(
 ) -> bool {
     resource_bridge::dependency::manager_decision_allowed(need, decision)
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) mod workflow_response;

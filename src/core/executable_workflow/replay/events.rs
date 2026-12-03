@@ -41,6 +41,11 @@ pub enum Transition {
         subject: String,
         receipt: Box<crate::core::lifecycle::GateReceipt>,
     },
+    PublicationPrepared {
+        node: String,
+        subject: String,
+        reconciliation: String,
+    },
     SpecificationReconciled {
         node: String,
         qa: String,

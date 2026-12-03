@@ -20,6 +20,8 @@ pub(crate) use integration::{
 mod lifecycle;
 mod pr_refresh;
 mod publication;
+#[cfg(target_os = "linux")]
+pub(crate) use publication::workflow_publication_changes;
 mod queries;
 mod recovery;
 mod repair_context;
@@ -306,3 +308,6 @@ mod activity_persist_trims;
 
 #[cfg(target_os = "linux")]
 pub(crate) use code_review::{AggregateContext, AggregateReview, review_aggregate};
+
+#[cfg(target_os = "linux")]
+pub(crate) use publication::{WorkflowProposalInput, prepare_workflow_proposal};

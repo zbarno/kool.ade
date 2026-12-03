@@ -8,6 +8,36 @@ impl ExecutionView {
     ) -> Result<(), String> {
         use Transition::*;
         match transition {
+            PublicationPrepared {
+                node,
+                subject,
+                reconciliation,
+            } => {
+                let predecessor = graph
+                    .nodes()
+                    .iter()
+                    .find(|n| {
+                        n.node_id == *node
+                            && n.arguments.get("capability").and_then(|v| v.as_str())
+                                == Some("github.publish_pr_if_authorized")
+                    })
+                    .and_then(|n| n.arguments["inputs"]["reconciliation"]["node"].as_str());
+                if !digest(subject)
+                    || predecessor.and_then(|id| self.artifacts.get(id)?.get("result_ref"))
+                        != Some(reconciliation)
+                {
+                    return Err(
+                        "publication preparation requires synchronized specification evidence"
+                            .into(),
+                    );
+                }
+                self.advance(node, NodeStatus::Running, NodeStatus::Waiting)?;
+                self.waiting_for.insert(node.clone(), subject.clone());
+                self.artifacts
+                    .entry(node.clone())
+                    .or_default()
+                    .insert("publication_input".into(), subject.clone());
+            }
             SpecificationReconciled {
                 node,
                 qa,

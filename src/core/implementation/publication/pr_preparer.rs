@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 mod body;
 mod privacy;
 mod request;
+#[cfg(target_os = "linux")]
+mod workflow;
+#[cfg(target_os = "linux")]
+pub(crate) use workflow::{WorkflowProposalInput, prepare_workflow_proposal};
 mod validation;
 
 const RECEIPT_FILE: &str = "pr-preparer-v1.json";
@@ -106,27 +110,8 @@ pub(in crate::core::implementation) fn prepare_lifecycle_pr_proposal(
     );
     let outcome = harness.execute(&request.request)?;
     runner.remaining()?;
-    let context = crate::harness::prompt_catalog::OutputValidationContext {
-        evidence_ids: scope.expected.evidence_ids.iter().cloned().collect(),
-        ..Default::default()
-    };
-    let output = crate::harness::prompt_catalog::validate_output_with_manifest(
-        &request.manifest,
-        &outcome.final_text,
-        &context,
-    )
-    .map_err(anyhow::Error::msg)?;
-    let crate::harness::prompt_catalog::RoleOutputV1::PrProposal(proposal) = output else {
-        anyhow::bail!("PR Preparer returned an unexpected output schema");
-    };
-    validation::validate_proposal(&proposal, &scope.expected)?;
-    let receipt = PreparedProposalV1 {
-        schema_version: 1,
-        scope_sha256: scope.scope_sha256.clone(),
-        prompt: request.manifest,
-        proposal,
-    };
-    if let Err(error) = body::render(&receipt, &scope) {
+    let receipt = validate_response(&scope, &request.manifest, &outcome.final_text)?;
+    if let Err(error) = body::render(&receipt, &scope, Some(&scope.expected.task_uid)) {
         if privacy::is_sensitive_content_error(&error) {
             body::discard(dir)?;
         }
@@ -136,6 +121,30 @@ pub(in crate::core::implementation) fn prepare_lifecycle_pr_proposal(
     body::write(dir, &receipt, &scope)?;
     runner.update("PR Preparer matched the application-validated publication scope.");
     Ok(true)
+}
+
+fn validate_response(
+    scope: &ProposalScope,
+    manifest: &PromptManifest,
+    response: &str,
+) -> anyhow::Result<PreparedProposalV1> {
+    let context = crate::harness::prompt_catalog::OutputValidationContext {
+        evidence_ids: scope.expected.evidence_ids.iter().cloned().collect(),
+        ..Default::default()
+    };
+    let output =
+        crate::harness::prompt_catalog::validate_output_with_manifest(manifest, response, &context)
+            .map_err(anyhow::Error::msg)?;
+    let crate::harness::prompt_catalog::RoleOutputV1::PrProposal(proposal) = output else {
+        anyhow::bail!("PR Preparer returned an unexpected output schema");
+    };
+    validation::validate_proposal(&proposal, &scope.expected)?;
+    Ok(PreparedProposalV1 {
+        schema_version: 1,
+        scope_sha256: scope.scope_sha256.clone(),
+        prompt: manifest.clone(),
+        proposal,
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]

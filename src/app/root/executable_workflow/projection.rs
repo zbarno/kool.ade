@@ -39,6 +39,7 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         Ok(PlanningStage::RuntimeQaRecipeAttention {revision,reason}) => (
             PlanningStage::RuntimeQaRecipeAttention {revision,reason:reason.clone()},WorkStatus::NeedsAttention,reason
         ),
+        Ok(PlanningStage::AwaitingPublication { subject }) => (PlanningStage::AwaitingPublication { subject }, WorkStatus::NeedsAttention, "The reviewed changes are ready for pull request preparation. Publication requires operator authorization.".into()),
         Ok(PlanningStage::SpecificationReconciled) => (PlanningStage::SpecificationReconciled,WorkStatus::InProgress,"The specification was reconciled against the reviewed code and observed QA. Publication authorization is pending.".into()),
         Ok(PlanningStage::SpecificationFindings{sequence}) => (PlanningStage::SpecificationFindings{sequence},WorkStatus::NeedsAttention,format!("Review the specification findings in feature history, revision {sequence}. Publication is waiting.")),
         Ok(PlanningStage::RuntimeQaReported {outcome}) => {

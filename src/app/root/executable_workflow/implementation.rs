@@ -111,7 +111,7 @@ pub(super) fn start_review(
     Ok(())
 }
 
-pub(super) fn start_reconciliation(
+pub(super) fn start_after_qa(
     project: &mut Project,
     uid: &str,
     binding: &PlanningBinding,
@@ -138,9 +138,21 @@ pub(super) fn start_reconciliation(
             return Ok(None);
         }
     }
-    let reconciler = crate::app::root::configured_harness_for_project_task(
+    let preparing_pr = binding.stage == PlanningStage::SpecificationReconciled;
+    let (name, route) = if preparing_pr {
+        (
+            "workflow-publication-preparation",
+            crate::persistence::harness_settings::IMPLEMENTATION,
+        )
+    } else {
+        (
+            "workflow-spec-reconciliation",
+            crate::persistence::harness_settings::PLAN_REVIEW,
+        )
+    };
+    let provider = crate::app::root::configured_harness_for_project_task(
         harness,
-        Some(crate::persistence::harness_settings::PLAN_REVIEW),
+        Some(route),
         &project.state.harness_routes.routes,
         &work.routing_overrides,
     );
@@ -148,16 +160,27 @@ pub(super) fn start_reconciliation(
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
     let handle = std::thread::Builder::new()
-        .name("workflow-spec-reconciliation".into())
+        .name(name.into())
         .spawn(move || {
-            crate::app::root::spec_reconciliation::workflow::run(
-                &store,
-                &code,
-                key,
-                execution,
-                worker_cancel,
-                reconciler.as_ref(),
-            )
+            if preparing_pr {
+                feature::publication::prepare(
+                    &store,
+                    &code,
+                    key,
+                    execution,
+                    worker_cancel,
+                    provider.as_ref(),
+                )
+            } else {
+                crate::app::root::spec_reconciliation::workflow::run(
+                    &store,
+                    &code,
+                    key,
+                    execution,
+                    worker_cancel,
+                    provider.as_ref(),
+                )
+            }
         })?;
     project.activity.planning_workflow.worker = Some(Worker {
         task: uid.into(),

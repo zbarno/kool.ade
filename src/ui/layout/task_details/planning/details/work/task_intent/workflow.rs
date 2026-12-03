@@ -36,6 +36,7 @@ pub(super) fn paint(
                 | crate::core::executable_workflow::PlanningStage::WorkValidated
                 | crate::core::executable_workflow::PlanningStage::WorkReviewed
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaRecipeAttention { .. }
+                | crate::core::executable_workflow::PlanningStage::AwaitingPublication { .. }
                 | crate::core::executable_workflow::PlanningStage::SpecificationReconciled
                 | crate::core::executable_workflow::PlanningStage::SpecificationFindings { .. }
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaReported { .. }
