@@ -74,4 +74,6 @@ The decomposition activity delegates to the native Generate tasks card. The card
 
 Task group expansion references the immutable task graph by its digest. Selecting the group in Task Details shows the recorded children, dependencies and subtask joins at that point in replay. Each native child requires a matching task identity, content hash and Git intent. A local slot enforces the group's parallel limit while the native execution owns the child. Child runs retain their changes locally for the subsequent integration and publication gates.
 
+The journal records each native child start with its task and attempt IDs. After a successful native review, it records the exact reviewed Git head. A stopped attempt remains visible in replay. The child graph shows these states at the selected event, and selecting a verified child displays its commit.
+
 [View the implementation task group in Task Details](../../ui-review/implementation-workflow-group.png).

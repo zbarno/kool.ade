@@ -10,7 +10,7 @@ mod source;
 pub use definition::{DefinitionKey, StoredDefinition};
 pub use graph::{Edge, EdgeType, Node, NodeType, PlannedGraph};
 pub use journal::WorkflowJournal;
-pub use replay::{ExecutionView, NodeStatus, ObservedEvent, ReviewedPlan, Transition};
+pub use replay::{ChildState, ExecutionView, NodeStatus, ObservedEvent, ReviewedPlan, Transition};
 pub use source::{SourceFile, SourceLocation, SourceSpan, WorkflowSource};
 
 #[cfg(test)]

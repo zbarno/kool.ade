@@ -95,6 +95,7 @@ pub(super) fn verify_batch(
         })
         .expect("generated child document");
     let meta = ticket.metadata.as_ref().unwrap();
+    let code = project.state.repo_root.clone();
     let store = project.state.planning_store.clone();
     let child_text = crate::artifacts::task_docs::visible_content(&ticket.text);
     let claim = |text: &str| feature::group::claim(&store, Some(&meta.uid), Some(meta), text);
@@ -105,4 +106,36 @@ pub(super) fn verify_batch(
     until(app, |s| *s == PlanningStage::ImplementingTasks);
     assert!(claim("unrelated task").is_err());
     assert!(claim(&child_text).unwrap().is_some());
+    let state = crate::core::implementation::run_generated_child(&store, &code, &ticket.path)
+        .expect("execute and independently review the generated child");
+    let journal = WorkflowJournal::open(&store, key, execution).unwrap();
+    let events = journal.read().unwrap();
+    let [.., started, finished] = events.as_slice() else {
+        panic!("missing child events")
+    };
+    let Transition::ChildStarted {
+        node,
+        task,
+        attempt,
+    } = &started.transition
+    else {
+        panic!("child never started")
+    };
+    let Transition::ChildFinished {
+        node: end_node,
+        task: end_task,
+        attempt: end_attempt,
+        verified_head: Some(head),
+    } = &finished.transition
+    else {
+        panic!("child never produced reviewed code")
+    };
+    assert_eq!((node, task, attempt), (end_node, end_task, end_attempt));
+    assert_eq!(state.verified_head.as_ref(), Some(head));
+    assert!(state.pr_url.is_none() && !state.auto_merge);
+    assert!(!code.join("implemented.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(state.task_repository.join("implemented.txt")).unwrap(),
+        "implemented\n"
+    );
 }

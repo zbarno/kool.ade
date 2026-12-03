@@ -40,3 +40,39 @@ mod task_repositories;
 mod verification_harness;
 #[path = "tests/worker_context.rs"]
 mod worker_context;
+
+/// Exercise the normal run entry point on the graph's generated ticket. Only
+/// the author/reviewer replies and the synthetic verification command are local fixtures.
+#[cfg(target_os = "linux")]
+pub(crate) fn run_generated_child(
+    store: &crate::artifacts::planning_store::PlanningStore,
+    code: &Path,
+    ticket: &str,
+) -> anyhow::Result<Implementation> {
+    let _verification = install_verification_executor();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (progress, _receiver) = mpsc::channel();
+    let state = run_with_planning_store_options(
+        store,
+        &store.root,
+        code,
+        ticket,
+        RunOptions {
+            harness: &Fixture {
+                mode: "workflow_child",
+                calls: calls.clone(),
+            },
+            cancel: Arc::new(AtomicBool::new(false)),
+            progress,
+            gh: "/unavailable-workflow-publication-fixture",
+            publication_mode: PublicationMode::CreatePullRequest,
+            require_independent_checks: true,
+            user_context: None,
+            auto_publish_gate: None,
+            claim_lease: None,
+            computer_use: None,
+        },
+    )?;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    Ok(state)
+}

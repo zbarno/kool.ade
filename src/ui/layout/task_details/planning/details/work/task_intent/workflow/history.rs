@@ -72,7 +72,7 @@ pub(super) fn paint(
             if let Some(node) = selected_node.as_deref()
                 && let Some(digest) = view.expanded_groups.get(node)
             {
-                children::paint(ui, surface, key, binding.execution, node, digest);
+                children::paint(ui, surface, key, binding.execution, node, digest, &view);
             }
             if let Some(node) = selected_node
                 && let Some(digest) = view.artifacts.get(&node).and_then(|fields| {

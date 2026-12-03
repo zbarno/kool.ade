@@ -1,4 +1,5 @@
 //! Native child dispatch requires an active task group and a slot in this execution.
+mod attempt;
 mod expansion;
 pub use expansion::{GroupMember, members};
 mod slot;
@@ -148,6 +149,7 @@ pub(crate) fn claim(
         match file.try_lock() {
             Ok(()) => {
                 return Ok(Some(ChildSlot {
+                    task: Uuid::parse_str(&task.task_uid)?,
                     _lock: file,
                     store: store.clone(),
                     key,

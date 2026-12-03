@@ -53,6 +53,8 @@ impl AiHarness for Drafter {
 fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
+    let local_home = tempfile::tempdir().unwrap();
+    env.set("KOOLADE_HOME", local_home.path());
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "feature");
     let mut app = board_tests::fixture();
     let calls = Arc::new(AtomicUsize::new(0));

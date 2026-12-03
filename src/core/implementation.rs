@@ -292,6 +292,8 @@ struct ExecutionPolicy<'a> {
 #[cfg(test)]
 #[path = "implementation/tests.rs"]
 mod tests;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use tests::run_generated_child;
 
 #[cfg(test)]
 #[path = "implementation/activity_persist_trims.rs"]

@@ -1,8 +1,10 @@
 //! Pure projection of observed dependency-graph events. A prefix never dispatches work.
 mod group;
+pub use group::{ChildExecution, ChildState};
 mod plan;
 use super::{NodeType, PlannedGraph};
-use serde::{Deserialize, Serialize};
+mod events;
+pub use events::{ObservedEvent, ReviewedPlan, Transition};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -14,84 +16,9 @@ pub enum NodeStatus {
     Succeeded,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewedPlan {
-    pub snapshot: Uuid,
-    pub sha256: String,
-    pub user_confirmation: Uuid,
-    pub independent_review: Uuid,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case", tag = "type", deny_unknown_fields)]
-pub enum Transition {
-    Activated,
-    Started {
-        node: String,
-    },
-    PlanReviewRequested {
-        node: String,
-        subject: String,
-    },
-    PlanReviewed {
-        node: String,
-        subject: String,
-        evidence: ReviewedPlan,
-    },
-    ApprovalRequested {
-        node: String,
-        subject: String,
-    },
-    ApprovalRecorded {
-        node: String,
-        subject: String,
-        receipt: Uuid,
-    },
-    PlanApprovalRecorded {
-        node: String,
-        subject: String,
-        receipt: Box<crate::core::lifecycle::GateReceipt>,
-    },
-    TaskGroupExpanded {
-        node: String,
-        digest: String,
-    },
-    TaskGraphProduced {
-        node: String,
-        digest: String,
-    },
-    WorkspacePrepared {
-        node: String,
-        digest: String,
-    },
-    ArtifactProduced {
-        node: String,
-        output: String,
-        digest: String,
-    },
-    Succeeded {
-        node: String,
-    },
-    Traversed {
-        edge: String,
-    },
-    Completed,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ObservedEvent {
-    pub schema_version: u32,
-    pub execution: Uuid,
-    pub graph_digest: String,
-    pub sequence: u64,
-    pub observed_at: chrono::DateTime<chrono::Utc>,
-    pub transition: Transition,
-}
-
 #[derive(Debug, Eq, PartialEq)]
 pub struct ExecutionView {
+    pub child_attempts: BTreeMap<(String, Uuid), ChildExecution>,
     pub expanded_groups: BTreeMap<String, String>,
     pub reviewed_plans: BTreeMap<String, ReviewedPlan>,
     pub artifacts: BTreeMap<String, BTreeMap<String, String>>,
@@ -109,6 +36,7 @@ impl ExecutionView {
         prefix: &[ObservedEvent],
     ) -> Result<Self, String> {
         let mut view = Self {
+            child_attempts: BTreeMap::new(),
             expanded_groups: BTreeMap::new(),
             reviewed_plans: BTreeMap::new(),
             artifacts: BTreeMap::new(),
@@ -212,6 +140,17 @@ impl ExecutionView {
                 subject,
                 receipt,
             } => self.record_plan_approval(graph, node, subject, receipt)?,
+            ChildStarted {
+                node,
+                task,
+                attempt,
+            } => self.start_child(node, *task, *attempt)?,
+            ChildFinished {
+                node,
+                task,
+                attempt,
+                verified_head,
+            } => self.finish_child(node, *task, *attempt, verified_head.as_deref())?,
             TaskGroupExpanded { node, digest } => self.expand_group(graph, node, digest)?,
             TaskGraphProduced { node, digest: sha } | WorkspacePrepared { node, digest: sha } => {
                 let (capability, output) = if matches!(transition, TaskGraphProduced { .. }) {
