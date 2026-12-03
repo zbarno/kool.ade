@@ -9,6 +9,16 @@ pub(super) fn paint(
     let Some(proposal) = view.runtime_qa_scenario_proposal.as_ref() else {
         return;
     };
+    paint_proposal(ui, surface, ticket, proposal, true);
+}
+
+pub(in crate::ui::layout::task_details) fn paint_proposal(
+    ui: &mut egui::Ui,
+    surface: &mut dyn Surface,
+    ticket: &str,
+    proposal: &task_detail::RuntimeQaScenarioProposal,
+    can_revise: bool,
+) {
     ui.group(|ui| {
         ui.label(crate::ui::theme::section_heading("Runtime QA scenarios"));
         if proposal.scenarios.is_empty() {
@@ -49,7 +59,7 @@ pub(super) fn paint(
             });
         } else {
             let Some(proposal_sha256) = proposal.proposal_sha256.clone() else { return; };
-            ui.collapsing("Request scenario changes", |ui| {
+            if can_revise { ui.collapsing("Request scenario changes", |ui| {
                 let id = ui.make_persistent_id((ticket, &proposal_sha256, "scenario-feedback"));
                 let mut feedback = ui.data(|data| data.get_temp::<String>(id)).unwrap_or_default();
                 ui.label("What should the revised scenarios exercise?");
@@ -63,6 +73,7 @@ pub(super) fn paint(
                 }
                 ui.data_mut(|data| data.insert_temp(id, feedback));
             });
+            }
             if proposal.infrastructure_retry { return; }
             if ui.button("Approve these exact scenarios in the isolated QA container").clicked() {
                 surface.dispatch(crate::ui::ApplicationCommand::ApproveRuntimeQaScenarios {

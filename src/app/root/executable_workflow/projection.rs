@@ -36,6 +36,11 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             "Review the approved snapshot in Planning workflow and authorize implementation."
                 .into(),
         ),
+        Ok(PlanningStage::RuntimeQaRecipeAttention {revision,reason}) => (
+            PlanningStage::RuntimeQaRecipeAttention {revision,reason:reason.clone()},WorkStatus::NeedsAttention,reason
+        ),
+        Ok(PlanningStage::RuntimeQaArtifactsReady) => (PlanningStage::RuntimeQaArtifactsReady,WorkStatus::InProgress,
+            "The reviewed runtime artifacts passed their build and startup checks. Runtime QA scenarios are pending.".into()),
         Ok(PlanningStage::AwaitingRuntimeQa) => (
             PlanningStage::AwaitingRuntimeQa,
             WorkStatus::InProgress,
@@ -118,6 +123,7 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             | PlanningStage::WorkValidated
             | PlanningStage::WorkReviewed
             | PlanningStage::AwaitingRuntimeQa
+            | PlanningStage::RuntimeQaRecipeAttention { .. }
     ) {
         let expected = binding.clone();
         match save_integration_stage(

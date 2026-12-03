@@ -8,6 +8,27 @@ impl ExecutionView {
     ) -> Result<(), String> {
         use Transition::*;
         match transition {
+            RuntimeArtifactsVerified {
+                request,
+                node,
+                assignment,
+                digest: sha,
+            } => {
+                let fields = self
+                    .artifacts
+                    .get_mut(node)
+                    .ok_or("missing QA assignment")?;
+                if !digest(sha)
+                    || !digest(request)
+                    || self.nodes.get(node) != Some(&NodeStatus::Running)
+                    || fields.get("qa_assignment_ref") != Some(assignment)
+                    || fields.contains_key("runtime_artifacts_ref")
+                {
+                    return Err("runtime artifacts require their current QA assignment".into());
+                }
+                fields.insert("runtime_artifacts_ref".into(), sha.clone());
+                fields.insert("runtime_request_ref".into(), request.clone());
+            }
             RuntimeQaAssigned {
                 node,
                 review,

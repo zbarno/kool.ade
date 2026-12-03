@@ -8,7 +8,7 @@ mod linkage;
 mod metrics;
 pub(in crate::ui::layout::task_details) mod runtime_capability;
 mod runtime_qa_applicability;
-mod runtime_qa_scenarios;
+pub(in crate::ui::layout::task_details) mod runtime_qa_scenarios;
 mod target;
 
 /// Surface state-bound approval actions in the primary action area, not inside
