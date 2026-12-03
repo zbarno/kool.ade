@@ -101,6 +101,43 @@ pub(super) fn paint(
         }
     }
     if selected.is_none()
+        && let PlanningStage::AwaitingPlanApproval { node, subject } = &binding.stage
+    {
+        let cache = id.with(("reviewed-plan", binding.execution, subject));
+        let plan = ui.data_mut(|d| d.get_temp::<Arc<String>>(cache));
+        let plan = match plan {
+            Some(plan) => plan,
+            None => match surface.reviewed_workflow_plan(key, binding.execution, subject) {
+                Ok(text) => {
+                    let text = Arc::new(text);
+                    ui.data_mut(|d| d.insert_temp(cache, text.clone()));
+                    text
+                }
+                Err(error) => {
+                    ui.label(error);
+                    return;
+                }
+            },
+        };
+        ui.collapsing("Reviewed implementation plan", |ui| {
+            ui.label(plan.as_str());
+        });
+        if ui.button("Approve implementation plan").clicked() {
+            match surface.approve_workflow_plan(key, binding.execution, node, subject) {
+                Ok(()) => ui.data_mut(|d| {
+                    d.remove::<Cached>(cache_id);
+                    d.remove::<String>(id.with("approval_error"));
+                }),
+                Err(error) => {
+                    ui.data_mut(|d| d.insert_temp(id.with("approval_error"), error));
+                }
+            }
+        }
+        if let Some(error) = ui.data_mut(|d| d.get_temp::<String>(id.with("approval_error"))) {
+            ui.label(error);
+        }
+    }
+    if selected.is_none()
         && let PlanningStage::Review { subject } = &binding.stage
     {
         ui.label("Discovery finished using the fixture. No repository commands were requested.");

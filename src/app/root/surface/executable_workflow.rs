@@ -44,6 +44,47 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|error| error.to_string())
         }
 
+        fn reviewed_workflow_plan(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            subject: &str,
+        ) -> Result<String, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::feature::reviewed_presentation(
+                &project.state.planning_store,
+                key,
+                execution,
+                subject,
+            )
+            .map_err(|e| e.to_string())
+        }
+
+        #[cfg(target_os = "linux")]
+        fn approve_workflow_plan(
+            &mut self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            node: &str,
+            subject: &str,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &mut self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::feature::approve(
+                &project.state.planning_store,
+                key,
+                execution,
+                node,
+                subject,
+            )
+            .map_err(|e| e.to_string())?;
+            super::executable_workflow::resume_after_approval(project, key);
+            Ok(())
+        }
+
         #[cfg(target_os = "linux")]
         fn approve_discovery_report(
             &mut self,

@@ -1,4 +1,5 @@
 //! Pure projection of observed dependency-graph events. A prefix never dispatches work.
+mod plan;
 use super::{NodeType, PlannedGraph};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +13,15 @@ pub enum NodeStatus {
     Succeeded,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewedPlan {
+    pub snapshot: Uuid,
+    pub sha256: String,
+    pub user_confirmation: Uuid,
+    pub independent_review: Uuid,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case", tag = "type", deny_unknown_fields)]
 pub enum Transition {
@@ -23,6 +33,11 @@ pub enum Transition {
         node: String,
         subject: String,
     },
+    PlanReviewed {
+        node: String,
+        subject: String,
+        evidence: ReviewedPlan,
+    },
     ApprovalRequested {
         node: String,
         subject: String,
@@ -31,6 +46,11 @@ pub enum Transition {
         node: String,
         subject: String,
         receipt: Uuid,
+    },
+    PlanApprovalRecorded {
+        node: String,
+        subject: String,
+        receipt: Box<crate::core::lifecycle::GateReceipt>,
     },
     ArtifactProduced {
         node: String,
@@ -59,6 +79,7 @@ pub struct ObservedEvent {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct ExecutionView {
+    pub reviewed_plans: BTreeMap<String, ReviewedPlan>,
     pub artifacts: BTreeMap<String, BTreeMap<String, String>>,
     pub active: bool,
     pub completed: bool,
@@ -74,6 +95,7 @@ impl ExecutionView {
         prefix: &[ObservedEvent],
     ) -> Result<Self, String> {
         let mut view = Self {
+            reviewed_plans: BTreeMap::new(),
             artifacts: BTreeMap::new(),
             active: false,
             completed: false,
@@ -130,21 +152,27 @@ impl ExecutionView {
                 }
             }
             PlanReviewRequested { node, subject } => {
-                let producer = graph
-                    .nodes()
-                    .iter()
-                    .find(|n| n.node_id == *node && n.node_type == NodeType::ReviewLoop)
-                    .and_then(|review| review.arguments["subject"]["node"].as_str());
-                let expected = producer.and_then(|id| self.artifacts.get(id)?.get("artifact_ref"));
-                if graph.template() != "feature-planning-v1" || expected != Some(subject) {
-                    return Err("plan review subject differs from its recorded input".into());
-                }
-                self.advance(node, NodeStatus::Running, NodeStatus::Waiting)?;
-                self.waiting_for.insert(node.clone(), subject.clone());
+                self.request_plan_review(graph, node, subject)?
             }
+            PlanReviewed {
+                node,
+                subject,
+                evidence,
+            } => self.record_plan_review(graph, node, subject, evidence)?,
             ApprovalRequested { node, subject } => {
                 if !is_approval(graph, node) || !digest(subject) {
                     return Err("approval request has invalid node or subject".into());
+                }
+                if graph.template() == "feature-planning-v1" {
+                    let expected = graph
+                        .nodes()
+                        .iter()
+                        .find(|n| n.node_id == *node)
+                        .and_then(|n| n.arguments["subject"]["node"].as_str())
+                        .and_then(|id| self.artifacts.get(id)?.get("approved_artifact_ref"));
+                    if expected != Some(subject) {
+                        return Err("approval requires the independently reviewed snapshot".into());
+                    }
                 }
                 self.advance(node, NodeStatus::Running, NodeStatus::Waiting)?;
                 self.waiting_for.insert(node.clone(), subject.clone());
@@ -154,7 +182,8 @@ impl ExecutionView {
                 subject,
                 receipt,
             } => {
-                if !is_approval(graph, node)
+                if graph.template() == "feature-planning-v1"
+                    || !is_approval(graph, node)
                     || receipt.is_nil()
                     || self.waiting_for.get(node) != Some(subject)
                 {
@@ -163,6 +192,11 @@ impl ExecutionView {
                 self.advance(node, NodeStatus::Waiting, NodeStatus::Succeeded)?;
                 self.waiting_for.remove(node);
             }
+            PlanApprovalRecorded {
+                node,
+                subject,
+                receipt,
+            } => self.record_plan_approval(graph, node, subject, receipt)?,
             ArtifactProduced {
                 node,
                 output,

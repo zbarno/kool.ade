@@ -23,8 +23,8 @@ mod author;
 mod drafts;
 mod projection;
 mod provider;
-pub(crate) use projection::confirm;
 use projection::transition;
+pub(crate) use projection::{confirm, resume_after_approval};
 
 struct Worker {
     task: String,
@@ -42,6 +42,7 @@ impl Drop for Worker {
 #[derive(Default)]
 pub(crate) struct Controller {
     worker: Option<Worker>,
+    review_revisions: std::collections::HashMap<Uuid, String>,
     checked_reviews: std::collections::HashSet<Uuid>,
     next_tick: Option<Instant>,
 }
@@ -107,8 +108,13 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                     PlanningStage::Generating
                         | PlanningStage::Running
                         | PlanningStage::PlanReviewReady { .. }
-                ) || (matches!(binding.stage, PlanningStage::Review { .. })
-                    && !controller.checked_reviews.contains(&binding.execution))
+                ) || (matches!(binding.stage, PlanningStage::NativePlanReview { .. })
+                    && controller.review_revisions.get(&binding.execution)
+                        != Some(&project.state.baseline_planning_revision))
+                    || (matches!(
+                        binding.stage,
+                        PlanningStage::Review { .. } | PlanningStage::AwaitingPlanApproval { .. }
+                    ) && !controller.checked_reviews.contains(&binding.execution))
             }) && work.task_intent_archived_at_ms.is_none()
                 && !project
                     .cancelled_work
@@ -128,52 +134,22 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
         };
         let store = &project.state.planning_store;
         if let PlanningStage::PlanReviewReady { node, subject } = &binding.stage {
-            anyhow::ensure!(
-                binding.template == PlanningTemplate::Feature,
-                "unexpected plan review assignment"
-            );
-            anyhow::ensure!(
-                work.feature_id.is_none() && work.feature_uid.is_none(),
-                "task already has a native feature; reconcile before binding another plan"
-            );
-            let draft = feature::bind_native_plan(
-                store,
-                key,
-                binding.execution,
-                node,
-                subject,
-                work.original_goal.as_deref().unwrap_or(&work.request),
-                &project.state.baseline_planning_revision,
-            )?;
-            let root = project
-                .planning_work
-                .iter_mut()
-                .find(|w| w.uid == work.uid)
-                .expect("selected work");
-            root.feature_id = Some(draft.feature_id.clone());
-            root.feature_uid = Some(draft.feature_uid);
-            project
-                .state
-                .active_features
-                .retain(|(id, _)| id != &draft.feature_id);
-            project
-                .state
-                .active_features
-                .push((draft.feature_id, draft.markdown));
-            project.state.baseline_planning_revision = draft.revision;
+            projection::bind_native(project, key, &work.uid, &binding, node, subject)?;
             return Ok(Some(PlanningStage::NativePlanReview {
                 node: node.clone(),
                 subject: subject.clone(),
             }));
         }
-        if let PlanningStage::Review { subject } = &binding.stage {
+        if let PlanningStage::Review { subject }
+        | PlanningStage::AwaitingPlanApproval { subject, .. } = &binding.stage
+        {
             use crate::core::executable_workflow::{Transition, WorkflowJournal};
             let events = WorkflowJournal::open(store, key, binding.execution)?.read()?;
             // The receipt is durable before the board projection. A restart in
             // between those writes must never request the same approval again.
             let recorded = events.iter().any(|e| {
                 matches!(&e.transition,
-                Transition::ApprovalRecorded { subject: approved, .. } if approved == subject)
+                Transition::ApprovalRecorded { subject: approved, .. } | Transition::PlanApprovalRecorded { subject: approved, .. } if approved == subject)
             });
             project
                 .activity
@@ -244,6 +220,12 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             });
             Ok(None)
         } else if binding.template == PlanningTemplate::Feature {
+            if matches!(binding.stage, PlanningStage::NativePlanReview { .. }) {
+                project.activity.planning_workflow.review_revisions.insert(
+                    binding.execution,
+                    project.state.baseline_planning_revision.clone(),
+                );
+            }
             let intent = work
                 .git_intents
                 .get("root")

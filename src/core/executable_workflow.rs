@@ -10,7 +10,7 @@ mod source;
 pub use definition::{DefinitionKey, StoredDefinition};
 pub use graph::{Edge, EdgeType, Node, NodeType, PlannedGraph};
 pub use journal::WorkflowJournal;
-pub use replay::{ExecutionView, NodeStatus, ObservedEvent, Transition};
+pub use replay::{ExecutionView, NodeStatus, ObservedEvent, ReviewedPlan, Transition};
 pub use source::{SourceFile, SourceLocation, SourceSpan, WorkflowSource};
 
 #[cfg(test)]
@@ -36,6 +36,8 @@ pub enum PlanningStage {
     Review { subject: String },
     PlanReviewReady { node: String, subject: String },
     NativePlanReview { node: String, subject: String },
+    AwaitingPlanApproval { node: String, subject: String },
+    PlanApproved,
     NeedsAttention,
     Finished,
 }

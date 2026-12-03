@@ -349,6 +349,25 @@ pub trait Surface {
         Ok(vec![])
     }
 
+    fn reviewed_workflow_plan(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _subject: &str,
+    ) -> Result<String, String> {
+        Err("Reviewed plan is unavailable.".into())
+    }
+
+    fn approve_workflow_plan(
+        &mut self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _node: &str,
+        _subject: &str,
+    ) -> Result<(), String> {
+        Err("Plan approval is unavailable.".into())
+    }
+
     fn approve_discovery_report(
         &mut self,
         _key: crate::core::executable_workflow::DefinitionKey,

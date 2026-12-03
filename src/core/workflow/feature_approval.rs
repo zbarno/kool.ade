@@ -154,19 +154,33 @@ pub fn feature_approved<R: crate::artifacts::planning_store::PlanningRoot + ?Siz
     workflow: &Workflow,
     id: &str,
 ) -> bool {
+    let Some(snapshot) = native_approved_snapshot(repo, workflow, id) else {
+        return false;
+    };
+    crate::core::executable_workflow::feature::operator_approved(&repo.planning_store(), &snapshot)
+        .unwrap_or(false)
+}
+
+pub(crate) fn native_approved_snapshot<
+    R: crate::artifacts::planning_store::PlanningRoot + ?Sized,
+>(
+    repo: &R,
+    workflow: &Workflow,
+    id: &str,
+) -> Option<crate::core::lifecycle::PlanSnapshotV1> {
     let Ok(Some(text)) =
         crate::artifacts::product_docs::current_document(repo, &format!("feature:{id}"))
     else {
-        return false;
+        return None;
     };
     let Ok(metadata) = crate::domain::ChangeMetadata::require_markdown(&text) else {
-        return false;
+        return None;
     };
     let comparison_ready = workflow.plan_comparisons.get(id).is_some_and(|record| {
         record.status == PlanComparisonStatus::Adopted && record.selected_plan.is_some()
     });
     if metadata.schema_version == 2 && !comparison_ready {
-        return false;
+        return None;
     }
     let contract = feature_contract(&text);
     if !crate::persistence::feature_approvals::contains(
@@ -174,22 +188,23 @@ pub fn feature_approved<R: crate::artifacts::planning_store::PlanningRoot + ?Siz
         id,
         &contract,
     ) {
-        return false;
+        return None;
     }
     let Ok(Some(identity)) = crate::domain::ArtifactIdentity::from_markdown(&text) else {
-        return false;
+        return None;
     };
     let store = repo.planning_store();
     let Ok(snapshot) = crate::core::lifecycle::plan_snapshot::from_feature_with_author(
         &store, id, &identity, &text, &contract,
     ) else {
-        return false;
+        return None;
     };
-    crate::core::lifecycle::plan_snapshot::is_persisted(&store, &snapshot).unwrap_or(false)
+    (crate::core::lifecycle::plan_snapshot::is_persisted(&store, &snapshot).unwrap_or(false)
         && crate::core::lifecycle::plan_snapshot::has_current_user_confirmation(&store, &snapshot)
             .unwrap_or(false)
         && crate::core::lifecycle::plan_snapshot::has_approved_review(&store, &snapshot)
-            .unwrap_or(false)
+            .unwrap_or(false))
+    .then_some(snapshot)
 }
 
 #[path = "feature_approval/review.rs"]

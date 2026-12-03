@@ -6,6 +6,9 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
     let Some(binding) = &mut work.planning_workflow else {
         return;
     };
+    if result.as_ref().is_ok_and(|stage| stage == &binding.stage) {
+        return;
+    }
     let (stage, status, detail) = match result {
         Ok(PlanningStage::Running) => (
             PlanningStage::Running,
@@ -26,6 +29,17 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             stage,
             WorkStatus::InReview,
             "Open the Review and approve plan card for readiness and confirmation.".into(),
+        ),
+        Ok(stage @ PlanningStage::AwaitingPlanApproval { .. }) => (
+            stage,
+            WorkStatus::InReview,
+            "Review the approved snapshot in Planning workflow and authorize implementation."
+                .into(),
+        ),
+        Ok(PlanningStage::PlanApproved) => (
+            PlanningStage::PlanApproved,
+            WorkStatus::InProgress,
+            "The implementation plan was approved.".into(),
         ),
         Ok(PlanningStage::Finished) => (
             PlanningStage::Finished,
@@ -74,5 +88,63 @@ pub(crate) fn confirm(
         "the displayed discovery review is no longer active");
     discovery::approve(&project.state.planning_store, key, execution, subject)?;
     transition(project, &uid, Ok(PlanningStage::Running));
+    Ok(())
+}
+
+pub(crate) fn resume_after_approval(project: &mut Project, key: DefinitionKey) {
+    transition(
+        project,
+        &key.task_intent.to_string(),
+        Ok(PlanningStage::Running),
+    );
+}
+
+pub(super) fn bind_native(
+    project: &mut Project,
+    key: DefinitionKey,
+    uid: &str,
+    binding: &crate::core::executable_workflow::PlanningBinding,
+    node: &str,
+    subject: &str,
+) -> anyhow::Result<()> {
+    let work = project
+        .planning_work
+        .iter()
+        .find(|work| work.uid == uid)
+        .ok_or_else(|| anyhow::anyhow!("task is missing"))?;
+    let store = &project.state.planning_store;
+    anyhow::ensure!(
+        binding.template == PlanningTemplate::Feature,
+        "unexpected plan review assignment"
+    );
+    anyhow::ensure!(
+        work.feature_id.is_none() && work.feature_uid.is_none(),
+        "task already has a native feature; reconcile before binding another plan"
+    );
+    let draft = feature::bind_native_plan(
+        store,
+        key,
+        binding.execution,
+        node,
+        subject,
+        work.original_goal.as_deref().unwrap_or(&work.request),
+        &project.state.baseline_planning_revision,
+    )?;
+    let root = project
+        .planning_work
+        .iter_mut()
+        .find(|w| w.uid == uid)
+        .expect("selected work");
+    root.feature_id = Some(draft.feature_id.clone());
+    root.feature_uid = Some(draft.feature_uid);
+    project
+        .state
+        .active_features
+        .retain(|(id, _)| id != &draft.feature_id);
+    project
+        .state
+        .active_features
+        .push((draft.feature_id, draft.markdown));
+    project.state.baseline_planning_revision = draft.revision;
     Ok(())
 }

@@ -251,6 +251,7 @@ pub struct TaskRoutingSnapshot {
     pub inherited_from: Option<String>,
 }
 
+pub(crate) use feature_approval::native_approved_snapshot;
 pub use feature_approval::{
     approve_feature, approve_feature_if_current, approve_feature_if_current_with_revision,
     approve_feature_if_current_with_snapshot_with_revision, feature_approval_lapsed,

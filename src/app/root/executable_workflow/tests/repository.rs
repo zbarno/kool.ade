@@ -1,5 +1,7 @@
+mod review;
 use super::*;
 use crate::core::executable_workflow::{Transition, WorkflowJournal};
+use review::confirm_reviewed_plan;
 use sha2::{Digest, Sha256};
 
 const NATIVE_PLAN: &str = "## Intent\nImprove the project outline.\n\n## Current Behavior\nThe outline is hard to scan.\n\n## Desired Behavior\nReaders can find each project phase.\n\n## Scope\n- Update outline headings.\n\n## Affected Product Areas\nProject outline\n\n## Requirements\n- Identify each project phase.\n\n## Decisions and Assumptions\nAdd phase headings and verify navigation with the existing outline test.\n\n## Acceptance Criteria\n- The outline lists the project phases in order.";
@@ -218,6 +220,7 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
             .unwrap()
             .is_some()
     );
+    let feature_id = feature_id.to_owned();
     let assignment = feature::Assignment {
         store,
         key,
@@ -230,7 +233,14 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
         .run(&AtomicBool::new(false), |_| panic!("replayed generation"))
         .unwrap();
     assert!(
-        matches!(stage,PlanningStage::PlanReviewReady{subject,..} if subject==outputs["generate_plan"])
+        matches!(stage,PlanningStage::NativePlanReview{subject,..} if subject==outputs["generate_plan"])
+    );
+    confirm_reviewed_plan(
+        &mut app,
+        &feature_id,
+        &assignment,
+        plan_digest,
+        &draft_calls,
     );
     let path = format!(
         "workflows/definitions/{}/planning/1/results/{execution}/generate_plan/artifact_ref.json",
