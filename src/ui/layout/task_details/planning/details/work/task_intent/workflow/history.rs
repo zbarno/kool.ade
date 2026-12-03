@@ -1,3 +1,4 @@
+mod children;
 use crate::core::executable_workflow::{
     DefinitionKey, ExecutionView, ObservedEvent, PlanningBinding, PlanningStage, StoredDefinition,
 };
@@ -68,11 +69,18 @@ pub(super) fn paint(
             let selected_node = ui.data_mut(|d| {
                 d.get_temp::<String>(id.with(("selected", definition.graph.digest())))
             });
+            if let Some(node) = selected_node.as_deref()
+                && let Some(digest) = view.expanded_groups.get(node)
+            {
+                children::paint(ui, surface, key, binding.execution, node, digest);
+            }
             if let Some(node) = selected_node
-                && let Some(digest) = view
-                    .artifacts
-                    .get(&node)
-                    .and_then(|fields| fields.get("artifact_ref"))
+                && let Some(digest) = view.artifacts.get(&node).and_then(|fields| {
+                    fields
+                        .get("artifact_ref")
+                        .or_else(|| fields.get("workspace_ref"))
+                        .or_else(|| fields.get("task_graph_ref"))
+                })
             {
                 egui::CollapsingHeader::new("Recorded output")
                     .id_salt((id, binding.execution, &node, digest))

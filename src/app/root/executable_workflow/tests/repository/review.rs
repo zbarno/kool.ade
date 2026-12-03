@@ -1,3 +1,4 @@
+mod generation;
 use super::*;
 
 pub(super) fn confirm_reviewed_plan(
@@ -109,5 +110,168 @@ pub(super) fn confirm_reviewed_plan(
             .count(),
         1
     );
+    let authored = Arc::new(AtomicUsize::new(0));
+    app.task_harness = Some(Box::new(Author(authored.clone())));
+    until(app, |s| *s == PlanningStage::ImplementationPlanned);
+    let implementation = DefinitionKey {
+        phase: SourceFile::Implementation,
+        ..key
+    };
+    let compiled = StoredDefinition::load(&assignment.store, implementation).unwrap();
+    assert_eq!(compiled.graph.template(), "feature-implementation-v1");
+    compiled
+        .graph
+        .validate_phase_contract(SourceFile::Implementation)
+        .unwrap();
+    assert_eq!(authored.load(Ordering::SeqCst), 1);
+    let handoff =
+        feature::implementation_input(&assignment.store, implementation, execution).unwrap();
+    assert_eq!(handoff.reviewed_plan.sha256, approved.sha256);
+    assert_eq!(handoff.git_intent, assignment.intent);
+    // Simulate an interruption between recording the provider response and
+    // publishing the definition. Recovery must reuse the exact recorded source.
+    let definition = format!(
+        "workflows/definitions/{}/implementation/1/definition.json",
+        key.task_intent
+    );
+    let definition_path = assignment
+        .store
+        .resolve(std::path::Path::new(&definition))
+        .unwrap();
+    std::fs::remove_file(definition_path).unwrap();
+    author::Assignment {
+        store: assignment.store.clone(),
+        repo: assignment.repo.clone(),
+        key: implementation,
+        execution,
+        goal: handoff.snapshot.original_goal.clone(),
+        template: PlanningTemplate::Feature,
+        workspace: crate::execution::contract::WorkspaceRef {
+            project_id: assignment.store.project_id.to_string(),
+            task_id: key.task_intent.to_string(),
+            source_sha: assignment.intent.source_sha.clone(),
+        },
+    }
+    .run(
+        Box::new(Author(authored.clone())),
+        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap();
+    assert_eq!(authored.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        StoredDefinition::load(&assignment.store, implementation)
+            .unwrap()
+            .graph
+            .digest(),
+        compiled.graph.digest()
+    );
+    until(app, |s| *s == PlanningStage::WorkspacePrepared);
+    let implementation_journal =
+        WorkflowJournal::open(&assignment.store, implementation, execution).unwrap();
+    let events = implementation_journal.read().unwrap();
+    assert!(matches!(
+        events.last().unwrap().transition,
+        Transition::WorkspacePrepared { .. }
+    ));
+    feature::prepare_workspace(
+        &assignment.store,
+        &assignment.repo,
+        implementation,
+        execution,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap();
+    assert_eq!(implementation_journal.read().unwrap().len(), events.len());
+    let Transition::WorkspacePrepared { node, digest } = &events.last().unwrap().transition else {
+        unreachable!()
+    };
+    assert!(
+        feature::read_presentation(&assignment.store, implementation, execution, node, digest)
+            .unwrap()
+            .contains(&assignment.intent.source_sha)
+    );
+    let (checkout, branch) = crate::core::implementation::prepare_workflow_clone(
+        &assignment.store,
+        &assignment.repo,
+        execution,
+        &assignment.intent,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap();
+    assert!(branch.starts_with("koolade/"));
+    assert_ne!(
+        checkout.canonicalize().unwrap(),
+        assignment.repo.canonicalize().unwrap()
+    );
+    let workflow = crate::artifacts::task_docs::load_workflow(&assignment.store).unwrap();
+    assert!(!crate::core::workflow::task_generation_approved(
+        &assignment.store,
+        &workflow,
+        feature_id
+    ));
+    until(app, |s| *s == PlanningStage::Decomposing);
+    assert!(crate::core::workflow::task_generation_approved(
+        &assignment.store,
+        &workflow,
+        feature_id
+    ));
+    let started = implementation_journal.read().unwrap();
+    assert!(matches!(
+        started.last().unwrap().transition,
+        Transition::Started { .. }
+    ));
+    assert_eq!(
+        feature::decomposition::start(&assignment.store, implementation, execution).unwrap(),
+        feature_id
+    );
+    assert_eq!(implementation_journal.read().unwrap().len(), started.len());
+    let Screen::Connected(project) = &app.screen else {
+        unreachable!()
+    };
+    let cards = project
+        .planning_work
+        .iter()
+        .filter(|w| {
+            w.kind == crate::core::planning_work::WorkKind::TaskGeneration
+                && w.feature_id.as_deref() == Some(feature_id)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(cards.len(), 1);
+    let card = cards[0].key.clone();
+    app.start_task_generation(&card, feature_id);
+    let Screen::Connected(project) = &app.screen else {
+        unreachable!()
+    };
+    let blocked = project
+        .planning_work
+        .iter()
+        .find(|w| w.key == card)
+        .unwrap();
+    assert_eq!(
+        blocked.status,
+        crate::core::planning_work::WorkStatus::NeedsAttention
+    );
+    assert!(
+        blocked.detail.contains("published-spec pin"),
+        "{}",
+        blocked.detail
+    );
+    let preserved = checkout.join("operator-note.txt");
+    std::fs::write(&preserved, "preserve unrelated edits").unwrap();
+    assert!(
+        feature::prepare_workspace(
+            &assignment.store,
+            &assignment.repo,
+            implementation,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .is_err()
+    );
+    assert_eq!(
+        std::fs::read_to_string(preserved).unwrap(),
+        "preserve unrelated edits"
+    );
+    generation::verify_batch(app, feature_id, &handoff, implementation, execution, &card);
     assert_eq!(draft_calls.load(Ordering::SeqCst), 2);
 }

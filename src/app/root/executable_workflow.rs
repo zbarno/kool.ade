@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 mod author;
 mod drafts;
+mod implementation;
 mod projection;
 mod provider;
 use projection::transition;
@@ -106,11 +107,22 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 matches!(
                     binding.stage,
                     PlanningStage::Generating
+                        | PlanningStage::PlanApproved
+                        | PlanningStage::ImplementationPlanned
+                        | PlanningStage::WorkspacePrepared
+                        | PlanningStage::TasksGenerated
                         | PlanningStage::Running
                         | PlanningStage::PlanReviewReady { .. }
-                ) || (matches!(binding.stage, PlanningStage::NativePlanReview { .. })
-                    && controller.review_revisions.get(&binding.execution)
-                        != Some(&project.state.baseline_planning_revision))
+                ) || (binding.stage == PlanningStage::Decomposing
+                    && work.feature_uid.is_some()
+                    && project.planning_work.iter().any(|card| {
+                        card.kind == crate::core::planning_work::WorkKind::TaskGeneration
+                            && card.feature_uid == work.feature_uid
+                            && card.status == WorkStatus::Done
+                    }))
+                    || (matches!(binding.stage, PlanningStage::NativePlanReview { .. })
+                        && controller.review_revisions.get(&binding.execution)
+                            != Some(&project.state.baseline_planning_revision))
                     || (matches!(
                         binding.stage,
                         PlanningStage::Review { .. } | PlanningStage::AwaitingPlanApproval { .. }
@@ -133,6 +145,23 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             version: std::num::NonZeroU32::MIN,
         };
         let store = &project.state.planning_store;
+        if matches!(
+            binding.stage,
+            PlanningStage::WorkspacePrepared
+                | PlanningStage::ImplementationPlanned
+                | PlanningStage::Decomposing
+                | PlanningStage::TasksGenerated
+        ) {
+            return implementation::advance(
+                project,
+                &work.uid,
+                &binding,
+                DefinitionKey {
+                    phase: SourceFile::Implementation,
+                    ..key
+                },
+            );
+        }
         if let PlanningStage::PlanReviewReady { node, subject } = &binding.stage {
             projection::bind_native(project, key, &work.uid, &binding, node, subject)?;
             return Ok(Some(PlanningStage::NativePlanReview {
@@ -158,12 +187,26 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 .insert(binding.execution);
             return Ok(recorded.then_some(PlanningStage::Running));
         }
-        if binding.stage == PlanningStage::Generating {
-            match StoredDefinition::load(store, key) {
-                Ok(_) => return Ok(Some(PlanningStage::Running)),
-                Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
-                    if source.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
+        if matches!(
+            binding.stage,
+            PlanningStage::Generating | PlanningStage::PlanApproved
+        ) {
+            let implementation = binding.stage == PlanningStage::PlanApproved;
+            let key = DefinitionKey {
+                phase: if implementation {
+                    SourceFile::Implementation
+                } else {
+                    SourceFile::Planning
+                },
+                ..key
+            };
+            if !implementation {
+                match StoredDefinition::load(store, key) {
+                    Ok(_) => return Ok(Some(PlanningStage::Running)),
+                    Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
+                        if source.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
             }
             let workspace = if let Some(intent) = work.git_intents.get("root") {
                 intent.validate()?;
@@ -208,9 +251,13 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             let handle = std::thread::Builder::new()
                 .name("workflow-author".into())
                 .spawn(move || {
-                    assignment
-                        .run(harness, worker_cancel)
-                        .map(|_| PlanningStage::Running)
+                    assignment.run(harness, worker_cancel).map(|_| {
+                        if implementation {
+                            PlanningStage::ImplementationPlanned
+                        } else {
+                            PlanningStage::Running
+                        }
+                    })
                 })?;
             project.activity.planning_workflow.worker = Some(Worker {
                 task: work.uid.clone(),

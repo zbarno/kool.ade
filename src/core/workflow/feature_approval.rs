@@ -161,6 +161,18 @@ pub fn feature_approved<R: crate::artifacts::planning_store::PlanningRoot + ?Siz
         .unwrap_or(false)
 }
 
+pub(crate) fn task_generation_approved(
+    store: &crate::artifacts::planning_store::PlanningStore,
+    workflow: &Workflow,
+    id: &str,
+) -> bool {
+    let Some(snapshot) = native_approved_snapshot(store, workflow, id) else {
+        return false;
+    };
+    crate::core::executable_workflow::feature::operator_approved(store, &snapshot).unwrap_or(false)
+        && crate::core::executable_workflow::feature::decomposition::authorized(store, &snapshot)
+}
+
 pub(crate) fn native_approved_snapshot<
     R: crate::artifacts::planning_store::PlanningRoot + ?Sized,
 >(

@@ -36,6 +36,32 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             "Review the approved snapshot in Planning workflow and authorize implementation."
                 .into(),
         ),
+        Ok(PlanningStage::ImplementingTasks) => (
+            PlanningStage::ImplementingTasks,
+            WorkStatus::InProgress,
+            "The task group is active. Follow its implementation tasks on the board.".into(),
+        ),
+        Ok(PlanningStage::TasksGenerated) => (
+            PlanningStage::TasksGenerated,
+            WorkStatus::InProgress,
+            "The approved task batch is recorded in the implementation workflow.".into(),
+        ),
+        Ok(PlanningStage::Decomposing) => (
+            PlanningStage::Decomposing,
+            WorkStatus::InProgress,
+            "Follow the Generate tasks card for specification publication and task generation."
+                .into(),
+        ),
+        Ok(PlanningStage::WorkspacePrepared) => (
+            PlanningStage::WorkspacePrepared,
+            WorkStatus::InProgress,
+            "The implementation workspace is prepared on the assigned revision.".into(),
+        ),
+        Ok(PlanningStage::ImplementationPlanned) => (
+            PlanningStage::ImplementationPlanned,
+            WorkStatus::InProgress,
+            "The implementation workflow is ready to inspect.".into(),
+        ),
         Ok(PlanningStage::PlanApproved) => (
             PlanningStage::PlanApproved,
             WorkStatus::InProgress,
