@@ -101,3 +101,9 @@ A passed workflow QA result can become a Feature lifecycle observation after the
 Child completion can advance the native specification history. The scheduler waits for every generated task's completion before it starts aggregate reconciliation and freezes the revision for publication. The PR Preparer receives the commit list and diff against the destination. The operator reviews the public text and authorizes that exact scope in Task Details.
 
 The controller rechecks native authority, the assigned Git endpoints and the expected destination before pushing the reviewed commit to its dedicated branch and requesting a PR. It persists the creation attempt before calling GitHub. On recovery it looks up that branch and checks the open PR's repository, number, source and destination revisions, title and body. The private journal records the observed PR before workflow completion. Terminal replay uses the saved observation.
+
+### Provider usage in Task Details
+
+Expand **Workflow provider usage** in the live phase view to inspect workflow generation attempts, plan drafts, aggregate specification reconciliation and PR preparation. Generation attempts can be inspected while the graph is still being compiled. Each new record identifies its TaskIntent, phase, definition version and execution. Node invocations also identify the node. The record keeps the selected route, provider-reported call fields, measured duration and provider outcome in private application storage.
+
+A total uses the provider's reported total token count. Reasoning and cache counters remain available as separate measurements. A partial sum includes the known amounts and identifies the missing coverage. A claim without a finished usage record displays an unknown outcome. Older saved call lists remain readable with unknown invocation timing. These figures cover the indicated workflow operations. Child implementation and QA have their own activity records.

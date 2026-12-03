@@ -20,6 +20,22 @@ impl AiHarness for Author {
             "workflow_author/v1"
         );
         assert!(request.prompt_body.contains("Improve the project outline"));
+        for total in [None, Some(13)] {
+            request
+                .progress_tx
+                .send(crate::harness::LiveProgress {
+                    model_calls: vec![crate::harness::ModelCallUsage {
+                        call_id: "workflow-author-fixture".into(),
+                        input_tokens: Some(8),
+                        output_tokens: Some(5),
+                        reasoning_tokens: Some(2),
+                        total_tokens: total,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+                .unwrap();
+        }
         self.0.fetch_add(1, Ordering::SeqCst);
         let source = if request.prompt_body.contains("feature-implementation-v1") {
             assert!(request.prompt_body.contains("approved-plan-1"));
@@ -56,7 +72,16 @@ impl AiHarness for Author {
 
 #[track_caller]
 fn until(app: &mut KooladeApp, stages: impl Fn(&PlanningStage) -> bool) {
-    let limit = Instant::now() + Duration::from_secs(25);
+    until_with_timeout(app, Duration::from_secs(25), stages);
+}
+
+#[track_caller]
+fn until_with_timeout(
+    app: &mut KooladeApp,
+    timeout: Duration,
+    stages: impl Fn(&PlanningStage) -> bool,
+) {
+    let limit = Instant::now() + timeout;
     let Screen::Connected(project) = &mut app.screen else {
         panic!()
     };
@@ -73,7 +98,11 @@ fn until(app: &mut KooladeApp, stages: impl Fn(&PlanningStage) -> bool) {
             return;
         }
         assert_ne!(stage, &PlanningStage::NeedsAttention, "{}", work.detail);
-        assert!(Instant::now() < limit, "timed out in {stage:?}");
+        assert!(
+            Instant::now() < limit,
+            "timed out in {stage:?} after {timeout:?}: {}",
+            work.detail
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
 }

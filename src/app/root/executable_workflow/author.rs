@@ -46,16 +46,7 @@ impl Assignment {
         } else {
             "planning.py"
         };
-        let directory = format!(
-            "workflows/definitions/{}/{}/{}",
-            self.key.task_intent,
-            if implementation {
-                "implementation"
-            } else {
-                "planning"
-            },
-            self.key.version
-        );
+        let directory = self.key.directory();
         let approval = if implementation {
             let input = crate::core::executable_workflow::feature::implementation_input(
                 &self.store,
@@ -151,7 +142,14 @@ impl Assignment {
                 },
             };
             let rendered = render(&input).map_err(anyhow::Error::msg)?;
-            let path = format!("{directory}/generation/{}/{attempt}", self.execution);
+            let invocation = crate::core::executable_workflow::usage::ProviderAttempt {
+                definition: self.key,
+                execution: self.execution,
+                operation: crate::core::executable_workflow::usage::ProviderOperation::Generate {
+                    attempt,
+                },
+            };
+            let path = invocation.directory();
             if let Some(accepted) = &approval {
                 anyhow::ensure!(
                     &crate::core::executable_workflow::feature::implementation_input(
@@ -162,7 +160,8 @@ impl Assignment {
                     "authorization changed before implementation workflow generation"
                 );
             }
-            let response = self.invoke_attempt(&path, harness.as_ref(), &rendered, &cancelled)?;
+            let response =
+                self.invoke_attempt(&invocation, harness.as_ref(), &rendered, &cancelled)?;
             let result = (|| -> anyhow::Result<()> {
                 let RoleOutputV1::WorkflowSource(output) = validate_output_with_manifest(
                     &rendered.manifest,
