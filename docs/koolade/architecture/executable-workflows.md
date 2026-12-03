@@ -53,3 +53,13 @@ New definitions for `feature-planning-v1` and `feature-implementation-v1` underg
 Planning links repository context, specification, plan, independent review and approval. The completion node must identify the approved plan and receipt from the same decision. Implementation links the approved plan and prepared workspace to decomposition, implementation, validation, independent review, QA, reconciliation and PR preparation/publication. The publication input must cite the review used by QA and the QA result used by reconciliation. Actual launch, review, user approval and Git publication still require runtime authorization from the existing lifecycle owners.
 
 The isolated compiler and private definition creation both validate new definitions. Loading a previously recorded definition continues to use its stored graph identity for historical inspection and replay.
+
+## Feature planning pilot
+
+On Linux, `KOOLADE_EXECUTABLE_WORKFLOW_PILOT=feature` selects the full Feature planning template for new Feature roots. The controller pins the execution to the root repository's approved Git intent. The repository inspection node resolves that branch and checks its approved SHA before reading committed blobs. Its private report includes the immutable source provenance. Opening an unrelated branch in the checkout does not change which tree the scanner reads.
+
+The configured Man.ager generates the private specification from the goal and bounded repository evidence, then generates an implementation plan from that specification. Each call records its manifest, input digest, provider usage and raw response. The graph journal identifies each output by digest. Reopening the project reuses recorded outputs. An interrupted call without a recorded response requires reconciliation. Task Details exposes the recorded output for a selected node in Live and Replay modes.
+
+The plan waits for independent review at the generated review node. The current pilot stops there while the integration with native plan review and operator approval is being developed. A generated draft cannot authorize implementation.
+
+![Task Details showing the planning nodes, selected plan source and recorded plan text](../../ui-review/feature-planning-output.png)

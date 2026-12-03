@@ -1,0 +1,99 @@
+use crate::{
+    artifacts::planning_store::StoreError,
+    core::executable_workflow::feature::{Assignment, DraftInput},
+    execution::contract::WorkspaceRef,
+    harness::{AiHarness, prompt_catalog::*},
+};
+use std::sync::{Arc, atomic::AtomicBool};
+
+pub(super) fn generate(
+    assignment: &Assignment,
+    input: DraftInput,
+    goal: &str,
+    cancel: &Arc<AtomicBool>,
+    harness: &dyn AiHarness,
+) -> anyhow::Result<String> {
+    let role = PromptRole::WorkflowDraft;
+    let workspace = WorkspaceRef {
+        project_id: assignment.store.project_id.to_string(),
+        task_id: assignment.key.task_intent.to_string(),
+        source_sha: assignment.intent.source_sha.clone(),
+    };
+    let mut evidence_manifest = Vec::new();
+    // Preserve the entire specification while respecting the prompt catalog's
+    // per-item limit. Splits occur only on UTF-8 character boundaries.
+    let mut remaining = input.evidence.as_str();
+    while !remaining.is_empty() {
+        let end = remaining.floor_char_boundary(remaining.len().min(16 * 1024));
+        let (part, rest) = remaining.split_at(end);
+        evidence_manifest.push(EvidenceItem {
+            id: format!("input-{}", evidence_manifest.len() + 1),
+            workspace_uid: workspace.project_id.clone(),
+            origin: if input.operation == "specification.generate" {
+                EvidenceOrigin::Repository
+            } else {
+                EvidenceOrigin::Tool
+            },
+            confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+            source: input.input_sha256.clone(),
+            content: part.into(),
+        });
+        remaining = rest;
+    }
+    let rendered = render(&RoleInputV1 {
+        role,
+        workspace_uid: workspace.project_id.clone(),
+        feature_uid: workspace.task_id.clone(),
+        task_uid: Some(workspace.task_id.clone()),
+        original_goal: goal.into(),
+        approved_spec_ref: None,
+        approved_spec_hash: None,
+        decision_refs: vec![],
+        evidence_manifest,
+        execution_policy_ref: "feature-planning-v1".into(),
+        output_schema_version: role.output_schema_version().into(),
+        payload: RolePayloadV1::WorkflowDraft {
+            operation: input.operation.clone(),
+            input_sha256: input.input_sha256.clone(),
+        },
+    })
+    .map_err(anyhow::Error::msg)?;
+    let path = &input.attempt_path;
+    let marker = serde_json::to_vec(
+        &serde_json::json!({"schema_version":1,"definition":assignment.key,"project":assignment.store.project_id,"execution":assignment.execution,"git_intent":assignment.intent.approval_revision,"operation":input.operation,"input_sha256":input.input_sha256,"manifest":rendered.manifest,"prompt_sha256":format!("{:x}",<sha2::Sha256 as sha2::Digest>::digest(rendered.user.as_bytes()))}),
+    )?;
+    let claim = format!("{path}/invocation.json");
+    let response = match assignment.store.atomic_create(&claim, &marker) {
+        Ok(()) => super::provider::invoke(
+            super::provider::ProviderCall {
+                repo: &assignment.repo,
+                store: &assignment.store,
+                workspace: &workspace,
+                cancel,
+            },
+            harness,
+            &rendered,
+            path,
+            &input.operation,
+        )?,
+        Err(StoreError::Io { source, .. })
+            if source.kind() == std::io::ErrorKind::AlreadyExists =>
+        {
+            anyhow::ensure!(
+                assignment.store.read(&claim)? == marker,
+                "draft invocation identity changed"
+            );
+            let bytes=assignment.store.read(format!("{path}/response.txt")).map_err(|_|anyhow::anyhow!("Draft invocation has no recorded result; reconcile the provider attempt before retrying"))?;
+            anyhow::ensure!(bytes.len() <= 1024 * 1024, "draft response exceeds limit");
+            String::from_utf8(bytes)?
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let RoleOutputV1::WorkflowDraft(draft) =
+        validate_output_with_manifest(&rendered.manifest, &response, &Default::default())
+            .map_err(anyhow::Error::msg)?
+    else {
+        anyhow::bail!("unexpected workflow draft schema")
+    };
+    Ok(draft.markdown)
+}

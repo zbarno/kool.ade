@@ -28,6 +28,11 @@ pub enum Transition {
         subject: String,
         receipt: Uuid,
     },
+    ArtifactProduced {
+        node: String,
+        output: String,
+        digest: String,
+    },
     Succeeded {
         node: String,
     },
@@ -50,6 +55,7 @@ pub struct ObservedEvent {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct ExecutionView {
+    pub artifacts: BTreeMap<String, BTreeMap<String, String>>,
     pub active: bool,
     pub completed: bool,
     pub nodes: BTreeMap<String, NodeStatus>,
@@ -64,6 +70,7 @@ impl ExecutionView {
         prefix: &[ObservedEvent],
     ) -> Result<Self, String> {
         let mut view = Self {
+            artifacts: BTreeMap::new(),
             active: false,
             completed: false,
             nodes: graph
@@ -135,6 +142,43 @@ impl ExecutionView {
                 }
                 self.advance(node, NodeStatus::Waiting, NodeStatus::Succeeded)?;
                 self.waiting_for.remove(node);
+            }
+            ArtifactProduced {
+                node,
+                output,
+                digest: hash,
+            } => {
+                let producer = graph
+                    .nodes()
+                    .iter()
+                    .find(|n| n.node_id == *node)
+                    .ok_or("unknown artifact producer")?;
+                let permitted = match producer.node_type {
+                    NodeType::Activity => {
+                        producer
+                            .arguments
+                            .get("capability")
+                            .and_then(|v| v.as_str())
+                            == Some("repository.inspect")
+                    }
+                    NodeType::Agent => matches!(
+                        producer.arguments.get("operation").and_then(|v| v.as_str()),
+                        Some("specification.generate" | "planning.generate")
+                    ),
+                    _ => false,
+                };
+                if graph.template() != "feature-planning-v1"
+                    || !permitted
+                    || output != "artifact_ref"
+                    || !digest(hash)
+                {
+                    return Err("invalid planning artifact output".into());
+                }
+                self.advance(node, NodeStatus::Running, NodeStatus::Succeeded)?;
+                self.artifacts
+                    .entry(node.clone())
+                    .or_default()
+                    .insert(output.clone(), hash.clone());
             }
             Succeeded { node } => {
                 if is_approval(graph, node) {

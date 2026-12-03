@@ -20,6 +20,7 @@ pub(crate) use payload::validate_payload;
 pub enum PromptRole {
     Manager,
     WorkflowAuthor,
+    WorkflowDraft,
     Planner,
     PlannerConversationV6,
     PlanReviewer,
@@ -44,6 +45,7 @@ impl PromptRole {
         match self {
             Self::Manager => "manager/v9",
             Self::WorkflowAuthor => "workflow_author/v1",
+            Self::WorkflowDraft => "workflow_draft/v1",
             Self::Planner => "planner/v6",
             Self::PlannerConversationV6 => "planner_conversation/v6",
             Self::PlanReviewer => "plan_reviewer/v2",
@@ -68,6 +70,7 @@ impl PromptRole {
         match self {
             Self::Manager => "ManagerOutputV3",
             Self::WorkflowAuthor => "WorkflowSourceV1",
+            Self::WorkflowDraft => "WorkflowDraftV1",
             Self::Planner => "PlannerOutputV2",
             Self::PlannerConversationV6 => "PlanningTurnResponseV1",
             Self::PlanReviewer
@@ -91,6 +94,7 @@ impl PromptRole {
         match self {
             Self::Manager => include_str!("../../../prompts/v9/manager.system.md"),
             Self::WorkflowAuthor => include_str!("../../../prompts/v1/workflow_author.system.md"),
+            Self::WorkflowDraft => include_str!("../../../prompts/v1/workflow_draft.system.md"),
             Self::Planner => include_str!("../../../prompts/v6/planner.system.md"),
             Self::PlannerConversationV6 => {
                 include_str!("../../../prompts/v6/planner_conversation.system.md")
@@ -125,6 +129,7 @@ impl PromptRole {
         match self {
             Self::Manager => include_str!("../../../prompts/v9/manager.user.md"),
             Self::WorkflowAuthor => include_str!("../../../prompts/v1/workflow_author.user.md"),
+            Self::WorkflowDraft => include_str!("../../../prompts/v1/workflow_draft.user.md"),
             Self::Planner => include_str!("../../../prompts/v6/planner.user.md"),
             Self::PlannerConversationV6 => {
                 include_str!("../../../prompts/v6/planner_conversation.user.md")
@@ -159,6 +164,7 @@ impl PromptRole {
         match self {
             Self::Manager
             | Self::WorkflowAuthor
+            | Self::WorkflowDraft
             | Self::Planner
             | Self::PlannerConversationV6
             | Self::Decomposer

@@ -71,6 +71,10 @@ impl RoleInputV1 {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", content = "request", rename_all = "snake_case")]
 pub enum RolePayloadV1 {
+    WorkflowDraft {
+        operation: String,
+        input_sha256: String,
+    },
     WorkflowAuthor {
         phase: crate::core::executable_workflow::SourceFile,
         template_id: String,

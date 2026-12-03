@@ -331,6 +331,16 @@ pub trait Surface {
         None
     }
 
+    fn workflow_artifact(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _node: &str,
+        _digest: &str,
+    ) -> Result<String, String> {
+        Err("Workflow output is unavailable.".into())
+    }
+
     fn workflow_history(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,
