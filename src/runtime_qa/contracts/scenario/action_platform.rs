@@ -3,6 +3,7 @@ use super::{super::QaPlatform, QaDriverActionV1};
 pub(super) fn action_platform(action: &QaDriverActionV1) -> Option<QaPlatform> {
     match action {
         QaDriverActionV1::LaunchValidatedTarget
+        | QaDriverActionV1::WaitForPaint { .. }
         | QaDriverActionV1::WaitForWindow
         | QaDriverActionV1::ListWindows
         | QaDriverActionV1::FocusWindow { .. }

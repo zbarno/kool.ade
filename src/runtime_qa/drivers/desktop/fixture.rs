@@ -93,6 +93,18 @@ fn run_case(ignore_click: bool) -> Result<serde_json::Value, String> {
     foreign.stop();
     let window_id = window.id.to_string();
     wait_for_fixture_paint(&display, window.id)?;
+    // Exercise the owned-window wait on the real X server in the image smoke.
+    let paint = step(QaDriverActionV1::WaitForPaint {
+        window_id: window_id.clone(),
+        milliseconds: 60,
+    });
+    let started = std::time::Instant::now();
+    actions::execute(&display, &paint, Duration::from_secs(1), &owner_pids)?;
+    if started.elapsed() < Duration::from_millis(60)
+        || actions::execute(&display, &paint, Duration::ZERO, &owner_pids).is_ok()
+    {
+        return Err("desktop paint wait did not respect its timing bounds".into());
+    }
     let before = display.screenshot_png()?;
     let focus = step(QaDriverActionV1::FocusWindow {
         window_id: window_id.clone(),

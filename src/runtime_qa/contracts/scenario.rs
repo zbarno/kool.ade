@@ -130,6 +130,15 @@ fn valid_step(step: &QaScenarioStepV1) -> bool {
         .as_ref()
         .is_none_or(|state| valid_text(state, 4096))
         && match &step.driver_action {
+            QaDriverActionV1::WaitForPaint {
+                window_id,
+                milliseconds,
+            } => {
+                valid_text(window_id, 128)
+                    && (1..=10_000).contains(milliseconds)
+                    && step.expected_state.is_none()
+                    && step.screenshot_checkpoint
+            }
             QaDriverActionV1::FocusWindow { window_id }
             | QaDriverActionV1::ResizeWindow { window_id, .. }
             | QaDriverActionV1::Click { window_id, .. }

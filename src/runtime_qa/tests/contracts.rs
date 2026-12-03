@@ -98,3 +98,35 @@ fn browser_preview_requests_are_locked_to_one_internal_task_relay_origin() {
         assert!(selection.is_err());
     }
 }
+
+#[test]
+fn desktop_paint_wait_needs_a_bounded_interval_and_a_visual_checkpoint() {
+    let mut request = super::request();
+    request.relevant_platforms = vec![crate::runtime_qa::QaPlatform::LinuxDesktop];
+    let mut scenario = super::scenario(&request);
+    let step = |milliseconds, screenshot_checkpoint, expected_state: Option<&str>| {
+        crate::runtime_qa::QaScenarioStepV1 {
+            driver_action: crate::runtime_qa::QaDriverActionV1::WaitForPaint {
+                window_id: "active".into(),
+                milliseconds,
+            },
+            expected_state: expected_state.map(str::to_owned),
+            screenshot_checkpoint,
+        }
+    };
+    scenario.steps = vec![step(1, true, None)];
+    assert!(scenario.validate(&request).is_ok());
+    for invalid in [
+        step(0, true, None),
+        step(10_001, true, None),
+        step(1, false, None),
+        step(1, true, Some("ready")),
+    ] {
+        scenario.steps = vec![invalid];
+        assert!(scenario.validate(&request).is_err());
+    }
+    scenario.steps = vec![step(10_000, true, None)];
+    assert!(scenario.validate(&request).is_ok());
+    request.relevant_platforms = vec![crate::runtime_qa::QaPlatform::Web];
+    assert!(scenario.validate(&request).is_err());
+}

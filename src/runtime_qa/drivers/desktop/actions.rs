@@ -24,6 +24,23 @@ pub(super) fn execute(
 ) -> Result<ActionResult, String> {
     match &step.driver_action {
         QaDriverActionV1::LaunchValidatedTarget => Ok(ActionResult::Neutral),
+        QaDriverActionV1::WaitForPaint {
+            window_id,
+            milliseconds,
+        } => {
+            let window = window::require(display, window_id, owner_pids)?;
+            let interval = Duration::from_millis(u64::from(*milliseconds));
+            if !(1..=10_000).contains(milliseconds) || interval > wait_limit {
+                return Err("paint interval exceeds the available desktop QA time".into());
+            }
+            thread::sleep(interval);
+            if window::require(display, window_id, owner_pids)? != window {
+                return Err("the selected window changed during the paint interval".into());
+            }
+            Ok(ActionResult::State(format!(
+                "waited {milliseconds} ms for window {window}"
+            )))
+        }
         QaDriverActionV1::WaitForWindow => {
             let deadline = std::time::Instant::now() + wait_limit.min(Duration::from_secs(10));
             loop {

@@ -17,6 +17,11 @@ pub enum QaHttpMethodV1 {
 pub enum QaDriverActionV1 {
     LaunchValidatedTarget,
     WaitForWindow,
+    /// Allow an owned window time to repaint, then capture it for visual review.
+    WaitForPaint {
+        window_id: String,
+        milliseconds: u16,
+    },
     ListWindows,
     FocusWindow {
         window_id: String,
