@@ -111,7 +111,10 @@ fn generated_parent_checks_child_evidence_before_allocating_its_first_clone() {
         Ok(state) => state.detail,
         Err(err) => format!("{err:#}"),
     };
-    assert!(message.contains("every owned subtask"), "{message}");
+    assert!(
+        message.contains("every owned subtask"),
+        "expected the child evidence gate"
+    );
     assert!(
         lifecycle
             .task_for_planning_item(&planning)
