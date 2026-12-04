@@ -2,12 +2,14 @@ use super::*;
 
 mod computer_use;
 mod details;
+mod executable_workflow;
 mod manager_activity;
 mod plan_review;
 mod runtime_qa;
 mod setup_repair;
 
 impl Surface for KooladeApp {
+    executable_workflow::executable_workflow_surface_methods!();
     manager_activity::manager_activity_surface_methods!();
     runtime_qa::runtime_qa_surface_methods!();
     plan_review::plan_review_surface_methods!();

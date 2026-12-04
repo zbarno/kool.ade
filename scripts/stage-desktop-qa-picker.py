@@ -7,6 +7,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import tempfile
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import urlopen
 
@@ -54,14 +55,28 @@ def verify(directory, packages):
             raise ValueError(f"Desktop QA package checksum mismatch: {name}")
 
 
+def open_package(snapshot, path):
+    encoded = quote(path)
+    try:
+        return urlopen(f"{ARCHIVE}{snapshot}/{encoded}", timeout=60)
+    except HTTPError as error:
+        if error.code not in (429, 500, 502, 503, 504):
+            raise
+        error.close()
+    except (URLError, TimeoutError):
+        pass
+    # The archive has the same pool layout. Only the exact bytes in the
+    # reviewed lock can pass verify() and leave the temporary directory.
+    return urlopen(f"https://archive.ubuntu.com/ubuntu/{encoded}", timeout=60)
+
+
 def download(output, snapshot, packages):
     with tempfile.TemporaryDirectory(prefix="desktop-qa-picker-", dir=output.parent) as temporary:
         staged = Path(temporary) / "packages"
         staged.mkdir()
         for name, record in packages.items():
-            url = f"{ARCHIVE}{snapshot}/{quote(record['path'])}"
             remaining = record["size"]
-            with urlopen(url, timeout=60) as response, (staged / name).open("xb") as package:
+            with open_package(snapshot, record["path"]) as response, (staged / name).open("xb") as package:
                 while data := response.read(min(CHUNK_BYTES, remaining + 1)):
                     remaining -= len(data)
                     if remaining < 0:

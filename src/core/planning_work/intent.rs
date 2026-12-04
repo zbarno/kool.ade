@@ -13,6 +13,7 @@ impl PartialEq for Work {
             && self.feature_uid == other.feature_uid
             && self.parent_uid == other.parent_uid
             && self.task_intent_uid == other.task_intent_uid
+            && self.planning_workflow == other.planning_workflow
             && self.task_intent_history == other.task_intent_history
             && self.task_decisions == other.task_decisions
             && self.task_intent_cycles == other.task_intent_cycles
@@ -113,6 +114,7 @@ impl Work {
             feature_uid: None,
             parent_uid: None,
             task_intent_uid: None,
+            planning_workflow: None,
             task_intent_history: Vec::new(),
             task_decisions: Vec::new(),
             task_intent_cycles: Vec::new(),

@@ -1,9 +1,11 @@
 mod author;
+pub(crate) use author::prepare as prepare_author_record;
 mod confirmation;
 mod hash;
 mod model;
 mod persistence;
 mod readiness;
+mod task_goal;
 pub use model::{PlanRequirementV1, PlanSnapshotV1};
 pub(crate) use persistence::recorded_review_decision;
 #[cfg(test)]
@@ -17,6 +19,7 @@ pub(crate) use persistence::{
 };
 pub(crate) use persistence::{latest_plan_arbitration, plan_review_verdict};
 pub(crate) use readiness::require_current_readiness;
+pub(crate) use task_goal::prepare as prepare_task_goal;
 
 pub(crate) fn current_readiness(
     store: &crate::artifacts::planning_store::PlanningStore,

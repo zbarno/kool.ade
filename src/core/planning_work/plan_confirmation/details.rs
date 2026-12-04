@@ -79,10 +79,7 @@ pub(super) fn detail(
         return text;
     }
     if confirmed && approved {
-        return format!(
-            "Approved: this exact plan ({stamp}) is the implementation baseline. \
-             Implementation tasks are generated — continue with the task cards.",
-        );
+        return format!("You approved this plan ({stamp}) as the implementation baseline.");
     }
     if confirmed && drift {
         return format!(
@@ -186,6 +183,7 @@ mod tests {
     fn approved_terminal_summary() {
         let detail = args(true, true, false, false, true, vec![]);
         assert!(detail.contains("implementation baseline"));
+        assert!(!detail.contains("tasks are generated"));
     }
 
     #[test]

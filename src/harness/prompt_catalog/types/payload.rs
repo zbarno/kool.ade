@@ -41,6 +41,33 @@ pub(crate) fn validate_payload(payload: &RolePayloadV1) -> Result<(), String> {
     }
 
     let valid = match payload {
+        RolePayloadV1::WorkflowDraft {
+            operation,
+            input_sha256,
+            document_format,
+        } => {
+            matches!(
+                operation.as_str(),
+                "specification.generate" | "planning.generate"
+            ) && document_format
+                .as_deref()
+                .is_none_or(|value| text(value, 1024))
+                && input_sha256.len() == 64
+                && input_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        }
+        RolePayloadV1::WorkflowAuthor {
+            template_id,
+            capability_contract,
+            required_gates,
+            compiler_diagnostics,
+            ..
+        } => {
+            text(template_id, 128)
+                && !capability_contract.is_empty()
+                && list(capability_contract, 128, 1024)
+                && list(required_gates, 64, 1024)
+                && list(compiler_diagnostics, 16, 1024)
+        }
         RolePayloadV1::Manager { .. } => unreachable!("Manager payloads return above"),
         RolePayloadV1::PlannerOpportunity {
             open_questions,

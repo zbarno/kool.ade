@@ -1,0 +1,78 @@
+use super::*;
+pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Result<PlanningStage>) {
+    let Some(work) = project.planning_work.iter_mut().find(|w| w.uid == uid) else {
+        return;
+    };
+    let Some(binding) = &mut work.planning_workflow else {
+        return;
+    };
+    let (stage, status, detail) = match result {
+        Ok(PlanningStage::Running) => (
+            PlanningStage::Running,
+            WorkStatus::InProgress,
+            "Running the planning workflow.".into(),
+        ),
+        Ok(stage @ PlanningStage::Review { .. }) => (
+            stage,
+            WorkStatus::InReview,
+            "Review the discovery report in Planning workflow.".into(),
+        ),
+        Ok(stage @ PlanningStage::PlanReviewReady { .. }) => (
+            stage,
+            WorkStatus::InReview,
+            "Planning draft ready for independent review.".into(),
+        ),
+        Ok(stage @ PlanningStage::NativePlanReview { .. }) => (
+            stage,
+            WorkStatus::InReview,
+            "Open the Review and approve plan card for readiness and confirmation.".into(),
+        ),
+        Ok(PlanningStage::Finished) => (
+            PlanningStage::Finished,
+            WorkStatus::InReview,
+            "Discovery workflow complete. The implementation plan still requires review.".into(),
+        ),
+        Err(error) => (
+            PlanningStage::NeedsAttention,
+            WorkStatus::NeedsAttention,
+            error.to_string(),
+        ),
+        _ => return,
+    };
+    let sync = matches!(stage, PlanningStage::NativePlanReview { .. });
+    binding.stage = stage;
+    work.status = status;
+    work.detail = detail;
+    if let Err(error) = project.save_planning_work() {
+        project.activity.pending_planning_work = true;
+        project
+            .activity
+            .pending
+            .push(format!("Could not save workflow progress: {error}"));
+    } else if sync {
+        let effects = crate::app::root::plan_confirmation_sync::sync_for_announcement(project);
+        project.activity.pending.extend(effects.announcements);
+    }
+}
+
+pub(crate) fn confirm(
+    project: &mut Project,
+    key: DefinitionKey,
+    execution: Uuid,
+    subject: &str,
+) -> anyhow::Result<()> {
+    let uid = key.task_intent.to_string();
+    let work = project
+        .planning_work
+        .iter()
+        .find(|work| work.uid == uid)
+        .ok_or_else(|| anyhow::anyhow!("task no longer available"))?;
+    anyhow::ensure!(work.task_intent_archived_at_ms.is_none() &&
+        !project.cancelled_work.contains(&crate::persistence::cancelled_work::planning_id(&uid))
+        && work.planning_workflow.as_ref().is_some_and(|binding|binding.execution==execution &&
+            matches!(&binding.stage, PlanningStage::Review{subject:expected} if expected==subject)),
+        "the displayed discovery review is no longer active");
+    discovery::approve(&project.state.planning_store, key, execution, subject)?;
+    transition(project, &uid, Ok(PlanningStage::Running));
+    Ok(())
+}
