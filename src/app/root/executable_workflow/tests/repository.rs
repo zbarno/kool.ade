@@ -48,7 +48,7 @@ fn feature_from_planning_to_publication(complete_children: bool) {
     let fixture_repo = &project.state.repo_root;
     std::fs::write(
         fixture_repo.join("AGENTS.md"),
-        "## Quality gates\n\n- Run `test -f implemented.txt`.\n",
+        "## Quality gates\n\n- Run `cat implemented.txt`.\n",
     )
     .unwrap();
     std::fs::create_dir(fixture_repo.join("qa-fixture")).unwrap();
@@ -126,7 +126,12 @@ fn feature_from_planning_to_publication(complete_children: bool) {
     git(&["commit", "-qm", "Add unrelated manifest"]);
     until(&mut app, |s| *s == PlanningStage::Running);
     let draft_calls = Arc::new(AtomicUsize::new(0));
-    app.task_harness = Some(Box::new(Drafter(draft_calls.clone())));
+    let plan = if complete_children {
+        NATIVE_PLAN.to_owned()
+    } else {
+        NATIVE_PLAN.replace("- Identify each project phase.", "- Identify each project phase.\n- List the milestones of each phase.\n- Link each phase to its owner.\n- Build an ordered index of phases and milestones.\n- Link the ordered index to the ownership directory.")
+    };
+    app.task_harness = Some(Box::new(Drafter(draft_calls.clone(), plan.clone())));
     until(&mut app, |s| {
         matches!(s, PlanningStage::PlanReviewReady { .. })
     });
@@ -160,7 +165,7 @@ fn feature_from_planning_to_publication(complete_children: bool) {
     let plan_digest = &outputs["generate_plan"];
     assert_eq!(
         feature::read_presentation(&store, key, execution, "generate_plan", plan_digest).unwrap(),
-        NATIVE_PLAN
+        plan
     );
     assert!(
         feature::read_presentation(&store, key, execution, "generate_spec", plan_digest).is_err()
@@ -228,7 +233,7 @@ fn feature_from_planning_to_publication(complete_children: bool) {
     .unwrap();
     assert_eq!(&again.feature_id, feature_id);
     assert_eq!(again.revision, revision);
-    assert!(again.markdown.contains(NATIVE_PLAN));
+    assert!(again.markdown.contains(&plan));
     let native_identity = crate::domain::ArtifactIdentity::from_markdown(&again.markdown)
         .unwrap()
         .unwrap();

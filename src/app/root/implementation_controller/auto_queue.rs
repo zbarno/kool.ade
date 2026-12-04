@@ -61,12 +61,13 @@ impl KooladeApp {
                     .cloned()
                     .collect::<std::collections::BTreeSet<_>>();
                 if !matches!(
-                    crate::core::implementation_queue::next_ready_ticket_with_lifecycle_subtasks(
+                    crate::core::implementation_queue::next_ready_ticket_with_reviewed_dependencies(
                         &project.task_documents,
                         &project.implementation_states,
                         &excluded,
                         &running,
                         &completed_subtask_uids(project),
+                        &super::reviewed_group_dependencies(project),
                     ),
                     Ok(Some(_))
                 ) {
@@ -177,20 +178,23 @@ impl KooladeApp {
                 .keys()
                 .cloned()
                 .collect::<std::collections::BTreeSet<_>>();
+            let reviewed = super::reviewed_group_dependencies(project);
             let choice =
-                crate::core::implementation_queue::next_ready_ticket_with_lifecycle_subtasks(
+                crate::core::implementation_queue::next_ready_ticket_with_reviewed_dependencies(
                     &project.task_documents,
                     &project.implementation_states,
                     &excluded,
                     &running,
                     &completed_subtask_uids(project),
+                    &reviewed,
                 );
-            let ready = crate::core::implementation_queue::ready_tickets_with_lifecycle_subtasks(
+            let ready = crate::core::implementation_queue::ready_tickets_with_reviewed_dependencies(
                 &project.task_documents,
                 &project.implementation_states,
                 &excluded,
                 &running,
                 &completed_subtask_uids(project),
+                &reviewed,
             );
             let capacity_full =
                 project.active_implementations.len() >= project.queue.max_parallel.clamp(1, 8);

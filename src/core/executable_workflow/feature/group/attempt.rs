@@ -8,7 +8,58 @@ pub(crate) struct ChildAttempt {
     pub(super) slot: std::sync::Arc<ChildSlot>,
 }
 
+pub(crate) struct PrerequisiteBase {
+    pub(crate) workspace: std::path::PathBuf,
+    pub(crate) commit: String,
+    pub(crate) context: String,
+}
+
 impl ChildAttempt {
+    pub(crate) fn prerequisite_base(
+        &self,
+        code_root: &Path,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> anyhow::Result<Option<PrerequisiteBase>> {
+        if self.slot.prerequisites.is_empty() {
+            return Ok(None);
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (code_root, cancel);
+            anyhow::bail!("workflow prerequisite integration requires the supported Linux runtime");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let slot = &self.slot;
+            slot.verify()?;
+            let input = implementation_input(&slot.store, slot.key, slot.execution)?;
+            let heads = slot
+                .prerequisites
+                .iter()
+                .map(|(uid, head)| (uid.to_string(), head.clone()))
+                .collect();
+            let (workspace, commit) = crate::core::implementation::integrate_workflow_heads(
+                &slot.store,
+                code_root,
+                slot.execution,
+                &input.git_intent,
+                &heads,
+                cancel,
+            )?;
+            slot.verify()?;
+            let mut context =
+                String::from("Reviewed prerequisites included in the assigned checkout:\n");
+            for (uid, head) in heads {
+                context.push_str(&format!("Task {uid}: {head}\n"));
+            }
+            Ok(Some(PrerequisiteBase {
+                workspace,
+                commit,
+                context,
+            }))
+        }
+    }
+
     pub(crate) fn telemetry_scope(&self) -> crate::persistence::telemetry::record::WorkflowChild {
         crate::persistence::telemetry::record::WorkflowChild {
             project: self.slot.store.project_id,

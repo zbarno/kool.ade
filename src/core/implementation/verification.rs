@@ -10,7 +10,7 @@ mod requirements;
 mod scratch;
 mod workspace;
 pub(in crate::core::implementation) use scratch::ReportCheckClone;
-pub(super) use workspace::prepare_task_workspace;
+pub(super) use workspace::{prepare_prerequisite_workspace, prepare_task_workspace};
 
 pub(super) struct VerificationPlan {
     pub(super) commands: Vec<String>,

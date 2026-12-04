@@ -1,7 +1,9 @@
 use crate::core::executable_workflow::{
     ChildState, DefinitionKey, ExecutionView, feature::GroupMember,
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
+mod layout;
+use layout::Diagram;
 
 pub(super) fn paint(
     ui: &mut egui::Ui,
@@ -16,12 +18,15 @@ pub(super) fn paint(
     egui::CollapsingHeader::new("Implementation tasks")
         .id_salt(id)
         .show(ui, |ui| {
-            type Children = Arc<Result<BTreeMap<String, GroupMember>, String>>;
+            type Children = Arc<Result<Diagram, String>>;
             let members = ui
                 .data_mut(|d| d.get_temp::<Children>(id))
                 .unwrap_or_else(|| {
-                    let result =
-                        Arc::new(surface.workflow_group_members(key, execution, node, digest));
+                    let result = Arc::new(
+                        surface
+                            .workflow_group_members(key, execution, node, digest)
+                            .and_then(Diagram::new),
+                    );
                     ui.data_mut(|d| d.insert_temp(id, result.clone()));
                     result
                 });
@@ -40,74 +45,30 @@ pub(super) fn paint(
 fn draw<'a>(
     ui: &mut egui::Ui,
     id: egui::Id,
-    members: &BTreeMap<String, GroupMember>,
+    diagram: &Diagram,
     state: impl Fn(&str) -> Option<&'a ChildState>,
 ) {
-    let mut incoming: BTreeMap<&str, Vec<&str>> = members
-        .iter()
-        .map(|(uid, member)| {
-            (
-                uid.as_str(),
-                member.dependencies.iter().map(String::as_str).collect(),
-            )
-        })
-        .collect();
-    for (uid, member) in members {
-        if let Some(parent) = &member.parent
-            && let Some(edges) = incoming.get_mut(parent.as_str())
-        {
-            edges.push(uid);
-        }
-    }
-    let mut positions = BTreeMap::<&str, (usize, usize)>::new();
-    let mut counts = BTreeMap::<usize, usize>::new();
-    while positions.len() < members.len() {
-        let previous = positions.len();
-        for (uid, edges) in &incoming {
-            if positions.contains_key(uid) || edges.iter().any(|d| !positions.contains_key(d)) {
-                continue;
-            }
-            let column = edges.iter().map(|e| positions[e].0 + 1).max().unwrap_or(0);
-            let row = counts.entry(column).or_default();
-            positions.insert(uid, (column, *row));
-            *row += 1;
-        }
-        if previous == positions.len() {
-            ui.label("Task dependencies could not be displayed.");
-            return;
-        }
-    }
     let mut selected = ui.data_mut(|d| d.get_temp::<String>(id.with("child")));
-    let pitch = egui::vec2(204., 54.);
-    let size = egui::vec2(174., 42.);
     egui::ScrollArea::both()
         .id_salt(id.with("diagram"))
         .max_height(270.)
         .show(ui, |ui| {
-            let rows = counts.values().max().copied().unwrap_or(1);
-            let (canvas, _) = ui.allocate_exact_size(
-                egui::vec2(counts.len() as f32 * pitch.x, rows as f32 * pitch.y),
-                egui::Sense::hover(),
-            );
-            let rect = |uid: &str| {
-                let (x, y) = positions[uid];
-                egui::Rect::from_min_size(
-                    canvas.min + egui::vec2(x as f32 * pitch.x, y as f32 * pitch.y),
-                    size,
-                )
-            };
-            for (uid, edges) in &incoming {
-                for dependency in edges {
-                    let start = rect(dependency).right_center();
-                    ui.painter().arrow(
-                        start,
-                        rect(uid).left_center() - start,
-                        ui.visuals().widgets.noninteractive.fg_stroke,
-                    );
+            let (canvas, _) = ui.allocate_exact_size(diagram.size, egui::Sense::hover());
+            let offset = canvas.min.to_vec2();
+            for &(from, to) in &diagram.edges {
+                let start = diagram.rects[from].right_center() + offset;
+                let end = diagram.rects[to].left_center() + offset;
+                let tip = (end - start).length().min(32.0);
+                if ui.is_rect_visible(egui::Rect::from_two_pos(start, end).expand(tip + 1.0)) {
+                    let painter = ui.painter();
+                    let stroke = ui.visuals().widgets.noninteractive.fg_stroke;
+                    let tail = end - (end - start).normalized() * tip;
+                    painter.line_segment([start, tail], stroke);
+                    painter.arrow(tail, end - tail, stroke);
                 }
             }
-            for (uid, member) in members {
-                let area = rect(uid);
+            for ((uid, member), area) in diagram.members.iter().zip(&diagram.rects) {
+                let area = area.translate(offset);
                 if ui.is_rect_visible(area)
                     && ui
                         .put(
@@ -130,20 +91,23 @@ fn draw<'a>(
             }
         });
     if let Some(uid) = selected
-        && let Some(child) = members.get(&uid)
+        && let Some(child) = diagram.members.get(&uid)
     {
         ui.label(&child.title);
         if let Some(ChildState::Verified(head)) = state(&uid) {
             ui.monospace(head);
         }
         for dep in &child.dependencies {
-            if let Some(task) = members.get(dep) {
+            if let Some(task) = diagram.members.get(dep) {
                 ui.label(format!("Depends on {}", task.title));
             }
         }
-        if let Some(parent) = child.parent.as_ref().and_then(|id| members.get(id)) {
+        if let Some(parent) = child.parent.as_ref().and_then(|id| diagram.members.get(id)) {
             ui.label(format!("Subtask of {}", parent.title));
         }
         ui.data_mut(|d| d.insert_temp(id.with("child"), uid));
     }
 }
+
+#[cfg(test)]
+mod tests;
