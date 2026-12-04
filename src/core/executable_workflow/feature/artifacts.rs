@@ -1,6 +1,9 @@
+mod validation;
 use super::*;
 use sha2::{Digest, Sha256};
 use std::io::Read;
+#[cfg(target_os = "linux")]
+pub(super) use validation::verified_log_path;
 
 pub(super) const MAX_BYTES: usize = 2 * 1024 * 1024;
 
@@ -123,7 +126,12 @@ pub fn read_presentation(
                     digest: hash,
                     ..
                 } if n == node && hash == digest => Some("review_result"),
-                Transition::ValidationChecked {
+                Transition::ValidationOutcomeUnknown {
+                    node: n,
+                    digest: hash,
+                    ..
+                }
+                | Transition::ValidationChecked {
                     node: n,
                     digest: hash,
                     ..
@@ -146,7 +154,12 @@ pub fn read_presentation(
             .ok_or_else(|| {
                 anyhow::anyhow!("implementation output is not recorded for this node")
             })?;
-        let file = if matches!(output, "validation_result" | "review_result") {
+        let validation_number = (output == "validation_result")
+            .then(|| validation_attempt::number(&events, node, Some(digest)))
+            .transpose()?;
+        let file = if let Some(number) = validation_number {
+            format!("attempt-{number}/result.json")
+        } else if output == "review_result" {
             "attempt-1/result.json".to_owned()
         } else if output == "qa_assignment_ref" {
             "assignment.json".to_owned()
@@ -244,29 +257,8 @@ pub fn read_presentation(
             }
             return Ok(lines.join("\n"));
         }
-        if output == "validation_result" {
-            let mut lines = vec![format!("Integrated revision {}", field("head")?)];
-            if let Some(reason) = body["preparation_error"].as_str() {
-                lines.push(reason.to_owned());
-            }
-            for gate in body["checks"]
-                .as_array()
-                .ok_or_else(|| anyhow::anyhow!("missing recorded project checks"))?
-            {
-                let status = if gate["passed"].as_bool() == Some(true) {
-                    "Passed"
-                } else {
-                    "Failed"
-                };
-                lines.push(format!(
-                    "{status} · {}",
-                    gate["command"].as_str().unwrap_or_default()
-                ));
-                if let Some(detail) = gate["detail"].as_str().filter(|s| !s.is_empty()) {
-                    lines.push(detail.to_owned());
-                }
-            }
-            return Ok(lines.join("\n"));
+        if let Some(number) = validation_number {
+            return validation::presentation(store, &path, number, &body);
         }
         if output == "merged_work_ref" {
             return Ok(format!(

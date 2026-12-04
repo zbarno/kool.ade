@@ -7,6 +7,12 @@ use crate::execution::{
 };
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Arc};
+mod evidence;
+mod repaired_head;
+use evidence::Evidence;
+pub(super) use repaired_head::resolve as repaired_revision;
+mod repair;
+pub(crate) use repair::{has_repair_request, run_worker as repair_failed_integration};
 
 #[derive(Debug)]
 struct Fence {
@@ -56,15 +62,6 @@ impl AuthorizationGenerationVerifier for Fence {
     }
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
-struct Evidence {
-    operation: String,
-    subject: String,
-    head: String,
-    checks: Vec<GateResult>,
-    preparation_error: Option<String>,
-}
-
 pub(crate) fn run(
     store: &PlanningStore,
     code: &Path,
@@ -81,9 +78,6 @@ pub(crate) fn run(
         .ok_or_else(|| anyhow::anyhow!("validation recipe is missing"))?;
     let id = &node.node_id;
     let journal = WorkflowJournal::open(store, key, execution)?;
-    let read = || -> anyhow::Result<ExecutionView> {
-        ExecutionView::replay(graph, execution, &journal.read()?).map_err(anyhow::Error::msg)
-    };
     let lock_path = store.resolve(Path::new(&format!(
         "{}/executions/{execution}-validation.lock",
         key.directory()
@@ -95,12 +89,30 @@ pub(crate) fn run(
         .write(true)
         .open(lock_path)?;
     lock.lock()?;
-    let view = read()?;
+    let events = journal.read()?;
+    let view = ExecutionView::replay(graph, execution, &events).map_err(anyhow::Error::msg)?;
     let recorded = match view.nodes[id] {
         NodeStatus::Succeeded => Some("validated_work_ref"),
+        NodeStatus::Waiting
+            if view
+                .artifacts
+                .get(id)
+                .is_some_and(|fields| fields.contains_key("unknown_validation_ref")) =>
+        {
+            Some("unknown_validation_ref")
+        }
         NodeStatus::Waiting => Some("failed_validation_ref"),
         _ => None,
     };
+    let number = validation_attempt::number(
+        &events,
+        id,
+        recorded.map(|output| view.artifacts[id][output].as_str()),
+    )?;
+    let limit = node.arguments["max_attempts"]
+        .as_u64()
+        .ok_or_else(|| anyhow::anyhow!("validation attempt limit missing"))?;
+    anyhow::ensure!(number as u64 <= limit, "validation attempt limit reached");
     let input = if recorded.is_some() {
         implementation_input(store, key, execution)?
     } else {
@@ -125,27 +137,49 @@ pub(crate) fn run(
     let head = merged["commit"]
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("missing integrated commit"))?;
+    let revision = repaired_revision(store, &directory, id, head, &events)?;
+    let head = revision.head.as_str();
     let intent = serde_json::to_vec(&(
         1_u16,
         execution,
         graph.digest(),
         id,
-        1_u8,
+        number,
         subject,
         head,
         &input.git_intent.approval_revision,
     ))?;
     let operation = Uuid::new_v5(&execution, &intent).to_string();
-    let attempt = format!("{directory}/{id}/attempt-1");
+    let attempt = format!("{directory}/{id}/attempt-{number}");
     let result_path = format!("{attempt}/result.json");
+    let record_repair = |result: &Evidence, digest: &str| -> anyhow::Result<()> {
+        if (number as u64) < limit && !cancel.load(Ordering::Acquire) {
+            anyhow::ensure!(
+                dispatch::checked_input(store, key, execution)? == input,
+                "repair authority changed"
+            );
+            repair::prepare(store, &attempt, &input, result, digest, number + 1)?;
+        }
+        Ok(())
+    };
     if let Some(output) = recorded {
         let bytes = artifacts::read(store, &result_path)?;
         anyhow::ensure!(
             store.read(format!("{attempt}/intent.json"))? == intent
-                && view.artifacts[id][output] == format!("{:x}", Sha256::digest(bytes)),
+                && view.artifacts[id][output] == format!("{:x}", Sha256::digest(&bytes)),
             "recorded validation evidence differs from its dispatch or result"
         );
-        return Ok(output == "validated_work_ref");
+        let result: Evidence = serde_json::from_slice(&bytes)?;
+        verify_logs(store, &attempt, &result)?;
+        anyhow::ensure!(
+            result.operation == operation && result.subject == *subject && result.head == head,
+            "validation result belongs to another revision"
+        );
+        let passed = result.recorded_verdict(output)?;
+        if !passed {
+            record_repair(&result, &view.artifacts[id][output])?;
+        }
+        return Ok(passed);
     }
     let fence = Arc::new(Fence {
         store: store.clone(),
@@ -166,8 +200,9 @@ pub(crate) fn run(
                 task: key.task_intent,
                 execution,
                 intent: &input.git_intent,
+                attempt_dir: &attempt,
                 head,
-                cancel,
+                cancel: cancel.clone(),
                 fence: fence.clone(),
             });
             let (checks, preparation_error) = match result {
@@ -204,9 +239,8 @@ pub(crate) fn run(
         result.operation == operation && result.subject == *subject && result.head == head,
         "validation result belongs to another revision"
     );
-    let passed = result.preparation_error.is_none()
-        && !result.checks.is_empty()
-        && result.checks.iter().all(|check| check.passed);
+    verify_logs(store, &attempt, &result)?;
+    let verdict = result.verdict();
     let digest = format!("{:x}", Sha256::digest(&bytes));
     journal.append(ObservedEvent {
         schema_version: 1,
@@ -214,12 +248,34 @@ pub(crate) fn run(
         graph_digest: graph.digest().to_owned(),
         sequence: journal.read()?.len() as u64 + 1,
         observed_at: chrono::Utc::now(),
-        transition: Transition::ValidationChecked {
-            node: id.clone(),
-            subject: subject.clone(),
-            digest,
-            passed,
+        transition: match &verdict {
+            Ok(passed) => Transition::ValidationChecked {
+                node: id.clone(),
+                subject: subject.clone(),
+                digest: digest.clone(),
+                passed: *passed,
+            },
+            Err(_) => Transition::ValidationOutcomeUnknown {
+                node: id.clone(),
+                subject: subject.clone(),
+                digest: digest.clone(),
+            },
         },
     })?;
-    Ok(passed)
+    if matches!(verdict, Ok(false)) {
+        record_repair(&result, &digest)?;
+    }
+    verdict
 }
+
+fn verify_logs(store: &PlanningStore, attempt: &str, result: &Evidence) -> anyhow::Result<()> {
+    for (index, check) in result.checks.iter().enumerate() {
+        if let Some(bytes) = check.output_bytes {
+            artifacts::verified_log_path(store, attempt, index, &check.output_sha256, bytes)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

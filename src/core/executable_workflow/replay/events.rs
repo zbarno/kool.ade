@@ -11,6 +11,21 @@ pub struct ReviewedPlan {
     pub independent_review: Uuid,
 }
 
+impl ReviewedPlan {
+    pub(crate) fn matches_observation(
+        &self,
+        attempt: &crate::core::lifecycle::plan_snapshot::PlanReviewObservation,
+    ) -> bool {
+        use crate::harness::prompt_catalog::ReviewOutcomeV1;
+        // Older observations can lack verdict detail. Their native approval
+        // still has to identify the same receipt and exact plan snapshot.
+        attempt.receipt == self.independent_review
+            && attempt.snapshot == self.snapshot
+            && attempt.snapshot_sha256 == self.sha256
+            && matches!(attempt.outcome, None | Some(ReviewOutcomeV1::Pass))
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case", tag = "type", deny_unknown_fields)]
 pub enum Transition {
@@ -26,6 +41,14 @@ pub enum Transition {
         node: String,
         subject: String,
         attempt: crate::core::lifecycle::plan_snapshot::PlanReviewObservation,
+    },
+    PlanRemediationObserved {
+        node: String,
+        subject: String,
+        receipt: Uuid,
+        disposition_sha256: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<Box<crate::core::lifecycle::PlanRepairResult>>,
     },
     PlanReviewed {
         node: String,
@@ -92,6 +115,17 @@ pub enum Transition {
         subject: String,
         digest: String,
         approved: bool,
+    },
+    ValidationRepairApplied {
+        node: String,
+        failed: String,
+        candidate: String,
+        next_attempt: usize,
+    },
+    ValidationOutcomeUnknown {
+        node: String,
+        subject: String,
+        digest: String,
     },
     ValidationChecked {
         node: String,

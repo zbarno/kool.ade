@@ -132,6 +132,7 @@ pub(crate) fn reviewed_feature(
     let mut workflow = crate::core::workflow::Workflow::default();
     let adopted = crate::core::workflow::PlanComparisonRecord {
         schema_version: 1,
+        author: None,
         feature_id: feature_id.to_owned(),
         alternatives: selected_comparison,
         history: Vec::new(),

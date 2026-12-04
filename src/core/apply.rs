@@ -4,6 +4,7 @@ mod comparison;
 mod identities;
 mod lifecycle_bridge;
 mod product_documents;
+mod remediation_result;
 mod store_transaction;
 mod summary;
 
@@ -37,8 +38,23 @@ pub struct ApplyReceipt {
 }
 
 pub fn apply(state: &mut PlannerState, nt: &NormalizedTurn) -> anyhow::Result<ApplyReceipt> {
+    apply_with_author(state, nt, None, None)
+}
+
+pub(crate) fn apply_with_author(
+    state: &mut PlannerState,
+    nt: &NormalizedTurn,
+    author: Option<(&str, &str)>,
+    comparison_feature: Option<&str>,
+) -> anyhow::Result<ApplyReceipt> {
     if let Some(comparison) = &nt.plan_comparison {
-        return comparison::apply(state, comparison, &nt.assistant_message);
+        return comparison::apply(
+            state,
+            comparison,
+            &nt.assistant_message,
+            author,
+            comparison_feature,
+        );
     }
     if let Some(batch) = &nt.task_batch {
         anyhow::ensure!(
@@ -201,6 +217,11 @@ pub fn apply(state: &mut PlannerState, nt: &NormalizedTurn) -> anyhow::Result<Ap
         }));
         record_checks.extend(workflow_checks);
     }
+    changes.extend(remediation_result::changes(
+        &state.planning_store,
+        &nt.additional_planning_artifacts,
+        &document_updates,
+    )?);
     changes.extend(nt.additional_planning_artifacts.iter().cloned());
     let discovered = crate::core::planning_work::append_discovered(
         &nt.planning_tasks,

@@ -61,6 +61,14 @@ struct Candidate {
     edges: Vec<Edge>,
 }
 
+impl Candidate {
+    fn canonical_ir(&self) -> serde_json::Result<Value> {
+        let mut value = serde_json::to_value(self)?;
+        value.sort_all_objects();
+        Ok(value)
+    }
+}
+
 pub struct PlannedGraph {
     candidate: Candidate,
     digest: String,
@@ -88,8 +96,7 @@ impl PlannedGraph {
             .edges
             .sort_unstable_by(|a, b| a.edge_id.cmp(&b.edge_id));
         let levels = validate_dependencies(&graph, source)?;
-        let mut canonical = serde_json::to_value(&graph).map_err(|e| e.to_string())?;
-        canonical.sort_all_objects();
+        let canonical = graph.canonical_ir().map_err(|e| e.to_string())?;
         let bytes = serde_json::to_vec(&canonical).map_err(|e| e.to_string())?;
         Ok(Self {
             candidate: graph,
@@ -114,6 +121,11 @@ impl PlannedGraph {
             return Err("workflow phase does not match the selected template".into());
         }
         contract::validate(&self.candidate, &self.levels, phase)
+    }
+
+    /// Validated canonical IR whose compact JSON encoding identifies this definition.
+    pub fn canonical_ir(&self) -> serde_json::Result<Value> {
+        self.candidate.canonical_ir()
     }
 
     pub fn template(&self) -> &str {
@@ -158,9 +170,6 @@ fn validate_dependencies(
     }
     let mut edge_ids = BTreeSet::new();
     for edge in &graph.edges {
-        if edge.edge_type != EdgeType::Dependency {
-            return Err("unsupported transition in dependency graph".into());
-        }
         if edge.edge_id != format!("{}.{}", edge.from, edge.to) || !edge_ids.insert(&edge.edge_id) {
             return Err("invalid or duplicate dependency edge".into());
         }
@@ -171,6 +180,27 @@ fn validate_dependencies(
             .get_mut(edge.to.as_str())
             .ok_or("dependency has unknown destination")? += 1;
         children.entry(&edge.from).or_default().push(&edge.to);
+    }
+    // Earlier immutable definitions express every prerequisite as a dependency.
+    // More specific edge kinds must agree with the same executable gate.
+    let approvals: BTreeSet<_> = graph
+        .nodes
+        .iter()
+        .filter(|node| node.node_type == NodeType::Approval)
+        .map(|node| node.node_id.as_str())
+        .collect();
+    for edge in &graph.edges {
+        let valid = match edge.edge_type {
+            EdgeType::Dependency => true,
+            EdgeType::Approval => approvals.contains(edge.from.as_str()),
+            EdgeType::Join => {
+                remaining[edge.to.as_str()] > 1 && !approvals.contains(edge.from.as_str())
+            }
+            _ => false,
+        };
+        if !valid {
+            return Err("edge type does not match an executable prerequisite".into());
+        }
     }
     let mut ready: VecDeque<_> = remaining
         .iter()
@@ -210,3 +240,6 @@ fn valid_id(id: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
+
+#[cfg(test)]
+mod properties;

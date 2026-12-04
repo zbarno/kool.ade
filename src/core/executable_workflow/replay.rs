@@ -20,9 +20,12 @@ pub enum NodeStatus {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct ExecutionView {
+    pub validation_retries: BTreeMap<String, usize>,
     pub child_attempts: BTreeMap<(String, Uuid), ChildExecution>,
     pub expanded_groups: BTreeMap<String, String>,
     reconciliation_sequences: BTreeMap<String, u64>,
+    pub plan_repair_results: BTreeMap<Uuid, crate::core::lifecycle::PlanRepairResult>,
+    pub plan_remediations: BTreeMap<Uuid, String>,
     pub plan_review_attempts:
         BTreeMap<String, Vec<crate::core::lifecycle::plan_snapshot::PlanReviewObservation>>,
     pub reviewed_plans: BTreeMap<String, ReviewedPlan>,
@@ -41,10 +44,13 @@ impl ExecutionView {
         prefix: &[ObservedEvent],
     ) -> Result<Self, String> {
         let mut view = Self {
+            validation_retries: BTreeMap::new(),
             child_attempts: BTreeMap::new(),
             expanded_groups: BTreeMap::new(),
             reconciliation_sequences: BTreeMap::new(),
             reviewed_plans: BTreeMap::new(),
+            plan_remediations: BTreeMap::new(),
+            plan_repair_results: BTreeMap::new(),
             plan_review_attempts: BTreeMap::new(),
             artifacts: BTreeMap::new(),
             active: false,
@@ -114,6 +120,21 @@ impl ExecutionView {
                 subject,
                 attempt,
             } => self.observe_plan_review(graph, node, subject, attempt)?,
+            PlanRemediationObserved {
+                node,
+                subject,
+                receipt,
+                disposition_sha256,
+                result,
+            } => {
+                self.observe_remediation(
+                    node,
+                    subject,
+                    *receipt,
+                    disposition_sha256,
+                    result.as_deref(),
+                )?;
+            }
             PlanReviewed {
                 node,
                 subject,
@@ -161,6 +182,8 @@ impl ExecutionView {
             | PublicationAuthorized { .. }
             | PublicationPrepared { .. } => self.publication(graph, execution, transition)?,
             IntegrationReviewed { .. }
+            | ValidationRepairApplied { .. }
+            | ValidationOutcomeUnknown { .. }
             | ValidationChecked { .. }
             | GroupIntegrated { .. }
             | SpecificationReconciled { .. }

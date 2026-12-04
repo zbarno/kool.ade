@@ -37,7 +37,36 @@ fn render_implementation_workflow_group() {
         )),
     )
     .unwrap();
+    let second_version = DefinitionKey {
+        version: std::num::NonZeroU32::new(2).unwrap(),
+        ..key
+    };
+    let revised_source = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/executable-workflow/feature-implementation.py"
+    ))
+    .replace("max_parallel=3", "max_parallel=2");
+    let source_digest = format!("{:x}", Sha256::digest(revised_source.as_bytes()));
+    let compiled = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/executable-workflow/feature-implementation.json"
+    ));
+    let mut graph: serde_json::Value = serde_json::from_str(compiled).unwrap();
+    graph["source_digest"] = source_digest.clone().into();
+    for node in graph["nodes"].as_array_mut().unwrap() {
+        node["span"]["source_digest"] = source_digest.clone().into();
+        if node["node_id"] == "implement_children" {
+            node["arguments"]["max_parallel"] = 2.into();
+        }
+    }
+    StoredDefinition::create(store, second_version, &revised_source, &graph.to_string()).unwrap();
     let definition = StoredDefinition::load(store, key).unwrap();
+    let revised = StoredDefinition::load(store, second_version).unwrap();
+    let affected = revisions::diff::compare(&definition, &revised).affected_prior_nodes;
+    assert!(affected.contains("implement_children"));
+    assert!(affected.contains("prepare_and_publish_pr"));
+    assert!(!affected.contains("prepare_workspace"));
+    assert!(!affected.contains("decompose"));
     let execution = uuid::Uuid::new_v4();
     let first = uuid::Uuid::new_v4().to_string();
     let second = uuid::Uuid::new_v4().to_string();
@@ -117,6 +146,7 @@ fn render_implementation_workflow_group() {
             .unwrap();
     }
     work.planning_workflow = Some(PlanningBinding {
+        approved_planning_run: None,
         execution,
         stage: PlanningStage::ImplementingTasks,
         template: PlanningTemplate::Feature,
@@ -147,4 +177,32 @@ fn render_implementation_workflow_group() {
     );
     gallery.save("implementation-workflow-replay");
     gallery.click("Live");
+    let Screen::Connected(project) = &mut gallery.app.screen else {
+        unreachable!()
+    };
+    let parked = &mut project.planning_work[0];
+    parked.status = crate::core::planning_work::WorkStatus::NeedsAttention;
+    parked.planning_workflow.as_mut().unwrap().stage = PlanningStage::NeedsAttention;
+    parked.detail = "Workflow scheduling is parked.".into();
+    // Both phases expose history, but the synthetic task only has implementation versions.
+    gallery.click("Planning workflow");
+    gallery.click("Version history");
+    let frame = gallery.frame(vec![]);
+    assert!(text_position(&frame, "Changed · implement children (implement_children)").is_some());
+    assert!(text_position(&frame, "No recorded execution for this version.").is_some());
+    assert!(text_position(&frame, "Task workflow · Version 1").is_some());
+    gallery.click("Prior evidence to recheck (version 1)");
+    let frame = gallery.frame(vec![]);
+    assert!(
+        text_position(
+            &frame,
+            &format!(
+                "implement_children · Reviewed child {storage} · {}",
+                "a".repeat(40)
+            )
+        )
+        .is_some()
+    );
+    assert!(!text_contains(&frame, "prepare_workspace · workspace_ref"));
+    gallery.save("implementation-workflow-versions");
 }

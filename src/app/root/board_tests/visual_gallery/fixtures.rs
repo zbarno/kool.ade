@@ -119,6 +119,7 @@ pub(super) fn feature(app: &mut KooladeApp) {
         "CHG-001".into(),
         crate::core::workflow::PlanComparisonRecord {
             schema_version: 1,
+            author: None,
             feature_id: "CHG-001".into(),
             alternatives: PlanComparison {
                 alternatives: vec![

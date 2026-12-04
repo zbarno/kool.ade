@@ -18,6 +18,7 @@ mod approval;
 pub(crate) use approval::operator_approved;
 pub use approval::{approve, presentation as reviewed_presentation};
 mod artifacts;
+mod validation_attempt;
 pub use artifacts::read_presentation;
 pub mod decomposition;
 mod dispatch;
@@ -139,11 +140,19 @@ impl Assignment {
                         self.execution,
                         &node.node_id,
                         subject,
-                        view.plan_review_attempts
-                            .get(&node.node_id)
-                            .map(Vec::as_slice)
-                            .unwrap_or_default(),
+                        &view,
                     )? {
+                        native::evidence::Evidence::Remediated {
+                            receipt,
+                            digest,
+                            result,
+                        } => Transition::PlanRemediationObserved {
+                            node: node.node_id.clone(),
+                            subject: subject.clone(),
+                            receipt,
+                            disposition_sha256: digest,
+                            result,
+                        },
                         native::evidence::Evidence::Observed(attempt) => {
                             Transition::PlanReviewObserved {
                                 node: node.node_id.clone(),

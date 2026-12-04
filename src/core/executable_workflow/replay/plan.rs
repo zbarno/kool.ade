@@ -1,6 +1,18 @@
 use super::*;
 
 impl ExecutionView {
+    pub(crate) fn rereview_receipt(
+        &self,
+        receipt: Uuid,
+        later: &[crate::core::lifecycle::plan_snapshot::PlanReviewObservation],
+    ) -> Option<Uuid> {
+        let result = self.plan_repair_results.get(&receipt)?;
+        later
+            .iter()
+            .find(|attempt| result.matches_review(attempt))
+            .map(|attempt| attempt.receipt)
+    }
+
     pub(super) fn observe_plan_review(
         &mut self,
         graph: &PlannedGraph,
@@ -31,6 +43,35 @@ impl ExecutionView {
             return Err("duplicate review observation".into());
         }
         seen.push(attempt.clone());
+        Ok(())
+    }
+
+    pub(super) fn observe_remediation(
+        &mut self,
+        node: &str,
+        subject: &str,
+        receipt: Uuid,
+        hash: &str,
+        result: Option<&crate::core::lifecycle::PlanRepairResult>,
+    ) -> Result<(), String> {
+        use crate::harness::prompt_catalog::ReviewOutcomeV1;
+        if self.waiting_for.get(node).map(String::as_str) != Some(subject)
+            || !digest(hash)
+            || self.plan_remediations.contains_key(&receipt)
+            || !self.plan_review_attempts.get(node).is_some_and(|attempts| {
+                attempts.iter().any(|a| {
+                    a.receipt == receipt
+                        && a.outcome == Some(ReviewOutcomeV1::BlockingFindings)
+                        && result.is_none_or(|repair| repair.matches_source(a))
+                })
+            })
+        {
+            return Err("remediation does not match a pending review finding".into());
+        }
+        if let Some(result) = result {
+            self.plan_repair_results.insert(receipt, result.clone());
+        }
+        self.plan_remediations.insert(receipt, hash.into());
         Ok(())
     }
 
@@ -75,6 +116,13 @@ impl ExecutionView {
             || evidence.user_confirmation == evidence.independent_review
         {
             return Err("plan review evidence disagrees with its durable wait".into());
+        }
+        if let Some(attempts) = self.plan_review_attempts.get(node)
+            && !attempts
+                .iter()
+                .any(|attempt| evidence.matches_observation(attempt))
+        {
+            return Err("review completion disagrees with the observed review receipts".into());
         }
         self.reviewed_plans
             .insert(node.to_owned(), evidence.clone());

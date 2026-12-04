@@ -11,9 +11,43 @@ use uuid::Uuid;
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct GateResult {
     pub command: String,
-    pub passed: bool,
+    /// None when no authoritative command exit was observed.
+    pub passed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
     pub output_sha256: String,
+    #[serde(default)]
+    pub output_bytes: Option<u64>,
     pub detail: String,
+}
+
+impl GateResult {
+    fn from_verification(command: String, outcome: anyhow::Result<String>) -> (Self, String) {
+        let exit_code = match &outcome {
+            Ok(_) => Some(0),
+            Err(error) => error
+                .downcast_ref::<super::super::runner::VerificationCommandFailed>()
+                .map(|error| error.code),
+        };
+        let passed = exit_code.map(|code| code == 0);
+        let text = outcome.unwrap_or_else(|error| format!("{error:#}"));
+        let result = Self {
+            duration_ms: None,
+            output_bytes: Some(text.len() as u64),
+            command,
+            passed,
+            exit_code,
+            output_sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
+            detail: if passed == Some(true) {
+                String::new()
+            } else {
+                text.chars().take(2048).collect()
+            },
+        };
+        (result, text)
+    }
 }
 
 pub(crate) struct ValidationContext<'a> {
@@ -23,6 +57,7 @@ pub(crate) struct ValidationContext<'a> {
     pub execution: Uuid,
     pub intent: &'a GitIntentV1,
     pub head: &'a str,
+    pub attempt_dir: &'a str,
     pub cancel: Arc<AtomicBool>,
     pub fence: Arc<dyn AuthorizationGenerationVerifier>,
 }
@@ -35,6 +70,7 @@ pub(crate) fn validate_integration(ctx: ValidationContext<'_>) -> anyhow::Result
         execution,
         intent,
         head,
+        attempt_dir,
         cancel,
         fence,
     } = ctx;
@@ -83,21 +119,19 @@ pub(crate) fn validate_integration(ctx: ValidationContext<'_>) -> anyhow::Result
     let mut results = Vec::new();
     for command in checks {
         fence.verify(&generation)?;
+        let started = Instant::now();
         let outcome = runner.verify(copy, &command, &workspace_ref, Some(destination.clone()));
-        let passed = outcome.is_ok();
-        let text = outcome.unwrap_or_else(|e| format!("{e:#}"));
-        results.push(GateResult {
-            command,
-            passed,
-            output_sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
-            detail: if passed {
-                String::new()
-            } else {
-                text.chars().take(2048).collect()
-            },
-        });
+        let duration = started.elapsed();
+        let (mut result, text) = GateResult::from_verification(command, outcome);
+        result.duration_ms = Some(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX));
+        store.atomic_create(
+            format!("{attempt_dir}/check-{}.log", results.len() + 1),
+            text.as_bytes(),
+        )?;
+        let proceed = result.passed == Some(true);
+        results.push(result);
         fence.verify(&generation)?;
-        if !passed {
+        if !proceed {
             break;
         }
     }
@@ -226,4 +260,48 @@ pub(crate) fn workflow_qa_workspace(
         "Runtime QA checkout lost its reviewed revision or assignment"
     );
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aggregate_gate_preserves_a_disconnected_workers_unknown_outcome() {
+        let error = anyhow::Error::new(super::super::super::runner::VerificationOutcomeUnknown)
+            .context("checking aggregate");
+        let (gate, raw) = GateResult::from_verification("cargo test".into(), Err(error));
+        assert_eq!(gate.passed, None);
+        assert_eq!(gate.output_bytes, Some(raw.len() as u64));
+        assert_eq!(
+            gate.output_sha256,
+            format!("{:x}", Sha256::digest(raw.as_bytes()))
+        );
+        assert!(gate.detail.contains("outcome is unknown"));
+        let stored = serde_json::to_vec(&gate).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<GateResult>(&stored)
+                .unwrap()
+                .passed,
+            None
+        );
+        let (failed, _) = GateResult::from_verification(
+            "cargo test".into(),
+            Err(anyhow::Error::msg(
+                super::super::super::runner::VerificationCommandFailed {
+                    code: 17,
+                    detail: "assertion failed".into(),
+                },
+            )),
+        );
+        assert_eq!(failed.passed, Some(false));
+        assert_eq!(failed.exit_code, Some(17));
+        let (denied, _) = GateResult::from_verification(
+            "cargo test".into(),
+            Err(anyhow::anyhow!("verification workspace is unavailable")),
+        );
+        assert_eq!(denied.passed, None);
+        assert_eq!(denied.exit_code, None);
+        assert!(denied.detail.contains("workspace is unavailable"));
+    }
 }

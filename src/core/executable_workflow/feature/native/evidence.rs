@@ -9,6 +9,11 @@ use crate::core::lifecycle::{
 pub(in crate::core::executable_workflow::feature) enum Evidence {
     Unbound,
     Waiting,
+    Remediated {
+        receipt: Uuid,
+        digest: String,
+        result: Option<Box<crate::core::lifecycle::PlanRepairResult>>,
+    },
     Approved(ReviewedPlan),
     Observed(plan_snapshot::PlanReviewObservation),
 }
@@ -32,11 +37,28 @@ pub(in crate::core::executable_workflow::feature) fn at_wait(
     execution: Uuid,
     review: &str,
     subject: &str,
-    observed: &[plan_snapshot::PlanReviewObservation],
+    view: &ExecutionView,
 ) -> anyhow::Result<Evidence> {
     let Some(binding) = binding(store, key, execution, review, subject)? else {
         return Ok(Evidence::Unbound);
     };
+    let observed = view
+        .plan_review_attempts
+        .get(review)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for attempt in observed {
+        if !view.plan_remediations.contains_key(&attempt.receipt)
+            && let Some(digest) = attempts::remediation(store, &binding.feature_uid, attempt)?
+        {
+            return Ok(Evidence::Remediated {
+                receipt: attempt.receipt,
+                digest,
+                result: attempts::repair_result(store, &binding.feature_uid, attempt)?
+                    .map(Box::new),
+            });
+        }
+    }
     let evidence = current_bound(store, key, execution, review, subject, &binding)?;
     if let Some(attempt) = attempts::next(store, &binding, observed)? {
         return Ok(Evidence::Observed(attempt));
@@ -45,9 +67,7 @@ pub(in crate::core::executable_workflow::feature) fn at_wait(
         anyhow::ensure!(
             observed
                 .iter()
-                .any(|entry| entry.receipt == approval.independent_review
-                    && entry.snapshot == approval.snapshot
-                    && entry.snapshot_sha256 == approval.sha256),
+                .any(|entry| approval.matches_observation(entry)),
             "independent review receipt missing from workflow history"
         );
     }

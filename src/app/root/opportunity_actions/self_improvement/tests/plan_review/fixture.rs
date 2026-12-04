@@ -86,6 +86,7 @@ pub(super) fn prepare_reviewable_plan(project: &mut Project, feature_id: &str) {
     };
     let record = crate::core::workflow::PlanComparisonRecord {
         schema_version: 1,
+        author: None,
         feature_id: feature_id.to_owned(),
         alternatives: comparison,
         history: Vec::new(),

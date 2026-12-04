@@ -211,6 +211,7 @@ fn adopt_fixture_plan_if_needed(
         .entry(feature_id.to_owned())
         .or_insert_with(|| workflow::PlanComparisonRecord {
             schema_version: 1,
+            author: None,
             feature_id: feature_id.to_owned(),
             alternatives: comparison.clone(),
             history: Vec::new(),
