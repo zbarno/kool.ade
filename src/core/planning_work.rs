@@ -197,6 +197,8 @@ pub struct Work {
     /// when their nesting and dependency relationships differ.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_intent_uid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planning_workflow: Option<crate::core::executable_workflow::PlanningBinding>,
     /// Append-only shared history for the TaskIntent root.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub task_intent_history: Vec<TaskIntentEventV1>,

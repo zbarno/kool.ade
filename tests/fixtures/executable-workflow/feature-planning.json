@@ -1,0 +1,201 @@
+{
+  "edges": [
+    {
+      "edge_id": "discover_context.generate_spec",
+      "edge_type": "dependency",
+      "from": "discover_context",
+      "to": "generate_spec"
+    },
+    {
+      "edge_id": "generate_spec.generate_plan",
+      "edge_type": "dependency",
+      "from": "generate_spec",
+      "to": "generate_plan"
+    },
+    {
+      "edge_id": "generate_plan.review_plan",
+      "edge_type": "dependency",
+      "from": "generate_plan",
+      "to": "review_plan"
+    },
+    {
+      "edge_id": "review_plan.approve_plan",
+      "edge_type": "dependency",
+      "from": "review_plan",
+      "to": "approve_plan"
+    },
+    {
+      "edge_id": "approve_plan.planning_complete",
+      "edge_type": "approval",
+      "from": "approve_plan",
+      "to": "planning_complete"
+    }
+  ],
+  "name": "feature_planning",
+  "nodes": [
+    {
+      "arguments": {
+        "capability": "repository.inspect",
+        "inputs": {
+          "intent": {
+            "workflow_input": "task_intent"
+          }
+        }
+      },
+      "display_name": "discover context",
+      "node_id": "discover_context",
+      "node_type": "activity",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 13
+        },
+        "file": "planning.py",
+        "source_digest": "f26b229a313d4d2bdc01460dda9be23624d00dc13696ae941cbdc6b9c7e7795b",
+        "start": {
+          "column": 10,
+          "line": 9
+        }
+      }
+    },
+    {
+      "arguments": {
+        "inputs": {
+          "context": {
+            "node": "discover_context",
+            "output": "artifact_ref"
+          },
+          "request": {
+            "workflow_input": "request"
+          }
+        },
+        "operation": "specification.generate",
+        "role": "manager"
+      },
+      "display_name": "generate spec",
+      "node_id": "generate_spec",
+      "node_type": "agent",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 24
+        },
+        "file": "planning.py",
+        "source_digest": "f26b229a313d4d2bdc01460dda9be23624d00dc13696ae941cbdc6b9c7e7795b",
+        "start": {
+          "column": 7,
+          "line": 15
+        }
+      }
+    },
+    {
+      "arguments": {
+        "inputs": {
+          "specification": {
+            "node": "generate_spec",
+            "output": "artifact_ref"
+          }
+        },
+        "operation": "planning.generate",
+        "role": "manager"
+      },
+      "display_name": "generate plan",
+      "node_id": "generate_plan",
+      "node_type": "agent",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 32
+        },
+        "file": "planning.py",
+        "source_digest": "f26b229a313d4d2bdc01460dda9be23624d00dc13696ae941cbdc6b9c7e7795b",
+        "start": {
+          "column": 7,
+          "line": 26
+        }
+      }
+    },
+    {
+      "arguments": {
+        "max_attempts": 3,
+        "remediation_role": "manager",
+        "reviewer_role": "independent_plan_reviewer",
+        "subject": {
+          "node": "generate_plan",
+          "output": "artifact_ref"
+        }
+      },
+      "display_name": "review plan",
+      "node_id": "review_plan",
+      "node_type": "review_loop",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 41
+        },
+        "file": "planning.py",
+        "source_digest": "f26b229a313d4d2bdc01460dda9be23624d00dc13696ae941cbdc6b9c7e7795b",
+        "start": {
+          "column": 9,
+          "line": 34
+        }
+      }
+    },
+    {
+      "arguments": {
+        "kind": "implementation_plan",
+        "subject": {
+          "node": "review_plan",
+          "output": "approved_artifact_ref"
+        }
+      },
+      "display_name": "approve plan",
+      "node_id": "approve_plan",
+      "node_type": "approval",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 48
+        },
+        "file": "planning.py",
+        "source_digest": "f26b229a313d4d2bdc01460dda9be23624d00dc13696ae941cbdc6b9c7e7795b",
+        "start": {
+          "column": 11,
+          "line": 43
+        }
+      }
+    },
+    {
+      "arguments": {
+        "outputs": {
+          "approval_receipt": {
+            "node": "approve_plan",
+            "output": "receipt_ref"
+          },
+          "approved_plan": {
+            "node": "approve_plan",
+            "output": "approved_artifact_ref"
+          }
+        }
+      },
+      "display_name": "planning complete",
+      "node_id": "planning_complete",
+      "node_type": "complete",
+      "span": {
+        "end": {
+          "column": 1,
+          "line": 57
+        },
+        "file": "planning.py",
+        "source_digest": "f26b229a313d4d2bdc01460dda9be23624d00dc13696ae941cbdc6b9c7e7795b",
+        "start": {
+          "column": 0,
+          "line": 50
+        }
+      }
+    }
+  ],
+  "schema_version": 1,
+  "source_digest": "f26b229a313d4d2bdc01460dda9be23624d00dc13696ae941cbdc6b9c7e7795b",
+  "template": "feature-planning-v1"
+}

@@ -87,6 +87,7 @@ fn is_independent_record_path(relative: &Path) -> bool {
     [
         Path::new("state/work"),
         Path::new("state/workflow"),
+        Path::new("workflows/definitions"),
         Path::new("state/items"),
         Path::new("state/questions"),
         Path::new("state/readiness"),
