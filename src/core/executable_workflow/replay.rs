@@ -20,6 +20,7 @@ pub enum NodeStatus {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct ExecutionView {
+    pub validation_retries: BTreeMap<String, usize>,
     pub child_attempts: BTreeMap<(String, Uuid), ChildExecution>,
     pub expanded_groups: BTreeMap<String, String>,
     reconciliation_sequences: BTreeMap<String, u64>,
@@ -39,6 +40,7 @@ impl ExecutionView {
         prefix: &[ObservedEvent],
     ) -> Result<Self, String> {
         let mut view = Self {
+            validation_retries: BTreeMap::new(),
             child_attempts: BTreeMap::new(),
             expanded_groups: BTreeMap::new(),
             reconciliation_sequences: BTreeMap::new(),
@@ -153,6 +155,7 @@ impl ExecutionView {
             | PublicationAuthorized { .. }
             | PublicationPrepared { .. } => self.publication(graph, execution, transition)?,
             IntegrationReviewed { .. }
+            | ValidationRepairApplied { .. }
             | ValidationOutcomeUnknown { .. }
             | ValidationChecked { .. }
             | GroupIntegrated { .. }

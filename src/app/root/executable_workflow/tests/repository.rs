@@ -1,4 +1,6 @@
 mod drafter;
+mod repair_case;
+use repair_case::Case;
 mod hosted;
 mod review;
 use super::*;
@@ -17,7 +19,7 @@ use drafter::{Drafter, NATIVE_PLAN};
 #[test]
 #[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
 fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
-    feature_from_planning_to_publication(false, false);
+    feature_from_planning_to_publication(Case::Hold);
 }
 
 /// Verify that native child completion, aggregate QA and a separate operator
@@ -26,7 +28,7 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
 #[test]
 #[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
 fn feature_graph_publishes_its_approved_pull_request() {
-    feature_from_planning_to_publication(true, false);
+    feature_from_planning_to_publication(Case::Publish);
 }
 
 /// A lost create response must surface an unknown result and eventually recover
@@ -36,16 +38,23 @@ fn feature_graph_publishes_its_approved_pull_request() {
 #[test]
 #[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
 fn feature_graph_recovers_a_lost_pull_request_response() {
-    feature_from_planning_to_publication(true, true);
+    feature_from_planning_to_publication(Case::LostResponse);
 }
 
-fn feature_from_planning_to_publication(complete_children: bool, lose_response: bool) {
+fn feature_from_planning_to_publication(case: Case) {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
-    let local_home = tempfile::tempdir().unwrap();
+    let local_home = match (case, std::env::var_os("KOOLADE_LIVE_FIXTURE_PARENT")) {
+        (Case::LiveRepair, Some(parent)) => tempfile::tempdir_in(parent),
+        _ => tempfile::tempdir(),
+    }
+    .unwrap();
     env.set("KOOLADE_HOME", local_home.path());
-    if lose_response {
+    if case == Case::LostResponse {
         std::fs::write(local_home.path().join("lose-create-response"), b"").unwrap();
+    }
+    if case == Case::LiveRepair {
+        env.set(crate::harness::CODEX_HARNESS_ENV, "codex");
     }
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "feature");
     let mut app = board_tests::fixture_with_origin(|code| {
@@ -58,12 +67,8 @@ fn feature_from_planning_to_publication(complete_children: bool, lose_response: 
     };
     project.state.bootstrap_missing().unwrap();
     let fixture_repo = &project.state.repo_root;
-    std::fs::write(
-        fixture_repo.join("AGENTS.md"),
-        "## Quality gates\n\n- Run `cat implemented.txt`.\n",
-    )
-    .unwrap();
     std::fs::create_dir(fixture_repo.join("qa-fixture")).unwrap();
+    case.install_checks(fixture_repo);
     std::fs::write(
         fixture_repo.join("qa-fixture/package.json"),
         r#"{"dependencies":{"react":"1"}}"#,
@@ -81,7 +86,7 @@ fn feature_from_planning_to_publication(complete_children: bool, lose_response: 
         vec![
             "add",
             "AGENTS.md",
-            "qa-fixture/package.json",
+            "qa-fixture",
             "build.py",
             "src/server.py",
             "test_app.py",
@@ -138,7 +143,8 @@ fn feature_from_planning_to_publication(complete_children: bool, lose_response: 
     git(&["commit", "-qm", "Add unrelated manifest"]);
     until(&mut app, |s| *s == PlanningStage::Running);
     let draft_calls = Arc::new(AtomicUsize::new(0));
-    app.task_harness = Some(Box::new(Drafter(draft_calls.clone())));
+    let plan = case.plan();
+    app.task_harness = Some(Box::new(Drafter(draft_calls.clone(), plan.clone())));
     until(&mut app, |s| {
         matches!(s, PlanningStage::PlanReviewReady { .. })
     });
@@ -171,7 +177,7 @@ fn feature_from_planning_to_publication(complete_children: bool, lose_response: 
     let plan_digest = &outputs["generate_plan"];
     assert_eq!(
         feature::read_presentation(&store, key, execution, "generate_plan", plan_digest).unwrap(),
-        NATIVE_PLAN
+        plan
     );
     assert!(
         feature::read_presentation(&store, key, execution, "generate_spec", plan_digest).is_err()
@@ -239,7 +245,7 @@ fn feature_from_planning_to_publication(complete_children: bool, lose_response: 
     .unwrap();
     assert_eq!(&again.feature_id, feature_id);
     assert_eq!(again.revision, revision);
-    assert!(again.markdown.contains(NATIVE_PLAN));
+    assert!(again.markdown.contains(&plan));
     let native_identity = crate::domain::ArtifactIdentity::from_markdown(&again.markdown)
         .unwrap()
         .unwrap();
@@ -283,9 +289,9 @@ fn feature_from_planning_to_publication(complete_children: bool, lose_response: 
         &assignment,
         plan_digest,
         &draft_calls,
-        complete_children,
+        case,
     );
-    if complete_children {
+    if case.publishes() {
         until(&mut app, |s| {
             matches!(s, PlanningStage::PullRequestOpened { .. })
         });
