@@ -319,6 +319,7 @@ fn evaluation_stamp_cleared_once_and_excluded_cards_unstamped() {
             } else {
                 vec!["waiting".into()]
             },
+            interview_refresh: None,
             evaluation_prompted_for: stamp.map(str::to_owned),
             announced_ready: None,
             evaluated_at_unix_ms: 1,
@@ -455,6 +456,7 @@ fn payload_serde_roundtrip_is_closed() {
         ready: true,
         cause: None,
         blockers: Vec::new(),
+        interview_refresh: None,
         evaluation_prompted_for: None,
         announced_ready: None,
         evaluated_at_unix_ms: 1,

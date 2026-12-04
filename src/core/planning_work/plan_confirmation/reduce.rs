@@ -245,6 +245,7 @@ pub(super) fn manage_evaluation_prompts(
         // The activity launcher can start one main turn per tick. Leave the
         // other eligible cards unstamped until a later tick claims them.
         if promotable
+            && payload.interview_refresh.is_none()
             && report.evaluations_wanted.is_empty()
             && payload.evaluation_prompted_for.as_deref() != Some(stamp.as_str())
         {

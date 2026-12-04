@@ -106,6 +106,7 @@ fn only_a_current_review_card_reply_rearms_an_eligible_assessment() {
         ready: false,
         cause: Some(PlanNotReadyCause::AssessmentNeeded),
         blockers: vec!["Missing assessment".into()],
+        interview_refresh: None,
         evaluation_prompted_for: Some("b".repeat(64)),
         announced_ready: None,
         evaluated_at_unix_ms: 1,
