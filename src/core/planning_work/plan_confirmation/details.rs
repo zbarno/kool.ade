@@ -44,7 +44,7 @@ pub(super) fn detail(
     confirmed: bool,
     drift: bool,
     review_failed: bool,
-    review_unable: bool,
+    incomplete_review_retry: Option<bool>,
     approved: bool,
 ) -> String {
     let stamp = format!(
@@ -91,11 +91,15 @@ pub(super) fn detail(
              approve it again.",
         );
     }
-    if confirmed && review_unable {
+    if confirmed && let Some(retry_available) = incomplete_review_retry {
+        let next = if retry_available {
+            "Open the review card to retry."
+        } else {
+            "The review attempt limit has been reached. Open the review details to inspect the recorded limitations with Man.ager."
+        };
         return format!(
             "You approved this plan ({stamp}), but the independent review could not finish. \
-             Your plan is unchanged, and task creation remains paused. Retry the review \
-             when the review card offers that option.",
+             Your plan is unchanged, and task creation remains paused. {next}"
         );
     }
     if confirmed && review_failed {
@@ -149,7 +153,7 @@ mod tests {
             confirmed,
             drift,
             review_failed,
-            false,
+            None,
             approved,
         )
     }
@@ -207,9 +211,11 @@ mod tests {
             true,
             false,
             true,
-            true,
+            Some(false),
             false,
         );
+        assert!(detail.contains("attempt limit"));
+        assert!(!detail.contains("to retry"));
         assert!(detail.contains("could not finish"));
         assert!(detail.contains("plan is unchanged"));
         assert!(detail.contains("task creation remains paused"));

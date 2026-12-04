@@ -75,7 +75,14 @@ pub(super) fn paint_review(
     });
     if review_unable {
         ui.label("The reviewer stopped before finishing its checks. The items below show what was left unchecked.");
-        list(ui, "Requirements not checked", &verdict.untested);
+        let unchecked = verdict
+            .coverage
+            .iter()
+            .filter(|row| row.status == crate::harness::prompt_catalog::CoverageStatus::Untested)
+            .map(|row| row.requirement.clone())
+            .collect::<Vec<_>>();
+        list(ui, "Requirements not checked", &unchecked);
+        list(ui, "Review limitations", &verdict.untested);
         list(ui, "Areas not checked", &verdict.unexamined_areas);
         return;
     }

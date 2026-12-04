@@ -9,10 +9,50 @@ pub(crate) fn catch_execution_panic<T>(
         .unwrap_or_else(|_| Err("independent reviewer execution panicked".into()))
 }
 
+/// Only controller-defined categories enter the persistent review record.
+pub(super) fn provider_failure(error: crate::error::AppError) -> String {
+    use crate::error::AppError;
+    match error {
+        AppError::HarnessExecutionFailed { failure } => {
+            format!(
+                "Independent reviewer invocation failed ({:?}).",
+                failure.category
+            )
+        }
+        AppError::HarnessTimedOut { .. } => "Independent reviewer invocation timed out.".into(),
+        AppError::HarnessNotFound { .. } => "The independent reviewer tool is unavailable.".into(),
+        AppError::ProviderCapabilityMismatch { .. } => {
+            "The reviewer tool lacks a required capability.".into()
+        }
+        AppError::InvalidResponse { .. } => {
+            "The reviewer tool returned an invalid response.".into()
+        }
+        _ => "The reviewer tool failed before a verdict could be checked.".into(),
+    }
+}
+
+pub(super) fn validation_failure(error: String) -> String {
+    match error.as_str() {
+        "no JSON object found"
+        | "model response exceeds 1 MiB"
+        | "review subject hash does not match the immutable subject"
+        | "output cites evidence absent from the application evidence manifest"
+        | "plan review outcome is missing, inconsistent, or lacks evidence"
+        | "review coverage is duplicate or omits a required acceptance check"
+        | "review coverage includes a requirement outside the approved matrix"
+        | "passed review coverage requires cited evidence" => {
+            format!("Reviewer verdict rejected: {error}.")
+        }
+        // A decoder error can quote arbitrary provider output.
+        _ => "The returned verdict did not satisfy the independent plan review schema.".into(),
+    }
+}
+
 pub(super) fn unable_verdict(
     subject_hash: &str,
     requirements: &[String],
     evidence_ref: &str,
+    reason: &str,
 ) -> ReviewVerdictV1 {
     ReviewVerdictV1 {
         subject_hash: subject_hash.to_owned(),
@@ -30,7 +70,7 @@ pub(super) fn unable_verdict(
             })
             .collect(),
         findings: Vec::new(),
-        untested: vec!["Reviewer execution or output validation did not complete.".into()],
+        untested: vec![reason.to_owned()],
     }
 }
 
