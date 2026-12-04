@@ -105,8 +105,8 @@ pub(super) fn detail(
     if confirmed && review_failed {
         return format!(
             "You approved this plan ({stamp}), and the independent review requested \
-             changes. Decide the proposed repairs on the plan-review card, or press \
-             “Request changes” here to revise the plan yourself.",
+             changes. Select “Request changes” to have Man.ager address the findings. \
+             You can review and confirm the revised plan when it is ready.",
         );
     }
     if confirmed {
