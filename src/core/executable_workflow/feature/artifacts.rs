@@ -1,6 +1,8 @@
+mod validation;
 use super::*;
 use sha2::{Digest, Sha256};
 use std::io::Read;
+pub(super) use validation::verified_log_path;
 
 pub(super) const MAX_BYTES: usize = 2 * 1024 * 1024;
 
@@ -151,7 +153,12 @@ pub fn read_presentation(
             .ok_or_else(|| {
                 anyhow::anyhow!("implementation output is not recorded for this node")
             })?;
-        let file = if matches!(output, "validation_result" | "review_result") {
+        let validation_number = (output == "validation_result")
+            .then(|| validation_attempt::number(&events, node, Some(digest)))
+            .transpose()?;
+        let file = if let Some(number) = validation_number {
+            format!("attempt-{number}/result.json")
+        } else if output == "review_result" {
             "attempt-1/result.json".to_owned()
         } else if output == "qa_assignment_ref" {
             "assignment.json".to_owned()
@@ -249,41 +256,8 @@ pub fn read_presentation(
             }
             return Ok(lines.join("\n"));
         }
-        if output == "validation_result" {
-            let mut lines = vec![format!("Integrated revision {}", field("head")?)];
-            if let Some(reason) = body["preparation_error"].as_str() {
-                lines.push(reason.to_owned());
-            }
-            for (index, gate) in body["checks"]
-                .as_array()
-                .ok_or_else(|| anyhow::anyhow!("missing recorded project checks"))?
-                .iter()
-                .enumerate()
-            {
-                let status = match gate["passed"].as_bool() {
-                    Some(true) => "Passed",
-                    Some(false) => "Failed",
-                    None => "Outcome unknown",
-                };
-                lines.push(format!(
-                    "{status} · {}",
-                    gate["command"].as_str().unwrap_or_default()
-                ));
-                if let Some(detail) = gate["detail"].as_str().filter(|s| !s.is_empty()) {
-                    lines.push(detail.to_owned());
-                }
-                if let Some(bytes) = gate["output_bytes"].as_u64() {
-                    let attempt = path
-                        .strip_suffix("/result.json")
-                        .expect("validation result path");
-                    let hash = gate["output_sha256"]
-                        .as_str()
-                        .ok_or_else(|| anyhow::anyhow!("missing validation output digest"))?;
-                    let log = verified_log_path(store, attempt, index, hash, bytes)?;
-                    lines.push(format!("Command log: {}", log.display()));
-                }
-            }
-            return Ok(lines.join("\n"));
+        if let Some(number) = validation_number {
+            return validation::presentation(store, &path, number, &body);
         }
         if output == "merged_work_ref" {
             return Ok(format!(
@@ -323,30 +297,4 @@ pub fn read_presentation(
         NodeType::Agent => draft::markdown(&bytes),
         _ => anyhow::bail!("no view for this artifact type"),
     }
-}
-
-pub(super) fn verified_log_path(
-    store: &PlanningStore,
-    attempt: &str,
-    index: usize,
-    hash: &str,
-    bytes: u64,
-) -> anyhow::Result<std::path::PathBuf> {
-    let path = store.resolve(std::path::Path::new(&format!(
-        "{attempt}/check-{}.log",
-        index + 1
-    )))?;
-    let meta = std::fs::symlink_metadata(&path)?;
-    anyhow::ensure!(
-        meta.is_file() && meta.len() == bytes,
-        "recorded command output length changed"
-    );
-    let mut file = std::fs::File::open(&path)?.take(bytes.saturating_add(1));
-    let mut digest = Sha256::new();
-    std::io::copy(&mut file, &mut digest)?;
-    anyhow::ensure!(
-        format!("{:x}", digest.finalize()) == hash,
-        "recorded command output changed"
-    );
-    Ok(path)
 }

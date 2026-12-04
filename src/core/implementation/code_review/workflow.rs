@@ -33,6 +33,7 @@ pub(crate) struct AggregateContext<'a> {
     pub code: &'a Path,
     pub input: &'a ImplementationInput,
     pub head: &'a str,
+    pub repair_authors: &'a BTreeSet<(String, String)>,
     pub heads: &'a BTreeMap<String, String>,
     pub report: &'a str,
     pub validation: &'a str,
@@ -51,6 +52,7 @@ pub(crate) fn review_aggregate(
         input,
         head,
         heads,
+        repair_authors,
         report,
         validation,
         reviewer,
@@ -90,7 +92,7 @@ pub(crate) fn review_aggregate(
         .iter()
         .map(|r| format!("{}: {}", r.stable_id, r.text))
         .collect::<Vec<_>>();
-    let mut authors = BTreeSet::new();
+    let mut authors = repair_authors.clone();
     let records = LifecycleStore::new(store);
     for (uid, expected) in heads {
         let task = records.load_task(uid)?;
