@@ -103,8 +103,7 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         Ok(PlanningStage::Decomposing) => (
             PlanningStage::Decomposing,
             WorkStatus::InProgress,
-            "Follow the Generate tasks card for specification publication and task generation."
-                .into(),
+            crate::core::planning_work::DECOMPOSITION_DETAIL.into(),
         ),
         Ok(PlanningStage::WorkspacePrepared) => (
             PlanningStage::WorkspacePrepared,
