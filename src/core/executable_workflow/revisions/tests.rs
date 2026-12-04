@@ -65,6 +65,7 @@ fn sparse_saved_versions_and_run_histories_keep_their_own_graphs() {
     assert_eq!(diff.changed, ["Inspect context (discover)"]);
     assert_eq!(diff.moved.len(), 3);
     assert!(diff.new_approvals.is_empty());
+    assert!(diff.affected_prior_nodes.is_empty());
     assert!(diff.added.is_empty() && diff.removed.is_empty());
     let c = DefinitionKey {
         version: NonZeroU32::new(4).unwrap(),

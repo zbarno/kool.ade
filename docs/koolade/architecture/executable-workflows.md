@@ -19,6 +19,8 @@ Source file identity is restricted to planning.py and implementation.py. Hash th
 
 Open **Version history** in Task Details to compare stored definitions from the same task and phase. The comparison groups node and connection changes by stable ID. Moving a node in the Python source or to another graph level is visible separately from editing its contents. Expand **Python source** or **Compiled workflow (JSON)** to inspect the selected definition. Select a recorded execution and event to inspect the graph for that version. Inspecting a revision grants no approval and reuses no results.
 
+Expand **Prior evidence to recheck** to inspect results from an earlier run when a step, its execution arguments or its dependencies changed. The list includes affected downstream steps and records the earlier output digest, reviewed child commit or approval subject. An edit to a display name alone leaves the list unchanged.
+
 ## Lifecycle gates by request
 
 | Root request in WorkKind | Projection and scheduling rule |

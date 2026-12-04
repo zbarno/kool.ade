@@ -89,7 +89,7 @@ fn paint_phase(
                 phase,
                 version: std::num::NonZeroU32::MIN,
             };
-            revisions::paint(ui, surface, key, id);
+            let history_open = revisions::paint(ui, surface, key, id);
             let cache_id = id.with(("definition", format!("{:?}", work.planning_workflow)));
             let cached = ui.data_mut(|data| data.get_temp::<Loaded>(cache_id));
             let loaded = cached.unwrap_or_else(|| {
@@ -101,6 +101,9 @@ fn paint_phase(
             });
             match loaded {
                 Ok(Some(definition)) => {
+                    if history_open {
+                        ui.strong(format!("Task workflow · Version {}", key.version));
+                    }
                     if let Some(binding) = &work.planning_workflow {
                         history::paint(ui, surface, key, binding, id, &definition);
                     } else {

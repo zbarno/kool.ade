@@ -9,6 +9,8 @@ pub struct Changes {
     pub changed: Vec<String>,
     pub moved: Vec<String>,
     pub new_approvals: Vec<String>,
+    /// Prior nodes whose execution contract or upstream dependencies changed.
+    pub affected_prior_nodes: BTreeSet<String>,
 }
 
 pub fn compare(before: &StoredDefinition, after: &StoredDefinition) -> Changes {
@@ -38,6 +40,14 @@ pub fn compare(before: &StoredDefinition, after: &StoredDefinition) -> Changes {
             })
         {
             result.new_approvals.push(label(node));
+        }
+        if let Some(prior) = old.get(key)
+            && (before.graph.template() != after.graph.template()
+                || new.get(key).is_none_or(|next| {
+                    next.node_type != prior.node_type || next.arguments != prior.arguments
+                }))
+        {
+            result.affected_prior_nodes.insert(key.to_owned());
         }
         match (old.get(key), new.get(key)) {
             (Some(a), Some(b)) => {
@@ -79,12 +89,41 @@ pub fn compare(before: &StoredDefinition, after: &StoredDefinition) -> Changes {
             (Some(a), Some(b))
                 if a.from != b.from || a.to != b.to || a.edge_type != b.edge_type =>
             {
-                result.changed.push(label(b))
+                result
+                    .affected_prior_nodes
+                    .extend([a.to.clone(), b.to.clone()]);
+                result.changed.push(label(b));
             }
-            (Some(a), None) => result.removed.push(label(a)),
-            (None, Some(b)) => result.added.push(label(b)),
+            (Some(a), None) => {
+                result.affected_prior_nodes.insert(a.to.clone());
+                result.removed.push(label(a));
+            }
+            (None, Some(b)) => {
+                result.affected_prior_nodes.insert(b.to.clone());
+                result.added.push(label(b));
+            }
             _ => {}
         }
     }
+    // Follow dependencies in the revised graph. Removing an old dependency
+    // already seeded its former destination above.
+    let mut nodes = after.graph.nodes().iter().collect::<Vec<_>>();
+    nodes.sort_by_key(|node| after.graph.levels()[&node.node_id]);
+    let mut downstream = BTreeMap::<&str, Vec<&str>>::new();
+    for edge in after.graph.edges() {
+        downstream.entry(&edge.from).or_default().push(&edge.to);
+    }
+    for node in nodes {
+        if result.affected_prior_nodes.contains(&node.node_id)
+            && let Some(children) = downstream.get(node.node_id.as_str())
+        {
+            result
+                .affected_prior_nodes
+                .extend(children.iter().map(|id| (*id).to_owned()));
+        }
+    }
+    result
+        .affected_prior_nodes
+        .retain(|node| before.graph.levels().contains_key(node));
     result
 }

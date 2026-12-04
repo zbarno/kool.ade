@@ -61,6 +61,12 @@ fn render_implementation_workflow_group() {
     }
     StoredDefinition::create(store, second_version, &revised_source, &graph.to_string()).unwrap();
     let definition = StoredDefinition::load(store, key).unwrap();
+    let revised = StoredDefinition::load(store, second_version).unwrap();
+    let affected = revisions::diff::compare(&definition, &revised).affected_prior_nodes;
+    assert!(affected.contains("implement_children"));
+    assert!(affected.contains("prepare_and_publish_pr"));
+    assert!(!affected.contains("prepare_workspace"));
+    assert!(!affected.contains("decompose"));
     let execution = uuid::Uuid::new_v4();
     let first = uuid::Uuid::new_v4().to_string();
     let second = uuid::Uuid::new_v4().to_string();
@@ -183,5 +189,19 @@ fn render_implementation_workflow_group() {
     let frame = gallery.frame(vec![]);
     assert!(text_position(&frame, "Changed · implement children (implement_children)").is_some());
     assert!(text_position(&frame, "No recorded execution for this version.").is_some());
+    assert!(text_position(&frame, "Task workflow · Version 1").is_some());
+    gallery.click("Prior evidence to recheck (version 1)");
+    let frame = gallery.frame(vec![]);
+    assert!(
+        text_position(
+            &frame,
+            &format!(
+                "implement_children · Reviewed child {storage} · {}",
+                "a".repeat(40)
+            )
+        )
+        .is_some()
+    );
+    assert!(!text_contains(&frame, "prepare_workspace · workspace_ref"));
     gallery.save("implementation-workflow-versions");
 }
