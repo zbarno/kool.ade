@@ -38,6 +38,17 @@ impl KooladeApp {
         comparison_feature: Option<&str>,
         work_key: Option<String>,
     ) {
+        self.start_turn_for_work_using(text, purpose, comparison_feature, work_key, None);
+    }
+
+    pub(super) fn start_turn_for_work_using(
+        &mut self,
+        text: &str,
+        purpose: crate::core::workflow::TurnPurpose,
+        comparison_feature: Option<&str>,
+        work_key: Option<String>,
+        selected: Option<Box<dyn crate::harness::AiHarness>>,
+    ) {
         let Screen::Connected(project) = &mut self.screen else {
             return;
         };
@@ -187,12 +198,14 @@ impl KooladeApp {
             .as_ref()
             .filter(|work| work.task_intent_root_uid().is_some())
             .map(|_| key.clone());
-        let harness = crate::app::root::configured_harness_for_project_task(
-            &mut self.task_harness,
-            work_type,
-            &project.state.harness_routes.routes,
-            &task_routes,
-        );
+        let harness = selected.unwrap_or_else(|| {
+            crate::app::root::configured_harness_for_project_task(
+                &mut self.task_harness,
+                work_type,
+                &project.state.harness_routes.routes,
+                &task_routes,
+            )
+        });
         let route_label = harness.label();
         let ctrl = TurnController::start_scoped(inputs, harness, scoped_task);
         project.active_turn = Some(std::rc::Rc::new(ctrl));
