@@ -12,8 +12,25 @@ use std::{
 pub(crate) fn invoke_prepared(
     store: &PlanningStore,
     harness: &dyn AiHarness,
+    request: PlanningRequest,
+    attempt: &ProviderAttempt,
+) -> anyhow::Result<String> {
+    let response = invoke_metered(store, harness, request, attempt, |request| {
+        harness.execute(request)
+    })?;
+    store.atomic_create(
+        format!("{}/response.txt", attempt.directory()),
+        response.as_bytes(),
+    )?;
+    Ok(response)
+}
+
+pub(crate) fn invoke_metered(
+    store: &PlanningStore,
+    harness: &dyn AiHarness,
     mut request: PlanningRequest,
     attempt: &ProviderAttempt,
+    dispatch: impl FnOnce(&PlanningRequest) -> Result<super::HarnessOutcome, crate::error::AppError>,
 ) -> anyhow::Result<String> {
     let path = attempt.directory();
     let harness_name = super::safe_activity_text(&harness.label());
@@ -32,7 +49,7 @@ pub(crate) fn invoke_prepared(
             }
             progress.model_calls
         });
-        let result = harness.execute(&request);
+        let result = dispatch(&request);
         drop(request);
         (result, observer.join())
     });
@@ -84,6 +101,5 @@ pub(crate) fn invoke_prepared(
         response.len() <= 1024 * 1024,
         "workflow provider response exceeds limit"
     );
-    store.atomic_create(format!("{path}/response.txt"), response.as_bytes())?;
     Ok(response)
 }

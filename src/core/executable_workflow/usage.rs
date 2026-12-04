@@ -12,6 +12,7 @@ pub enum ProviderOperation {
     Draft { node: String },
     Reconcile { node: String },
     PreparePullRequest { node: String },
+    AggregateReview { node: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +34,9 @@ impl ProviderAttempt {
             ProviderOperation::Draft { node } => format!("{root}/invocations/{execution}/{node}/1"),
             ProviderOperation::Reconcile { node } => {
                 format!("{root}/results/{execution}/{node}/attempt")
+            }
+            ProviderOperation::AggregateReview { node } => {
+                format!("{root}/results/{execution}/{node}/attempt-1")
             }
             ProviderOperation::PreparePullRequest { node } => {
                 format!("{root}/results/{execution}/{node}/pr-preparer")

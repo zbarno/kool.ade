@@ -49,6 +49,19 @@ impl AiHarness for Fixture {
                     stderr_tail: String::new(),
                 });
             }
+            if self.mode == "workflow_review" {
+                assert!(req.review_identity.is_some());
+                req.progress_tx
+                    .send(crate::harness::LiveProgress {
+                        model_calls: vec![crate::harness::ModelCallUsage {
+                            call_id: "synthetic-integrated-review".into(),
+                            total_tokens: Some(17),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                    .unwrap();
+            }
             let typed = req
                 .prompt_body
                 .split("TYPED TASK REQUEST (JSON DATA)\n")

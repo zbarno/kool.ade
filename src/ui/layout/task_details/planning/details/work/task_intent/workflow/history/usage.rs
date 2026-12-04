@@ -42,6 +42,7 @@ pub(in super::super) fn paint(
                         ProviderOperation::Generate { attempt } => format!("Workflow generation · attempt {attempt}"),
                         ProviderOperation::Draft { node } => format!("Plan draft · {node}"),
                         ProviderOperation::Reconcile { node } => format!("Specification reconciliation · {node}"),
+                        ProviderOperation::AggregateReview { node } => format!("Integrated code review · {node}"),
                         ProviderOperation::PreparePullRequest { node } => format!("PR preparation · {node}"),
                     };
                     ui.collapsing(label, |ui| details(ui, &item.evidence));

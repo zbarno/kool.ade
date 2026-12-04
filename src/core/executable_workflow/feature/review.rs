@@ -127,6 +127,13 @@ pub(super) fn resolve(
             report: std::str::from_utf8(&report)?,
             validation,
             reviewer: &reviewer,
+            attempt: super::super::usage::ProviderAttempt {
+                definition: key,
+                execution,
+                operation: super::super::usage::ProviderOperation::AggregateReview {
+                    node: id.clone(),
+                },
+            },
             harness,
             cancel: cancel.clone(),
         })
