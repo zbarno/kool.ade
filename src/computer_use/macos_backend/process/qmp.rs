@@ -1,5 +1,5 @@
 use std::{
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, BufReader, Write},
     os::unix::net::UnixStream,
     path::Path,
     time::{Duration, Instant},
@@ -92,48 +92,9 @@ fn execute(
     ))
 }
 
-fn read_json_line(
-    reader: &mut BufReader<UnixStream>,
-    deadline: Instant,
-) -> io::Result<serde_json::Value> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "QMP command deadline elapsed",
-        ));
-    }
-    reader.get_ref().set_read_timeout(Some(remaining))?;
-    let mut line = String::new();
-    let bytes = (&mut *reader)
-        .take((MAX_QMP_LINE_BYTES + 1) as u64)
-        .read_line(&mut line)
-        .map_err(|error| {
-            if error.kind() == io::ErrorKind::WouldBlock && Instant::now() >= deadline {
-                io::Error::new(io::ErrorKind::TimedOut, "QMP command deadline elapsed")
-            } else {
-                error
-            }
-        })?;
-    if bytes == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "QMP closed before returning a response",
-        ));
-    }
-    if bytes > MAX_QMP_LINE_BYTES || !line.ends_with('\n') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "QMP response exceeded the line limit or was incomplete",
-        ));
-    }
-    serde_json::from_str(&line).map_err(|error| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("invalid QMP JSON: {error}"),
-        )
-    })
-}
+#[path = "qmp/response.rs"]
+mod response;
+use response::read_json_line;
 
 #[cfg(test)]
 mod tests {
