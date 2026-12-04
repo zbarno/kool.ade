@@ -227,7 +227,14 @@ pub(super) fn render(
         workspace_uid: workspace_uid.clone(),
         feature_uid: feature_uid.to_owned(),
         task_uid: None,
-        original_goal: crate::core::context_build::clip_bytes(&contract, 16 * 1024),
+        original_goal: crate::core::context_build::clip_bytes(
+            if snapshot.original_goal_ref.starts_with("task_intent:") {
+                &snapshot.original_goal
+            } else {
+                &contract
+            },
+            16 * 1024,
+        ),
         approved_spec_ref: None,
         approved_spec_hash: None,
         decision_refs: questions
