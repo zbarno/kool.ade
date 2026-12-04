@@ -191,7 +191,22 @@ pub(crate) fn workflow_publication_changes(
             "the destination branch changes the reviewed commits, files or diff; refresh integration and review before publication"
         );
     }
-    let hosted_repository = match cache.origin_url.as_deref() {
+    let hosted_repository = hosted_repository(&cache)?;
+    Ok((
+        WorkflowPublicationDestination {
+            sha: destination,
+            repository_identity: cache.identity,
+            hosted_repository,
+        },
+        reviewed,
+    ))
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn hosted_repository(
+    cache: &super::super::repository_cache::RepositoryCache,
+) -> anyhow::Result<Option<String>> {
+    Ok(match cache.origin_url.as_deref() {
         None => None,
         Some(origin) => {
             let push = cache.push_identity_url.as_deref().unwrap_or(origin);
@@ -219,13 +234,5 @@ pub(crate) fn workflow_publication_changes(
                 None
             }
         }
-    };
-    Ok((
-        WorkflowPublicationDestination {
-            sha: destination,
-            repository_identity: cache.identity,
-            hosted_repository,
-        },
-        reviewed,
-    ))
+    })
 }

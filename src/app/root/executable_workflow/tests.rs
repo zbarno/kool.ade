@@ -54,6 +54,7 @@ impl AiHarness for Author {
     }
 }
 
+#[track_caller]
 fn until(app: &mut KooladeApp, stages: impl Fn(&PlanningStage) -> bool) {
     let limit = Instant::now() + Duration::from_secs(25);
     let Screen::Connected(project) = &mut app.screen else {

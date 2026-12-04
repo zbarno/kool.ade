@@ -5,6 +5,7 @@ pub mod feature;
 mod graph;
 mod journal;
 mod replay;
+pub mod revisions;
 mod source;
 
 pub use definition::{DefinitionKey, StoredDefinition};
@@ -66,9 +67,19 @@ pub enum PlanningStage {
     RuntimeQaReported {
         outcome: crate::runtime_qa::QaOutcome,
     },
+    AwaitingChildCompletion {
+        remaining: usize,
+    },
     SpecificationReconciled,
     AwaitingPublication {
         subject: String,
+    },
+    PublicationPending {
+        subject: String,
+        reason: String,
+    },
+    PullRequestOpened {
+        url: String,
     },
     SpecificationFindings {
         sequence: u64,
@@ -86,7 +97,8 @@ impl PlanningStage {
             self,
             Self::RuntimeQaReported {
                 outcome: crate::runtime_qa::QaOutcome::Pass
-            } | Self::SpecificationFindings { .. }
+            } | Self::AwaitingChildCompletion { .. }
+                | Self::SpecificationFindings { .. }
         )
     }
     pub(crate) fn configuring_runtime_qa(&self) -> bool {

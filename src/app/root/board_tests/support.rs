@@ -2,7 +2,7 @@ use super::*;
 
 #[path = "support/fixture.rs"]
 mod fixture;
-pub(in crate::app::root) use fixture::fixture;
+pub(in crate::app::root) use fixture::{fixture, fixture_with_origin};
 
 #[path = "support/restart.rs"]
 mod restart;

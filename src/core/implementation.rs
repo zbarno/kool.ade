@@ -21,7 +21,9 @@ mod lifecycle;
 mod pr_refresh;
 mod publication;
 #[cfg(target_os = "linux")]
-pub(crate) use publication::{completed_task_evidence, workflow_publication_changes};
+pub(crate) use publication::{
+    PublishedWorkflowPr, completed_task_evidence, publish_workflow_pr, workflow_publication_changes,
+};
 mod queries;
 mod recovery;
 mod repair_context;

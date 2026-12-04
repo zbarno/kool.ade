@@ -122,6 +122,25 @@ impl LifecycleStore<'_> {
         Ok((digest, true))
     }
 
+    pub(crate) fn approved_workflow_pr(
+        &self,
+        key: DefinitionKey,
+        execution: Uuid,
+        preview: &str,
+    ) -> anyhow::Result<(PublicationCandidate, GateReceipt)> {
+        let candidate = publication_scope(self.store, key, execution, preview)?;
+        let digest = candidate.digest()?;
+        let saved = candidate
+            .saved(self.store, key, execution, &digest)?
+            .ok_or_else(|| {
+                anyhow::anyhow!("pull request requires explicit publication approval")
+            })?;
+        self.store.with_consistent_read(|| {
+            candidate.observe_approval(self.store, key, execution, &digest, &saved.receipt)
+        })?;
+        Ok((candidate, saved.receipt))
+    }
+
     /// Called only from a click on the live execution's authorization action.
     pub(crate) fn authorize_workflow_pr(
         &self,

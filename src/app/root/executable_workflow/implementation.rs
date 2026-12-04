@@ -126,6 +126,30 @@ pub(super) fn start_after_qa(
         .group_checks
         .insert(execution, Instant::now() + Duration::from_secs(2));
     let work = crate::core::planning_work::load_one(&store, key.task_intent)?;
+    if matches!(
+        binding.stage,
+        PlanningStage::RuntimeQaReported { .. } | PlanningStage::AwaitingChildCompletion { .. }
+    ) {
+        // Each native child may append a specification revision on completion.
+        // Reconcile the aggregate only after those revisions are durable.
+        let feature = work
+            .feature_uid
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("workflow Feature is missing"))?;
+        let lifecycle = crate::core::lifecycle::LifecycleStore::new(&store);
+        let tasks = lifecycle.load_feature(feature)?.task_uids;
+        anyhow::ensure!(!tasks.is_empty(), "workflow Feature has no generated tasks");
+        let mut remaining = 0;
+        for uid in tasks {
+            if lifecycle.load_task(&uid)?.phase != crate::core::lifecycle::TaskPhase::Done {
+                remaining += 1;
+            }
+        }
+        if remaining > 0 {
+            let waiting = PlanningStage::AwaitingChildCompletion { remaining };
+            return Ok((binding.stage != waiting).then_some(waiting));
+        }
+    }
     if let PlanningStage::SpecificationFindings { sequence } = binding.stage {
         let feature = work
             .feature_uid

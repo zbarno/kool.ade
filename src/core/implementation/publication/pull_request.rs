@@ -2,7 +2,7 @@ use super::*;
 mod inspection;
 
 use crate::core::implementation::repository_cache::RepositoryCache;
-use inspection::inspect_pull_request;
+pub(in crate::core::implementation) use inspection::HostedPullRequest;
 
 pub(in crate::core::implementation) fn create_pull_request(
     dir: &Path,
@@ -89,25 +89,19 @@ pub(in crate::core::implementation) fn create_pull_request(
                 error.to_string(),
             )
         })?;
-    let prs = runner.command(
-        &state.task_repository,
-        &runner.gh,
-        &[
-            "pr",
-            "list",
-            "--repo",
-            &repository,
-            "--head",
-            &state.branch,
-            "--base",
-            &state.base,
-            "--state",
-            "all",
-            "--json",
-            "url,state,number,headRefOid,baseRefOid,baseRefName",
-        ],
-    )?;
-    let existing: Vec<serde_json::Value> = serde_json::from_str(&prs)?;
+    let commit = state
+        .verified_head
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("Verified task commit is missing; refusing to publish"))?;
+    let target = HostedPullRequest {
+        checkout: &state.task_repository,
+        repository: &repository,
+        head_branch: &state.branch,
+        base_branch: &state.base,
+        head_sha: commit,
+        base_sha: &state.base_commit,
+    };
+    let existing = target.existing(runner)?;
     if let Some(pr) = existing.first() {
         anyhow::ensure!(
             pr["state"] == "OPEN",
@@ -127,10 +121,6 @@ pub(in crate::core::implementation) fn create_pull_request(
         current_branch == state.branch,
         "Implementation repository branch changed; refusing to push"
     );
-    let commit = state
-        .verified_head
-        .as_deref()
-        .ok_or_else(|| anyhow::anyhow!("Verified task commit is missing; refusing to publish"))?;
     verify_claim(claim_lease)?;
     if let Some(cache) = repository_cache.as_ref() {
         cache.push_commit(
@@ -161,32 +151,14 @@ pub(in crate::core::implementation) fn create_pull_request(
             .as_str()
             .ok_or_else(|| anyhow::anyhow!("Existing PR response omitted its URL"))?
             .to_owned();
-        inspection = inspect_pull_request(&url, &repository, state, runner)?;
+        inspection = target.inspect(&url, runner)?;
     } else {
         // The GitHub API cannot join the planning or code Git transactions, so
         // recheck immediately before creating the PR.
         verify_claim(claim_lease)?;
         let body = dir.join("pr-body.md");
-        url = runner.command(
-            &state.task_repository,
-            &runner.gh,
-            &[
-                "pr",
-                "create",
-                "--repo",
-                &repository,
-                "--head",
-                &state.branch,
-                "--base",
-                &state.base,
-                "--title",
-                &title(&state.ticket_text),
-                "--body-file",
-                body.to_str()
-                    .ok_or_else(|| anyhow::anyhow!("Invalid PR body path"))?,
-            ],
-        )?;
-        inspection = inspect_pull_request(&url, &repository, state, runner)?;
+        url = target.create(&title(&state.ticket_text), &body, runner)?;
+        inspection = target.inspect(&url, runner)?;
     }
     state.pr_url = Some(url);
     state.pr_details = Some(inspection.details);

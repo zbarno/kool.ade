@@ -1,5 +1,9 @@
 use super::*;
 mod git_scope;
+#[cfg(target_os = "linux")]
+mod workflow;
+#[cfg(target_os = "linux")]
+pub(crate) use workflow::{PublishedWorkflowPr, publish_workflow_pr};
 #[cfg(not(test))]
 mod lifecycle;
 #[cfg(test)]

@@ -1,3 +1,4 @@
+mod child_completion;
 mod runtime_qa;
 use super::*;
 use crate::app::root::feature_approval::{publication, tests as native};
@@ -9,6 +10,7 @@ pub(super) fn verify_batch(
     key: DefinitionKey,
     execution: Uuid,
     card: &str,
+    complete_children: bool,
 ) {
     let Screen::Connected(project) = &mut app.screen else {
         unreachable!()
@@ -43,6 +45,7 @@ pub(super) fn verify_batch(
     .unwrap();
     publication::simulate_merged_feature(project, &snapshot.feature_uid, &snapshot.content_hash)
         .unwrap();
+    super::super::hosted::push_main(&project.state.repo_root).unwrap();
     let mut reply: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/interview-ready.json"
@@ -273,7 +276,7 @@ pub(super) fn verify_batch(
         .unwrap()
     );
     assert_eq!(reviewed.len(), journal.read().unwrap().len());
-    runtime_qa::verify(
+    let (assignment, request) = runtime_qa::verify(
         app,
         &store,
         &code,
@@ -283,4 +286,9 @@ pub(super) fn verify_batch(
         review_digest,
         input,
     );
+    child_completion::wait(app, &store, &snapshot.feature_uid);
+    if complete_children {
+        child_completion::finish(app, snapshot);
+        runtime_qa::reconciliation::verify(app, &assignment, &request);
+    }
 }

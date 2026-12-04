@@ -84,6 +84,11 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
                     || (cfg!(target_os = "linux")
                         && (binding.stage.reconciling_specification()
                             || binding.stage.configuring_runtime_qa()
+                            || matches!(
+                                binding.stage,
+                                PlanningStage::AwaitingPublication { .. }
+                                    | PlanningStage::PublicationPending { .. }
+                            )
                             || binding.stage == PlanningStage::RuntimeQaArtifactsReady)))
                     && controller
                         .group_checks

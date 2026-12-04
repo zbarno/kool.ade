@@ -7,6 +7,7 @@ pub(super) fn confirm_reviewed_plan(
     assignment: &feature::Assignment,
     plan_digest: &str,
     draft_calls: &AtomicUsize,
+    complete_children: bool,
 ) {
     let key = assignment.key;
     let execution = assignment.execution;
@@ -274,6 +275,14 @@ pub(super) fn confirm_reviewed_plan(
     );
     // The fixture owns this sentinel and has verified the controller preserved it.
     std::fs::remove_file(preserved).unwrap();
-    generation::verify_batch(app, feature_id, &handoff, implementation, execution, &card);
+    generation::verify_batch(
+        app,
+        feature_id,
+        &handoff,
+        implementation,
+        execution,
+        &card,
+        complete_children,
+    );
     assert_eq!(draft_calls.load(Ordering::SeqCst), 2);
 }

@@ -18,6 +18,29 @@ impl ExecutionView {
     ) -> Result<(), String> {
         use Transition::*;
         match transition {
+            PullRequestOpened {
+                node,
+                receipt,
+                preview,
+                result,
+            } => {
+                if !digest(result)
+                    || self.waiting_for.get(node) != Some(preview)
+                    || self
+                        .artifacts
+                        .get(node)
+                        .and_then(|a| a.get("publication_authorization"))
+                        != Some(receipt)
+                {
+                    return Err("hosted PR observation lacks the exact publication approval".into());
+                }
+                self.advance(node, NodeStatus::Waiting, NodeStatus::Succeeded)?;
+                self.waiting_for.remove(node);
+                self.artifacts
+                    .entry(node.clone())
+                    .or_default()
+                    .insert("pull_request_ref".into(), result.clone());
+            }
             PublicationAuthorized {
                 node,
                 preview,

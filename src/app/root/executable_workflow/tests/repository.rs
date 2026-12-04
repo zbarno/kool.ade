@@ -1,48 +1,12 @@
+mod drafter;
+mod hosted;
 mod review;
 use super::*;
 use crate::core::executable_workflow::{Transition, WorkflowJournal};
 use review::confirm_reviewed_plan;
 use sha2::{Digest, Sha256};
 
-const NATIVE_PLAN: &str = "## Intent\nImprove the project outline.\n\n## Current Behavior\nThe outline is hard to scan.\n\n## Desired Behavior\nReaders can find each project phase.\n\n## Scope\n- Update outline headings.\n\n## Affected Product Areas\nProject outline in `product:overview`\n\n## Requirements\n- Identify each project phase.\n\n## Decisions and Assumptions\nAdd phase headings and verify navigation with the existing outline test.\n\n## Acceptance Criteria\n- The outline lists the project phases in order.";
-
-struct Drafter(Arc<AtomicUsize>);
-impl AiHarness for Drafter {
-    fn label(&self) -> String {
-        "fixture planning author".into()
-    }
-    fn check_available(&self) -> Result<String, crate::error::AppError> {
-        Ok(self.label())
-    }
-    fn execute(&self, request: &PlanningRequest) -> Result<HarnessOutcome, crate::error::AppError> {
-        assert_eq!(
-            request.prompt_manifest.as_ref().unwrap().role_version,
-            "workflow_draft/v1"
-        );
-        let markdown = match self.0.fetch_add(1, Ordering::SeqCst) {
-            0 => {
-                assert!(request.prompt_body.contains("specification.generate"));
-                assert!(request.prompt_body.contains("source_sha"));
-                "Feature specification for a clearer project outline."
-            }
-            1 => {
-                assert!(request.prompt_body.contains("planning.generate"));
-                assert!(
-                    request
-                        .prompt_body
-                        .contains("Feature specification for a clearer project outline.")
-                );
-                NATIVE_PLAN
-            }
-            _ => panic!("unexpected generation"),
-        };
-        Ok(HarnessOutcome {
-            final_text: serde_json::json!({"schema_version":1,"markdown":markdown}).to_string(),
-            envelope: None,
-            stderr_tail: String::new(),
-        })
-    }
-}
+use drafter::{Drafter, NATIVE_PLAN};
 
 /// Native Feature creation, source generation, real rootless compilation and
 /// controller dispatch must agree on the approved branch while HEAD is on a
@@ -53,12 +17,27 @@ impl AiHarness for Drafter {
 #[test]
 #[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
 fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
+    feature_from_planning_to_publication(false);
+}
+
+/// Verify that native child completion, aggregate QA and a separate operator
+/// approval lead to one observable PR. Requires disposable Git, scripted
+/// providers, and Linux rootless Docker for the real aggregate QA fixture.
+#[test]
+#[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
+fn feature_graph_publishes_its_approved_pull_request() {
+    feature_from_planning_to_publication(true);
+}
+
+fn feature_from_planning_to_publication(complete_children: bool) {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
     let local_home = tempfile::tempdir().unwrap();
     env.set("KOOLADE_HOME", local_home.path());
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "feature");
-    let mut app = board_tests::fixture();
+    let mut app = board_tests::fixture_with_origin(|code| {
+        hosted::install(code, local_home.path(), &mut env).unwrap()
+    });
     let calls = Arc::new(AtomicUsize::new(0));
     app.task_harness = Some(Box::new(Author(calls.clone())));
     let Screen::Connected(project) = &mut app.screen else {
@@ -106,6 +85,7 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
                 .success()
         );
     }
+    hosted::push_source(fixture_repo).unwrap();
     create_feature_from(&mut app, "work-base");
     let Screen::Connected(project) = &app.screen else {
         unreachable!()
@@ -114,7 +94,7 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
         .planning_work
         .iter()
         .find(|w| w.planning_workflow.is_some())
-        .unwrap();
+        .unwrap_or_else(|| panic!("workflow creation failed: {:?}", app.toasts.last_message()));
     let sha = work.git_intents["root"].source_sha.clone();
     let key = DefinitionKey {
         task_intent: Uuid::parse_str(&work.uid).unwrap(),
@@ -290,7 +270,13 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
         &assignment,
         plan_digest,
         &draft_calls,
+        complete_children,
     );
+    if complete_children {
+        until(&mut app, |s| {
+            matches!(s, PlanningStage::PullRequestOpened { .. })
+        });
+    }
     let path = format!(
         "workflows/definitions/{}/planning/1/results/{execution}/generate_plan/artifact_ref.json",
         key.task_intent

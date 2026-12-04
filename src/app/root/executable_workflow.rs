@@ -25,6 +25,8 @@ mod implementation;
 mod projection;
 pub(in crate::app::root) mod provider;
 #[cfg(target_os = "linux")]
+mod publication;
+#[cfg(target_os = "linux")]
 mod runtime_qa;
 mod scheduling;
 use projection::transition;
@@ -67,6 +69,21 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             version: std::num::NonZeroU32::MIN,
         };
         let store = &project.state.planning_store;
+        #[cfg(target_os = "linux")]
+        if let PlanningStage::AwaitingPublication { subject }
+        | PlanningStage::PublicationPending { subject, .. } = &binding.stage
+        {
+            return publication::start(
+                project,
+                &work.uid,
+                &binding,
+                DefinitionKey {
+                    phase: SourceFile::Implementation,
+                    ..key
+                },
+                subject,
+            );
+        }
         #[cfg(target_os = "linux")]
         if binding.stage.reconciling_specification()
             || binding.stage == PlanningStage::SpecificationReconciled
