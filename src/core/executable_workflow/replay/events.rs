@@ -22,6 +22,11 @@ pub enum Transition {
         node: String,
         subject: String,
     },
+    PlanReviewObserved {
+        node: String,
+        subject: String,
+        attempt: crate::core::lifecycle::plan_snapshot::PlanReviewObservation,
+    },
     PlanReviewed {
         node: String,
         subject: String,

@@ -23,6 +23,8 @@ pub struct ExecutionView {
     pub child_attempts: BTreeMap<(String, Uuid), ChildExecution>,
     pub expanded_groups: BTreeMap<String, String>,
     reconciliation_sequences: BTreeMap<String, u64>,
+    pub plan_review_attempts:
+        BTreeMap<String, Vec<crate::core::lifecycle::plan_snapshot::PlanReviewObservation>>,
     pub reviewed_plans: BTreeMap<String, ReviewedPlan>,
     pub artifacts: BTreeMap<String, BTreeMap<String, String>>,
     pub active: bool,
@@ -43,6 +45,7 @@ impl ExecutionView {
             expanded_groups: BTreeMap::new(),
             reconciliation_sequences: BTreeMap::new(),
             reviewed_plans: BTreeMap::new(),
+            plan_review_attempts: BTreeMap::new(),
             artifacts: BTreeMap::new(),
             active: false,
             completed: false,
@@ -106,6 +109,11 @@ impl ExecutionView {
             PlanReviewRequested { node, subject } => {
                 self.request_plan_review(graph, node, subject)?
             }
+            PlanReviewObserved {
+                node,
+                subject,
+                attempt,
+            } => self.observe_plan_review(graph, node, subject, attempt)?,
             PlanReviewed {
                 node,
                 subject,

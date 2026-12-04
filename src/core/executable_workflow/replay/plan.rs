@@ -1,6 +1,39 @@
 use super::*;
 
 impl ExecutionView {
+    pub(super) fn observe_plan_review(
+        &mut self,
+        graph: &PlannedGraph,
+        node: &str,
+        subject: &str,
+        attempt: &crate::core::lifecycle::plan_snapshot::PlanReviewObservation,
+    ) -> Result<(), String> {
+        if graph.template() != "feature-planning-v1"
+            || !graph
+                .nodes()
+                .iter()
+                .any(|n| n.node_id == node && n.node_type == NodeType::ReviewLoop)
+            || self.nodes.get(node) != Some(&NodeStatus::Waiting)
+            || self.waiting_for.get(node).map(String::as_str) != Some(subject)
+            || attempt.receipt.is_nil()
+            || attempt.snapshot.is_nil()
+            || !digest(&attempt.snapshot_sha256)
+            || attempt.recorded_at_ms == 0
+            || attempt.reviewer_run.trim().is_empty()
+        {
+            return Err("review observation differs from its durable wait".into());
+        }
+        let seen = self
+            .plan_review_attempts
+            .entry(node.to_owned())
+            .or_default();
+        if seen.iter().any(|other| other.receipt == attempt.receipt) {
+            return Err("duplicate review observation".into());
+        }
+        seen.push(attempt.clone());
+        Ok(())
+    }
+
     pub(super) fn request_plan_review(
         &mut self,
         graph: &PlannedGraph,

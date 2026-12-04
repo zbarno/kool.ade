@@ -69,6 +69,44 @@ pub(super) fn confirm_reviewed_plan(
             _ => None,
         })
         .expect("independent review of this workflow's generated proposal");
+    let index = history.iter().position(|event| matches!(&event.transition,
+        Transition::PlanReviewObserved {attempt,..} if attempt.receipt == approved.independent_review
+            && attempt.snapshot == approved.snapshot && attempt.snapshot_sha256 == approved.sha256
+    )).expect("the independent attempt was observed before releasing the review gate");
+    let graph = crate::core::executable_workflow::StoredDefinition::load(&assignment.store, key)
+        .unwrap()
+        .graph;
+    let before = crate::core::executable_workflow::ExecutionView::replay(
+        &graph,
+        execution,
+        &history[..index],
+    )
+    .unwrap();
+    let after = crate::core::executable_workflow::ExecutionView::replay(
+        &graph,
+        execution,
+        &history[..=index],
+    )
+    .unwrap();
+    assert!(before.plan_review_attempts.is_empty());
+    assert_eq!(before.nodes, after.nodes);
+    assert!(after.reviewed_plans.is_empty());
+    assert_eq!(
+        after
+            .plan_review_attempts
+            .values()
+            .map(Vec::len)
+            .sum::<usize>(),
+        1
+    );
+    let mut repeated = history[..=index].to_vec();
+    let mut duplicate = history[index].clone();
+    duplicate.sequence += 1;
+    repeated.push(duplicate);
+    assert!(
+        crate::core::executable_workflow::ExecutionView::replay(&graph, execution, &repeated)
+            .is_err()
+    );
     assert_ne!(approved.sha256, plan_digest);
     assert!(
         feature::reviewed_presentation(&assignment.store, key, execution, &approved.sha256)

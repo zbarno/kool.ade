@@ -1,5 +1,6 @@
 //! Resolve the current native plan and its durable, actor-bound lifecycle receipts.
 use super::*;
+mod attempts;
 use crate::core::executable_workflow::ReviewedPlan;
 use crate::core::lifecycle::{
     FeaturePhase, GateActor, GateDecision, LifecycleStore, plan_snapshot,
@@ -9,6 +10,7 @@ pub(in crate::core::executable_workflow::feature) enum Evidence {
     Unbound,
     Waiting,
     Approved(ReviewedPlan),
+    Observed(plan_snapshot::PlanReviewObservation),
 }
 
 pub(in crate::core::executable_workflow::feature) fn current(
@@ -18,23 +20,48 @@ pub(in crate::core::executable_workflow::feature) fn current(
     review: &str,
     subject: &str,
 ) -> anyhow::Result<Evidence> {
-    let path = format!("{}/native/{}/{review}.json", key.directory(), execution);
-    let binding: Binding = match store.read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(StoreError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Evidence::Unbound);
-        }
-        Err(error) => return Err(error.into()),
+    let Some(binding) = binding(store, key, execution, review, subject)? else {
+        return Ok(Evidence::Unbound);
     };
-    anyhow::ensure!(
-        binding.schema_version == 1
-            && binding.key == key
-            && binding.execution == execution
-            && binding.project == store.project_id
-            && binding.review_node == review
-            && binding.subject == subject,
-        "native workflow binding disagrees with the reviewed graph input"
-    );
+    current_bound(store, key, execution, review, subject, &binding)
+}
+
+pub(in crate::core::executable_workflow::feature) fn at_wait(
+    store: &PlanningStore,
+    key: DefinitionKey,
+    execution: Uuid,
+    review: &str,
+    subject: &str,
+    observed: &[plan_snapshot::PlanReviewObservation],
+) -> anyhow::Result<Evidence> {
+    let Some(binding) = binding(store, key, execution, review, subject)? else {
+        return Ok(Evidence::Unbound);
+    };
+    let evidence = current_bound(store, key, execution, review, subject, &binding)?;
+    if let Some(attempt) = attempts::next(store, &binding, observed)? {
+        return Ok(Evidence::Observed(attempt));
+    }
+    if let Evidence::Approved(approval) = &evidence {
+        anyhow::ensure!(
+            observed
+                .iter()
+                .any(|entry| entry.receipt == approval.independent_review
+                    && entry.snapshot == approval.snapshot
+                    && entry.snapshot_sha256 == approval.sha256),
+            "independent review receipt missing from workflow history"
+        );
+    }
+    Ok(evidence)
+}
+
+fn current_bound(
+    store: &PlanningStore,
+    key: DefinitionKey,
+    execution: Uuid,
+    review: &str,
+    subject: &str,
+    binding: &Binding,
+) -> anyhow::Result<Evidence> {
     let goal = match LifecycleStore::new(store).load_feature(&binding.feature_uid) {
         Ok(goal) => goal,
         Err(StoreError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
@@ -119,4 +146,31 @@ pub(in crate::core::executable_workflow::feature) fn current(
         user_confirmation: Uuid::parse_str(&user.receipt_uid)?,
         independent_review: Uuid::parse_str(&reviewer.receipt_uid)?,
     }))
+}
+
+fn binding(
+    store: &PlanningStore,
+    key: DefinitionKey,
+    execution: Uuid,
+    review: &str,
+    subject: &str,
+) -> anyhow::Result<Option<Binding>> {
+    let path = format!("{}/native/{}/{review}.json", key.directory(), execution);
+    let binding: Binding = match store.read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(StoreError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(None);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    anyhow::ensure!(
+        binding.schema_version == 1
+            && binding.key == key
+            && binding.execution == execution
+            && binding.project == store.project_id
+            && binding.review_node == review
+            && binding.subject == subject,
+        "native workflow binding disagrees with the reviewed graph input"
+    );
+    Ok(Some(binding))
 }

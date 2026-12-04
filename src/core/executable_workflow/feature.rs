@@ -133,13 +133,24 @@ impl Assignment {
                         node: node.node_id.clone(),
                         subject: subject.clone(),
                     },
-                    NodeStatus::Waiting => match native::evidence::current(
+                    NodeStatus::Waiting => match native::evidence::at_wait(
                         &self.store,
                         self.key,
                         self.execution,
                         &node.node_id,
                         subject,
+                        view.plan_review_attempts
+                            .get(&node.node_id)
+                            .map(Vec::as_slice)
+                            .unwrap_or_default(),
                     )? {
+                        native::evidence::Evidence::Observed(attempt) => {
+                            Transition::PlanReviewObserved {
+                                node: node.node_id.clone(),
+                                subject: subject.clone(),
+                                attempt,
+                            }
+                        }
                         native::evidence::Evidence::Unbound => {
                             return Ok(Some(super::PlanningStage::PlanReviewReady {
                                 node: node.node_id.clone(),

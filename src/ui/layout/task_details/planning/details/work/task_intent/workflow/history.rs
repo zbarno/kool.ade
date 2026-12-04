@@ -56,6 +56,30 @@ pub(super) fn paint(
             let selected_node = ui.data_mut(|d| {
                 d.get_temp::<String>(id.with(("selected", definition.graph.digest())))
             });
+            if let Some(attempts) = selected_node
+                .as_ref()
+                .and_then(|node| view.plan_review_attempts.get(node))
+            {
+                for (index, attempt) in attempts.iter().enumerate() {
+                    use crate::harness::prompt_catalog::ReviewOutcomeV1;
+                    let verdict = match attempt.outcome {
+                        Some(ReviewOutcomeV1::BlockingFindings) => "Changes requested",
+                        Some(ReviewOutcomeV1::ReviewUnable) => "Incomplete review",
+                        Some(ReviewOutcomeV1::Pass) => "Passed",
+                        None => "Verdict detail unavailable",
+                    };
+                    let label = if attempt.arbitration {
+                        "Arbitration"
+                    } else {
+                        "Review"
+                    };
+                    ui.collapsing(format!("{label} {} · {verdict}", index + 1), |ui| {
+                        ui.label(format!("Plan snapshot {}", attempt.snapshot));
+                        ui.label(format!("Review receipt {}", attempt.receipt));
+                        ui.label(format!("Reviewer run {}", attempt.reviewer_run));
+                    });
+                }
+            }
             if let Some(node) = selected_node.as_deref()
                 && let Some(digest) = view.expanded_groups.get(node)
             {

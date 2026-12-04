@@ -37,6 +37,8 @@ mod content;
 mod store;
 #[cfg(test)]
 use content::snapshot_uid;
+pub use store::PlanReviewObservation;
+pub(crate) use store::observations as review_observations;
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
