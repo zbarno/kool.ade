@@ -152,7 +152,7 @@ fn run_with_settle_window(
             mode: ExecutionMode::Investigation,
             task_id: Some(task_id.clone()),
             reasoning_level: REASONING_LEVEL.into(),
-            telemetry_phase: None,
+            telemetry_phase: Some("planning_investigation".into()),
             repo_root: state.repo_root.clone(),
             runtime_config_source: None,
             prompt_body: format!("{base}\n{correction}"),
@@ -167,8 +167,7 @@ fn run_with_settle_window(
             review_identity: None,
             computer_use: None,
         };
-        let result = harness
-            .execute(&request)
+        let result = crate::core::implementation::execute_investigation(harness, &request, item)
             .map_err(anyhow::Error::new)
             .and_then(|output| decode(&output.final_text))
             .and_then(|response| {

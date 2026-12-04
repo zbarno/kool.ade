@@ -206,6 +206,7 @@ fn manager_contest_runs_independent_arbitration_and_persists_effective_receipt()
             );
             std::thread::sleep(Duration::from_millis(5));
         };
+        harness_fixture::assert_review_usage(&project.state.repo_root, &outcome);
         assert!(outcome.verdict.pass);
         assert!(outcome.arbitration.is_some());
         assert_eq!(outcome.snapshot_hash, snapshot.content_hash);
