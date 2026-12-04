@@ -40,26 +40,22 @@ pub(super) fn reconcile_feature(
     let published = meta.status == crate::domain::ChangeStatus::Ready;
 
     let (snapshot, ready, cause, blockers) = match build_snapshot(state, feature_id, body) {
-        Some(snapshot) => {
-            match plan_snapshot::current_readiness(&state.planning_store, &snapshot) {
-                Ok(()) => (Some(snapshot), true, None, Vec::new()),
-                Err(message) => (
-                    Some(snapshot),
-                    false,
-                    Some(classify_not_ready(&message)),
-                    vec![message],
-                ),
-            }
-        }
-        None => (
+        Ok(snapshot) => match plan_snapshot::current_readiness(&state.planning_store, &snapshot) {
+            Ok(()) => (Some(snapshot), true, None, Vec::new()),
+            Err(message) => (
+                Some(snapshot),
+                false,
+                Some(classify_not_ready(&message)),
+                vec![message],
+            ),
+        },
+        Err(reason) => (
             None,
             false,
             Some(PlanNotReadyCause::MalformedDocument),
-            vec![
-                "The plan document could not be parsed into a reviewable plan. \
-                     Ask in this conversation to repair the plan document."
-                    .into(),
-            ],
+            vec![format!(
+                "The plan could not be prepared for review. {reason}"
+            )],
         ),
     };
     let hash = snapshot
@@ -170,10 +166,10 @@ fn build_snapshot(
     state: &PlannerState,
     feature_id: &str,
     body: &str,
-) -> Option<crate::core::lifecycle::PlanSnapshotV1> {
+) -> Result<crate::core::lifecycle::PlanSnapshotV1, String> {
     let identity = crate::domain::ArtifactIdentity::from_markdown(body)
-        .ok()
-        .flatten()?;
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "The feature document is missing its artifact identity.".to_owned())?;
     let contract = crate::core::workflow::feature_contract(body);
     plan_snapshot::from_feature_with_author(
         &state.planning_store,
@@ -182,7 +178,6 @@ fn build_snapshot(
         body,
         &contract,
     )
-    .ok()
 }
 
 fn classify_not_ready(message: &str) -> PlanNotReadyCause {
