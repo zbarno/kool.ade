@@ -20,6 +20,8 @@ impl AiHarness for Author {
             "workflow_author/v1"
         );
         assert!(request.prompt_body.contains("Improve the project outline"));
+        assert!(request.prompt_body.contains("w.review_loop(subject="));
+        assert!(request.prompt_body.contains("w.repair_loop(subject="));
         for total in [None, Some(13)] {
             request
                 .progress_tx
