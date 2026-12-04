@@ -1,5 +1,6 @@
 mod child_completion;
 mod runtime_qa;
+mod validation_replay;
 use super::*;
 use crate::app::root::feature_approval::{publication, tests as native};
 
@@ -210,6 +211,7 @@ pub(super) fn verify_batch(
         panic!("missing validation result")
     };
     let output = feature::read_presentation(&store, key, execution, node, digest).unwrap();
+    validation_replay::verify_unknown_result(&store, key, execution, &checked);
     assert!(*passed, "{output}");
     assert!(output.contains("Passed · test -f implemented.txt"));
     assert!(
