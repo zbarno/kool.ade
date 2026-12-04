@@ -41,6 +41,20 @@ pub(crate) fn validate_payload(payload: &RolePayloadV1) -> Result<(), String> {
     }
 
     let valid = match payload {
+        RolePayloadV1::WorkflowDraft {
+            operation,
+            input_sha256,
+            document_format,
+        } => {
+            matches!(
+                operation.as_str(),
+                "specification.generate" | "planning.generate"
+            ) && document_format
+                .as_deref()
+                .is_none_or(|value| text(value, 1024))
+                && input_sha256.len() == 64
+                && input_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        }
         RolePayloadV1::WorkflowAuthor {
             template_id,
             capability_contract,

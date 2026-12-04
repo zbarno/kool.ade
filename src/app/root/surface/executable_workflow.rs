@@ -7,6 +7,26 @@ macro_rules! executable_workflow_surface_methods {
             }
         }
 
+        fn workflow_artifact(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            node: &str,
+            digest: &str,
+        ) -> Result<String, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::feature::read_presentation(
+                &project.state.planning_store,
+                key,
+                execution,
+                node,
+                digest,
+            )
+            .map_err(|e| e.to_string())
+        }
+
         fn workflow_history(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

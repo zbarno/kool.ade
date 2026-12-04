@@ -6,6 +6,15 @@ pub(super) fn validate_output_refs(
     context: &OutputValidationContext<'_>,
 ) -> Result<(), String> {
     match output {
+        RoleOutputV1::WorkflowDraft(value) => {
+            if value.schema_version != 1
+                || value.markdown.trim().is_empty()
+                || value.markdown.len() > 32 * 1024
+                || value.markdown.contains('\0')
+            {
+                return Err("invalid workflow draft version, size or content".into());
+            }
+        }
         RoleOutputV1::WorkflowSource(value) => {
             if value.schema_version != 1
                 || value.source.trim().is_empty()

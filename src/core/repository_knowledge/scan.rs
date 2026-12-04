@@ -62,11 +62,36 @@ pub fn scan_profile(request: ProfileRequest<'_>) -> Result<RepositoryKnowledgePr
 pub fn scan_profile_with_cache(
     request: ProfileRequest<'_>,
 ) -> Result<(RepositoryKnowledgeProfileV1, bool), String> {
+    scan_at_revision(request, None)
+}
+
+/// Check the controller-approved ref and SHA before reading any repository
+/// blobs. Scanning and provenance use the captured SHA even if the ref moves.
+pub fn scan_approved_profile(
+    request: ProfileRequest<'_>,
+    intent: &crate::core::git_intent::GitIntentV1,
+) -> Result<RepositoryKnowledgeProfileV1, String> {
+    intent.validate().map_err(|e| e.to_string())?;
+    if request.repository_id != intent.repository_id || request.source_ref != intent.source_ref {
+        return Err("inspection request differs from approved Git intent".into());
+    }
+    scan_at_revision(request, Some(&intent.source_sha)).map(|(profile, _)| profile)
+}
+
+fn scan_at_revision(
+    request: ProfileRequest<'_>,
+    approved: Option<&str>,
+) -> Result<(RepositoryKnowledgeProfileV1, bool), String> {
     let now = request.now_unix_ms.max(1);
     let source = ProfileSource::from(request);
     let root = resolve_root(&source)?;
     let source_ref = normalize_ref(&source.source_ref)?;
     let commit_sha = resolve_commit(&root, &source_ref)?;
+    if approved.is_some_and(|expected| expected != commit_sha) {
+        return Err(
+            "approved repository branch has moved; refresh Git intent before inspection".into(),
+        );
+    }
     let dirty_checkout = checkout_is_dirty(&root)?;
     let key = RepositoryRevisionKeyV1 {
         repository_id: source.repository_id.clone(),

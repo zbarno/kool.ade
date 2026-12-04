@@ -63,7 +63,38 @@ pub(super) fn paint(
     });
     let end = selected.unwrap_or(events.len()).min(events.len());
     match ExecutionView::replay(&definition.graph, binding.execution, &events[..end]) {
-        Ok(view) => super::render(ui, id, definition, Some(&view)),
+        Ok(view) => {
+            super::render(ui, id, definition, Some(&view));
+            let selected_node = ui.data_mut(|d| {
+                d.get_temp::<String>(id.with(("selected", definition.graph.digest())))
+            });
+            if let Some(node) = selected_node
+                && let Some(digest) = view
+                    .artifacts
+                    .get(&node)
+                    .and_then(|fields| fields.get("artifact_ref"))
+            {
+                egui::CollapsingHeader::new("Recorded output")
+                    .id_salt((id, binding.execution, &node, digest))
+                    .show(ui, |ui| {
+                        let cache = id.with(("artifact", binding.execution, &node, digest));
+                        let text = ui
+                            .data_mut(|d| d.get_temp::<Arc<String>>(cache))
+                            .unwrap_or_else(|| {
+                                let text = Arc::new(
+                                    surface
+                                        .workflow_artifact(key, binding.execution, &node, digest)
+                                        .unwrap_or_else(|e| {
+                                            format!("Could not load the output: {e}")
+                                        }),
+                                );
+                                ui.data_mut(|d| d.insert_temp(cache, text.clone()));
+                                text
+                            });
+                        ui.label(text.as_str());
+                    });
+            }
+        }
         Err(error) => {
             ui.label(error);
             return;

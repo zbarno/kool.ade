@@ -41,6 +41,7 @@ pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole,
     let role = [
         PromptRole::Manager,
         PromptRole::WorkflowAuthor,
+        PromptRole::WorkflowDraft,
         PromptRole::Planner,
         PromptRole::PlannerConversationV6,
         PromptRole::PlanReviewer,

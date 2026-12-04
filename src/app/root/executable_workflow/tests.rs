@@ -21,9 +21,25 @@ impl AiHarness for Author {
         );
         assert!(request.prompt_body.contains("Improve the project outline"));
         self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(HarnessOutcome { final_text:serde_json::json!({"schema_version":1,
-            "source":include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/tests/fixtures/executable-workflow/planning.py"))
-        }).to_string(),envelope:None,stderr_tail:String::new() })
+        let source = if request.prompt_body.contains("feature-planning-v1") {
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/executable-workflow/feature-planning.py"
+            ))
+        } else {
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/executable-workflow/planning.py"
+            ))
+        };
+        Ok(HarnessOutcome {
+            final_text: serde_json::json!({"schema_version":1,
+                "source":source
+            })
+            .to_string(),
+            envelope: None,
+            stderr_tail: String::new(),
+        })
     }
 }
 
@@ -50,19 +66,7 @@ fn until(app: &mut KooladeApp, stages: impl Fn(&PlanningStage) -> bool) {
     }
 }
 
-/// Exercises native creation, app-owned provider routing, the isolated compiler,
-/// durable restart, egui approval and terminal replay. A reducer test cannot
-/// prove these entry points agree. Uses one fake provider, real local rootless
-/// Docker with the locked Python image, a synthetic Git repo, and egui frames.
-#[test]
-#[ignore = "requires Linux rootless Docker with the locked Python image"]
-fn created_feature_runs_discovery_and_restores_the_ui_approval_after_restart() {
-    let _env_lock = crate::test_support::lock_process_environment();
-    let mut env = crate::test_support::ProcessEnvironmentGuard::new();
-    env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "1");
-    let mut app = board_tests::fixture();
-    let calls = Arc::new(AtomicUsize::new(0));
-    app.task_harness = Some(Box::new(Author(calls.clone())));
+fn create_feature(app: &mut KooladeApp) {
     app.create_planning_task(
         WorkKind::Feature,
         "Improve the project outline",
@@ -78,6 +82,22 @@ fn created_feature_runs_discovery_and_restores_the_ui_approval_after_restart() {
         .into(),
         Default::default(),
     );
+}
+
+/// Exercises native creation, app-owned provider routing, the isolated compiler,
+/// durable restart, egui approval and terminal replay. A reducer test cannot
+/// prove these entry points agree. Uses one fake provider, real local rootless
+/// Docker with the locked Python image, a synthetic Git repo, and egui frames.
+#[test]
+#[ignore = "requires Linux rootless Docker with the locked Python image"]
+fn created_feature_runs_discovery_and_restores_the_ui_approval_after_restart() {
+    let _env_lock = crate::test_support::lock_process_environment();
+    let mut env = crate::test_support::ProcessEnvironmentGuard::new();
+    env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "1");
+    let mut app = board_tests::fixture();
+    let calls = Arc::new(AtomicUsize::new(0));
+    app.task_harness = Some(Box::new(Author(calls.clone())));
+    create_feature(&mut app);
     until(&mut app, |s| matches!(s, PlanningStage::Review { .. }));
     let Screen::Connected(project) = &app.screen else {
         panic!()
@@ -176,6 +196,8 @@ fn recorded_approval_resumes_after_a_stale_board_projection() {
         }
     };
     work.planning_workflow = Some(PlanningBinding {
+        git_intent_revision: None,
+        template: crate::core::executable_workflow::PlanningTemplate::Discovery,
         execution,
         stage: PlanningStage::Review {
             subject: subject.clone(),
@@ -193,3 +215,5 @@ fn recorded_approval_resumes_after_a_stale_board_projection() {
         crate::core::planning_work::load(&project.state.planning_store).unwrap();
     until(&mut app, |s| *s == PlanningStage::Finished);
 }
+
+mod repository;

@@ -154,6 +154,12 @@ fn render(
         .find(|node| Some(&node.node_id) == selected.as_ref())
     {
         ui.strong(&node.display_name);
+        if let Some(artifacts) = view.and_then(|v| v.artifacts.get(&node.node_id)) {
+            for (name, digest) in artifacts {
+                ui.label(format!("Recorded {name}"));
+                ui.monospace(digest);
+            }
+        }
         ui.label(format!(
             "planning.py · lines {}–{}",
             node.span.start.line, node.span.end.line

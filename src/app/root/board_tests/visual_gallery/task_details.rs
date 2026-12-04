@@ -148,3 +148,86 @@ fn render_executable_workflow_planned_graph_and_source() {
         if t.galley.text().starts_with("w.activity(")))
     );
 }
+
+/// Capture an opened, journal-backed plan output in the production Task
+/// Details pane. The renderer exercises real scroll/selection layout; only
+/// the two planning model responses are synthetic. Needs local Git, an
+/// isolated app home and a wgpu adapter. Warm setup takes seconds.
+#[test]
+#[ignore = "GPU screenshot review; requires isolated KOOLADE_HOME and KOOLADE_UI_REVIEW_DIR"]
+fn render_feature_workflow_recorded_plan() {
+    use crate::core::executable_workflow::{
+        DefinitionKey, PlanningBinding, PlanningTemplate, SourceFile, StoredDefinition, feature,
+    };
+    use crate::core::git_intent::{GitIntentV1, PublicationModeV1};
+    assert!(std::env::var_os("KOOLADE_HOME").is_some());
+    let dir = std::path::PathBuf::from(std::env::var_os("KOOLADE_UI_REVIEW_DIR").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut gallery = Gallery::new([1600, 900], dir);
+    fixtures::planning(&mut gallery.app);
+    let Screen::Connected(project) = &mut gallery.app.screen else {
+        unreachable!()
+    };
+    let work = &mut project.planning_work[0];
+    let key = DefinitionKey {
+        task_intent: uuid::Uuid::parse_str(&work.uid).unwrap(),
+        phase: SourceFile::Planning,
+        version: std::num::NonZeroU32::MIN,
+    };
+    let store = &project.state.planning_store;
+    StoredDefinition::create(
+        store,
+        key,
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/executable-workflow/feature-planning.py"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/executable-workflow/feature-planning.json"
+        )),
+    )
+    .unwrap();
+    let sha = crate::core::source_workspace::bind(&project.state, &work.uid)
+        .unwrap()
+        .source_sha;
+    let intent = GitIntentV1::approve(
+        "root".into(),
+        "main".into(),
+        sha,
+        "main".into(),
+        PublicationModeV1::HoldForReview,
+        None,
+    )
+    .unwrap();
+    let revision = intent.approval_revision.clone();
+    let execution = uuid::Uuid::new_v4();
+    let run = feature::Assignment {
+        store: store.clone(),
+        key,
+        execution,
+        repo: project.state.repo_root.clone(),
+        repositories: project.state.repositories.clone(),
+        intent,
+    };
+    let stage=run.run(&std::sync::atomic::AtomicBool::new(false),|input|Ok(if input.operation=="specification.generate" {"Help new teams complete onboarding."}else{"Add an invitation step to onboarding. Verify that invited teammates can join the workspace."}.into())).unwrap();
+    work.planning_workflow = Some(PlanningBinding {
+        execution,
+        stage,
+        template: PlanningTemplate::Feature,
+        git_intent_revision: Some(revision),
+    });
+    work.status = crate::core::planning_work::WorkStatus::InReview;
+    work.detail = "Planning draft ready for independent review.".into();
+    gallery
+        .ctx
+        .data_mut(|d| d.insert_temp(egui::Id::new("koolade_selected_planning"), work.key.clone()));
+    for _ in 0..5 {
+        gallery.frame(vec![]);
+    }
+    gallery.click("Agent · Succeeded\ngenerate plan");
+    gallery.click("Recorded output");
+    gallery.save("feature-planning-output");
+    let frame = gallery.frame(vec![]);
+    assert!(frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().starts_with("Add an invitation step"))));
+}

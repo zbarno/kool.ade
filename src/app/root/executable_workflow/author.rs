@@ -4,17 +4,16 @@ use crate::execution::workflow_compiler::InvalidSource;
 use crate::{
     artifacts::planning_store::PlanningStore,
     core::executable_workflow::{
-        DefinitionKey, PlannedGraph, SourceFile, StoredDefinition, WorkflowSource, discovery,
+        DefinitionKey, PlannedGraph, SourceFile, StoredDefinition, WorkflowSource,
     },
     execution::contract::WorkspaceRef,
-    harness::{AiHarness, ExecutionMode, LiveProgress, PlanningRequest, prompt_catalog::*},
+    harness::{AiHarness, prompt_catalog::*},
 };
 use std::{
     path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc,
     },
 };
 use uuid::Uuid;
@@ -26,6 +25,7 @@ pub(super) struct Assignment {
     pub key: DefinitionKey,
     pub execution: Uuid,
     pub goal: String,
+    pub template: crate::core::executable_workflow::PlanningTemplate,
 }
 
 impl Assignment {
@@ -44,15 +44,35 @@ impl Assignment {
                 "workflow generation cancelled"
             );
             let role = PromptRole::WorkflowAuthor;
+            let (capabilities, gates) = match self.template {
+                crate::core::executable_workflow::PlanningTemplate::Discovery => (
+                    "One activity with capability fixture.discover, no inputs and one artifact_ref output. Use a display_name that reflects the request.",
+                    "One approval, kind fixture_review, depending on discovery with subject=discovery.output(\"artifact_ref\"). A complete node depends only on approval and has no outputs.",
+                ),
+                crate::core::executable_workflow::PlanningTemplate::Feature => (
+                    "Inspect repository.inspect with inputs.intent=w.input('task_intent'); then manager agent specification.generate with inputs.request=w.input('request') and inputs.context from inspection artifact_ref; then manager agent planning.generate with inputs.specification from specification artifact_ref. Use request-specific display names and explicit depends_on links.",
+                    "Review the plan artifact_ref using review_loop with reviewer_role='independent_plan_reviewer', remediation_role='manager', max_attempts=3. Approval kind implementation_plan consumes the review approved_artifact_ref. Complete with outputs approved_plan and approval_receipt from the approval's approved_artifact_ref and receipt_ref.",
+                ),
+            };
             let input = RoleInputV1 {
-                role, workspace_uid: self.workspace.project_id.clone(), feature_uid:self.workspace.task_id.clone(),
-                task_uid:Some(self.workspace.task_id.clone()),original_goal:self.goal.clone(),
-                approved_spec_ref:None, approved_spec_hash:None,decision_refs:vec![],evidence_manifest:vec![],
-                execution_policy_ref:"workflow-discovery/v1".into(),output_schema_version:role.output_schema_version().into(),
-                payload:RolePayloadV1::WorkflowAuthor { phase:SourceFile::Planning, template_id:discovery::TEMPLATE.into(),
-                    capability_contract:vec!["One activity with capability fixture.discover, no inputs and one artifact_ref output. Use a display_name that reflects the request.".into()],
-                    required_gates:vec!["One approval, kind fixture_review, depending on discovery with subject=discovery.output(\"artifact_ref\"). A complete node depends only on approval and has no outputs.".into()],
-                    compiler_diagnostics:diagnostics.clone() },
+                role,
+                workspace_uid: self.workspace.project_id.clone(),
+                feature_uid: self.workspace.task_id.clone(),
+                task_uid: Some(self.workspace.task_id.clone()),
+                original_goal: self.goal.clone(),
+                approved_spec_ref: None,
+                approved_spec_hash: None,
+                decision_refs: vec![],
+                evidence_manifest: vec![],
+                execution_policy_ref: self.template.id().into(),
+                output_schema_version: role.output_schema_version().into(),
+                payload: RolePayloadV1::WorkflowAuthor {
+                    phase: SourceFile::Planning,
+                    template_id: self.template.id().into(),
+                    capability_contract: vec![capabilities.into()],
+                    required_gates: vec![gates.into()],
+                    compiler_diagnostics: diagnostics.clone(),
+                },
             };
             let rendered = render(&input).map_err(anyhow::Error::msg)?;
             let path = format!(
@@ -65,51 +85,18 @@ impl Assignment {
                 format!("{path}/invocation.json"),
                 &serde_json::to_vec(&marker)?,
             )?;
-            let (progress_tx, updates) = mpsc::channel::<LiveProgress>();
-            let request = PlanningRequest {
-                mode: ExecutionMode::Manager,
-                task_id: Some(self.workspace.task_id.clone()),
-                execution_workspace: Some(self.workspace.clone()),
-                investigation_authorization: None,
-                destination_sha: None,
-                authorization_verifier: None,
-                prompt_manifest: Some(rendered.manifest.clone()),
-                reasoning_level: "high".into(),
-                telemetry_phase: Some("workflow_generation".into()),
-                repo_root: self.repo.clone(),
-                runtime_config_source: None,
-                prompt_body: rendered.user,
-                system_instructions: rendered.system,
-                timeout: crate::core::turn::configured_turn_timeout(),
-                progress_tx,
-                cancel: cancelled.clone(),
-                review_identity: None,
-                computer_use: None,
-            };
-            let (output, calls) = std::thread::scope(|scope| {
-                let observer = scope.spawn(move || {
-                    let mut progress = LiveProgress::default();
-                    for update in updates {
-                        progress.update(update);
-                    }
-                    progress.model_calls
-                });
-                let result = harness.execute(&request);
-                drop(request);
-                (result, observer.join())
-            });
-            let calls = calls.map_err(|_| anyhow::anyhow!("workflow usage observer stopped"))?;
-            self.store
-                .atomic_create(format!("{path}/usage.json"), &serde_json::to_vec(&calls)?)?;
-            let response = output
-                .map_err(|error| anyhow::anyhow!(error.detail()))?
-                .final_text;
-            anyhow::ensure!(
-                response.len() <= 1024 * 1024,
-                "workflow author response exceeds limit"
-            );
-            self.store
-                .atomic_create(format!("{path}/response.txt"), response.as_bytes())?;
+            let response = super::provider::invoke(
+                super::provider::ProviderCall {
+                    store: &self.store,
+                    repo: &self.repo,
+                    workspace: &self.workspace,
+                    cancel: &cancelled,
+                },
+                harness.as_ref(),
+                &rendered,
+                &path,
+                "workflow_generation",
+            )?;
             let result = (|| -> anyhow::Result<()> {
                 let RoleOutputV1::WorkflowSource(output) = validate_output_with_manifest(
                     &rendered.manifest,
@@ -129,7 +116,12 @@ impl Assignment {
                 let source = WorkflowSource::new(SourceFile::Planning, &output.source);
                 let graph = PlannedGraph::from_compiler(candidate.as_bytes(), &source)
                     .map_err(anyhow::Error::msg)?;
-                discovery::DiscoveryPlan::validate(&graph).map_err(InvalidSource)?;
+                if graph.template() != self.template.id() {
+                    return Err(InvalidSource(
+                        "returned template differs from the assigned phase".into(),
+                    )
+                    .into());
+                }
                 anyhow::ensure!(
                     !cancelled.load(Ordering::Acquire),
                     "workflow generation cancelled"
