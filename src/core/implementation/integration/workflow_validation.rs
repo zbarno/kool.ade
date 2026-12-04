@@ -13,6 +13,8 @@ pub(crate) struct GateResult {
     pub command: String,
     pub passed: bool,
     pub output_sha256: String,
+    #[serde(default)]
+    pub output_bytes: Option<u64>,
     pub detail: String,
 }
 
@@ -23,6 +25,7 @@ pub(crate) struct ValidationContext<'a> {
     pub execution: Uuid,
     pub intent: &'a GitIntentV1,
     pub head: &'a str,
+    pub attempt_dir: &'a str,
     pub cancel: Arc<AtomicBool>,
     pub fence: Arc<dyn AuthorizationGenerationVerifier>,
 }
@@ -35,6 +38,7 @@ pub(crate) fn validate_integration(ctx: ValidationContext<'_>) -> anyhow::Result
         execution,
         intent,
         head,
+        attempt_dir,
         cancel,
         fence,
     } = ctx;
@@ -86,7 +90,12 @@ pub(crate) fn validate_integration(ctx: ValidationContext<'_>) -> anyhow::Result
         let outcome = runner.verify(copy, &command, &workspace_ref, Some(destination.clone()));
         let passed = outcome.is_ok();
         let text = outcome.unwrap_or_else(|e| format!("{e:#}"));
+        store.atomic_create(
+            format!("{attempt_dir}/check-{}.log", results.len() + 1),
+            text.as_bytes(),
+        )?;
         results.push(GateResult {
+            output_bytes: Some(text.len() as u64),
             command,
             passed,
             output_sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
