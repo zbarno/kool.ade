@@ -12,6 +12,16 @@ fn unpublished_product_baseline_is_a_valid_pinned_interview_target() {
         &root,
         &["commit", "-m", "Remove published product baseline"],
     );
+    inputs.state.workflow.brief = Some(crate::core::workflow::InterviewBrief {
+        feature_name: "Existing feature".into(),
+        ready_for_tasks: true,
+        ..Default::default()
+    });
+    crate::artifacts::task_docs::save_workflow(
+        &inputs.state.planning_store,
+        &inputs.state.workflow,
+    )
+    .unwrap();
     inputs.state.resync().unwrap();
 
     let target = crate::core::specification_chat::capture_target(
@@ -76,6 +86,33 @@ fn unpublished_product_baseline_is_a_valid_pinned_interview_target() {
     let refreshed =
         crate::core::state::PlannerState::load_with_store(&root, &inputs.state.planning_store)
             .unwrap();
+    let hash =
+        crate::core::lifecycle::product_spec::current_product_hash(&refreshed.planning_store)
+            .unwrap();
+    let expected = crate::artifacts::product_docs::render_product_with_updates(
+        &refreshed.planning_store,
+        &[("product:overview".into(), draft.changes[0].content.clone())],
+    )
+    .unwrap()
+    .unwrap();
+    assert!(expected.contains("helps small clinics"));
+    use sha2::Digest as _;
+    assert_eq!(
+        hash,
+        format!(
+            "{:x}",
+            sha2::Sha256::digest(serde_json::to_vec(&Some(expected)).unwrap())
+        )
+    );
+    assert!(
+        refreshed.spec_text.is_none(),
+        "the private baseline is still unpublished"
+    );
+    let mut stale = refreshed.planning_store.clone();
+    stale.published_spec_pin = None;
+    assert!(crate::core::lifecycle::product_spec::current_product_hash(&stale).is_err());
+    assert_eq!(refreshed.workflow.brief, inputs.state.workflow.brief);
+    assert!(refreshed.workflow.brief.as_ref().unwrap().ready_for_tasks);
     assert_eq!(refreshed.items.len(), 1);
     assert_eq!(
         refreshed.items[0].authority,
