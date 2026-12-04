@@ -30,6 +30,7 @@ pub mod status;
 mod task;
 mod task_repository;
 mod telemetry;
+pub(crate) use telemetry::{execute_investigation, execute_plan_review};
 mod verification;
 pub use activity::{
     finalize_terminal_activity_if_stale, load_activity, load_activity_for_task, save_activity,
