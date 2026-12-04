@@ -81,6 +81,21 @@ fn reviewer_dispatch_requires_distinct_controller_identity_and_read_only_prompt(
 }
 
 #[test]
+fn plan_reviewer_dispatch_accepts_the_catalogued_role_in_its_own_phase() {
+    let mut request = runtime_qa_review_request();
+    let role = super::prompt_catalog::PromptRole::PlanReviewer;
+    request.prompt_manifest.as_mut().unwrap().role_version = role.id().into();
+    request.telemetry_phase = Some("independent_plan_review".into());
+    assert!(super::validate_review_invocation(&request).is_ok());
+
+    request.telemetry_phase = Some("independent_code_review".into());
+    assert!(super::validate_review_invocation(&request).is_err());
+    request.prompt_manifest.as_mut().unwrap().role_version = "unrecognized/v1".into();
+    request.telemetry_phase = None;
+    assert!(super::validate_review_invocation(&request).is_err());
+}
+
+#[test]
 fn runtime_qa_reviewer_dispatch_uses_a_fresh_toolless_context() {
     let repository = tempfile::tempdir().unwrap();
     let mut request = runtime_qa_review_request();

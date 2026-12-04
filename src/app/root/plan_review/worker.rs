@@ -23,6 +23,14 @@ impl PlanReview {
         Self::start_with_context(project, feature_id, harness, None)
     }
 
+    pub(crate) fn retry(
+        project: &crate::app::session::Project,
+        feature_id: String,
+        harness: Box<dyn AiHarness>,
+    ) -> Result<Self, String> {
+        Self::start_with_context(project, feature_id, harness, None)
+    }
+
     pub(crate) fn start_arbitration(
         project: &crate::app::session::Project,
         feature_id: String,
