@@ -1,4 +1,3 @@
-#[cfg(not(test))]
 use super::managed_hooks;
 use super::{
     super::super::ApplicationBoundary,
@@ -7,20 +6,18 @@ use super::{
 mod auth;
 #[cfg(any(windows, target_os = "macos", test))]
 mod managed_policy;
-#[cfg(not(test))]
 use std::env;
-#[cfg(all(not(test), unix))]
+#[cfg(unix)]
 use std::path::Path;
-#[cfg(not(test))]
 use std::path::PathBuf;
 
-#[cfg(all(not(test), unix))]
+#[cfg(unix)]
 const SYSTEM_SETTINGS: &[&str] = &[
     "/etc/codex/config.toml",
     "/etc/codex/managed_config.toml",
     "/etc/codex/requirements.toml",
 ];
-#[cfg(all(not(test), unix))]
+#[cfg(unix)]
 const SYSTEM_HOOKS: &str = "/etc/codex/hooks.json";
 
 pub(super) fn configure(
@@ -29,7 +26,16 @@ pub(super) fn configure(
     env: &mut Vec<(String, String)>,
 ) -> anyhow::Result<()> {
     #[cfg(not(test))]
-    {
+    let signed_in = true;
+    #[cfg(test)]
+    let signed_in = boundary.access() == crate::harness::ToolAccess::BoundedImplementation
+        && boundary.execution_session.as_ref().is_some_and(|session| {
+            crate::test_support::live_codex::permits(
+                boundary.working_directory(),
+                session.workspace(),
+            )
+        });
+    if signed_in {
         #[cfg(unix)]
         {
             managed_hooks::ensure_no_toml_host_execution(
@@ -53,15 +59,15 @@ pub(super) fn configure(
     );
     set_option(argv, "--sandbox", "read-only".into());
     let private_home = boundary.scratch.create_directory("codex-home")?;
-    #[cfg(not(test))]
-    let auth_source = auth::prepare_auth(
-        &boundary.scratch,
-        codex_source_home()?.as_deref(),
-        &private_home,
-        codex_environment_auth_present(),
-    )?;
-    #[cfg(not(test))]
-    boundary.record_codex_auth_strategy(auth_source.into());
+    if signed_in {
+        let auth_source = auth::prepare_auth(
+            &boundary.scratch,
+            codex_source_home()?.as_deref(),
+            &private_home,
+            codex_environment_auth_present(),
+        )?;
+        boundary.record_codex_auth_strategy(auth_source.into());
+    }
     env.push((
         "CODEX_HOME".into(),
         private_home.to_string_lossy().into_owned(),
@@ -140,7 +146,6 @@ pub(super) fn configure(
     Ok(())
 }
 
-#[cfg(not(test))]
 fn codex_source_home() -> anyhow::Result<Option<PathBuf>> {
     let path = env::var_os("CODEX_HOME")
         .map(PathBuf::from)
@@ -154,7 +159,6 @@ fn codex_source_home() -> anyhow::Result<Option<PathBuf>> {
     Ok(path)
 }
 
-#[cfg(not(test))]
 fn codex_environment_auth_present() -> bool {
     [
         "OPENAI_API_KEY",

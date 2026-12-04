@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 mod history;
 mod revisions;
+mod validation_loop;
 
 pub(super) fn paint(
     ui: &mut egui::Ui,
@@ -47,6 +48,8 @@ pub(super) fn paint(
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaArtifactsReady
                 | crate::core::executable_workflow::PlanningStage::AwaitingRuntimeQa
                 | crate::core::executable_workflow::PlanningStage::ReviewFindings
+                | crate::core::executable_workflow::PlanningStage::AwaitingRepairRoute { .. }
+                | crate::core::executable_workflow::PlanningStage::ValidationRepairPending
                 | crate::core::executable_workflow::PlanningStage::ValidationFailed
         )
     });
@@ -151,7 +154,11 @@ fn render(
 ) {
     let graph = &definition.graph;
     let positions = placement(graph);
-    let pitch = egui::vec2(185., 68.);
+    let has_repair = graph
+        .nodes()
+        .iter()
+        .any(|node| node.node_type == NodeType::RepairLoop);
+    let pitch = egui::vec2(185., if has_repair { 102. } else { 68. });
     let size = egui::vec2(152., 50.);
     let columns = positions
         .values()
@@ -191,6 +198,15 @@ fn render(
                 );
             }
             for node in graph.nodes() {
+                if node.node_type == NodeType::RepairLoop {
+                    validation_loop::paint(
+                        ui,
+                        id.with((&node.node_id, graph.digest())),
+                        rect(&node.node_id),
+                        node,
+                        view,
+                    );
+                }
                 let kind = match node.node_type {
                     NodeType::Activity => "Activity",
                     NodeType::Agent => "Agent",

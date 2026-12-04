@@ -76,21 +76,25 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
                         | PlanningStage::WorkspacePrepared
                         | PlanningStage::WorkValidated
                         | PlanningStage::WorkReviewed
+                        | PlanningStage::ValidationRepairPending
                         | PlanningStage::WorkIntegrated
                         | PlanningStage::TasksGenerated
                         | PlanningStage::Running
                         | PlanningStage::PlanReviewReady { .. }
-                ) || ((matches!(binding.stage, PlanningStage::AwaitingAuthorRoute { .. })
-                    || binding.stage == PlanningStage::ImplementingTasks
-                    || (cfg!(target_os = "linux")
-                        && (binding.stage.reconciling_specification()
-                            || binding.stage.configuring_runtime_qa()
-                            || matches!(
-                                binding.stage,
-                                PlanningStage::AwaitingPublication { .. }
-                                    | PlanningStage::PublicationPending { .. }
-                            )
-                            || binding.stage == PlanningStage::RuntimeQaArtifactsReady)))
+                ) || ((matches!(
+                    binding.stage,
+                    PlanningStage::ImplementingTasks
+                        | PlanningStage::AwaitingAuthorRoute { .. }
+                        | PlanningStage::AwaitingRepairRoute { .. }
+                ) || (cfg!(target_os = "linux")
+                    && (binding.stage.reconciling_specification()
+                        || binding.stage.configuring_runtime_qa()
+                        || matches!(
+                            binding.stage,
+                            PlanningStage::AwaitingPublication { .. }
+                                | PlanningStage::PublicationPending { .. }
+                        )
+                        || binding.stage == PlanningStage::RuntimeQaArtifactsReady)))
                     && controller
                         .group_checks
                         .get(&binding.execution)

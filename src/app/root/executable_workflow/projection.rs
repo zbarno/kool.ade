@@ -80,6 +80,11 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             WorkStatus::InProgress,
             "The integrated changes passed the project quality gates.".into(),
         ),
+        Ok(PlanningStage::AwaitingRepairRoute { reason }) => {
+            let detail = format!("Waiting for the assigned repair worker. {reason}");
+            (PlanningStage::AwaitingRepairRoute { reason }, WorkStatus::InProgress, detail)
+        }
+        Ok(PlanningStage::ValidationRepairPending) => (PlanningStage::ValidationRepairPending, WorkStatus::InProgress, "Integrated verification failed. A repair is pending for the recorded revision.".into()),
         Ok(PlanningStage::ValidationFailed) => (
             PlanningStage::ValidationFailed,
             WorkStatus::NeedsAttention,
@@ -139,6 +144,8 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             | PlanningStage::ImplementingTasks
             | PlanningStage::AwaitingPublication { .. }
             | PlanningStage::PublicationPending { .. }
+            | PlanningStage::AwaitingRepairRoute { .. }
+            | PlanningStage::ValidationRepairPending
             | PlanningStage::WorkIntegrated
             | PlanningStage::WorkValidated
             | PlanningStage::WorkReviewed
