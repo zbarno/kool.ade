@@ -37,8 +37,23 @@ pub struct ApplyReceipt {
 }
 
 pub fn apply(state: &mut PlannerState, nt: &NormalizedTurn) -> anyhow::Result<ApplyReceipt> {
+    apply_with_author(state, nt, None, None)
+}
+
+pub(crate) fn apply_with_author(
+    state: &mut PlannerState,
+    nt: &NormalizedTurn,
+    author: Option<(&str, &str)>,
+    comparison_feature: Option<&str>,
+) -> anyhow::Result<ApplyReceipt> {
     if let Some(comparison) = &nt.plan_comparison {
-        return comparison::apply(state, comparison, &nt.assistant_message);
+        return comparison::apply(
+            state,
+            comparison,
+            &nt.assistant_message,
+            author,
+            comparison_feature,
+        );
     }
     if let Some(batch) = &nt.task_batch {
         anyhow::ensure!(

@@ -20,6 +20,8 @@ impl AiHarness for Author {
             "workflow_author/v1"
         );
         assert!(request.prompt_body.contains("Improve the project outline"));
+        assert!(request.prompt_body.contains("w.review_loop(subject="));
+        assert!(request.prompt_body.contains("w.repair_loop(subject="));
         for total in [None, Some(13)] {
             request
                 .progress_tx
@@ -39,6 +41,9 @@ impl AiHarness for Author {
         self.0.fetch_add(1, Ordering::SeqCst);
         let source = if request.prompt_body.contains("feature-implementation-v1") {
             assert!(request.prompt_body.contains("approved-plan-1"));
+            assert!(request.prompt_body.contains(
+                "Use w.activity for both workspace.prepare and implementation.decompose"
+            ));
             assert!(request.prompt_body.contains("## Selected Plan"));
             assert!(
                 request.prompt_body.contains("acceptanceCriteria")
