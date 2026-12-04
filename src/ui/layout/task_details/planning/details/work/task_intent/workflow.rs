@@ -1,9 +1,10 @@
 use crate::core::executable_workflow::{
-    DefinitionKey, NodeType, PlannedGraph, SourceFile, StoredDefinition,
+    DefinitionKey, EdgeType, NodeType, PlannedGraph, SourceFile, StoredDefinition,
 };
 use std::{collections::BTreeMap, sync::Arc};
 
 mod history;
+mod revisions;
 
 pub(super) fn paint(
     ui: &mut egui::Ui,
@@ -24,7 +25,7 @@ pub(super) fn paint(
         task_intent,
         SourceFile::Planning,
     );
-    if work.planning_workflow.as_ref().is_some_and(|b| {
+    let show_implementation = work.planning_workflow.as_ref().is_some_and(|b| {
         matches!(
             b.stage,
             crate::core::executable_workflow::PlanningStage::ImplementationPlanned
@@ -48,7 +49,12 @@ pub(super) fn paint(
                 | crate::core::executable_workflow::PlanningStage::ReviewFindings
                 | crate::core::executable_workflow::PlanningStage::ValidationFailed
         )
-    }) {
+    });
+    let parked = work.planning_workflow.as_ref().is_some_and(|binding| {
+        binding.stage == crate::core::executable_workflow::PlanningStage::NeedsAttention
+    });
+    let has_history = parked && revisions::has_implementation(ui, surface, project, task_intent);
+    if show_implementation || has_history {
         paint_phase(
             ui,
             surface,
@@ -83,6 +89,7 @@ fn paint_phase(
                 phase,
                 version: std::num::NonZeroU32::MIN,
             };
+            revisions::paint(ui, surface, key, id);
             let cache_id = id.with(("definition", format!("{:?}", work.planning_workflow)));
             let cached = ui.data_mut(|data| data.get_temp::<Loaded>(cache_id));
             let loaded = cached.unwrap_or_else(|| {
@@ -215,6 +222,20 @@ fn render(
         .find(|node| Some(&node.node_id) == selected.as_ref())
     {
         ui.strong(&node.display_name);
+        for edge in graph.edges().iter().filter(|edge| edge.to == node.node_id) {
+            let label = match edge.edge_type {
+                EdgeType::Approval => "Requires approval from",
+                EdgeType::Join => "Waits for completion of",
+                _ => continue,
+            };
+            if let Some(parent) = graph
+                .nodes()
+                .iter()
+                .find(|parent| parent.node_id == edge.from)
+            {
+                ui.label(format!("{label} {}", parent.display_name));
+            }
+        }
         if let Some(artifacts) = view.and_then(|v| v.artifacts.get(&node.node_id)) {
             for (name, digest) in artifacts {
                 ui.label(format!("Recorded {name}"));

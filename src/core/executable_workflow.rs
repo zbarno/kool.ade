@@ -5,6 +5,7 @@ pub mod feature;
 mod graph;
 mod journal;
 mod replay;
+pub mod revisions;
 mod source;
 pub mod usage;
 
