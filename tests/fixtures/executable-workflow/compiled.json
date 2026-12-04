@@ -1,0 +1,84 @@
+{
+    "edges": [
+        {
+            "edge_id": "discover.approve",
+            "edge_type": "dependency",
+            "from": "discover",
+            "to": "approve"
+        },
+        {
+            "edge_id": "approve.complete",
+            "edge_type": "approval",
+            "from": "approve",
+            "to": "complete"
+        }
+    ],
+    "name": "planning",
+    "nodes": [
+        {
+            "arguments": {
+                "capability": "fixture.discover"
+            },
+            "display_name": "Discover project context",
+            "node_id": "discover",
+            "node_type": "activity",
+            "span": {
+                "end": {
+                    "column": 1,
+                    "line": 8
+                },
+                "file": "planning.py",
+                "source_digest": "69f666660e1d976cf5842f8ed18b861738b8acb3b86a2e5fc852ab93ce250900",
+                "start": {
+                    "column": 12,
+                    "line": 4
+                }
+            }
+        },
+        {
+            "arguments": {
+                "kind": "fixture_review",
+                "subject": {
+                    "node": "discover",
+                    "output": "artifact_ref"
+                }
+            },
+            "display_name": "Review the discovery result",
+            "node_id": "approve",
+            "node_type": "approval",
+            "span": {
+                "end": {
+                    "column": 1,
+                    "line": 15
+                },
+                "file": "planning.py",
+                "source_digest": "69f666660e1d976cf5842f8ed18b861738b8acb3b86a2e5fc852ab93ce250900",
+                "start": {
+                    "column": 11,
+                    "line": 9
+                }
+            }
+        },
+        {
+            "arguments": {},
+            "display_name": "complete",
+            "node_id": "complete",
+            "node_type": "complete",
+            "span": {
+                "end": {
+                    "column": 48,
+                    "line": 16
+                },
+                "file": "planning.py",
+                "source_digest": "69f666660e1d976cf5842f8ed18b861738b8acb3b86a2e5fc852ab93ce250900",
+                "start": {
+                    "column": 0,
+                    "line": 16
+                }
+            }
+        }
+    ],
+    "schema_version": 1,
+    "source_digest": "69f666660e1d976cf5842f8ed18b861738b8acb3b86a2e5fc852ab93ce250900",
+    "template": "fixture-planning-v1"
+}

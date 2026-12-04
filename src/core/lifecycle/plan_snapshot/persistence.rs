@@ -16,23 +16,25 @@ pub(crate) fn from_feature_with_author(
     markdown: &str,
     approval_contract: &str,
 ) -> Result<PlanSnapshotV1, String> {
-    let workflow = crate::artifacts::task_docs::load_workflow(planning_store)
-        .map_err(|error| error.to_string())?;
-    let original_goal = workflow
-        .brief
-        .as_ref()
-        .map(|brief| brief.goal.trim().to_owned())
-        .filter(|goal| !goal.is_empty())
-        .unwrap_or_else(|| super::content::section(markdown, "Intent"));
-    let original_goal_ref = if workflow
-        .brief
-        .as_ref()
-        .is_some_and(|brief| !brief.goal.trim().is_empty())
-    {
-        format!("workflow:brief.goal:{feature_id}")
-    } else {
-        format!("feature:{feature_id}#Intent")
-    };
+    let (original_goal_ref, original_goal) =
+        match super::task_goal::load(planning_store, &identity.uid)? {
+            Some(goal) => goal,
+            None => {
+                let workflow = crate::artifacts::task_docs::load_workflow(planning_store)
+                    .map_err(|error| error.to_string())?;
+                match workflow
+                    .brief
+                    .map(|brief| brief.goal.trim().to_owned())
+                    .filter(|goal| !goal.is_empty())
+                {
+                    Some(goal) => (format!("workflow:brief.goal:{feature_id}"), goal),
+                    None => (
+                        format!("feature:{feature_id}#Intent"),
+                        super::content::section(markdown, "Intent"),
+                    ),
+                }
+            }
+        };
     let mut snapshot = PlanSnapshotV1::from_feature_with_original_goal(
         feature_id,
         identity,
