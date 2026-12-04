@@ -21,15 +21,17 @@ pub(super) fn paint(ui: &mut egui::Ui, action: &Action, title: &str) {
     list(ui, "Out of scope", &snapshot.non_goals);
     ui.collapsing("Requirements", |ui| {
         for requirement in &snapshot.requirements {
-            ui.label(format!("{}: {}", requirement.stable_id, requirement.text));
-            field(ui, "Rationale", &requirement.rationale);
-            if !requirement.acceptance_criteria_ids.is_empty() {
-                field(
-                    ui,
-                    "Acceptance criteria links",
-                    &requirement.acceptance_criteria_ids.join(", "),
-                );
-            }
+            ui.push_id(&requirement.stable_id, |ui| {
+                ui.label(format!("{}: {}", requirement.stable_id, requirement.text));
+                field(ui, "Rationale", &requirement.rationale);
+                if !requirement.acceptance_criteria_ids.is_empty() {
+                    field(
+                        ui,
+                        "Acceptance criteria links",
+                        &requirement.acceptance_criteria_ids.join(", "),
+                    );
+                }
+            });
         }
     });
     list(ui, "How success is measured", &snapshot.acceptance_criteria);
