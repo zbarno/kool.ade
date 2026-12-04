@@ -421,6 +421,18 @@ pub trait Surface {
         Err("Workflow approval is unavailable.".into())
     }
 
+    fn workflow_versions(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+    ) -> Result<Vec<std::num::NonZeroU32>, String> {
+        Ok(Vec::new())
+    }
+    fn workflow_executions(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+    ) -> Result<Vec<uuid::Uuid>, String> {
+        Ok(Vec::new())
+    }
     fn planned_workflow(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,

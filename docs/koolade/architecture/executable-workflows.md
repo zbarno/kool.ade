@@ -17,6 +17,8 @@ Man.ager authors a planning workflow for a TaskIntent. After the operator adopts
 
 Source file identity is restricted to planning.py and implementation.py. Hash the exact UTF-8 artifact bytes with SHA-256. Source spans use Python AST coordinates with one-based lines, zero-based UTF-8 byte columns and an exclusive end. The inspector must validate the file, digest and character boundaries before displaying a selection.
 
+Open **Version history** in Task Details to compare stored definitions from the same task and phase. The comparison groups node and connection changes by stable ID. Moving a node in the Python source or to another graph level is visible separately from editing its contents. Expand **Python source** or **Compiled workflow (JSON)** to inspect the selected definition. Select a recorded execution and event to inspect the graph for that version. Inspecting a revision grants no approval and reuses no results.
+
 ## Lifecycle gates by request
 
 | Root request in WorkKind | Projection and scheduling rule |
@@ -77,6 +79,20 @@ The decomposition activity delegates to the native Generate tasks card. The card
 Task group expansion references the immutable task graph by its digest. Selecting the group in Task Details shows the recorded children, dependencies and subtask joins at that point in replay. Each native child requires a matching task identity, content hash and Git intent. A local slot enforces the group's parallel limit while the native execution owns the child. Child runs retain their changes locally for the subsequent integration and publication gates.
 
 The journal records each native child start with its task and attempt IDs. After a successful native review, it records the exact reviewed Git head. A stopped attempt remains visible in replay. The child graph shows these states at the selected event, and selecting a verified child displays its commit.
+
+The child diagram computes placement once for each recorded group expansion. The same placement is used for live status and replay. The canvas draws visible tasks and dependency arrows in the scroll viewport.
+
+Run the in-memory renderer benchmark with `cargo +1.98.1 test --locked --lib workflow_group_frame_benchmark -- --ignored --nocapture`. It uses groups of 50, 200 and 1,000 children, measures layout and collapsed and expanded CPU frames including tessellation, and reports event projection and midpoint seek time. Linux also reports resident process memory. The projection measurements use an already loaded event sequence. Disk reads, GPU presentation and provider execution are outside this benchmark.
+
+Reference measurements used Linux x86-64, an Intel Core i7-1195G7, 15.4 GiB of system memory reported by Linux and the unoptimized Rust test profile. Other local validation jobs ran concurrently. Each of three fresh processes rendered five warm-up frames and 100 measured frames per condition in a 900 × 500 viewport. The table shows the largest measurement across runs. Frame columns show the largest per-run 95th percentile. Memory is resident size of the whole benchmark process after rendering.
+
+| Child tasks | Layout (ms) | Collapsed frame (ms) | Expanded frame (ms) | Event update (ms) | Midpoint seek (ms) | RSS (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 0.60 | 0.63 | 11.51 | 0.31 | 0.16 | 57.3 |
+| 200 | 0.35 | 0.42 | 8.74 | 0.94 | 0.88 | 57.6 |
+| 1,000 | 3.54 | 0.63 | 11.58 | 12.24 | 4.61 | 58.0 |
+
+For regression investigation on comparable hardware and this profile, use budgets of 5 ms for placement, 1 ms for a collapsed p95 frame, 16 ms for an expanded p95 frame, 16 ms for projecting the updated sequence, 6 ms for seeking to its midpoint, and 64 MiB RSS. These thresholds round up from the observed maxima. Measure new baselines for other profiles or hardware.
 
 [View the implementation task group in Task Details](../../ui-review/implementation-workflow-group.png).
 
