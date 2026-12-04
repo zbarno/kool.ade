@@ -1,5 +1,5 @@
 use crate::core::executable_workflow::{
-    DefinitionKey, NodeType, PlannedGraph, SourceFile, StoredDefinition,
+    DefinitionKey, EdgeType, NodeType, PlannedGraph, SourceFile, StoredDefinition,
 };
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -154,6 +154,20 @@ fn render(
         .find(|node| Some(&node.node_id) == selected.as_ref())
     {
         ui.strong(&node.display_name);
+        for edge in graph.edges().iter().filter(|edge| edge.to == node.node_id) {
+            let label = match edge.edge_type {
+                EdgeType::Approval => "Requires approval from",
+                EdgeType::Join => "Waits for completion of",
+                _ => continue,
+            };
+            if let Some(parent) = graph
+                .nodes()
+                .iter()
+                .find(|parent| parent.node_id == edge.from)
+            {
+                ui.label(format!("{label} {}", parent.display_name));
+            }
+        }
         if let Some(artifacts) = view.and_then(|v| v.artifacts.get(&node.node_id)) {
             for (name, digest) in artifacts {
                 ui.label(format!("Recorded {name}"));
