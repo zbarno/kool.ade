@@ -157,12 +157,21 @@ impl TurnController {
                 else {
                     break;
                 };
-                let Ok(current) = PlannerState::load_with_store(
+                let Ok(mut current) = PlannerState::load_with_store(
                     &inputs.state.repo_root,
                     &inputs.state.planning_store,
                 ) else {
                     break;
                 };
+                if inputs.purpose == crate::core::workflow::TurnPurpose::Interview
+                    && let Some(target) = &inputs.state.active_feature
+                    && inputs.comparison_feature.as_ref() == Some(&target.0)
+                {
+                    if !current.active_features.contains(target) {
+                        break;
+                    }
+                    current.active_feature = Some(target.clone());
+                }
                 inputs.state = current;
                 let _ = act_tx.send(LiveProgress {
                     activity: Some(

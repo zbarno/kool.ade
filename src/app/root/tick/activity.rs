@@ -1,6 +1,7 @@
 use super::*;
 
 mod liveness;
+mod plan_readiness;
 
 #[cfg(test)]
 pub(crate) fn synchronize_self_improvement_run_for_test(
@@ -62,7 +63,9 @@ impl KooladeApp {
             }
             manager::advance(project, &mut self.task_harness);
             liveness::reconcile(project);
-            plan_repair = crate::app::manager::next_plan_repair(project);
+            if plan_confirmation_evaluation.is_none() {
+                plan_repair = crate::app::manager::next_plan_repair(project);
+            }
             if plan_repair.is_none() {
                 code_review_repair = crate::app::manager::next_code_review_repair(project);
             }
@@ -85,29 +88,8 @@ impl KooladeApp {
                 Some(key),
             );
         }
-        if let Some(evaluation) = plan_confirmation_evaluation
-            && let Screen::Connected(project) = &self.screen
-        {
-            let target =
-                super::super::planner_pass::spec_revision(project, &evaluation.feature_uid)
-                    .and_then(|current| {
-                        if current != evaluation.spec_revision {
-                            return Err("the plan changed before assessment".to_owned());
-                        }
-                        super::super::clarification::for_snapshot(
-                            project,
-                            &evaluation.feature_uid,
-                            &current,
-                            true,
-                        )
-                    });
-            match target {
-                Ok(Some((uid, revision))) => self.start_clarification_planner(&uid, revision),
-                Ok(None) => {}
-                Err(error) => self
-                    .toasts
-                    .warning(format!("Could not assess the plan: {error}")),
-            }
+        if let Some(evaluation) = plan_confirmation_evaluation {
+            self.advance_plan_readiness(evaluation);
         }
         if let Some((ticket, work_id)) = code_review_repair {
             self.start_implementation(ticket.clone(), false);

@@ -8,7 +8,8 @@ not request operator-authored plans, perspectives, imports, or other input.
 Return schema_version 2 with exactly two plans, IDs A and B, plus one
 recommendation. Each plan must use the same fields: objective, phases (exactly
 three ordered objects, each with a name and one to three concise subtasks), files_touched, state_changes,
-failure_modes, effort_band (small, medium, or large, with justification),
+failure_modes, effort_band (one string starting with small, medium, or large and explaining why,
+such as "small: one file and one test"),
 known_risks, and reversibility. Ground claims in the supplied feature and
 repository context. Make the alternatives materially distinct along suitable
 variation axes such as sequencing, boundaries, and rollback behavior; do not

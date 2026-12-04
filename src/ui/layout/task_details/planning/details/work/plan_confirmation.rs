@@ -143,6 +143,10 @@ fn technical_lines(payload: &PlanConfirmationV1) -> Vec<String> {
             payload.ready,
             match &payload.cause {
                 None => "assessed".to_owned(),
+                Some(crate::core::planning_work::PlanNotReadyCause::OpenFeatureQuestions) =>
+                    "awaiting feature question resolution".to_owned(),
+                Some(crate::core::planning_work::PlanNotReadyCause::InterviewNeeded) =>
+                    "awaiting feature brief reconciliation".to_owned(),
                 Some(crate::core::planning_work::PlanNotReadyCause::AssessmentNeeded) =>
                     "awaiting a readiness assessment".to_owned(),
                 Some(crate::core::planning_work::PlanNotReadyCause::RequirementsOutstanding) =>

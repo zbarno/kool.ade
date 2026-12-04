@@ -143,9 +143,23 @@ impl KooladeApp {
             }
             _ => "Building project context…",
         };
+        let mut state = project.state.clone();
+        if purpose == crate::core::workflow::TurnPurpose::Interview
+            && let Some(card) = work.as_ref()
+            && card.kind == crate::core::planning_work::WorkKind::PlanConfirmation
+            && let Some(feature_id) = comparison_feature
+        {
+            match super::plan_confirmation_sync::assessed_feature(&state, card, feature_id) {
+                Ok(feature) => state.active_feature = Some(feature),
+                Err(error) => {
+                    self.toasts.warning(error);
+                    return;
+                }
+            }
+        }
         project.active_planning_work = Some(key.clone());
         let inputs = crate::core::turn::TurnInputs {
-            state: project.state.clone(),
+            state,
             user_message: format!(
                 "Task kind and guidance: {work_guidance}. User request: {text}\n\n{task_context}\n\n[Application project context: active task worker={:?}; auto queue running={}; task count={}; recent task states={:?}. Continue managing the project and engaging this user while the isolated worker handles implementation. Do not claim to steer or stop a worker through prose; task controls manage that. Planning answers may update the specification normally.]",
                 project.active_implementations.keys().collect::<Vec<_>>(),
