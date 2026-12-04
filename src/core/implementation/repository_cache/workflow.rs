@@ -1,0 +1,104 @@
+//! Prepare an independent, locally scoped checkout for an approved workflow.
+use super::*;
+use crate::{artifacts::planning_store::PlanningStore, core::git_intent::GitIntentV1};
+use std::{
+    fs,
+    sync::{Arc, atomic::AtomicBool},
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+pub(crate) fn prepare_workflow_clone(
+    store: &PlanningStore,
+    code_root: &Path,
+    execution: Uuid,
+    intent: &GitIntentV1,
+    cancel: Arc<AtomicBool>,
+) -> anyhow::Result<(PathBuf, String)> {
+    intent.validate()?;
+    let source = crate::core::project_repos::ProjectManifest::load(store)?.target(
+        store,
+        code_root,
+        &intent.repository_id,
+    )?;
+    let runner = Runner {
+        gh: "gh".into(),
+        runtime_config_source: None,
+        deadline: Instant::now() + Duration::from_secs(120),
+        cancel,
+        progress: std::sync::mpsc::channel().0,
+        authorization_verifier: None,
+    };
+    let allocation =
+        crate::core::implementation::state_paths::key(&format!("workflow-{execution}"));
+    let destination = crate::core::implementation::task_repository::allocated_path(
+        &store.project_id.to_string(),
+        &intent.repository_id,
+        &allocation,
+    )?;
+    let branch = format!("koolade/{allocation}");
+    let project_root = crate::persistence::project_dir(&store.project_id.to_string());
+    for path in destination
+        .ancestors()
+        .take_while(|path| path.starts_with(&project_root))
+    {
+        match fs::symlink_metadata(path) {
+            Ok(m) => anyhow::ensure!(
+                m.is_dir() && !m.is_symlink(),
+                "workflow allocation is not a real directory"
+            ),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    let _allocation_lock = acquire(&destination, &runner)?;
+    let owner = serde_json::to_vec(
+        &serde_json::json!({"schema_version":1,"project":store.project_id,"execution":execution,"intent":intent.approval_revision}),
+    )?;
+    if !destination.try_exists()? {
+        let cache = RepositoryCache::open(&source, store, &intent.repository_id, &runner)?;
+        let pinned = format!("koolade-cache/{}", intent.source_sha);
+        cache.import_local_branch(&source, &pinned, &intent.source_sha, &runner)?;
+        let identity = GitCommitIdentity::from_repository(&source, &runner)?;
+        let _cache_lock = acquire(&cache.path, &runner)?;
+        create_independent_clone(
+            &cache.path,
+            CloneRequest {
+                workflow_owner: Some(&owner),
+                source_branch: &pinned,
+                source_commit: &intent.source_sha,
+                task_branch: &branch,
+                destination: &destination,
+                commit_identity: &identity,
+                remotes: CloneRemotes {
+                    origin: None,
+                    push: None,
+                },
+            },
+            &runner,
+        )?;
+    }
+    RepositoryCache::verify_task_repository(&destination, &runner)?;
+    let marker = destination.join(".git/koolade-workflow-owner.json");
+    let metadata = fs::symlink_metadata(&marker)?;
+    anyhow::ensure!(
+        metadata.is_file()
+            && !metadata.is_symlink()
+            && metadata.len() == owner.len() as u64
+            && fs::read(marker)? == owner,
+        "workspace ownership does not match this workflow"
+    );
+    anyhow::ensure!(
+        runner.git(&destination, &["symbolic-ref", "--short", "HEAD"])? == branch
+            && runner.git(&destination, &["rev-parse", "HEAD"])? == intent.source_sha
+            && runner.git(&destination, &["remote"])?.is_empty()
+            && runner
+                .git(
+                    &destination,
+                    &["status", "--porcelain", "--untracked-files=all"]
+                )?
+                .is_empty(),
+        "workflow checkout differs from its assigned branch, pinned source, or initial clean state"
+    );
+    Ok((destination, branch))
+}

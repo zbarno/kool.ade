@@ -1,4 +1,5 @@
 use super::{KooladeApp, Screen};
+use crate::app::root::runtime_binding::Binding;
 use crate::{
     project_runtime::{
         AppSurface, DiscoveryContext, ExecutionRecipeV1, NetworkRequirement, ProjectRuntimeStore,
@@ -54,47 +55,27 @@ impl KooladeApp {
     pub(super) fn discover_runtime_targets(&mut self, ticket: &str) {
         let result = match &self.screen {
             Screen::Connected(project) => (|| {
-                let document = project
-                    .task_documents
-                    .iter()
-                    .find(|document| document.path == ticket)
-                    .ok_or_else(|| "Task is no longer available.".to_owned())?;
-                let metadata = document
-                    .metadata
-                    .as_ref()
-                    .ok_or_else(|| "Task identity is unavailable.".to_owned())?;
-                let implementation = project
-                    .implementation_states
-                    .get(ticket)
-                    .ok_or_else(|| "Task has no isolated implementation checkout.".to_owned())?;
-                if implementation
-                    .task_uid
-                    .as_deref()
-                    .is_some_and(|uid| uid != metadata.uid)
-                {
-                    return Err("Task identity changed; reopen the task before discovery.".into());
-                }
-                let workspace_id = implementation
-                    .workspace_uid
-                    .clone()
-                    .ok_or_else(|| "Task workspace identity is unavailable.".to_owned())?;
-                let source_sha = implementation
-                    .verified_head
-                    .clone()
-                    .ok_or_else(|| "Task source has no verified commit yet.".to_owned())?;
+                let binding = Binding::resolve(project, ticket)?;
                 let context = DiscoveryContext {
-                    workspace_id,
-                    repository_id: metadata.repository_id.clone(),
-                    owning_task_id: metadata.uid.clone(),
-                    source_sha,
+                    workspace_id: binding
+                        .workspace
+                        .clone()
+                        .ok_or("Task workspace identity is unavailable.")?,
+                    repository_id: binding.repository.clone(),
+                    owning_task_id: binding.task.clone(),
+                    source_sha: binding
+                        .head
+                        .clone()
+                        .ok_or("Task source has no verified commit yet.")?,
                 };
-                let store = ProjectRuntimeStore::new(&project.state.planning_store);
+                let checkout = binding.checkout(project)?;
+                let store = ProjectRuntimeStore::new(&binding.store);
                 let revision = store
                     .load_manifest()
                     .map_err(|error| error.to_string())?
                     .map_or(0, |manifest| manifest.revision);
                 store
-                    .discover_and_save(&implementation.task_repository, &context, revision)
+                    .discover_and_save(checkout.as_ref(), &context, revision)
                     .map(|_| {
                         "Project target discovery completed. No project commands were run."
                             .to_owned()
@@ -114,28 +95,14 @@ impl KooladeApp {
     ) {
         let result = match &self.screen {
             Screen::Connected(project) => (|| {
-                let metadata = project
-                    .task_documents
-                    .iter()
-                    .find(|document| document.path == ticket)
-                    .and_then(|document| document.metadata.as_ref())
-                    .ok_or_else(|| "Task identity is unavailable.".to_owned())?;
-                let implementation = project
-                    .implementation_states
-                    .get(ticket)
-                    .ok_or_else(|| "Task implementation is unavailable.".to_owned())?;
-                let manifest = ProjectRuntimeStore::new(&project.state.planning_store)
+                let binding = Binding::resolve(project, ticket)?;
+                let manifest = ProjectRuntimeStore::new(&binding.store)
                     .load_manifest()
                     .map_err(|error| error.to_string())?
                     .ok_or_else(|| "Discover project targets before selecting one.".to_owned())?;
-                validate_binding(
-                    &manifest,
-                    &metadata.uid,
-                    &metadata.repository_id,
-                    implementation,
-                )?;
-                ProjectRuntimeStore::new(&project.state.planning_store)
-                    .select_target_and_save(&metadata.uid, target_id, expected_revision)
+                binding.validate(&manifest)?;
+                ProjectRuntimeStore::new(&binding.store)
+                    .select_target_and_save(&binding.task, target_id, expected_revision)
                     .map(|_| "Project target selected.".to_owned())
                     .map_err(|error| error.to_string())
             })(),
@@ -161,30 +128,16 @@ impl KooladeApp {
         let result = match &self.screen {
             Screen::Connected(project) => {
                 (|| {
-                    let metadata = project
-                        .task_documents
-                        .iter()
-                        .find(|document| document.path == ticket)
-                        .and_then(|document| document.metadata.as_ref())
-                        .ok_or_else(|| "Task identity is unavailable.".to_owned())?;
-                    let implementation = project
-                        .implementation_states
-                        .get(ticket)
-                        .ok_or_else(|| "Task implementation is unavailable.".to_owned())?;
-                    let store = ProjectRuntimeStore::new(&project.state.planning_store);
+                    let binding = Binding::resolve(project, ticket)?;
+                    let store = ProjectRuntimeStore::new(&binding.store);
                     let manifest = store
                         .load_manifest()
                         .map_err(|error| error.to_string())?
                         .ok_or_else(|| {
                             "Discover project targets before approving a recipe.".to_owned()
                         })?;
-                    validate_binding(
-                        &manifest,
-                        &metadata.uid,
-                        &metadata.repository_id,
-                        implementation,
-                    )?;
-                    if !manifest.is_active_target(&metadata.uid, target_id) {
+                    binding.validate(&manifest)?;
+                    if !manifest.is_active_target(&binding.task, target_id) {
                         return Err(
                             "Select this task target explicitly before approving a recipe.".into(),
                         );
@@ -282,23 +235,4 @@ impl KooladeApp {
                 .warning(format!("Runtime capability action failed: {error}")),
         }
     }
-}
-
-fn validate_binding(
-    manifest: &crate::project_runtime::ProjectCapabilityManifestV1,
-    task_uid: &str,
-    repository_id: &str,
-    implementation: &crate::core::implementation::Implementation,
-) -> Result<(), String> {
-    if implementation
-        .task_uid
-        .as_deref()
-        .is_some_and(|uid| uid != task_uid)
-        || implementation.workspace_uid.as_deref() != Some(manifest.workspace_id.as_str())
-        || manifest.repository_id != repository_id
-        || implementation.verified_head.as_deref() != Some(manifest.source_sha.as_str())
-    {
-        return Err("Runtime state is stale or belongs to a different task, workspace, repository, or source revision. Discover again.".into());
-    }
-    Ok(())
 }

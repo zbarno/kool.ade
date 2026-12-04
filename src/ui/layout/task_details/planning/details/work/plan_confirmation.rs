@@ -31,6 +31,33 @@ pub(super) fn paint(
     };
     let _ = planning;
 
+    if let Some(action) = decision::matching_action(surface, work, payload)
+        && action.user_confirmed
+        && action.review_verdict.is_none()
+        && let Some(snapshot) = &action.plan_snapshot
+        && snapshot.author_run_id.is_none()
+    {
+        ui.heading("Independent review needs the plan author");
+        ui.label(theme::helper_text(
+            "The saved plan has no author run attached. Generate a fresh comparison, then choose and confirm the plan to review.",
+        ));
+        if action
+            .plan_comparison
+            .as_ref()
+            .is_some_and(|comparison| comparison.selected_plan.is_none())
+        {
+            decision::paint_decide_area(ui, surface, work, payload);
+        } else if ui
+            .add_enabled(
+                !surface.conversation_busy(),
+                egui::Button::new("Generate a fresh plan comparison"),
+            )
+            .clicked()
+        {
+            surface.dispatch(crate::ui::ApplicationCommand::CompareFeaturePlans { id: action.id });
+        }
+        return true;
+    }
     let review_unable = work.status == WorkStatus::NeedsAttention
         && decision::review_unable_action(surface, work, payload);
     ui.heading(if review_unable {

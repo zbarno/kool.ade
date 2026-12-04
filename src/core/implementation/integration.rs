@@ -4,9 +4,13 @@ mod change_set;
 mod prepare;
 mod reviewed;
 mod subtasks;
+#[cfg(target_os = "linux")]
+mod workflow;
 use prepare::prepare_integration;
 pub(super) use reviewed::prepare_reviewed_for_pull_request;
 pub(super) use subtasks::integrate_subtasks;
+#[cfg(target_os = "linux")]
+pub(crate) use workflow::integrate_workflow_heads;
 
 pub(super) fn validate_subtasks_for_pr(
     dir: &Path,
@@ -259,3 +263,14 @@ fn integrate(
         "Auto publication could not complete after retries; verified work is preserved: {last_error}"
     )
 }
+
+#[cfg(target_os = "linux")]
+mod workflow_validation;
+#[cfg(target_os = "linux")]
+pub(crate) use workflow_validation::{
+    GateResult, ValidationContext, validate_integration, workflow_qa_checkout,
+    workflow_qa_workspace,
+};
+
+#[cfg(target_os = "linux")]
+pub(super) use workflow_validation::integrated_checkout;

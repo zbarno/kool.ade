@@ -1,0 +1,307 @@
+mod runtime_qa;
+use super::*;
+use crate::app::root::feature_approval::{publication, tests as native};
+
+pub(super) fn verify_batch(
+    app: &mut KooladeApp,
+    feature_id: &str,
+    input: &feature::ImplementationInput,
+    key: DefinitionKey,
+    execution: Uuid,
+    card: &str,
+) {
+    let Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    let snapshot = &input.snapshot;
+    let markdown = project
+        .state
+        .active_features
+        .iter()
+        .find(|(id, _)| id == feature_id)
+        .unwrap()
+        .1
+        .clone();
+    assert!(feature::decomposition::observe(&project.state, key, execution).is_err());
+    // Model the external documentation merge only in this disposable Git
+    // repository. The implementation branch stays pinned to its original SHA.
+    assert!(
+        std::process::Command::new("git")
+            .args(["switch", "main"])
+            .current_dir(&project.state.repo_root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    publication::stage(
+        project,
+        feature_id,
+        &snapshot.feature_uid,
+        &snapshot.content_hash,
+        &markdown,
+    )
+    .unwrap();
+    publication::simulate_merged_feature(project, &snapshot.feature_uid, &snapshot.content_hash)
+        .unwrap();
+    let mut reply: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/interview-ready.json"
+    )))
+    .unwrap();
+    reply["updated_specification"] = serde_json::Value::Null;
+    reply["document_updates"] = serde_json::Value::Null;
+    reply["interview"]["feature_name"] =
+        format!("{feature_id}: Improve the project outline").into();
+    let (harness, _) = native::harness(vec![reply.to_string()]);
+    app.task_harness = Some(harness);
+    app.start_task_generation(card, feature_id);
+    assert!(native::finish(app));
+    let (harness, generated) = native::harness(vec![native::decomposer_graph(app)]);
+    app.task_harness = Some(harness);
+    app.continue_feature_generation(true);
+    assert!(native::finish(app));
+    assert_eq!(generated.lock().unwrap().len(), 1);
+    until(app, |s| *s == PlanningStage::TasksGenerated);
+    let Screen::Connected(project) = &app.screen else {
+        unreachable!()
+    };
+    let journal = WorkflowJournal::open(&project.state.planning_store, key, execution).unwrap();
+    let events = journal.read().unwrap();
+    let Transition::TaskGraphProduced { node, digest } = &events.last().unwrap().transition else {
+        panic!("native task graph missing")
+    };
+    let text =
+        feature::read_presentation(&project.state.planning_store, key, execution, node, digest)
+            .unwrap();
+    assert!(text.contains(&snapshot.content_hash));
+    feature::decomposition::observe(&project.state, key, execution).unwrap();
+    assert_eq!(events.len(), journal.read().unwrap().len());
+    let contract = crate::core::contract_snapshot::freeze(&project.state)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        contract.repository_bases.get("root"),
+        Some(&input.git_intent.source_sha)
+    );
+    let documents = crate::artifacts::task_docs::load_board(
+        &project.state.planning_store,
+        &project.state.workflow,
+    );
+    let ticket = documents
+        .iter()
+        .find(|d| {
+            d.metadata
+                .as_ref()
+                .is_some_and(|m| m.task_intent_uid.as_deref() == Some(&key.task_intent.to_string()))
+        })
+        .expect("generated child document");
+    let meta = ticket.metadata.as_ref().unwrap();
+    let code = project.state.repo_root.clone();
+    let store = project.state.planning_store.clone();
+    let child_text = crate::artifacts::task_docs::visible_content(&ticket.text);
+    let claim = |text: &str| feature::group::claim(&store, Some(&meta.uid), Some(meta), text);
+    assert!(
+        claim(&child_text).is_err(),
+        "child must wait for task-group activation"
+    );
+    until(app, |s| *s == PlanningStage::ImplementingTasks);
+    assert!(claim("unrelated task").is_err());
+    assert!(claim(&child_text).unwrap().is_some());
+    let state = crate::core::implementation::run_generated_child(&store, &code, &ticket.path)
+        .expect("execute and independently review the generated child");
+    let journal = WorkflowJournal::open(&store, key, execution).unwrap();
+    let events = journal.read().unwrap();
+    let [.., started, finished] = events.as_slice() else {
+        panic!("missing child events")
+    };
+    let Transition::ChildStarted {
+        node,
+        task,
+        attempt,
+    } = &started.transition
+    else {
+        panic!("child never started")
+    };
+    let Transition::ChildFinished {
+        node: end_node,
+        task: end_task,
+        attempt: end_attempt,
+        verified_head: Some(head),
+    } = &finished.transition
+    else {
+        panic!("child never produced reviewed code")
+    };
+    assert_eq!((node, task, attempt), (end_node, end_task, end_attempt));
+    assert_eq!(state.verified_head.as_ref(), Some(head));
+    assert!(state.pr_url.is_none() && !state.auto_merge);
+    assert!(!code.join("implemented.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(state.task_repository.join("implemented.txt")).unwrap(),
+        "implemented\n"
+    );
+    for other in &documents {
+        if other.path != ticket.path
+            && other
+                .metadata
+                .as_ref()
+                .is_some_and(|m| m.task_intent_uid == meta.task_intent_uid)
+        {
+            crate::core::implementation::run_generated_child(&store, &code, &other.path).unwrap();
+        }
+    }
+    until(app, |s| *s == PlanningStage::WorkIntegrated);
+    let events = journal.read().unwrap();
+    let Transition::GroupIntegrated { node, digest, .. } = &events.last().unwrap().transition
+    else {
+        panic!("no integrated child work")
+    };
+    let report = feature::read_presentation(&store, key, execution, node, digest).unwrap();
+    let commit = report
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("Reviewed integration commit ")
+        .unwrap();
+    let (workflow, _) = crate::core::implementation::prepare_workflow_clone(
+        &store,
+        &code,
+        execution,
+        &input.git_intent,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap();
+    let output = std::process::Command::new("git")
+        .args(["show", &format!("{commit}:implemented.txt")])
+        .current_dir(&workflow)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"implemented\n");
+    assert!(!workflow.join("implemented.txt").exists());
+    assert!(
+        feature::group::integrate(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .unwrap()
+    );
+    assert_eq!(events.len(), journal.read().unwrap().len());
+    assert!(!code.join("implemented.txt").exists());
+    until(app, |s| {
+        matches!(
+            s,
+            PlanningStage::WorkValidated | PlanningStage::ValidationFailed
+        )
+    });
+    let checked = journal.read().unwrap();
+    let Transition::ValidationChecked {
+        node,
+        digest,
+        passed,
+        ..
+    } = &checked.last().unwrap().transition
+    else {
+        panic!("missing validation result")
+    };
+    let output = feature::read_presentation(&store, key, execution, node, digest).unwrap();
+    assert!(*passed, "{output}");
+    assert!(output.contains("Passed · cat implemented.txt"));
+    assert!(
+        feature::validation::run(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .unwrap()
+    );
+    assert_eq!(checked.len(), journal.read().unwrap().len());
+    let result_path = store
+        .resolve(std::path::Path::new(&format!(
+            "workflows/definitions/{}/implementation/1/results/{execution}/{node}/attempt-1/result.json",
+            key.task_intent
+        )))
+        .unwrap();
+    let log = result_path.with_file_name("check-1.log");
+    assert!(output.contains(log.to_str().unwrap()));
+    let original_log = std::fs::read(&log).unwrap();
+    assert_eq!(
+        std::str::from_utf8(&original_log).unwrap().trim(),
+        "implemented"
+    );
+    let altered = vec![b'x'; original_log.len()];
+    std::fs::write(&log, altered).unwrap();
+    assert!(feature::read_presentation(&store, key, execution, node, digest).is_err());
+    assert!(
+        feature::validation::run(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .is_err()
+    );
+    std::fs::write(&log, original_log).unwrap();
+    let original = std::fs::read(&result_path).unwrap();
+    std::fs::write(&result_path, b"{}").unwrap();
+    assert!(
+        feature::validation::run(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .is_err()
+    );
+    std::fs::write(&result_path, original).unwrap();
+    app.task_harness = Some(crate::core::implementation::workflow_reviewer_fixture());
+    until(app, |s| {
+        matches!(
+            s,
+            PlanningStage::WorkReviewed | PlanningStage::ReviewFindings
+        )
+    });
+    let reviewed = journal.read().unwrap();
+    let Transition::IntegrationReviewed {
+        node: review_node,
+        subject,
+        digest: review_digest,
+        approved,
+    } = &reviewed.last().unwrap().transition
+    else {
+        panic!("aggregate review missing")
+    };
+    assert_eq!(subject, digest);
+    let details =
+        feature::read_presentation(&store, key, execution, review_node, review_digest).unwrap();
+    assert!(*approved, "{details}");
+    assert!(details.contains(commit));
+    assert!(
+        feature::review::run(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false)),
+            crate::core::implementation::workflow_reviewer_fixture().as_ref()
+        )
+        .unwrap()
+    );
+    assert_eq!(reviewed.len(), journal.read().unwrap().len());
+    runtime_qa::verify(
+        app,
+        &store,
+        &code,
+        key,
+        execution,
+        commit,
+        review_digest,
+        input,
+    );
+}
