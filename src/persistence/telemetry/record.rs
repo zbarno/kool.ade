@@ -129,6 +129,12 @@ pub struct InvocationRecord {
     pub estimated_cost_usd_micros: Option<u64>,
     #[serde(default)]
     pub price_table_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_price: Option<super::pricing::AppliedPrice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_cost_usd_micros: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pricing_diagnostic: Option<String>,
     /// Provider-reported response stop reason, independent of the outer
     /// harness invocation outcome.
     #[serde(default)]

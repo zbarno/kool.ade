@@ -10,6 +10,7 @@
 //! * `record.rs` — `InvocationRecord` line format (schema-version tagged)
 //! * `store.rs` — concurrency-safe append store, corrupt-line quarantine
 
+pub mod pricing;
 pub mod record;
 pub mod report;
 pub mod store;

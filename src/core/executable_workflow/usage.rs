@@ -55,6 +55,11 @@ pub struct InvocationUsage {
     pub ended_at: DateTime<Utc>,
     pub duration_ms: u64,
     pub outcome: InvocationOutcome,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub prices:
+        std::collections::BTreeMap<String, crate::persistence::telemetry::pricing::AppliedPrice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pricing_diagnostic: Option<String>,
     pub calls: Vec<ModelCallUsage>,
 }
 

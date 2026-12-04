@@ -34,6 +34,7 @@ fn feature_from_planning_to_publication(complete_children: bool) {
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
     let local_home = tempfile::tempdir().unwrap();
     env.set("KOOLADE_HOME", local_home.path());
+    let price_revision = drafter::configure_author_price();
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "feature");
     let mut app = board_tests::fixture_with_origin(|code| {
         hosted::install(code, local_home.path(), &mut env).unwrap()
@@ -130,7 +131,7 @@ fn feature_from_planning_to_publication(complete_children: bool) {
         matches!(s, PlanningStage::PlanReviewReady { .. })
     });
     assert_eq!(draft_calls.load(Ordering::SeqCst), 2);
-    verify_planning_usage(&store, key, execution);
+    verify_planning_usage(&store, key, execution, &price_revision);
     let history = WorkflowJournal::open(&store, key, execution)
         .unwrap()
         .read()

@@ -199,6 +199,8 @@ mod tests {
             ended_at: Utc::now(),
             duration_ms: 4,
             outcome: InvocationOutcome::Failed,
+            prices: Default::default(),
+            pricing_diagnostic: None,
             calls: vec![],
         };
         store

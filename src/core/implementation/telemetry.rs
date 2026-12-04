@@ -63,6 +63,7 @@ impl<'a> CaptureHarness<'a> {
         progress: Option<LiveProgress>,
         outcome: &str,
         identity: Option<&crate::harness::ReviewExecutionIdentity>,
+        schedule: &crate::persistence::telemetry::pricing::CapturedSchedule,
     ) -> Option<String> {
         let project = self
             .project_root
@@ -130,11 +131,20 @@ impl<'a> CaptureHarness<'a> {
                 .and_then(|call| call.duration_millis)
                 .or_else(|| Some(start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64));
             record.outcome = outcome.into();
-            if call.is_some() {
+            record.pricing_diagnostic = schedule.diagnostic.clone();
+            if let Some(usage) = &call {
+                record.applied_price = schedule.quote(
+                    record.routed_harness.as_deref().unwrap_or(name),
+                    record.model.as_deref(),
+                    usage,
+                );
+                record.price_table_version =
+                    record.applied_price.as_ref().map(|p| p.revision.clone());
+                record.provider_cost_usd_micros = usage.estimated_cost_usd_micros;
                 record.model_calls = Some(1);
                 record.provider = call.as_ref().and_then(|call| call.provider.clone());
                 record.api = call.as_ref().and_then(|call| call.api.clone());
-                record.model = call.as_ref().and_then(|call| call.model.clone());
+                record.model = usage.model.clone().or(record.model);
                 record.requested_model = call
                     .as_ref()
                     .and_then(|call| call.requested_model.clone())
@@ -145,9 +155,11 @@ impl<'a> CaptureHarness<'a> {
                 record.cache_write_tokens = call.as_ref().and_then(|call| call.cache_write_tokens);
                 record.reasoning_tokens = call.as_ref().and_then(|call| call.reasoning_tokens);
                 record.total_tokens = call.as_ref().and_then(|call| call.total_tokens);
-                record.estimated_cost_usd_micros = call
+                record.estimated_cost_usd_micros = record
+                    .applied_price
                     .as_ref()
-                    .and_then(|call| call.estimated_cost_usd_micros);
+                    .and_then(|p| p.usd_micros)
+                    .or(record.provider_cost_usd_micros);
                 record.estimated_cost_usd_cents = record
                     .estimated_cost_usd_micros
                     .map(|micros| micros.saturating_add(5_000) / 10_000);
