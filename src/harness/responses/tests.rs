@@ -217,3 +217,37 @@ fn decision_brief_schema_rejects_unrelated_transcript_fields() {
     .unwrap_err();
     assert!(error.contains("unknown field"));
 }
+
+#[test]
+fn plan_remediation_decodes_the_documented_fields_and_preserves_canonical_receipt_shape() {
+    let feature = uuid::Uuid::new_v4().to_string();
+    let snapshot = uuid::Uuid::new_v4().to_string();
+    let receipt = uuid::Uuid::new_v4().to_string();
+    let hash = "a".repeat(64);
+    let mut response = serde_json::json!({
+        "schema_version": 2,
+        "plan_remediation": {
+            "schema_version": 1,
+            "feature_uid": feature,
+            "snapshot_uid": snapshot,
+            "snapshot_hash": hash,
+            "review_receipt_uid": receipt,
+            "dispositions": [{"finding_id":"F-001","action":{"action":"repair_plan","rationale":"Specify the input type."}}]
+        }
+    });
+    let parsed = decode_turn(&response.to_string(), TurnPurpose::PlanRemediation)
+        .unwrap()
+        .plan_remediation
+        .unwrap();
+    parsed.validate_shape().unwrap();
+    assert_eq!(parsed.feature_uid, feature);
+    assert_eq!(parsed.snapshot_uid, snapshot);
+    assert_eq!(parsed.snapshot_hash, hash);
+    assert_eq!(parsed.review_receipt_uid, receipt);
+    assert_eq!(parsed.dispositions[0].finding_id, "F-001");
+    let canonical = serde_json::to_value(&parsed).unwrap();
+    assert_eq!(canonical["reviewReceiptUid"], receipt);
+    assert!(canonical.get("review_receipt_uid").is_none());
+    response["plan_remediation"]["reviewReceiptUid"] = serde_json::json!(receipt);
+    assert!(decode_turn(&response.to_string(), TurnPurpose::PlanRemediation).is_err());
+}

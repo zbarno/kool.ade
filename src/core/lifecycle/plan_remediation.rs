@@ -3,10 +3,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlanRemediationV1 {
+    #[serde(alias = "schema_version")]
     pub schema_version: u16,
+    #[serde(alias = "feature_uid")]
     pub feature_uid: String,
+    #[serde(alias = "snapshot_uid")]
     pub snapshot_uid: String,
+    #[serde(alias = "snapshot_hash")]
     pub snapshot_hash: String,
+    #[serde(alias = "review_receipt_uid")]
     pub review_receipt_uid: String,
     pub dispositions: Vec<PlanFindingDispositionV1>,
 }
@@ -14,6 +19,7 @@ pub struct PlanRemediationV1 {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlanFindingDispositionV1 {
+    #[serde(alias = "finding_id")]
     pub finding_id: String,
     pub action: PlanFindingActionV1,
 }
