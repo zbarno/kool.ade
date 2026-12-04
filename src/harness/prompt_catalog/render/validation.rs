@@ -43,7 +43,7 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
         return Err("common task identity or decision references exceed supported bounds".into());
     }
     super::super::validate_payload(&input.payload)?;
-    if input.evidence_manifest.len() > 128 {
+    if input.evidence_manifest.len() > crate::harness::prompt_catalog::MAX_EVIDENCE_ITEMS {
         return Err("evidence manifest exceeds 128 entries".into());
     }
     let mut evidence_ids = std::collections::HashSet::new();

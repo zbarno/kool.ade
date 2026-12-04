@@ -1,5 +1,7 @@
 use super::repository_evidence;
 
+mod review_answers;
+
 #[cfg(test)]
 #[path = "prompt/tests.rs"]
 mod tests;
@@ -179,31 +181,20 @@ pub(super) fn render(
         {
             continue;
         }
-        let Some(answer) = project
-            .task_chats
-            .messages
-            .get(&work.key)
-            .and_then(|history| {
-                history.iter().rev().find(|message| {
-                    message.role == crate::domain::chatlog::ChatRole::User
-                        && !message.clarification
-                        && message.answer_context.as_deref()
-                            == Some(snapshot.spec_revision.as_str())
-                })
-            })
-        else {
-            continue;
-        };
-        let id = format!("plan-review-answer:{}", answer.id);
-        if evidence_ids.insert(id.clone()) {
-            evidence_manifest.push(EvidenceItem {
-                id,
-                workspace_uid: workspace_uid.clone(),
-                origin: EvidenceOrigin::User,
-                confidentiality: EvidenceConfidentiality::WorkspacePrivate,
-                source: "User-reported evidence on the current plan review card".into(),
-                content: crate::core::context_build::clip_bytes(&answer.text, 4096),
-            });
+        if let Some(history) = project.task_chats.messages.get(&work.key) {
+            for answer in
+                review_answers::for_revision(history, &snapshot.spec_revision, &workspace_uid)
+            {
+                // Keep room for every persisted clarification below.
+                if evidence_manifest.len() + questions.len()
+                    >= crate::harness::prompt_catalog::MAX_EVIDENCE_ITEMS
+                {
+                    break;
+                }
+                if evidence_ids.insert(answer.id.clone()) {
+                    evidence_manifest.push(answer);
+                }
+            }
         }
     }
     for question in &questions {
