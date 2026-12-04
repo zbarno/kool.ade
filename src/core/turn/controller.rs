@@ -8,7 +8,7 @@ use crate::core::state::PlannerState;
 use crate::domain::Authority;
 use crate::harness::{AiHarness, LiveProgress};
 
-use super::execute::{TaskReplyGuard, run_turn, run_turn_read_only};
+use super::execute::{RunOptions, TaskReplyGuard, run_turn_mode};
 use super::{TurnEvt, TurnInputs, TurnOutcome, configured_turn_timeout};
 
 /// Lifetime handle for one running turn; polled from the UI tick loop.
@@ -113,6 +113,7 @@ impl TurnController {
 
         let worker_cancel = cancel.clone();
         let worker_evt_tx = evt_tx.clone();
+        let worker_author = (author_run_id.clone(), author_session_id.clone());
         let worker = std::thread::spawn(move || {
             let budget = configured_turn_timeout();
             let began = Instant::now();
@@ -123,11 +124,6 @@ impl TurnController {
                     inputs.user_message
                 );
             }
-            let run = if read_only {
-                run_turn_read_only
-            } else {
-                run_turn
-            };
             let reply_guard = task_reply.as_ref().map(|reply| TaskReplyGuard {
                 chat_slug: reply.chat_slug.as_str(),
                 task_key: reply.task_key.as_str(),
@@ -135,15 +131,22 @@ impl TurnController {
                 claim_id: reply.reply_claim_id.as_deref(),
                 expected_feature_uid: reply.expected_feature_uid.as_deref(),
             });
-            let mut outcome = run(
-                &inputs,
-                &*harness,
-                &worker_cancel,
-                act_tx.clone(),
-                task.as_deref(),
-                reply_guard,
-                budget,
-            );
+            let run = |inputs: &TurnInputs, timeout| {
+                run_turn_mode(
+                    inputs,
+                    &*harness,
+                    &worker_cancel,
+                    act_tx.clone(),
+                    RunOptions {
+                        author: Some((&worker_author.0, &worker_author.1)),
+                        task: task.as_deref(),
+                        task_reply_guard: reply_guard,
+                        timeout,
+                        read_only,
+                    },
+                )
+            };
+            let mut outcome = run(&inputs, budget);
             // Independent chats may finish against the same base. Re-plan
             // against current artifacts after contention; never apply a stale
             // replacement or ask the user to repeat already saved input.
@@ -170,15 +173,7 @@ impl TurnController {
                     ),
                     ..Default::default()
                 });
-                outcome = run(
-                    &inputs,
-                    &*harness,
-                    &worker_cancel,
-                    act_tx.clone(),
-                    task.as_deref(),
-                    reply_guard,
-                    remaining,
-                );
+                outcome = run(&inputs, remaining);
             }
             drop(act_tx);
             let _ = forwarder.join();

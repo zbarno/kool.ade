@@ -1,5 +1,7 @@
 mod child_completion;
+mod dependencies;
 mod runtime_qa;
+mod validation_replay;
 use super::*;
 use crate::app::root::feature_approval::{publication, tests as native};
 
@@ -59,7 +61,11 @@ pub(super) fn verify_batch(
     app.task_harness = Some(harness);
     app.start_task_generation(card, feature_id);
     assert!(native::finish(app));
-    let (harness, generated) = native::harness(vec![native::decomposer_graph(app)]);
+    let (harness, generated) = native::harness(vec![if complete_children {
+        native::decomposer_graph(app)
+    } else {
+        dependencies::five_children(app)
+    }]);
     app.task_harness = Some(harness);
     app.continue_feature_generation(true);
     assert!(native::finish(app));
@@ -90,14 +96,18 @@ pub(super) fn verify_batch(
         &project.state.planning_store,
         &project.state.workflow,
     );
-    let ticket = documents
-        .iter()
-        .find(|d| {
-            d.metadata
-                .as_ref()
-                .is_some_and(|m| m.task_intent_uid.as_deref() == Some(&key.task_intent.to_string()))
-        })
-        .expect("generated child document");
+    let ticket = if complete_children {
+        documents
+            .iter()
+            .find(|d| {
+                d.metadata.as_ref().is_some_and(|m| {
+                    m.task_intent_uid.as_deref() == Some(&key.task_intent.to_string())
+                })
+            })
+            .expect("generated child document")
+    } else {
+        dependencies::child(&documents, "A")
+    };
     let meta = ticket.metadata.as_ref().unwrap();
     let code = project.state.repo_root.clone();
     let store = project.state.planning_store.clone();
@@ -109,6 +119,17 @@ pub(super) fn verify_batch(
     );
     until(app, |s| *s == PlanningStage::ImplementingTasks);
     assert!(claim("unrelated task").is_err());
+    // The recorded expansion remains authoritative if a task document changes
+    // which siblings it names after decomposition.
+    let mut altered = meta.clone();
+    altered.dependency_uids.push(Uuid::new_v4().to_string());
+    let error = feature::group::claim(&store, Some(&meta.uid), Some(&altered), &child_text)
+        .expect_err("changed prerequisites must not acquire a worker slot");
+    assert!(error.to_string().contains("prerequisites differ"));
+
+    if !complete_children {
+        dependencies::verify_slots(&store, &documents);
+    }
     assert!(claim(&child_text).unwrap().is_some());
     let state = crate::core::implementation::run_generated_child(&store, &code, &ticket.path)
         .expect("execute and independently review the generated child");
@@ -153,16 +174,22 @@ pub(super) fn verify_batch(
         std::fs::read_to_string(state.task_repository.join("implemented.txt")).unwrap(),
         "implemented\n"
     );
-    for other in &documents {
-        if other.path != ticket.path
-            && other
-                .metadata
-                .as_ref()
-                .is_some_and(|m| m.task_intent_uid == meta.task_intent_uid)
-        {
-            crate::core::implementation::run_generated_child(&store, &code, &other.path).unwrap();
+    let markers = if complete_children {
+        for other in &documents {
+            if other.path != ticket.path
+                && other
+                    .metadata
+                    .as_ref()
+                    .is_some_and(|m| m.task_intent_uid == meta.task_intent_uid)
+            {
+                crate::core::implementation::run_generated_child(&store, &code, &other.path)
+                    .unwrap();
+            }
         }
-    }
+        Default::default()
+    } else {
+        dependencies::run_dependents(&store, &code, &documents, &state.task_repository)
+    };
     until(app, |s| *s == PlanningStage::WorkIntegrated);
     let events = journal.read().unwrap();
     let Transition::GroupIntegrated { node, digest, .. } = &events.last().unwrap().transition
@@ -184,6 +211,16 @@ pub(super) fn verify_batch(
         Arc::new(AtomicBool::new(false)),
     )
     .unwrap();
+    for marker in markers {
+        assert!(
+            std::process::Command::new("git")
+                .args(["cat-file", "-e", &format!("{commit}:{marker}")])
+                .current_dir(&workflow)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
     let output = std::process::Command::new("git")
         .args(["show", &format!("{commit}:implemented.txt")])
         .current_dir(&workflow)
@@ -222,8 +259,9 @@ pub(super) fn verify_batch(
         panic!("missing validation result")
     };
     let output = feature::read_presentation(&store, key, execution, node, digest).unwrap();
+    validation_replay::verify_unknown_result(&store, key, execution, &checked);
     assert!(*passed, "{output}");
-    assert!(output.contains("Passed · test -f implemented.txt"));
+    assert!(output.contains("Passed · cat implemented.txt"));
     assert!(
         feature::validation::run(
             &store,
@@ -241,6 +279,27 @@ pub(super) fn verify_batch(
             key.task_intent
         )))
         .unwrap();
+    let log = result_path.with_file_name("check-1.log");
+    assert!(output.contains(log.to_str().unwrap()));
+    let original_log = std::fs::read(&log).unwrap();
+    assert_eq!(
+        std::str::from_utf8(&original_log).unwrap().trim(),
+        "implemented"
+    );
+    let altered = vec![b'x'; original_log.len()];
+    std::fs::write(&log, altered).unwrap();
+    assert!(feature::read_presentation(&store, key, execution, node, digest).is_err());
+    assert!(
+        feature::validation::run(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .is_err()
+    );
+    std::fs::write(&log, original_log).unwrap();
     let original = std::fs::read(&result_path).unwrap();
     std::fs::write(&result_path, b"{}").unwrap();
     assert!(

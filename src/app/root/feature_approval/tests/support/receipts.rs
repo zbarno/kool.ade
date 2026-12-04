@@ -297,6 +297,7 @@ pub(crate) fn ensure_test_plan_adopted(app: &mut KooladeApp, id: &str) {
             };
             let record = crate::core::workflow::PlanComparisonRecord {
                 schema_version: 1,
+                author: None,
                 feature_id: id.into(),
                 alternatives: comparison,
                 history: Vec::new(),
@@ -428,16 +429,29 @@ pub(crate) fn record_test_plan_author(app: &mut KooladeApp, id: &str) {
         .unwrap()
         .unwrap();
     let contract = crate::core::workflow::feature_contract(markdown);
-    crate::core::lifecycle::plan_snapshot::record_author(
+    let snapshot = crate::core::lifecycle::plan_snapshot::from_feature_with_author(
         &project.state.planning_store,
-        &crate::core::lifecycle::plan_snapshot::PlanAuthorProvenanceV1 {
-            feature_uid: identity.uid,
-            approval_contract_sha256: format!("{:x}", sha2::Sha256::digest(contract.as_bytes())),
-            author_run_id: "00000000-0000-4000-8000-000000000001".into(),
-            author_session_id: "00000000-0000-4000-8000-000000000002".into(),
-        },
+        id,
+        &identity,
+        markdown,
+        &contract,
     )
     .unwrap();
+    if snapshot.author_run_id.is_none() {
+        crate::core::lifecycle::plan_snapshot::record_author(
+            &project.state.planning_store,
+            &crate::core::lifecycle::plan_snapshot::PlanAuthorProvenanceV1 {
+                feature_uid: identity.uid,
+                approval_contract_sha256: format!(
+                    "{:x}",
+                    sha2::Sha256::digest(contract.as_bytes())
+                ),
+                author_run_id: "00000000-0000-4000-8000-000000000001".into(),
+                author_session_id: "00000000-0000-4000-8000-000000000002".into(),
+            },
+        )
+        .unwrap();
+    }
     project.state.baseline_planning_revision = project.state.planning_store.revision().unwrap();
     readiness::seed_test_readiness(&project.state.planning_store, id, markdown);
     project.state.baseline_planning_revision = project.state.planning_store.revision().unwrap();
