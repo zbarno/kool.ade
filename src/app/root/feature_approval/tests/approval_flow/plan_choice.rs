@@ -83,6 +83,7 @@ fn plan_choice_is_persisted_before_feature_approval_is_allowed() {
             "CHG-004".into(),
             crate::core::workflow::PlanComparisonRecord {
                 schema_version: 1,
+                author: None,
                 feature_id: "CHG-004".into(),
                 alternatives: comparison,
                 history: Vec::new(),
