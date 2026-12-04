@@ -141,7 +141,6 @@ impl ApplicationBoundary {
         )
     }
 
-    #[cfg(not(test))]
     pub(crate) fn record_codex_auth_strategy(
         &self,
         strategy: crate::harness::ProviderAuthStrategy,

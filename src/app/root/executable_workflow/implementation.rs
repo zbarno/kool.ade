@@ -4,9 +4,40 @@ use crate::core::executable_workflow::PlanningBinding;
 pub(super) fn advance(
     project: &mut Project,
     uid: &str,
+    task_routes: &std::collections::BTreeMap<
+        String,
+        crate::persistence::harness_settings::WorkRoute,
+    >,
     binding: &PlanningBinding,
     key: DefinitionKey,
+    harness: &mut Option<Box<dyn AiHarness>>,
 ) -> anyhow::Result<Option<PlanningStage>> {
+    let mut configured = || {
+        super::super::configured_harness_for_project_task(
+            harness,
+            Some(crate::persistence::harness_settings::IMPLEMENTATION),
+            &project.state.harness_routes.routes,
+            task_routes,
+        )
+    };
+    if binding.stage == PlanningStage::WorkValidated {
+        let reviewer = configured();
+        start_review(project, uid, binding, key, reviewer)?;
+        return Ok(None);
+    }
+    let repair_harness = matches!(
+        binding.stage,
+        PlanningStage::ValidationRepairPending | PlanningStage::AwaitingRepairRoute { .. }
+    )
+    .then(configured);
+    if let Some(reason) = repair_harness.as_ref().and_then(|h| h.route_blocker()) {
+        project
+            .activity
+            .planning_workflow
+            .group_checks
+            .insert(binding.execution, Instant::now() + Duration::from_secs(2));
+        return Ok(Some(PlanningStage::AwaitingRepairRoute { reason }));
+    }
     let store = &project.state.planning_store;
     if binding.stage == PlanningStage::TasksGenerated {
         feature::group::start(store, key, binding.execution)?;
@@ -42,10 +73,23 @@ pub(super) fn advance(
                 feature::qa::prepare(&store, &root, key, execution, worker_cancel)?;
                 return Ok(PlanningStage::AwaitingRuntimeQa);
             }
+            if let Some(harness) = repair_harness {
+                feature::validation::repair_failed_integration(
+                    &store,
+                    &root,
+                    key,
+                    execution,
+                    worker_cancel,
+                    harness.as_ref(),
+                )?;
+                return Ok(PlanningStage::WorkIntegrated);
+            }
             if validating {
                 return Ok(
                     if feature::validation::run(&store, &root, key, execution, worker_cancel)? {
                         PlanningStage::WorkValidated
+                    } else if feature::validation::has_repair_request(&store, key, execution)? {
+                        PlanningStage::ValidationRepairPending
                     } else {
                         PlanningStage::ValidationFailed
                     },
