@@ -33,6 +33,8 @@ pub enum PlanNotReadyCause {
     RequirementsOutstanding,
     /// The feature document could not be parsed into a plan snapshot.
     MalformedDocument,
+    OpenFeatureQuestions,
+    InterviewNeeded,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +106,7 @@ pub struct PlanConfirmationAnnouncement {
 /// One readiness-evaluation turn the app layer should try to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadinessEvaluationRequest {
+    pub interview_feature: Option<String>,
     pub work_key: String,
     pub feature_uid: String,
     pub spec_revision: String,

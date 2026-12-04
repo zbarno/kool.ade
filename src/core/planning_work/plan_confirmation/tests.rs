@@ -330,8 +330,6 @@ fn evaluation_stamp_cleared_once_and_excluded_cards_unstamped() {
     // Only work that can actually dispatch receives a durable prompt stamp.
     let mut pair = vec![seeded_card(false, None), seeded_card(false, None)];
     pair[1].key = "plan-confirmation-second".into();
-    pair[1].feature_id = Some("F2".into());
-    pair[1].plan_confirmation.as_mut().unwrap().feature_uid = feature_uid();
     for index in 0..2 {
         let mut pass = super::PlanConfirmationReport::default();
         super::reduce::manage_evaluation_prompts(&mut pair, &mut pass, &empty);
@@ -347,6 +345,32 @@ fn evaluation_stamp_cleared_once_and_excluded_cards_unstamped() {
                     .is_some())
                 .count(),
             index + 1
+        );
+    }
+
+    // A completed assessment must not consume the separate scoped interview.
+    let mut card = seeded_card(false, Some("rev-1"));
+    for (cause, expected) in [
+        (PlanNotReadyCause::OpenFeatureQuestions, None),
+        (PlanNotReadyCause::InterviewNeeded, Some("F1")),
+        (PlanNotReadyCause::InterviewNeeded, None),
+    ] {
+        card.plan_confirmation.as_mut().unwrap().cause = Some(cause);
+        let mut pass = super::PlanConfirmationReport::default();
+        super::reduce::manage_evaluation_prompts(
+            std::slice::from_mut(&mut card),
+            &mut pass,
+            &empty,
+        );
+        assert_eq!(
+            pass.evaluations_wanted.len(),
+            usize::from(expected.is_some())
+        );
+        assert_eq!(
+            pass.evaluations_wanted
+                .first()
+                .and_then(|request| request.interview_feature.as_deref()),
+            expected
         );
     }
 
