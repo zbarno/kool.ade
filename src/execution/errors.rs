@@ -42,6 +42,14 @@ impl ExecutionError {
         }
     }
 
+    pub(crate) fn unsuccessful_command() -> Self {
+        Self::new(
+            ExecutionErrorKind::ExecutionFailed,
+            "Command exited unsuccessfully",
+            false,
+        )
+    }
+
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.message.is_empty()

@@ -64,7 +64,11 @@ impl Runner {
                     anyhow::anyhow!("{error}\nKool.ad/e could not refresh the public NuGet audit cache: {refresh_error:#}")
                 })?;
                 self.verify_once(cwd, command, workspace, destination_sha).map_err(|retry_error| {
-                    anyhow::anyhow!("{retry_error}\nKool.ad/e refreshed the public NuGet audit cache and retried verification, but the feed error remains.")
+                    if is_nuget_audit_failure(&retry_error) {
+                        anyhow::anyhow!("{retry_error}\nKool.ad/e refreshed the public NuGet audit cache and retried verification, but the feed error remains.")
+                    } else {
+                        retry_error
+                    }
                 })
             }
             Err(error) => Err(error),
@@ -146,6 +150,12 @@ impl Runner {
             // verification command may already have run. Preserve its typed
             // uncertainty so the caller blocks without dispatching a repair.
             return Err(error);
+        }
+        if let Some(code) = output.result.unsuccessful_command_exit() {
+            return Err(anyhow::Error::msg(super::VerificationCommandFailed {
+                code,
+                detail: format!("Docker verification command failed: {command}\n{text}"),
+            }));
         }
         anyhow::ensure!(
             output.result.exit_code == Some(0)

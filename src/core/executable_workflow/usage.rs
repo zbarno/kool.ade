@@ -12,6 +12,7 @@ pub enum ProviderOperation {
     Draft { node: String },
     Reconcile { node: String },
     PreparePullRequest { node: String },
+    ValidationRepair { node: String, failed_attempt: usize },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +35,10 @@ impl ProviderAttempt {
             ProviderOperation::Reconcile { node } => {
                 format!("{root}/results/{execution}/{node}/attempt")
             }
+            ProviderOperation::ValidationRepair {
+                node,
+                failed_attempt,
+            } => format!("{root}/results/{execution}/{node}/attempt-{failed_attempt}"),
             ProviderOperation::PreparePullRequest { node } => {
                 format!("{root}/results/{execution}/{node}/pr-preparer")
             }
