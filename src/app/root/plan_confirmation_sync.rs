@@ -14,6 +14,35 @@ use crate::core::planning_work::ReadinessEvaluationRequest;
 #[path = "plan_confirmation_sync/tests.rs"]
 mod tests;
 
+pub(super) fn assessed_feature(
+    state: &crate::core::state::PlannerState,
+    card: &crate::core::planning_work::Work,
+    feature_id: &str,
+) -> Result<(String, String), String> {
+    let payload = card
+        .plan_confirmation
+        .as_ref()
+        .ok_or_else(|| "The plan review has no assessed snapshot.".to_owned())?;
+    let feature = state
+        .active_features
+        .iter()
+        .find(|(id, _)| id == feature_id)
+        .ok_or_else(|| "The assessed feature is no longer active.".to_owned())?;
+    if card.feature_id.as_deref() != Some(feature_id)
+        || card.feature_uid.as_ref() != Some(&payload.feature_uid)
+        || payload.cause != Some(crate::core::planning_work::PlanNotReadyCause::InterviewNeeded)
+        || super::planner_pass::spec_revision_for_markdown(
+            &state.planning_store,
+            &payload.feature_uid,
+            feature_id,
+            &feature.1,
+        )? != payload.snapshot_spec_revision
+    {
+        return Err("The plan review no longer matches the assessed feature.".into());
+    }
+    Ok(feature.clone())
+}
+
 pub(crate) struct Effects {
     pub announcements: Vec<String>,
     pub evaluations_wanted: Vec<ReadinessEvaluationRequest>,

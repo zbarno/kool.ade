@@ -236,7 +236,9 @@ pub(super) fn manage_evaluation_prompts(
             );
         let interview = payload.cause == Some(PlanNotReadyCause::InterviewNeeded);
         let stamp = if interview {
-            format!("interview:{}", payload.snapshot_spec_revision)
+            // A v1 claim may have run against the global planning context.
+            // Give unfinished cards one turn against the assessed feature.
+            format!("interview:v2:{}", payload.snapshot_spec_revision)
         } else {
             payload.snapshot_spec_revision.clone()
         };

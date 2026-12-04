@@ -348,6 +348,19 @@ fn evaluation_stamp_cleared_once_and_excluded_cards_unstamped() {
         );
     }
 
+    // An unfinished unscoped interview gets exactly one feature-bound attempt.
+    let mut legacy = seeded_card(false, Some("interview:rev-1"));
+    legacy.plan_confirmation.as_mut().unwrap().cause = Some(PlanNotReadyCause::InterviewNeeded);
+    for expected in [1, 0] {
+        let mut pass = super::PlanConfirmationReport::default();
+        super::reduce::manage_evaluation_prompts(
+            std::slice::from_mut(&mut legacy),
+            &mut pass,
+            &empty,
+        );
+        assert_eq!(pass.evaluations_wanted.len(), expected);
+    }
+
     // A completed assessment must not consume the separate scoped interview.
     let mut card = seeded_card(false, Some("rev-1"));
     for (cause, expected) in [
