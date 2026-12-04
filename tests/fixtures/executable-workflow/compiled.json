@@ -8,7 +8,7 @@
         },
         {
             "edge_id": "approve.complete",
-            "edge_type": "dependency",
+            "edge_type": "approval",
             "from": "approve",
             "to": "complete"
         }
