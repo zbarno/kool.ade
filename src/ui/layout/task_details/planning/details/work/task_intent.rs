@@ -1,5 +1,6 @@
 mod cycles;
 mod details;
+mod workflow;
 
 pub(super) fn navigate_to_child(ui: &mut egui::Ui, return_key: &str, child_key: &str) {
     details::navigate_to_planning_child(ui, return_key, child_key);
@@ -7,7 +8,7 @@ pub(super) fn navigate_to_child(ui: &mut egui::Ui, return_key: &str, child_key: 
 
 pub(super) fn paint(
     ui: &mut egui::Ui,
-    surface: Option<&mut dyn crate::ui::Surface>,
+    mut surface: Option<&mut dyn crate::ui::Surface>,
     board: &crate::ui::planning_board::ViewModel,
     work: &crate::core::planning_work::Work,
 ) {
@@ -24,6 +25,9 @@ pub(super) fn paint(
     ) else {
         return;
     };
+    if let Some(reader) = surface.as_mut() {
+        workflow::paint(ui, *reader, work);
+    }
     cycles::paint(ui, surface, board, work);
     let planning_children = board
         .planning_work

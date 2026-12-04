@@ -22,6 +22,8 @@ impl KooladeApp {
         let mut planner_generation_readiness = None;
         let mut plan_confirmation_evaluation = None;
         if let Screen::Connected(project) = &mut self.screen {
+            #[cfg(target_os = "linux")]
+            crate::app::root::executable_workflow::advance(project, &mut self.task_harness);
             crate::app::manager::operational_recovery::advance(project);
             reconcile_inactive_planning_work(project);
             let can_claim_readiness_prompt = project.active_turn.is_none();
