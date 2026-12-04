@@ -12,6 +12,8 @@ pub mod policy;
 pub mod remote;
 pub(crate) mod resources;
 pub mod session;
+#[cfg(target_os = "linux")]
+pub mod workflow_compiler;
 
 pub(crate) use dependency_cache_store::DependencyCacheSnapshotStore;
 

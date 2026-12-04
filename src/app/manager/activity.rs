@@ -24,6 +24,8 @@ pub struct WorkspaceActivity {
     pub conversations: BTreeMap<String, LiveProgress>,
     pub tasks: BTreeMap<String, LiveProgress>,
     pub manager: Option<Manager>,
+    #[cfg(target_os = "linux")]
+    pub(crate) planning_workflow: crate::app::root::executable_workflow::Controller,
     pub manager_progress: LiveProgress,
     pub manager_history: Vec<crate::domain::ChatMessage>,
     pub manager_history_error: Option<String>,
