@@ -125,6 +125,15 @@ impl AiHarness for Fixture {
         if self.mode == "workflow_child"
             && req.mode == crate::harness::ExecutionMode::Implementation
         {
+            let marker = uuid::Uuid::new_v5(
+                &uuid::Uuid::NAMESPACE_URL,
+                req.repo_root.as_os_str().as_encoded_bytes(),
+            );
+            fs::write(
+                req.repo_root.join(format!("child-marker-{marker}")),
+                "reviewed child\n",
+            )
+            .unwrap();
             req.progress_tx
                 .send(crate::harness::LiveProgress {
                     model_calls: vec![crate::harness::ModelCallUsage {
