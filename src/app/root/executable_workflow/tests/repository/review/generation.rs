@@ -135,6 +135,17 @@ pub(super) fn verify_batch(
         panic!("child never produced reviewed code")
     };
     assert_eq!((node, task, attempt), (end_node, end_task, end_attempt));
+    let history =
+        crate::core::executable_workflow::usage::children::load(&store, key, execution).unwrap();
+    assert_eq!(history.attempts.len(), 1);
+    let child = &history.attempts[0];
+    assert_eq!(
+        (&child.group, &child.task, &child.attempt),
+        (node, task, attempt)
+    );
+    assert_eq!(child.metrics.total_tokens, Some(11));
+    assert_eq!(child.metrics.estimated_cost_usd_micros, Some(7));
+    assert!(child.metrics.active_implementation_millis > 0);
     assert_eq!(state.verified_head.as_ref(), Some(head));
     assert!(state.pr_url.is_none() && !state.auto_merge);
     assert!(!code.join("implemented.txt").exists());

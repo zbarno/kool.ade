@@ -64,7 +64,9 @@ pub fn for_feature(records: &[InvocationRecord], feature: &str) -> Implementatio
     )
 }
 
-fn aggregate<'a>(records: impl Iterator<Item = &'a InvocationRecord>) -> ImplementationMetrics {
+pub(crate) fn aggregate<'a>(
+    records: impl Iterator<Item = &'a InvocationRecord>,
+) -> ImplementationMetrics {
     let records = records.collect::<Vec<_>>();
     let mut result = ImplementationMetrics::default();
     let mut first = None::<DateTime<Utc>>;

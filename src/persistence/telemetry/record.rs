@@ -28,6 +28,18 @@ fn default_outcome() -> String {
     "unknown".to_owned()
 }
 
+/// Assigned by the controller when a native worker claims a generated task-group slot.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkflowChild {
+    pub project: uuid::Uuid,
+    pub definition: crate::core::executable_workflow::DefinitionKey,
+    pub execution: uuid::Uuid,
+    pub group: String,
+    pub child: uuid::Uuid,
+    pub attempt: uuid::Uuid,
+}
+
 /// One completed (or failed/interrupted) AI/harness invocation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +54,10 @@ pub struct InvocationRecord {
     /// Controller invocation identity, when the caller owns a durable run ID.
     #[serde(default)]
     pub execution_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_child: Option<WorkflowChild>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_call_id: Option<String>,
     #[serde(default)]
     pub repository: Option<String>,
     #[serde(default)]

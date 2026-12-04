@@ -9,6 +9,17 @@ pub(crate) struct ChildAttempt {
 }
 
 impl ChildAttempt {
+    pub(crate) fn telemetry_scope(&self) -> crate::persistence::telemetry::record::WorkflowChild {
+        crate::persistence::telemetry::record::WorkflowChild {
+            project: self.slot.store.project_id,
+            definition: self.slot.key,
+            execution: self.slot.execution,
+            group: self.slot.node.clone(),
+            child: self.task,
+            attempt: self.id,
+        }
+    }
+
     pub(crate) fn started(&self) -> anyhow::Result<()> {
         self.record(Transition::ChildStarted {
             node: self.slot.node.clone(),
