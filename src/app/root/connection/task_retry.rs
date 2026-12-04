@@ -38,6 +38,7 @@ impl KooladeApp {
                             || key.starts_with("@legacy:")
                             || key.starts_with("@unlinked:")
                             || key.starts_with("@ambiguous:")
+                            || project.planning_work.iter().any(|work| work.key == *key && work.planning_workflow.is_some())
                             || project.task_turns.contains_key(key)
                             || project.task_chats.has_ambiguous_identity(key)
                         {

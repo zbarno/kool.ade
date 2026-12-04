@@ -33,6 +33,10 @@ pub struct PlanningBinding {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PlanningStage {
     Generating,
+    AwaitingAuthorRoute {
+        phase: SourceFile,
+        reason: String,
+    },
     Running,
     Review {
         subject: String,

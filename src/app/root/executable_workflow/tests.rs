@@ -140,8 +140,8 @@ fn created_feature_runs_discovery_and_restores_the_ui_approval_after_restart() {
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "1");
     let mut app = board_tests::fixture();
     let calls = Arc::new(AtomicUsize::new(0));
+    route::wait_before_author_selection(&mut app);
     app.task_harness = Some(Box::new(Author(calls.clone())));
-    create_feature(&mut app);
     until(&mut app, |s| matches!(s, PlanningStage::Review { .. }));
     let Screen::Connected(project) = &app.screen else {
         panic!()
@@ -261,3 +261,5 @@ fn recorded_approval_resumes_after_a_stale_board_projection() {
 }
 
 mod repository;
+
+mod route;

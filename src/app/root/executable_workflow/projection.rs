@@ -10,6 +10,10 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         return;
     }
     let (stage, status, detail) = match result {
+        Ok(PlanningStage::AwaitingAuthorRoute { phase, reason }) => {
+            let detail = format!("{reason} Workflow generation will resume when the coding tool is available.");
+            (PlanningStage::AwaitingAuthorRoute { phase, reason }, WorkStatus::NeedsAttention, detail)
+        }
         Ok(PlanningStage::Running) => (
             PlanningStage::Running,
             WorkStatus::InProgress,

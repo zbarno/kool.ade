@@ -45,6 +45,16 @@ impl KooladeApp {
             return;
         }
         let work = crate::core::planning_work::find_card(&project.state, key);
+        if !read_only
+            && work
+                .as_ref()
+                .is_some_and(|work| work.planning_workflow.is_some())
+        {
+            self.toasts.warning(
+                "Use the current workflow step to continue this task. Your draft is preserved.",
+            );
+            return;
+        }
         let work_type = work.as_ref().map(|work| work.kind.harness_route_category());
         let task_routes = work
             .as_ref()
