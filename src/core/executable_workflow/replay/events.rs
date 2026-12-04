@@ -88,6 +88,11 @@ pub enum Transition {
         digest: String,
         approved: bool,
     },
+    ValidationOutcomeUnknown {
+        node: String,
+        subject: String,
+        digest: String,
+    },
     ValidationChecked {
         node: String,
         subject: String,

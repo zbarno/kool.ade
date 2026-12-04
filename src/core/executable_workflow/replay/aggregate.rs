@@ -191,7 +191,12 @@ impl ExecutionView {
                 node,
                 subject,
                 digest: sha,
-                passed,
+                ..
+            }
+            | ValidationOutcomeUnknown {
+                node,
+                subject,
+                digest: sha,
             } => {
                 let upstream = graph
                     .nodes()
@@ -204,17 +209,16 @@ impl ExecutionView {
                 {
                     return Err("validation result has no matching integrated subject".into());
                 }
-                let target = if *passed {
-                    NodeStatus::Succeeded
-                } else {
-                    NodeStatus::Waiting
+                let (target, output) = match transition {
+                    ValidationChecked { passed: true, .. } => {
+                        (NodeStatus::Succeeded, "validated_work_ref")
+                    }
+                    ValidationChecked { passed: false, .. } => {
+                        (NodeStatus::Waiting, "failed_validation_ref")
+                    }
+                    _ => (NodeStatus::Waiting, "unknown_validation_ref"),
                 };
                 self.advance(node, NodeStatus::Running, target)?;
-                let output = if *passed {
-                    "validated_work_ref"
-                } else {
-                    "failed_validation_ref"
-                };
                 self.artifacts
                     .entry(node.clone())
                     .or_default()

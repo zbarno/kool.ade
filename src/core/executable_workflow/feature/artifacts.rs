@@ -123,7 +123,12 @@ pub fn read_presentation(
                     digest: hash,
                     ..
                 } if n == node && hash == digest => Some("review_result"),
-                Transition::ValidationChecked {
+                Transition::ValidationOutcomeUnknown {
+                    node: n,
+                    digest: hash,
+                    ..
+                }
+                | Transition::ValidationChecked {
                     node: n,
                     digest: hash,
                     ..
@@ -253,10 +258,10 @@ pub fn read_presentation(
                 .as_array()
                 .ok_or_else(|| anyhow::anyhow!("missing recorded project checks"))?
             {
-                let status = if gate["passed"].as_bool() == Some(true) {
-                    "Passed"
-                } else {
-                    "Failed"
+                let status = match gate["passed"].as_bool() {
+                    Some(true) => "Passed",
+                    Some(false) => "Failed",
+                    None => "Outcome unknown",
                 };
                 lines.push(format!(
                     "{status} · {}",
