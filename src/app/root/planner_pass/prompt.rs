@@ -106,11 +106,20 @@ pub(super) fn render(
         .into_iter()
         .filter(|question| question.feature_uid == feature_uid)
         .collect::<Vec<_>>();
-    let open_questions = questions
-        .iter()
-        .filter(|question| question.status == crate::core::planning::QuestionStatus::Open)
+    let current_open = questions.iter().filter(|question| {
+        question.status == crate::core::planning::QuestionStatus::Open
+            && question.plan_revision == plan_revision
+    });
+    let open_questions = current_open
+        .clone()
         .map(|question| format!("{}: {}", question.uid, question.question))
         .collect::<Vec<_>>();
+    let allowed_question_uids = current_open.map(|question| question.uid.clone()).collect();
+    let resolution_guidance = if open_questions.is_empty() {
+        "There are no open questions for this revision. Return an empty resolvedQuestions array and assess the requirements on their evidence."
+    } else {
+        "Use resolvedQuestions only for listed open technical questions whose resolution is supported by supplied evidence."
+    };
     let previous_answers = questions
         .iter()
         .filter(|question| {
@@ -242,7 +251,7 @@ pub(super) fn render(
             previous_answers,
             research_evidence,
             requested_scope: format!(
-                "Reassess feature plan revision {plan_revision} after the recorded clarification. Inspect the supplied read-only repository overview before asking. Use strong repository precedent to resolve technical choices, cite its evidence ID and rationale, and ask only when a choice changes user intent or exceeds agent authority. Put an evidence-backed resolution for an existing technical question in resolvedQuestions. Only resolve Integration, Api, Performance, Operations, Testing, or Deployment choices; never resolve user intent, scope, UX, security, privacy, data ownership, or failure policy for the user. Do not repeat a resolved question. Preserve explicit optional deferrals with their owner, risk, verification test, and follow-up task; do not treat a deferral as a product decision. Propose only material new questions and traceable readiness evidence. Return exactly proposedQuestions, resolvedQuestions, draftChanges (an array of strings), and readiness. Inside readiness return only ready (boolean), blockers (array of strings), evidence (array of supplied evidence ID strings), assessedAxes (array of strings), and acceptanceTests (array of objects containing only requirementId and testRef strings). Evaluate these axes: {readiness_axes}. Include only axes actually assessed, cite the current plan requirement IDs, and report any missing evidence as a blocker.{}",
+                "Assess feature plan revision {plan_revision} using the supplied specification, repository evidence, and any recorded answers. Inspect the supplied read-only repository overview before asking. Use strong repository precedent to resolve technical choices, cite its evidence ID and rationale, and ask only when a choice changes user intent or exceeds agent authority. {resolution_guidance} Only resolve Integration, Api, Performance, Operations, Testing, or Deployment choices; never resolve user intent, scope, UX, security, privacy, data ownership, or failure policy for the user. Do not repeat a resolved question. Preserve explicit optional deferrals with their owner, risk, verification test, and follow-up task; do not treat a deferral as a product decision. Propose only material new questions and traceable readiness evidence. Return exactly proposedQuestions, resolvedQuestions, draftChanges (an array of strings), and readiness. Inside readiness return only ready (boolean), blockers (array of strings), evidence (array of supplied evidence ID strings), assessedAxes (array of strings), and acceptanceTests (array of objects containing only requirementId and testRef strings). Evaluate these axes: {readiness_axes}. Include only axes actually assessed, cite the current plan requirement IDs, and report any missing evidence as a blocker.{}",
                 capability_plan_guidance
             ),
             opportunity_origin: opportunity_context
@@ -289,14 +298,7 @@ pub(super) fn render(
         rendered,
         crate::harness::prompt_catalog::OutputValidationContext {
             evidence_ids,
-            allowed_question_uids: questions
-                .iter()
-                .filter(|question| {
-                    question.status == crate::core::planning::QuestionStatus::Open
-                        && question.plan_revision == plan_revision
-                })
-                .map(|question| question.uid.clone())
-                .collect(),
+            allowed_question_uids,
             required_requirements: requirements.into_iter().collect(),
             ..Default::default()
         },
