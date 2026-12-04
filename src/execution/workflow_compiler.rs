@@ -31,6 +31,17 @@ impl std::fmt::Display for InvalidSource {
 impl std::error::Error for InvalidSource {}
 
 pub async fn compile(file: SourceFile, source: &str) -> anyhow::Result<String> {
+    let (result, graph) = compile_candidate(file, source).await?;
+    graph.validate_phase_contract(file).map_err(InvalidSource)?;
+    Ok(result)
+}
+
+/// Decode the bounded compiler output. The workflow author checks its assigned
+/// template and phase contract before admitting a candidate to the store.
+pub(crate) async fn compile_candidate(
+    file: SourceFile,
+    source: &str,
+) -> anyhow::Result<(String, PlannedGraph)> {
     if source.len() > 65536 {
         return Err(InvalidSource("source exceeds the compiler limit".into()).into());
     }
@@ -106,10 +117,9 @@ pub async fn compile(file: SourceFile, source: &str) -> anyhow::Result<String> {
         )
         .await?;
     let result = result??;
-    PlannedGraph::from_compiler(result.as_bytes(), &WorkflowSource::new(file, source))
-        .and_then(|graph| graph.validate_phase_contract(file))
+    let graph = PlannedGraph::from_compiler(result.as_bytes(), &WorkflowSource::new(file, source))
         .map_err(InvalidSource)?;
-    Ok(result)
+    Ok((result, graph))
 }
 
 async fn run(docker: &Docker, id: &str, source: &str) -> anyhow::Result<String> {
