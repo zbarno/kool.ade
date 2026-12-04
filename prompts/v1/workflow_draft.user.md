@@ -1,0 +1,1 @@
+Return a JSON object with schema_version 1 and markdown containing the complete document. For specification.generate, describe the requested behavior, acceptance criteria and open questions. For planning.generate, create an actionable implementation and verification plan grounded in the supplied specification. A draft awaits independent review and an operator decision.

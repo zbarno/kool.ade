@@ -16,6 +16,21 @@ pub(super) fn record(
     store: &PlanningStore,
     data: &PlanAuthorProvenanceV1,
 ) -> Result<(), StoreError> {
+    let (check, bytes) = prepare(store, data)?;
+    store.transaction_with_record_revisions(&[(check.path.clone(), bytes)], &[check])?;
+    Ok(())
+}
+
+pub(crate) fn prepare(
+    store: &PlanningStore,
+    data: &PlanAuthorProvenanceV1,
+) -> Result<
+    (
+        crate::artifacts::planning_store::RecordRevisionCheck,
+        Vec<u8>,
+    ),
+    StoreError,
+> {
     if !canonical_uuid(&data.feature_uid)
         || !canonical_uuid(&data.author_run_id)
         || !canonical_uuid(&data.author_session_id)
@@ -45,14 +60,13 @@ pub(super) fn record(
     };
     let bytes = serde_json::to_vec_pretty(&record)
         .map_err(|error| StoreError::MalformedState(error.to_string()))?;
-    store.transaction_with_record_revisions(
-        &[(path.clone(), bytes)],
-        &[crate::artifacts::planning_store::RecordRevisionCheck {
+    Ok((
+        crate::artifacts::planning_store::RecordRevisionCheck {
             path,
             expected_revision,
-        }],
-    )?;
-    Ok(())
+        },
+        bytes,
+    ))
 }
 
 pub(super) fn load(
