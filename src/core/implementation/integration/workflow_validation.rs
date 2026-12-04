@@ -14,18 +14,21 @@ pub(crate) struct GateResult {
     /// None when the backend lost contact after dispatch.
     pub passed: Option<bool>,
     pub output_sha256: String,
+    #[serde(default)]
+    pub output_bytes: Option<u64>,
     pub detail: String,
 }
 
 impl GateResult {
-    fn from_verification(command: String, outcome: anyhow::Result<String>) -> Self {
+    fn from_verification(command: String, outcome: anyhow::Result<String>) -> (Self, String) {
         let passed = match &outcome {
             Ok(_) => Some(true),
             Err(error) if error.is::<super::super::runner::VerificationOutcomeUnknown>() => None,
             Err(_) => Some(false),
         };
         let text = outcome.unwrap_or_else(|error| format!("{error:#}"));
-        Self {
+        let result = Self {
+            output_bytes: Some(text.len() as u64),
             command,
             passed,
             output_sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
@@ -34,7 +37,8 @@ impl GateResult {
             } else {
                 text.chars().take(2048).collect()
             },
-        }
+        };
+        (result, text)
     }
 }
 
@@ -45,6 +49,7 @@ pub(crate) struct ValidationContext<'a> {
     pub execution: Uuid,
     pub intent: &'a GitIntentV1,
     pub head: &'a str,
+    pub attempt_dir: &'a str,
     pub cancel: Arc<AtomicBool>,
     pub fence: Arc<dyn AuthorizationGenerationVerifier>,
 }
@@ -57,6 +62,7 @@ pub(crate) fn validate_integration(ctx: ValidationContext<'_>) -> anyhow::Result
         execution,
         intent,
         head,
+        attempt_dir,
         cancel,
         fence,
     } = ctx;
@@ -106,7 +112,11 @@ pub(crate) fn validate_integration(ctx: ValidationContext<'_>) -> anyhow::Result
     for command in checks {
         fence.verify(&generation)?;
         let outcome = runner.verify(copy, &command, &workspace_ref, Some(destination.clone()));
-        let result = GateResult::from_verification(command, outcome);
+        let (result, text) = GateResult::from_verification(command, outcome);
+        store.atomic_create(
+            format!("{attempt_dir}/check-{}.log", results.len() + 1),
+            text.as_bytes(),
+        )?;
         let proceed = result.passed == Some(true);
         results.push(result);
         fence.verify(&generation)?;
@@ -249,8 +259,13 @@ mod tests {
     fn aggregate_gate_preserves_a_disconnected_workers_unknown_outcome() {
         let error = anyhow::Error::new(super::super::super::runner::VerificationOutcomeUnknown)
             .context("checking aggregate");
-        let gate = GateResult::from_verification("cargo test".into(), Err(error));
+        let (gate, raw) = GateResult::from_verification("cargo test".into(), Err(error));
         assert_eq!(gate.passed, None);
+        assert_eq!(gate.output_bytes, Some(raw.len() as u64));
+        assert_eq!(
+            gate.output_sha256,
+            format!("{:x}", Sha256::digest(raw.as_bytes()))
+        );
         assert!(gate.detail.contains("outcome is unknown"));
         let stored = serde_json::to_vec(&gate).unwrap();
         assert_eq!(
@@ -259,7 +274,7 @@ mod tests {
                 .passed,
             None
         );
-        let failed = GateResult::from_verification(
+        let (failed, _) = GateResult::from_verification(
             "cargo test".into(),
             Err(anyhow::anyhow!("assertion failed")),
         );

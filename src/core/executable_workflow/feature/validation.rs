@@ -170,7 +170,9 @@ pub(crate) fn run(
                 && view.artifacts[id][output] == format!("{:x}", Sha256::digest(&bytes)),
             "recorded validation evidence differs from its dispatch or result"
         );
-        let verdict = serde_json::from_slice::<Evidence>(&bytes)?.verdict();
+        let result: Evidence = serde_json::from_slice(&bytes)?;
+        verify_logs(store, &attempt, &result)?;
+        let verdict = result.verdict();
         anyhow::ensure!(
             matches!(
                 (output, &verdict),
@@ -201,6 +203,7 @@ pub(crate) fn run(
                 task: key.task_intent,
                 execution,
                 intent: &input.git_intent,
+                attempt_dir: &attempt,
                 head,
                 cancel,
                 fence: fence.clone(),
@@ -239,6 +242,7 @@ pub(crate) fn run(
         result.operation == operation && result.subject == *subject && result.head == head,
         "validation result belongs to another revision"
     );
+    verify_logs(store, &attempt, &result)?;
     let verdict = result.verdict();
     let digest = format!("{:x}", Sha256::digest(&bytes));
     journal.append(ObservedEvent {
@@ -262,6 +266,15 @@ pub(crate) fn run(
         },
     })?;
     verdict
+}
+
+fn verify_logs(store: &PlanningStore, attempt: &str, result: &Evidence) -> anyhow::Result<()> {
+    for (index, check) in result.checks.iter().enumerate() {
+        if let Some(bytes) = check.output_bytes {
+            artifacts::verified_log_path(store, attempt, index, &check.output_sha256, bytes)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
