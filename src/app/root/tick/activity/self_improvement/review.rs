@@ -31,8 +31,7 @@ pub(super) fn reviewed_plan_receipts<'a>(
                 && receipt.subject_uid
                     == feature.plan_snapshot_uid.as_deref().unwrap_or_default()
                 && receipt.subject_sha256 == plan_hash
-                && receipt.prompt_role()
-                    == Some(crate::harness::prompt_catalog::PromptRole::PlanReviewer)
+                && receipt.has_plan_reviewer_manifest()
                 && feature.review_refs.len() == 1
                 && feature.review_refs.first() == Some(&receipt.receipt_uid) =>
         {

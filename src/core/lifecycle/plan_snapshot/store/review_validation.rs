@@ -92,7 +92,7 @@ pub(super) fn validate_plan_review(
     if receipt.actor != GateActor::IndependentReviewer
         || receipt.subject_uid != snapshot.uid
         || receipt.subject_sha256 != snapshot.content_hash
-        || receipt.prompt_role() != Some(crate::harness::prompt_catalog::PromptRole::PlanReviewer)
+        || !receipt.has_plan_reviewer_manifest()
         || receipt.author_run_id.as_deref() != snapshot.author_run_id.as_deref()
         || receipt.author_session_id.as_deref() != snapshot.author_session_id.as_deref()
         || !receipt

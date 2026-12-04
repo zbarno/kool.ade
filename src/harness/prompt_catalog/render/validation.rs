@@ -83,7 +83,10 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
                 PromptRole::PlannerConversationV6,
                 RolePayloadV1::PlannerTurn { .. }
             )
-            | (PromptRole::PlanReviewer, RolePayloadV1::Review { .. })
+            | (
+                PromptRole::PlanReviewer | PromptRole::PlanReviewerV2,
+                RolePayloadV1::Review { .. }
+            )
             | (
                 PromptRole::CodeReviewer | PromptRole::CodeReviewerV2 | PromptRole::CodeReviewerV1,
                 RolePayloadV1::Review { .. }
@@ -120,8 +123,10 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
         ..
     } = &input.payload
     {
-        if input.role != PromptRole::PlanReviewer
-            && !input.role.is_scoped_code_reviewer()
+        if !matches!(
+            input.role,
+            PromptRole::PlanReviewer | PromptRole::PlanReviewerV2
+        ) && !input.role.is_scoped_code_reviewer()
             && input.role != PromptRole::CodeReviewerV1
             && input.role != PromptRole::RuntimeQaReviewer
             && input.role != PromptRole::RuntimeQaReviewerV2

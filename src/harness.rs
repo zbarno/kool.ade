@@ -93,7 +93,9 @@ pub(crate) fn validate_review_invocation(
             "code_review/v1" | "code_review/v2" | "code_review/v3" => {
                 Some("independent_code_review")
             }
-            "plan_reviewer/v1" | "plan_reviewer/v2" => Some("independent_plan_review"),
+            "plan_reviewer/v1" | "plan_reviewer/v2" | "plan_reviewer/v3" => {
+                Some("independent_plan_review")
+            }
             "runtime_qa/v2" | "runtime_qa/v3" => Some("runtime_qa_review"),
             _ => None,
         }

@@ -92,7 +92,7 @@ pub(super) fn validate_plan_review(
         || receipt.subject_sha256 != snapshot.content_hash
         || receipt.author_run_id.as_deref() != snapshot.author_run_id.as_deref()
         || receipt.author_session_id.as_deref() != snapshot.author_session_id.as_deref()
-        || receipt.prompt_role() != Some(crate::harness::prompt_catalog::PromptRole::PlanReviewer)
+        || !receipt.has_plan_reviewer_manifest()
     {
         return Err(StoreError::MalformedState(
             "plan review must be an independent PlanReviewer receipt with matching author provenance for this exact snapshot"
