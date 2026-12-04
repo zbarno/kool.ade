@@ -134,3 +134,37 @@ fn pinned_feature_conversation_cannot_follow_a_reused_display_id() {
     assert!(update_error.starts_with(STALE_LINK));
     let _ = std::fs::remove_dir_all(state.repo_root);
 }
+
+#[test]
+fn item_reply_context_follows_the_recorded_root_and_cycle() {
+    let mut state = state_with_features();
+    let mut item = crate::domain::OpenItem::new(
+        "CLR-001".into(),
+        crate::domain::Priority::Normal,
+        crate::domain::ItemKind::Question,
+        "General".into(),
+        "Where does the search diverge?".into(),
+        "Trace this request".into(),
+    );
+    let key = "conversation:search";
+    item.conversation_id = Some(key.into());
+    item.feature_id = Some("F1".into());
+    state.items.push(item);
+    assert!(task_intent_context(&state, key).is_none());
+
+    let root = uuid::Uuid::new_v4().to_string();
+    let cycle = uuid::Uuid::new_v4().to_string();
+    state.items[0].task_intent_uid = Some(root.clone());
+    state.items[0].task_intent_cycle_uid = Some(cycle.clone());
+    for resolved in [false, true] {
+        if resolved {
+            state.resolved_items.push(state.items.pop().unwrap());
+        }
+        let context = task_intent_context(&state, key).unwrap();
+        assert_eq!(context.parent_work_uid, root);
+        assert_eq!(context.root_uid, root);
+        assert_eq!(context.cycle_uid.as_ref(), Some(&cycle));
+        assert!(task_intent_context(&state, "CLR-001").is_none());
+    }
+    std::fs::remove_dir_all(state.repo_root).unwrap();
+}
