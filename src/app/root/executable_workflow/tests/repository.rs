@@ -60,7 +60,7 @@ fn feature_from_planning_to_publication(complete_children: bool, lose_response: 
     let fixture_repo = &project.state.repo_root;
     std::fs::write(
         fixture_repo.join("AGENTS.md"),
-        "## Quality gates\n\n- Run `test -f implemented.txt`.\n",
+        "## Quality gates\n\n- Run `cat implemented.txt`.\n",
     )
     .unwrap();
     std::fs::create_dir(fixture_repo.join("qa-fixture")).unwrap();
