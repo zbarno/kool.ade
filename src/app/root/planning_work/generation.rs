@@ -140,6 +140,14 @@ impl KooladeApp {
                 }
                 return;
             }
+            if !crate::core::workflow::task_generation_approved(
+                &project.state.planning_store,
+                &project.state.workflow,
+                feature_id,
+            ) {
+                self.toasts.warning("The implementation workflow must prepare its workspace and start task decomposition before generating tasks.");
+                return;
+            }
             let published_feature = project
                 .state
                 .active_features

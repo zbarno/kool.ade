@@ -11,6 +11,8 @@ mod owned_board;
 mod renderer;
 #[path = "visual_gallery/task_details.rs"]
 mod task_details;
+#[path = "visual_gallery/workflow_group.rs"]
+mod workflow_group;
 
 #[test]
 #[ignore = "GPU screenshot review; requires isolated KOOLADE_HOME and KOOLADE_UI_REVIEW_DIR"]

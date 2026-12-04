@@ -19,7 +19,7 @@ pub(crate) use persistence::{
 };
 pub(crate) use persistence::{latest_plan_arbitration, plan_review_verdict};
 pub(crate) use readiness::require_current_readiness;
-pub(crate) use task_goal::prepare as prepare_task_goal;
+pub(crate) use task_goal::{prepare as prepare_task_goal, workflow_task_intent};
 
 pub(crate) fn current_readiness(
     store: &crate::artifacts::planning_store::PlanningStore,
@@ -38,7 +38,7 @@ mod store;
 #[cfg(test)]
 use content::snapshot_uid;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlanAuthorProvenanceV1 {
     pub feature_uid: String,
@@ -50,3 +50,22 @@ pub struct PlanAuthorProvenanceV1 {
 #[cfg(test)]
 #[path = "plan_snapshot/tests.rs"]
 mod tests;
+
+impl PlanAuthorProvenanceV1 {
+    pub(crate) fn for_feature(
+        markdown: &str,
+        run_id: &str,
+        session_id: &str,
+    ) -> anyhow::Result<Self> {
+        use sha2::Digest;
+        let identity = crate::domain::ArtifactIdentity::from_markdown(markdown)?
+            .ok_or_else(|| anyhow::anyhow!("Compared feature has no stable identity"))?;
+        let contract = crate::core::workflow::feature_contract(markdown);
+        Ok(Self {
+            feature_uid: identity.uid,
+            approval_contract_sha256: format!("{:x}", sha2::Sha256::digest(contract.as_bytes())),
+            author_run_id: run_id.into(),
+            author_session_id: session_id.into(),
+        })
+    }
+}

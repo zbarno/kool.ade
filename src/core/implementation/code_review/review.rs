@@ -179,7 +179,7 @@ pub(super) fn review_verified_inner(
         "Independent code review is blocked: reviewer identity is not independent"
     );
     let (request, manifest, evidence_ids) = build_request(CodeReviewRequestInput {
-        state,
+        target: state.into(),
         feature_uid: &feature_uid,
         subject_hash: &subject_hash,
         approved_plan_hash: &approved_plan_hash,
@@ -194,47 +194,13 @@ pub(super) fn review_verified_inner(
     })?;
     runner.update("Running independent read-only CodeReviewer on the frozen task diff…");
     let output = harness.execute_review(&request, &reviewer)?;
-    let context = crate::harness::prompt_catalog::OutputValidationContext {
-        expected_subject_hash: Some(&subject_hash),
-        evidence_ids: evidence_ids.clone(),
-        required_requirements: requirements.clone(),
-        ..Default::default()
-    };
-    let verdict = match crate::harness::prompt_catalog::validate_output_with_context(
-        crate::harness::prompt_catalog::PromptRole::CodeReviewer,
+    let verdict = super::verdict::check(
         &output.final_text,
-        &context,
-    )
-    .map_err(anyhow::Error::msg)?
-    {
-        crate::harness::prompt_catalog::RoleOutputV1::Review(verdict) => verdict,
-        _ => anyhow::bail!("CodeReviewer returned an unexpected output schema"),
-    };
-    let mut examined_files = verdict.examined_files.clone();
-    let mut affected_paths = paths.clone();
-    examined_files.sort();
-    affected_paths.sort();
-    anyhow::ensure!(
-        examined_files == affected_paths,
-        "Independent code review must enumerate every affected file in the frozen diff"
-    );
-    anyhow::ensure!(
-        verdict.findings.iter().all(|finding| {
-            finding
-                .location_detail
-                .as_ref()
-                .is_some_and(|location| paths.contains(&location.file))
-        }),
-        "Independent code review finding location is outside the frozen diff"
-    );
-    anyhow::ensure!(
-        !verdict.pass
-            || verdict.coverage.iter().all(|coverage| coverage
-                .evidence
-                .iter()
-                .any(|id| id.starts_with("verified-test-report-"))),
-        "Independent code review did not cite the application-validated test receipt for each acceptance check"
-    );
+        &subject_hash,
+        &evidence_ids,
+        &requirements,
+        &paths,
+    )?;
     let receipt = CodeReviewReceiptV1 {
         schema_version: 1,
         task_uid: task_uid.to_owned(),

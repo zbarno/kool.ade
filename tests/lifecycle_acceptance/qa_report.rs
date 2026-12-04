@@ -28,6 +28,7 @@ pub(super) fn execute_reviewed_run(
 ) -> (QaRunRequestV1, QaOutcome, Option<GateReceipt>) {
     let code_review = task.code_review.as_ref().expect("approved code review");
     let request = QaRunRequestV1 {
+        workflow_subject: None,
         schema_version: 2,
         mode: QaRunMode::Production,
         runtime_image_digest: Some(format!("sha256:{}", "a".repeat(64))),

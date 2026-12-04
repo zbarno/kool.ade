@@ -14,31 +14,7 @@ pub(super) fn record_recipe_worker_completion(project: &mut Project) {
         });
     if let Some((ticket, updates)) = progress_updates {
         for update in updates {
-            let requests = update.dependency_requests.clone();
-            let new_requests = {
-                let activity = project.activity.tasks.entry(ticket.clone()).or_default();
-                let new_requests = requests
-                    .into_iter()
-                    .filter(|request| {
-                        !activity
-                            .dependency_requests
-                            .iter()
-                            .any(|known| known.id == request.id)
-                    })
-                    .collect::<Vec<_>>();
-                activity.update(update);
-                new_requests
-            };
-            for request in new_requests {
-                if request.status != crate::harness::DependencyRequestStatus::Failed {
-                    project
-                        .activity
-                        .pending_dependency_reviews
-                        .push((ticket.clone(), request));
-                }
-            }
-            project.save_task_activity(&ticket);
-            project.activity.mark_ticket_dirty(&ticket);
+            super::super::recipe_queue::progress::record(project, &ticket, update);
         }
     }
     let recipe_worker_task = project

@@ -19,14 +19,23 @@ pub(in crate::app::root) fn prepared_broker_dependencies(
     project_id: &str,
     progress: Option<&LiveProgress>,
 ) -> Vec<PreparedBrokerDependency> {
+    let Some(item) = task.planning_item_uid.as_deref() else {
+        return Vec::new();
+    };
+    prepared_for_item(item, project_id, progress)
+}
+
+fn prepared_for_item(
+    item: &str,
+    project_id: &str,
+    progress: Option<&LiveProgress>,
+) -> Vec<PreparedBrokerDependency> {
     let Some(progress) = progress else {
         return Vec::new();
     };
     let mut selected = BTreeMap::new();
     for request in &progress.dependency_requests {
-        if !matches!(request.status, DependencyRequestStatus::Prepared)
-            || task.planning_item_uid.as_deref() != Some(request.task_id.as_str())
-        {
+        if !matches!(request.status, DependencyRequestStatus::Prepared) || item != request.task_id {
             continue;
         }
         let Some(preparation) = request.preparation.as_ref().filter(|preparation| {
@@ -40,7 +49,7 @@ pub(in crate::app::root) fn prepared_broker_dependencies(
         };
         let cache_refs =
             distinct_arch_cache_refs(preparation.cache_refs.iter().rev().filter(|cache_ref| {
-                valid_cache_ref(request, task, project_id, lockfile_identity, cache_ref)
+                valid_cache_ref(request, item, project_id, lockfile_identity, cache_ref)
             }));
         if !cache_refs.is_empty() {
             selected.insert(
@@ -71,7 +80,7 @@ fn distinct_arch_cache_refs<'a>(
 
 fn valid_cache_ref(
     request: &DependencyRequest,
-    task: &TaskRecord,
+    item: &str,
     project_id: &str,
     lockfile_identity: &str,
     cache_ref: &DependencyCacheRefV1,
@@ -92,7 +101,7 @@ fn valid_cache_ref(
         _ => return false,
     };
     cache_ref.validate().is_ok()
-        && task.planning_item_uid.as_deref() == Some(request.task_id.as_str())
+        && item == request.task_id
         && cache_ref.task_id == request.task_id
         && cache_ref.project_id == project_id
         && cache_ref.target_id == "local"
@@ -144,33 +153,32 @@ fn dependency_candidates_for_ticket(
     ticket: &str,
     cache_matches: impl Fn(&DependencyCacheSnapshotStore, &str, &DependencyCacheRefV1) -> bool,
 ) -> Vec<PreparedBrokerDependency> {
-    let Some(document) = project
-        .task_documents
-        .iter()
-        .find(|document| document.path == ticket)
-    else {
+    let Some(progress) = project.activity.tasks.get(ticket) else {
         return Vec::new();
     };
-    let Some(task_id) = document
-        .metadata
-        .as_ref()
-        .map(|metadata| metadata.uid.as_str())
-    else {
-        return Vec::new();
+    let project_id = project.state.planning_store.project_id.to_string();
+    let candidates = if ticket.starts_with("workflow-qa/") {
+        let Ok(binding) = super::runtime_binding::Binding::resolve(project, ticket) else {
+            return Vec::new();
+        };
+        prepared_for_item(&binding.task, &project_id, Some(progress))
+    } else {
+        let Some(item) = project
+            .task_documents
+            .iter()
+            .find(|doc| doc.path == ticket)
+            .and_then(|doc| doc.metadata.as_ref())
+        else {
+            return Vec::new();
+        };
+        let Ok(Some(task)) =
+            crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
+                .task_for_planning_item(&item.uid)
+        else {
+            return Vec::new();
+        };
+        prepared_broker_dependencies(&task, &project_id, Some(progress))
     };
-    let Ok(Some(task)) = crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
-        .task_for_planning_item(task_id)
-    else {
-        return Vec::new();
-    };
-    let project_id = project
-        .state
-        .planning_store
-        .project_id
-        .hyphenated()
-        .to_string();
-    let progress = project.activity.tasks.get(ticket);
-    let candidates = prepared_broker_dependencies(&task, &project_id, progress);
     let store = DependencyCacheSnapshotStore::new(
         crate::persistence::state_root().join("runtime-qa-dependency-caches"),
     );
