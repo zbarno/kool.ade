@@ -112,6 +112,7 @@ pub(super) fn build() -> (crate::app::root::KooladeApp, String, String, String) 
             qa_evidence,
         );
         let qa_request = crate::runtime_qa::QaRunRequestV1 {
+            workflow_subject: None,
             schema_version: 1,
             mode: crate::runtime_qa::QaRunMode::Production,
             runtime_image_digest: None,

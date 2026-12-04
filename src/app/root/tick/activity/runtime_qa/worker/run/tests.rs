@@ -212,6 +212,7 @@ fn worker_rejects_revoked_prepared_start_after_selection_changes_to_new_target()
         sha2::Sha256::digest(serde_json::to_vec(&prepared_start).unwrap())
     );
     let request = QaRunRequestV1 {
+        workflow_subject: None,
         schema_version: 1,
         mode: Default::default(),
         runtime_image_digest: Some(format!("sha256:{}", "a".repeat(64))),

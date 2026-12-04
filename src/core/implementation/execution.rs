@@ -116,9 +116,12 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
     } else {
         publication_mode
     };
-    if let Some(slot) = group_slot {
+    let group_attempt = group_slot.map(|slot| {
+        let slot = Arc::new(slot);
+        let attempt = slot.attempt();
         runner.authorization_verifier = Some(slot.fence(runner.authorization_verifier.take()));
-    }
+        attempt
+    });
     let telemetry_harness = super::telemetry::CaptureHarness::new(
         harness,
         state_root,
@@ -194,6 +197,9 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         .clone()
         .ok_or_else(|| anyhow::anyhow!("Saved repository cache path is missing"))?;
     save(&dir, &state)?;
+    if let Some(attempt) = &group_attempt {
+        attempt.started()?;
+    }
     drop(migration_gate);
     let result = runner
         .check_storage(&dir)
@@ -274,7 +280,13 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
                 dir.display()
             );
         }
+        if let Some(attempt) = &group_attempt {
+            attempt.finished(None)?;
+        }
         return Err(error);
+    }
+    if let Some(attempt) = &group_attempt {
+        attempt.finished(state.verified_head.as_deref())?;
     }
     // Completion is already durable. Reclamation has its own bounded budget
     // and records failure without turning a published task back into a failure.

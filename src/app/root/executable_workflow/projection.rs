@@ -36,6 +36,41 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             "Review the approved snapshot in Planning workflow and authorize implementation."
                 .into(),
         ),
+        Ok(PlanningStage::RuntimeQaRecipeAttention {revision,reason}) => (
+            PlanningStage::RuntimeQaRecipeAttention {revision,reason:reason.clone()},WorkStatus::NeedsAttention,reason
+        ),
+        Ok(PlanningStage::RuntimeQaArtifactsReady) => (PlanningStage::RuntimeQaArtifactsReady,WorkStatus::InProgress,
+            "The reviewed runtime artifacts passed their build and startup checks. Runtime QA scenarios are pending.".into()),
+        Ok(PlanningStage::AwaitingRuntimeQa) => (
+            PlanningStage::AwaitingRuntimeQa,
+            WorkStatus::InProgress,
+            "Awaiting Runtime QA on the reviewed integration commit.".into(),
+        ),
+        Ok(PlanningStage::WorkReviewed) => (
+            PlanningStage::WorkReviewed,
+            WorkStatus::InProgress,
+            "Independent review of the integrated changes passed.".into(),
+        ),
+        Ok(PlanningStage::ReviewFindings) => (
+            PlanningStage::ReviewFindings,
+            WorkStatus::NeedsAttention,
+            "The independent reviewer recorded findings on the integrated revision.".into(),
+        ),
+        Ok(PlanningStage::WorkValidated) => (
+            PlanningStage::WorkValidated,
+            WorkStatus::InProgress,
+            "The integrated changes passed the project quality gates.".into(),
+        ),
+        Ok(PlanningStage::ValidationFailed) => (
+            PlanningStage::ValidationFailed,
+            WorkStatus::NeedsAttention,
+            "Integrated verification failed. Inspect the validation result before repair.".into(),
+        ),
+        Ok(PlanningStage::WorkIntegrated) => (
+            PlanningStage::WorkIntegrated,
+            WorkStatus::InProgress,
+            "The reviewed child changes are integrated locally and ready for validation.".into(),
+        ),
         Ok(PlanningStage::ImplementingTasks) => (
             PlanningStage::ImplementingTasks,
             WorkStatus::InProgress,
@@ -79,6 +114,33 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         ),
         _ => return,
     };
+    if matches!(
+        binding.stage,
+        PlanningStage::Decomposing
+            | PlanningStage::TasksGenerated
+            | PlanningStage::ImplementingTasks
+            | PlanningStage::WorkIntegrated
+            | PlanningStage::WorkValidated
+            | PlanningStage::WorkReviewed
+            | PlanningStage::AwaitingRuntimeQa
+            | PlanningStage::RuntimeQaRecipeAttention { .. }
+    ) {
+        let expected = binding.clone();
+        match save_integration_stage(
+            &project.state.planning_store,
+            uid,
+            &expected,
+            stage,
+            status,
+            detail,
+        ) {
+            Ok(saved) => *work = saved,
+            Err(error) => project.activity.pending.push(format!(
+                "Could not persist the integration workflow transition: {error}"
+            )),
+        }
+        return;
+    }
     let sync = matches!(stage, PlanningStage::NativePlanReview { .. });
     binding.stage = stage;
     work.status = status;
@@ -93,6 +155,40 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         let effects = crate::app::root::plan_confirmation_sync::sync_for_announcement(project);
         project.activity.pending.extend(effects.announcements);
     }
+}
+
+// Child lifecycle workers append to the same root's history. Apply only the
+// observed transition to the latest root, fenced by its binding and revision.
+fn save_integration_stage(
+    store: &crate::artifacts::planning_store::PlanningStore,
+    uid: &str,
+    expected: &crate::core::executable_workflow::PlanningBinding,
+    stage: PlanningStage,
+    status: WorkStatus,
+    detail: String,
+) -> anyhow::Result<crate::core::planning_work::Work> {
+    use crate::core::planning_work::{load_one, record_changes};
+    let id = Uuid::parse_str(uid)?;
+    let _guard = crate::core::writer_gate::acquire();
+    let mut root = load_one(store, id)?;
+    if root.planning_workflow.as_ref() != Some(expected)
+        || root.task_intent_archived_at_ms.is_some()
+        || crate::persistence::cancelled_work::load(store)?
+            .contains(&crate::persistence::cancelled_work::planning_id(uid))
+        || root
+            .git_intents
+            .get("root")
+            .map(|intent| &intent.approval_revision)
+            != expected.git_intent_revision.as_ref()
+    {
+        return Ok(root);
+    }
+    root.planning_workflow.as_mut().unwrap().stage = stage;
+    root.status = status;
+    root.detail = detail;
+    let (changes, checks) = record_changes(store, &[root])?;
+    store.transaction_with_record_revisions(&changes, &checks)?;
+    load_one(store, id)
 }
 
 pub(crate) fn confirm(

@@ -52,6 +52,9 @@ fn render_implementation_workflow_group() {
     store.atomic_create(format!("workflows/definitions/{}/implementation/1/results/{execution}/decompose/task_graph_ref.json",key.task_intent),&bytes).unwrap();
     let journal = WorkflowJournal::open(store, key, execution).unwrap();
     use Transition::*;
+    let storage = uuid::Uuid::parse_str(&first).unwrap();
+    let form = uuid::Uuid::parse_str(&second).unwrap();
+    let stored = uuid::Uuid::new_v4();
     for (index, transition) in [
         Activated,
         Started {
@@ -80,6 +83,22 @@ fn render_implementation_workflow_group() {
         TaskGroupExpanded {
             node: "implement_children".into(),
             digest,
+        },
+        ChildStarted {
+            node: "implement_children".into(),
+            task: storage,
+            attempt: stored,
+        },
+        ChildFinished {
+            node: "implement_children".into(),
+            task: storage,
+            attempt: stored,
+            verified_head: Some("a".repeat(40)),
+        },
+        ChildStarted {
+            node: "implement_children".into(),
+            task: form,
+            attempt: uuid::Uuid::new_v4(),
         },
     ]
     .into_iter()

@@ -74,4 +74,18 @@ The decomposition activity delegates to the native Generate tasks card. The card
 
 Task group expansion references the immutable task graph by its digest. Selecting the group in Task Details shows the recorded children, dependencies and subtask joins at that point in replay. Each native child requires a matching task identity, content hash and Git intent. A local slot enforces the group's parallel limit while the native execution owns the child. Child runs retain their changes locally for the subsequent integration and publication gates.
 
+The journal records each native child start with its task and attempt IDs. After a successful native review, it records the exact reviewed Git head. A stopped attempt remains visible in replay. The child graph shows these states at the selected event, and selecting a verified child displays its commit.
+
 [View the implementation task group in Task Details](../../ui-review/implementation-workflow-group.png).
+
+Once every child has a reviewed head, the controller checks each task clone against its allocation, approved source and independent review receipt. It combines the commits in the workflow repository using local Git objects. A conflict preserves both child histories and the checked-out files. The group records the resulting commit, input graph and child heads as `merged_work_ref`. Aggregate validation and publication consume their own evidence.
+
+The project quality gate recipe uses the instruction files at the approved source commit and the paths changed by integration. It checks out the exact integrated commit into a disposable clone and runs the selected commands through the local Docker verification session. Each attempt records its dispatch identity before execution. A successful result binds the integrated revision and check outputs. A failed check or missing environment produces a visible failed result. An interrupted dispatch without a result requires reconciliation before another attempt.
+
+The aggregate CodeReviewer receives the complete integrated diff, affected paths, approved requirements, child authors and validation report. The controller assigns a distinct review run and session and uses the existing CodeReviewer response validator. A recorded verdict can be restored by reconstructing its request and checking coverage against the same immutable subject. Review findings and a passing review appear as separate outcomes in Task Details.
+
+After aggregate review, Runtime QA receives the integrated commit, full diff digest, validated report, original authors and reviewer, and the approved requirements and acceptance criteria. Its operation identity survives restart. The controller discovers application targets in a temporary checkout of that commit and keeps the runtime manifest scoped to the assignment. Select the active Runtime QA node in the live workflow to inspect targets and configure recipes through Project runtime. The assignment and discovered targets alone leave QA pending.
+
+The recipe worker runs the locally approved Build, Test and Start recipes in an isolated checkout of the reviewed commit. Each operation records its claim before launch. An unfinished claim requires reconciliation. Task Details shows dependency requests through the existing broker. The worker checks the retained artifact bytes against the Build and Start receipts before it records a QA request.
+
+The private QA request carries the approved acceptance criteria, review subject, combined diff, artifact digest and contributing author identities. The graph keeps the QA node running while it awaits scenario execution and independent review. Replay can show the verified runtime artifacts without launching a recipe.

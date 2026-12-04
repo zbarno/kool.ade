@@ -45,9 +45,39 @@ pub fn read_presentation(
         .ok_or_else(|| anyhow::anyhow!("unknown planning node"))?;
     let events = WorkflowJournal::open(store, key, execution)?.read()?;
     if key.phase == SourceFile::Implementation {
+        #[cfg(target_os="linux")]
+        if events.iter().any(|e| matches!(&e.transition,Transition::RuntimeArtifactsVerified{node:n,request,..} if n==node && request==digest)) {
+            let request=super::qa::recipes::read_request(store,key,execution,node,digest)?;
+            return Ok(format!("Runtime QA request {}\nReviewed revision {}\nApproved criteria\n{}",request.qa_run_id,request.code_head_sha,request.acceptance_criteria.join("\n")));
+        }
         let output = events
             .iter()
             .find_map(|e| match &e.transition {
+                Transition::RuntimeArtifactsVerified {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("runtime_artifacts_ref"),
+                Transition::RuntimeQaAssigned {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("qa_assignment_ref"),
+                Transition::IntegrationReviewed {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("review_result"),
+                Transition::ValidationChecked {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("validation_result"),
+                Transition::GroupIntegrated {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("merged_work_ref"),
                 Transition::WorkspacePrepared {
                     node: n,
                     digest: hash,
@@ -61,10 +91,14 @@ pub fn read_presentation(
             .ok_or_else(|| {
                 anyhow::anyhow!("implementation output is not recorded for this node")
             })?;
-        let path = format!(
-            "{}/results/{execution}/{node}/{output}.json",
-            key.directory()
-        );
+        let file = if matches!(output, "validation_result" | "review_result") {
+            "attempt-1/result.json".to_owned()
+        } else if output == "qa_assignment_ref" {
+            "assignment.json".to_owned()
+        } else {
+            format!("{output}.json")
+        };
+        let path = format!("{}/results/{execution}/{node}/{file}", key.directory());
         let bytes = read(store, &path)?;
         anyhow::ensure!(
             format!("{:x}", Sha256::digest(&bytes)) == digest,
@@ -76,6 +110,88 @@ pub fn read_presentation(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing implementation evidence field"))
         };
+        if output == "runtime_artifacts_ref" {
+            return Ok(format!(
+                "Verified runtime artifacts for {} at {}\nArtifact snapshot {}\nStartup receipt {}",
+                field("target")?,
+                field("head")?,
+                field("snapshot_sha256")?,
+                body["start"]["receipt_id"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("missing startup receipt"))?
+            ));
+        }
+        if output == "qa_assignment_ref" {
+            return Ok(format!(
+                "Runtime QA assignment {}\nReviewed revision {}\nApproved plan {}\nAcceptance criteria\n{}",
+                field("operation")?,
+                field("head")?,
+                field("plan")?,
+                body["acceptance_criteria"]
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("missing acceptance criteria"))?
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ));
+        }
+        if output == "review_result" {
+            let mut lines = vec![format!(
+                "Independent review of integrated revision {}",
+                field("head")?
+            )];
+            lines.push(format!("Review session {}", field("reviewer_session")?));
+            for finding in body["verdict"]["findings"].as_array().into_iter().flatten() {
+                if let Some(summary) = finding["proposed_correction"].as_str() {
+                    lines.push(summary.to_owned());
+                }
+            }
+            return Ok(lines.join("\n"));
+        }
+        if output == "validation_result" {
+            let mut lines = vec![format!("Integrated revision {}", field("head")?)];
+            if let Some(reason) = body["preparation_error"].as_str() {
+                lines.push(reason.to_owned());
+            }
+            for (index, gate) in body["checks"]
+                .as_array()
+                .ok_or_else(|| anyhow::anyhow!("missing recorded project checks"))?
+                .iter()
+                .enumerate()
+            {
+                let status = if gate["passed"].as_bool() == Some(true) {
+                    "Passed"
+                } else {
+                    "Failed"
+                };
+                lines.push(format!(
+                    "{status} · {}",
+                    gate["command"].as_str().unwrap_or_default()
+                ));
+                if let Some(detail) = gate["detail"].as_str().filter(|s| !s.is_empty()) {
+                    lines.push(detail.to_owned());
+                }
+                if let Some(bytes) = gate["output_bytes"].as_u64() {
+                    let attempt = path
+                        .strip_suffix("/result.json")
+                        .expect("validation result path");
+                    let hash = gate["output_sha256"]
+                        .as_str()
+                        .ok_or_else(|| anyhow::anyhow!("missing validation output digest"))?;
+                    let log = verified_log_path(store, attempt, index, hash, bytes)?;
+                    lines.push(format!("Command log: {}", log.display()));
+                }
+            }
+            return Ok(lines.join("\n"));
+        }
+        if output == "merged_work_ref" {
+            return Ok(format!(
+                "Reviewed integration commit {}\nApproved base {}",
+                field("commit")?,
+                field("base")?
+            ));
+        }
         if output == "task_graph_ref" {
             let count = body["tasks"]
                 .as_object()
@@ -107,4 +223,30 @@ pub fn read_presentation(
         NodeType::Agent => draft::markdown(&bytes),
         _ => anyhow::bail!("no view for this artifact type"),
     }
+}
+
+pub(super) fn verified_log_path(
+    store: &PlanningStore,
+    attempt: &str,
+    index: usize,
+    hash: &str,
+    bytes: u64,
+) -> anyhow::Result<std::path::PathBuf> {
+    let path = store.resolve(std::path::Path::new(&format!(
+        "{attempt}/check-{}.log",
+        index + 1
+    )))?;
+    let meta = std::fs::symlink_metadata(&path)?;
+    anyhow::ensure!(
+        meta.is_file() && meta.len() == bytes,
+        "recorded command output length changed"
+    );
+    let mut file = std::fs::File::open(&path)?.take(bytes.saturating_add(1));
+    let mut digest = Sha256::new();
+    std::io::copy(&mut file, &mut digest)?;
+    anyhow::ensure!(
+        format!("{:x}", digest.finalize()) == hash,
+        "recorded command output changed"
+    );
+    Ok(path)
 }

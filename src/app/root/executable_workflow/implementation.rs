@@ -32,9 +32,34 @@ pub(super) fn advance(
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
     let execution = binding.execution;
+    let preparing_qa = binding.stage == PlanningStage::WorkReviewed;
+    let validating = binding.stage == PlanningStage::WorkIntegrated;
+    let integrating = binding.stage == PlanningStage::ImplementingTasks;
     let handle = std::thread::Builder::new()
         .name("workflow-workspace".into())
         .spawn(move || {
+            if preparing_qa {
+                feature::qa::prepare(&store, &root, key, execution, worker_cancel)?;
+                return Ok(PlanningStage::AwaitingRuntimeQa);
+            }
+            if validating {
+                return Ok(
+                    if feature::validation::run(&store, &root, key, execution, worker_cancel)? {
+                        PlanningStage::WorkValidated
+                    } else {
+                        PlanningStage::ValidationFailed
+                    },
+                );
+            }
+            if integrating {
+                return Ok(
+                    if feature::group::integrate(&store, &root, key, execution, worker_cancel)? {
+                        PlanningStage::WorkIntegrated
+                    } else {
+                        PlanningStage::ImplementingTasks
+                    },
+                );
+            }
             feature::prepare_workspace(&store, &root, key, execution, worker_cancel)?;
             Ok(PlanningStage::WorkspacePrepared)
         })?;
@@ -45,4 +70,43 @@ pub(super) fn advance(
         handle: Some(handle),
     });
     Ok(None)
+}
+
+pub(super) fn start_review(
+    project: &mut Project,
+    uid: &str,
+    binding: &PlanningBinding,
+    key: DefinitionKey,
+    harness: Box<dyn AiHarness>,
+) -> anyhow::Result<()> {
+    let store = project.state.planning_store.clone();
+    let root = project.state.repo_root.clone();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = cancel.clone();
+    let execution = binding.execution;
+    let handle = std::thread::Builder::new()
+        .name("workflow-code-review".into())
+        .spawn(move || {
+            Ok(
+                if feature::review::run(
+                    &store,
+                    &root,
+                    key,
+                    execution,
+                    worker_cancel,
+                    harness.as_ref(),
+                )? {
+                    PlanningStage::WorkReviewed
+                } else {
+                    PlanningStage::ReviewFindings
+                },
+            )
+        })?;
+    project.activity.planning_workflow.worker = Some(Worker {
+        task: uid.to_owned(),
+        binding: binding.clone(),
+        cancel,
+        handle: Some(handle),
+    });
+    Ok(())
 }

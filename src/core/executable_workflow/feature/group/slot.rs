@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 #[derive(Debug)]
 pub(crate) struct ChildSlot {
+    pub(super) task: Uuid,
     pub(super) _lock: fs::File,
     pub(super) store: PlanningStore,
     pub(super) key: DefinitionKey,
@@ -17,14 +18,21 @@ pub(crate) struct ChildSlot {
 
 #[derive(Debug)]
 struct Verifier {
-    slot: ChildSlot,
+    slot: Arc<ChildSlot>,
     local_generation: String,
     prior: Option<Arc<dyn AuthorizationGenerationVerifier>>,
 }
 
 impl ChildSlot {
+    pub(crate) fn attempt(self: &Arc<Self>) -> super::attempt::ChildAttempt {
+        super::attempt::ChildAttempt {
+            task: self.task,
+            id: Uuid::new_v4(),
+            slot: self.clone(),
+        }
+    }
     pub(crate) fn fence(
-        self,
+        self: Arc<Self>,
         prior: Option<Arc<dyn AuthorizationGenerationVerifier>>,
     ) -> Arc<dyn AuthorizationGenerationVerifier> {
         Arc::new(Verifier {

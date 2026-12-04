@@ -14,14 +14,12 @@ use toolchain_profiles::{
     LockedCapabilities, incompatible_recipe_toolchain_profiles, locked_capabilities,
 };
 
-pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeCapabilityView> {
-    let document = project
-        .task_documents
-        .iter()
-        .find(|document| document.path == ticket)?;
-    let identity = document.metadata.as_ref()?;
-    let implementation = project.implementation_states.get(ticket)?;
-    let source_sha = implementation.verified_head.clone();
+pub(in crate::app::root::surface) fn for_ticket(
+    project: &Project,
+    ticket: &str,
+) -> Option<RuntimeCapabilityView> {
+    let binding = crate::app::root::runtime_binding::Binding::resolve(project, ticket).ok()?;
+    let source_sha = binding.head.clone();
     let mut view = RuntimeCapabilityView {
         source_sha: source_sha.clone(),
         languages: Vec::new(),
@@ -32,7 +30,7 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeCapab
         prepared_dependencies: Vec::new(),
         message: None,
     };
-    let store = ProjectRuntimeStore::new(&project.state.planning_store);
+    let store = ProjectRuntimeStore::new(&binding.store);
     let manifest = match store.load_manifest() {
         Ok(Some(manifest)) => manifest,
         Ok(None) => {
@@ -48,10 +46,7 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeCapab
             return Some(view);
         }
     };
-    if manifest.workspace_id != implementation.workspace_uid.as_deref().unwrap_or_default()
-        || manifest.repository_id != identity.repository_id
-        || source_sha.as_deref() != Some(manifest.source_sha.as_str())
-    {
+    if binding.validate(&manifest).is_err() {
         view.message = Some(
             "Saved runtime targets belong to a different task workspace, repository, or source revision. Discover them again for this task.".into(),
         );
@@ -77,7 +72,7 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeCapab
         .map(|dependency| dependency.request_id.clone())
         .collect::<BTreeSet<_>>();
     let approved_inventory = locked_capabilities();
-    let receipts = match store.receipts_for_task(&identity.uid) {
+    let receipts = match store.receipts_for_task(&binding.task) {
         Ok(receipts) => receipts,
         Err(error) => {
             view.message = Some(format!("Runtime build status could not be read: {error}"));
@@ -87,7 +82,7 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeCapab
     view.targets = manifest
         .candidate_targets
         .iter()
-        .filter(|target| target.owning_task_id == identity.uid)
+        .filter(|target| target.owning_task_id == binding.task)
         .map(|target| RuntimeTargetChoice {
             target_id: target.target_id.clone(),
             app_surface: target.app_surface,
@@ -96,7 +91,7 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeCapab
                 "{:?} · {}",
                 target.app_surface, target.project_relative_root
             ),
-            selected: manifest.is_active_target(&identity.uid, &target.target_id),
+            selected: manifest.is_active_target(&binding.task, &target.target_id),
             state: if target
                 .build_recipe_ref
                 .iter()
@@ -117,7 +112,7 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeCapab
                     "{:?}",
                     crate::project_runtime_capability::observed_build_capability_state(
                         target,
-                        &identity.uid,
+                        &binding.task,
                         &manifest.source_sha,
                         &receipts,
                     )
@@ -145,7 +140,7 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeCapab
                 Ok(capabilities) => capability_diagnostics(
                     &manifest,
                     &target.target_id,
-                    &identity.uid,
+                    &binding.task,
                     capabilities,
                     &available_dependency_ids,
                 )

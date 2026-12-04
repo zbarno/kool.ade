@@ -1,4 +1,6 @@
-use crate::core::executable_workflow::{DefinitionKey, feature::GroupMember};
+use crate::core::executable_workflow::{
+    ChildState, DefinitionKey, ExecutionView, feature::GroupMember,
+};
 use std::{collections::BTreeMap, sync::Arc};
 
 pub(super) fn paint(
@@ -8,6 +10,7 @@ pub(super) fn paint(
     execution: uuid::Uuid,
     node: &str,
     digest: &str,
+    view: &ExecutionView,
 ) {
     let id = ui.make_persistent_id(("group children", key.task_intent, execution, node, digest));
     egui::CollapsingHeader::new("Implementation tasks")
@@ -26,12 +29,20 @@ pub(super) fn paint(
                 Err(error) => {
                     ui.label(error);
                 }
-                Ok(members) => draw(ui, id, members),
+                Ok(members) => draw(ui, id, members, |uid| {
+                    let uid = uuid::Uuid::parse_str(uid).ok()?;
+                    Some(&view.child_attempts.get(&(node.to_owned(), uid))?.state)
+                }),
             }
         });
 }
 
-fn draw(ui: &mut egui::Ui, id: egui::Id, members: &BTreeMap<String, GroupMember>) {
+fn draw<'a>(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    members: &BTreeMap<String, GroupMember>,
+    state: impl Fn(&str) -> Option<&'a ChildState>,
+) {
     let mut incoming: BTreeMap<&str, Vec<&str>> = members
         .iter()
         .map(|(uid, member)| {
@@ -101,9 +112,16 @@ fn draw(ui: &mut egui::Ui, id: egui::Id, members: &BTreeMap<String, GroupMember>
                     && ui
                         .put(
                             area,
-                            egui::Button::new(&member.title)
-                                .truncate()
-                                .selected(selected.as_ref() == Some(uid)),
+                            egui::Button::new(match state(uid) {
+                                Some(ChildState::Running) => format!("Running · {}", member.title),
+                                Some(ChildState::Verified(_)) => {
+                                    format!("Verified · {}", member.title)
+                                }
+                                Some(ChildState::Stopped) => format!("Stopped · {}", member.title),
+                                None => member.title.clone(),
+                            })
+                            .truncate()
+                            .selected(selected.as_ref() == Some(uid)),
                         )
                         .clicked()
                 {
@@ -115,6 +133,9 @@ fn draw(ui: &mut egui::Ui, id: egui::Id, members: &BTreeMap<String, GroupMember>
         && let Some(child) = members.get(&uid)
     {
         ui.label(&child.title);
+        if let Some(ChildState::Verified(head)) = state(&uid) {
+            ui.monospace(head);
+        }
         for dep in &child.dependencies {
             if let Some(task) = members.get(dep) {
                 ui.label(format!("Depends on {}", task.title));
