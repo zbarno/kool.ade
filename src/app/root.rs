@@ -45,6 +45,8 @@ pub(crate) use spec_reconciliation::SpecReconciliation;
 #[cfg(test)]
 #[path = "root/baseline_invitation_tests.rs"]
 mod baseline_invitation_tests;
+#[cfg(target_os = "linux")]
+pub(crate) mod executable_workflow;
 mod initialization;
 mod plan_confirmation_sync;
 pub(crate) mod planner_pass;
