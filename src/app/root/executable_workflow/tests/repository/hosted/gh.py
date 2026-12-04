@@ -23,6 +23,8 @@ def revision(branch):
 if args[:1] != ["pr"] or arg("--repo") != repository:
     sys.exit(2)
 if args[1] == "create":
+    with (root / "create-calls").open("a") as calls:
+        calls.write("create\n")
     head, base = arg("--head"), arg("--base")
     assert base == "main" and head.startswith("koolade/") and revision(head) != revision(base)
     record = dict(url=url, state="OPEN", number=1, headRefName=head, baseRefName=base,
@@ -30,9 +32,11 @@ if args[1] == "create":
                   body=Path(arg("--body-file")).read_text())
     with saved.open("x") as out:
         json.dump(record, out)
+    if (root / "lose-create-response").exists():
+        sys.exit(1)
     print(url)
 elif args[1] == "list":
-    record = json.loads(saved.read_text()) if saved.exists() else None
+    record = json.loads(saved.read_text()) if saved.exists() and not (root / "delay-list").exists() else None
     print(json.dumps([record] if record and record["headRefName"] == arg("--head")
                      and record["baseRefName"] == arg("--base") else []))
 elif args[1] == "view" and args[2] == url:

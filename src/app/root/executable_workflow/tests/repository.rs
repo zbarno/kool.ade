@@ -17,7 +17,7 @@ use drafter::{Drafter, NATIVE_PLAN};
 #[test]
 #[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
 fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
-    feature_from_planning_to_publication(false);
+    feature_from_planning_to_publication(false, false);
 }
 
 /// Verify that native child completion, aggregate QA and a separate operator
@@ -26,14 +26,27 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
 #[test]
 #[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
 fn feature_graph_publishes_its_approved_pull_request() {
-    feature_from_planning_to_publication(true);
+    feature_from_planning_to_publication(true, false);
 }
 
-fn feature_from_planning_to_publication(complete_children: bool) {
+/// A lost create response must surface an unknown result and eventually recover
+/// the same PR after restart. Only a native scheduler using durable task state
+/// can demonstrate this boundary. Uses the same local Git, scripted provider
+/// and rootless Docker setup as the normal publication run (about two minutes).
+#[test]
+#[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
+fn feature_graph_recovers_a_lost_pull_request_response() {
+    feature_from_planning_to_publication(true, true);
+}
+
+fn feature_from_planning_to_publication(complete_children: bool, lose_response: bool) {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
     let local_home = tempfile::tempdir().unwrap();
     env.set("KOOLADE_HOME", local_home.path());
+    if lose_response {
+        std::fs::write(local_home.path().join("lose-create-response"), b"").unwrap();
+    }
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "feature");
     let mut app = board_tests::fixture_with_origin(|code| {
         hosted::install(code, local_home.path(), &mut env).unwrap()
