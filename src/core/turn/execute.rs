@@ -255,7 +255,7 @@ pub(super) fn run_turn_mode(
                 super::controller::user_replied_human_item_ids(&inputs.state, task);
             match validation::validate_for_turn_with_user_message(
                 &env,
-                &inputs.state,
+                prepared.comparison_state.as_ref().unwrap_or(&inputs.state),
                 &user,
                 inputs.purpose,
                 &user_replied_item_ids,
