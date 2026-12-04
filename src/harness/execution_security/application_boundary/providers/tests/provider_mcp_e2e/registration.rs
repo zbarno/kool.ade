@@ -53,7 +53,12 @@ fn codex_registration(
         .filter(|pair| pair[0] == "--config")
         .map(|pair| pair[1].as_str())
         .collect::<Vec<_>>();
-    if access != crate::harness::ToolAccess::BoundedImplementation {
+    use crate::harness::ToolAccess;
+    let review_repository_calls = matches!(
+        access,
+        ToolAccess::ReadOnly | ToolAccess::InvestigationBroker | ToolAccess::BoundedImplementation
+    );
+    if expected.is_none() || !review_repository_calls {
         assert!(
             settings
                 .iter()
@@ -86,7 +91,7 @@ fn codex_registration(
         .expect("Codex MCP config omitted the app server")
         .as_table()
         .unwrap();
-    if access == crate::harness::ToolAccess::BoundedImplementation {
+    if review_repository_calls {
         assert_eq!(settings["approvals_reviewer"].as_str(), Some("auto_review"));
         let granular = &settings["approval_policy"]["granular"];
         assert_eq!(granular["mcp_elicitations"].as_bool(), Some(true));
