@@ -20,7 +20,18 @@ pub(super) fn render_attempt(
     };
     // Existing attempts must reproduce the exact user prompt captured at dispatch.
     // Try each historical form before adding the next calling convention.
-    for guidance in [SYNTAX, LOOP_ARGUMENTS] {
+    let implementation = matches!(
+        &input.payload,
+        RolePayloadV1::WorkflowAuthor {
+            phase: SourceFile::Implementation,
+            ..
+        }
+    );
+    let activities = "Use w.activity for both workspace.prepare and implementation.decompose. Set capability='implementation.decompose', inputs={'plan': w.input('approved_plan')} and depends_on=[workspace], where workspace is the workspace.prepare activity.";
+    for guidance in [SYNTAX, LOOP_ARGUMENTS]
+        .into_iter()
+        .chain(implementation.then_some(activities))
+    {
         if let Some(claim) = &claim {
             let historical = render(&input).map_err(anyhow::Error::msg)?;
             let digest = format!("{:x}", Sha256::digest(historical.user.as_bytes()));
