@@ -47,6 +47,10 @@ pub struct StoredDefinition {
 }
 
 impl StoredDefinition {
+    pub fn python_source(&self) -> &str {
+        &self.source
+    }
+
     pub fn source(&self) -> WorkflowSource<'_> {
         WorkflowSource::new(self.file, &self.source)
     }

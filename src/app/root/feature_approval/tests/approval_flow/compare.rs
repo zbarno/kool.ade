@@ -94,6 +94,14 @@ fn compare_plans_turn_persists_two_options_for_the_ready_feature() {
     });
     app.task_harness = Some(harness(vec![response.to_string()]).0);
     app.start_comparison_turn("CHG-004");
+    let Screen::Connected(project) = &app.screen else {
+        panic!()
+    };
+    let controller = project.active_turn.as_ref().unwrap();
+    let author = (
+        controller.author_run_id.clone(),
+        controller.author_session_id.clone(),
+    );
     assert!(finish(&mut app));
     {
         let Screen::Connected(project) = &app.screen else {
@@ -155,7 +163,9 @@ fn compare_plans_turn_persists_two_options_for_the_ready_feature() {
         readiness::seed_test_readiness(&project.state.planning_store, "CHG-004", &body);
         project.state = crate::core::state::PlannerState::load(&root).unwrap();
     }
-    record_test_plan_author(&mut app, "CHG-004");
+    let snapshot = readiness::current_snapshot(&app, "CHG-004");
+    assert_eq!(snapshot.author_run_id.as_ref(), Some(&author.0));
+    assert_eq!(snapshot.author_session_id.as_ref(), Some(&author.1));
     app.approve_feature_only("CHG-004");
     record_test_plan_review_and_merge(
         &mut app,
@@ -235,6 +245,7 @@ fn discard_keeps_the_comparison_in_private_workflow_state() {
             "CHG-004".into(),
             crate::core::workflow::PlanComparisonRecord {
                 schema_version: 1,
+                author: None,
                 feature_id: "CHG-004".into(),
                 alternatives: comparison,
                 history: Vec::new(),

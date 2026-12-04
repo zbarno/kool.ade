@@ -1,5 +1,6 @@
 mod child_completion;
 mod runtime_qa;
+mod validation_replay;
 use super::*;
 use crate::app::root::feature_approval::{publication, tests as native};
 
@@ -210,8 +211,9 @@ pub(super) fn verify_batch(
         panic!("missing validation result")
     };
     let output = feature::read_presentation(&store, key, execution, node, digest).unwrap();
+    validation_replay::verify_unknown_result(&store, key, execution, &checked);
     assert!(*passed, "{output}");
-    assert!(output.contains("Passed · test -f implemented.txt"));
+    assert!(output.contains("Passed · cat implemented.txt"));
     assert!(
         feature::validation::run(
             &store,
@@ -229,6 +231,27 @@ pub(super) fn verify_batch(
             key.task_intent
         )))
         .unwrap();
+    let log = result_path.with_file_name("check-1.log");
+    assert!(output.contains(log.to_str().unwrap()));
+    let original_log = std::fs::read(&log).unwrap();
+    assert_eq!(
+        std::str::from_utf8(&original_log).unwrap().trim(),
+        "implemented"
+    );
+    let altered = vec![b'x'; original_log.len()];
+    std::fs::write(&log, altered).unwrap();
+    assert!(feature::read_presentation(&store, key, execution, node, digest).is_err());
+    assert!(
+        feature::validation::run(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .is_err()
+    );
+    std::fs::write(&log, original_log).unwrap();
     let original = std::fs::read(&result_path).unwrap();
     std::fs::write(&result_path, b"{}").unwrap();
     assert!(
