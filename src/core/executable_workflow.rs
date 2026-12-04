@@ -11,7 +11,9 @@ mod source;
 pub use definition::{DefinitionKey, StoredDefinition};
 pub use graph::{Edge, EdgeType, Node, NodeType, PlannedGraph};
 pub use journal::WorkflowJournal;
-pub use replay::{ChildState, ExecutionView, NodeStatus, ObservedEvent, ReviewedPlan, Transition};
+pub use replay::{
+    ChildState, ExecutionView, NodeStatus, ObservedEvent, ReviewedPlan, RunControl, Transition,
+};
 pub use source::{SourceFile, SourceLocation, SourceSpan, WorkflowSource};
 
 #[cfg(test)]
@@ -91,6 +93,20 @@ pub enum PlanningStage {
 }
 
 impl PlanningStage {
+    pub fn phase(&self) -> SourceFile {
+        use PlanningStage::*;
+        match self {
+            Generating
+            | Running
+            | Review { .. }
+            | PlanReviewReady { .. }
+            | NativePlanReview { .. }
+            | AwaitingPlanApproval { .. }
+            | Finished => SourceFile::Planning,
+            _ => SourceFile::Implementation,
+        }
+    }
+
     #[cfg(target_os = "linux")]
     pub(crate) fn reconciling_specification(&self) -> bool {
         matches!(

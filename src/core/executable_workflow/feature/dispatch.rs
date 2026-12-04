@@ -1,7 +1,7 @@
 //! Start an implementation node only after all of its graph dependencies succeed.
 use super::*;
 
-pub(super) fn checked_input(
+pub(crate) fn checked_input(
     store: &PlanningStore,
     key: DefinitionKey,
     execution: Uuid,
@@ -32,6 +32,10 @@ pub(super) fn start(
     let journal = WorkflowJournal::open(store, key, execution)?;
     let events = journal.read()?;
     let view = ExecutionView::replay(graph, execution, &events).map_err(anyhow::Error::msg)?;
+    anyhow::ensure!(
+        view.control.allows_dispatch(),
+        "workflow dispatch is suspended"
+    );
     if view.nodes[&node.node_id] == NodeStatus::Pending {
         let mut seq = events.len() as u64;
         let mut record = |transition| {

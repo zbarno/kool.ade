@@ -172,6 +172,24 @@ fn created_feature_runs_discovery_and_restores_the_ui_approval_after_restart() {
 /// the native controller and private planning store. No provider or Docker needed.
 #[test]
 fn recorded_approval_resumes_after_a_stale_board_projection() {
+    let (mut app, key, execution, subject) = waiting_discovery();
+    let Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    discovery::approve(&project.state.planning_store, key, execution, &subject).unwrap();
+
+    let mut app = board_tests::restart_fixture(app);
+    let Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    project.planning_work =
+        crate::core::planning_work::load(&project.state.planning_store).unwrap();
+    until(&mut app, |s| *s == PlanningStage::Finished);
+}
+
+mod repository;
+
+fn waiting_discovery() -> (KooladeApp, DefinitionKey, Uuid, String) {
     use crate::core::{executable_workflow::PlanningBinding, planning_work::Work};
     let mut app = board_tests::fixture();
     let Screen::Connected(project) = &mut app.screen else {
@@ -220,15 +238,8 @@ fn recorded_approval_resumes_after_a_stale_board_projection() {
     });
     project.planning_work.push(work);
     project.save_planning_work().unwrap();
-    discovery::approve(&project.state.planning_store, key, execution, &subject).unwrap();
-
-    let mut app = board_tests::restart_fixture(app);
-    let Screen::Connected(project) = &mut app.screen else {
-        unreachable!()
-    };
-    project.planning_work =
-        crate::core::planning_work::load(&project.state.planning_store).unwrap();
-    until(&mut app, |s| *s == PlanningStage::Finished);
+    (app, key, execution, subject)
 }
 
-mod repository;
+mod cancellation;
+mod cancellation_recovery;

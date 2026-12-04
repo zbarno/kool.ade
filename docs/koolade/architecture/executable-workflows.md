@@ -19,6 +19,12 @@ Source file identity is restricted to planning.py and implementation.py. Hash th
 
 Open **Version history** in Task Details to compare stored definitions from the same task and phase. The comparison groups node and connection changes by stable ID. Moving a node in the Python source or to another graph level is visible separately from editing its contents. Expand **Python source** or **Compiled workflow (JSON)** to inspect the selected definition. Select a recorded execution and event to inspect the graph for that version. Inspecting a revision grants no approval and reuses no results.
 
+## Pausing and cancelling a run
+
+Open the current workflow in Task Details and select **Live**. **Pause workflow** stops new dispatch. An operation already in flight can still report its result. The graph retains that evidence. **Resume workflow** checks that the displayed execution and event are still current. For implementation it also checks the approved plan and repository assignment. If progress changes while the controls are open, inspect the latest event before trying again.
+
+To end the work, use the board cancellation action. The board saves the cancellation first. The controller signals the worker and records cancellation in the active phase history. If the app closes between those writes, the scheduler reconciles them after restart. Completed effects, including an observed pull request, remain in history. Cancellation ends this execution permanently. Select **Replay** to inspect events before or after it.
+
 ## Lifecycle gates by request
 
 | Root request in WorkKind | Projection and scheduling rule |

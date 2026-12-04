@@ -20,6 +20,7 @@ use std::{
 use uuid::Uuid;
 
 mod author;
+pub(super) mod control;
 mod drafts;
 mod implementation;
 mod projection;
@@ -49,6 +50,8 @@ impl Drop for Worker {
 pub(crate) struct Controller {
     worker: Option<Worker>,
     review_revisions: std::collections::HashMap<Uuid, String>,
+    recorded_cancellations: std::collections::HashSet<Uuid>,
+    cancellation_retry: Option<Instant>,
     checked_reviews: std::collections::HashSet<Uuid>,
     #[cfg(target_os = "linux")]
     recipe_progress: Option<runtime_qa::Progress>,

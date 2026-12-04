@@ -117,6 +117,13 @@ impl KooladeApp {
         };
         project.state.baseline_planning_revision = revision;
         project.cancelled_work = ids;
+        if let Err(error) =
+            crate::app::root::executable_workflow::control::cancellation::reconcile(project)
+        {
+            self.toasts.warning(format!(
+                "Work cancelled. Workflow history will be retried: {error}"
+            ));
+        }
         if let Some(feature_uid) = feature_uid_for_revocation.as_deref() {
             retry_evolve_revocation_for_feature_uid(project, feature_uid);
         }

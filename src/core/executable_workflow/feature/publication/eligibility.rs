@@ -43,7 +43,8 @@ pub(crate) fn publication_scope(
         })
         .ok_or_else(|| anyhow::anyhow!("publication preview lacks a recorded scope"))?;
     anyhow::ensure!(
-        view.waiting_for.get(node).map(String::as_str) == Some(subject),
+        view.control.allows_dispatch()
+            && view.waiting_for.get(node).map(String::as_str) == Some(subject),
         "publication node is no longer awaiting authorization"
     );
     let bytes = artifacts::read(

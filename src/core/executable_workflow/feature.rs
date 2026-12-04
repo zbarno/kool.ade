@@ -21,6 +21,7 @@ mod artifacts;
 pub use artifacts::read_presentation;
 pub mod decomposition;
 mod dispatch;
+pub(crate) use dispatch::checked_input;
 mod draft;
 pub(crate) mod group;
 pub use group::{GroupMember, members as group_members};
@@ -78,6 +79,9 @@ impl Assignment {
         let events = journal.read()?;
         let view =
             ExecutionView::replay(graph, self.execution, &events).map_err(anyhow::Error::msg)?;
+        if !view.control.allows_dispatch() {
+            return Ok(Some(super::PlanningStage::Running));
+        }
         if view.completed {
             return Ok(Some(super::PlanningStage::PlanApproved));
         }

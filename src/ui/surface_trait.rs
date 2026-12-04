@@ -368,6 +368,16 @@ pub trait Surface {
         Err("Workflow output is unavailable.".into())
     }
 
+    fn set_workflow_paused(
+        &mut self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _observed: u64,
+        _pause: bool,
+    ) -> Result<(), String> {
+        Err("Workflow control is unavailable.".into())
+    }
+
     fn workflow_history(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,

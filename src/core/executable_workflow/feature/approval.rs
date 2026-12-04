@@ -232,7 +232,8 @@ pub fn approve(
     let events = journal.read()?;
     let view = ExecutionView::replay(graph, execution, &events).map_err(anyhow::Error::msg)?;
     anyhow::ensure!(
-        view.waiting_for.get(node).map(String::as_str) == Some(subject),
+        view.control.allows_dispatch()
+            && view.waiting_for.get(node).map(String::as_str) == Some(subject),
         "plan is no longer awaiting approval"
     );
     let (original, recorded) = reviewed(&events, reviewer)?;
