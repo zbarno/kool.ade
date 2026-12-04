@@ -86,6 +86,10 @@ pub enum PlanningStage {
         sequence: u64,
     },
     ReviewFindings,
+    ValidationRepairPending,
+    AwaitingRepairRoute {
+        reason: String,
+    },
     ValidationFailed,
     NeedsAttention,
     Finished,

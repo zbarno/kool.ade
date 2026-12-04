@@ -99,13 +99,17 @@ fn snapshot(
 }
 
 fn provider(item: &AttemptUsage, ids: &BTreeMap<&str, usize>) -> Value {
-    let (operation, node, generation_attempt) = match &item.attempt.operation {
-        ProviderOperation::Generate { attempt } => ("generate", None, Some(*attempt)),
-        ProviderOperation::Draft { node } => ("draft", Some(node), None),
-        ProviderOperation::Reconcile { node } => ("reconcile", Some(node), None),
-        ProviderOperation::AggregateReview { node } => ("aggregate_review", Some(node), None),
+    let (operation, node, generation_attempt, failed_attempt) = match &item.attempt.operation {
+        ProviderOperation::Generate { attempt } => ("generate", None, Some(*attempt), None),
+        ProviderOperation::Draft { node } => ("draft", Some(node), None, None),
+        ProviderOperation::Reconcile { node } => ("reconcile", Some(node), None, None),
+        ProviderOperation::AggregateReview { node } => ("aggregate_review", Some(node), None, None),
+        ProviderOperation::ValidationRepair {
+            node,
+            failed_attempt,
+        } => ("validation_repair", Some(node), None, Some(*failed_attempt)),
         ProviderOperation::PreparePullRequest { node } => {
-            ("prepare_pull_request", Some(node), None)
+            ("prepare_pull_request", Some(node), None, None)
         }
     };
     let (evidence, record) = match &item.evidence {
@@ -120,7 +124,7 @@ fn provider(item: &AttemptUsage, ids: &BTreeMap<&str, usize>) -> Value {
                "cache_write_tokens":call.cache_write_tokens, "total_tokens":call.total_tokens,
                "reported_cost_usd_micros":call.estimated_cost_usd_micros, "configured_cost_usd_micros":price})
     }).collect();
-    json!({"operation":operation, "node":node.and_then(|n| ids.get(n.as_str())), "generation_attempt":generation_attempt,
+    json!({"operation":operation, "node":node.and_then(|n| ids.get(n.as_str())), "generation_attempt":generation_attempt, "failed_attempt":failed_attempt,
            "evidence":evidence, "duration_ms":record.map(|r| r.duration_ms),
            "outcome":record.map(|r| r.outcome), "calls":calls})
 }
@@ -171,7 +175,18 @@ mod tests {
                 ..Default::default()
             }]),
         };
-        let export = snapshot(key, &graph, &view, &[item], &History::default());
+        let repair = AttemptUsage {
+            attempt: ProviderAttempt {
+                definition: key,
+                execution,
+                operation: ProviderOperation::ValidationRepair {
+                    node: "secretmarker".into(),
+                    failed_attempt: 2,
+                },
+            },
+            evidence: UsageEvidence::ClaimOnly,
+        };
+        let export = snapshot(key, &graph, &view, &[item, repair], &History::default());
         assert_eq!(
             export["nodes"],
             json!([
@@ -192,6 +207,11 @@ mod tests {
             attempt["calls"][0].get("reported_cost_usd_micros"),
             Some(&Value::Null)
         );
+        let repair = &export["provider_attempts"][1];
+        assert_eq!(repair["operation"], "validation_repair");
+        assert_eq!(repair["node"], 2);
+        assert_eq!(repair["failed_attempt"], 2);
+        assert_eq!(repair["evidence"], "claim_only");
         assert!(!export.to_string().contains("secretmarker"));
         assert!(!export.to_string().contains(&key.task_intent.to_string()));
     }

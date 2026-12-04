@@ -91,9 +91,12 @@ pub(super) fn resolve(
         heads: BTreeMap<String, String>,
     }
     let Work { commit, heads } = serde_json::from_slice(&merged)?;
+    let revision = validation::repaired_revision(store, &directory, validator, &commit, &events)?;
+    let commit = revision.head;
+    let validation_attempt = validation_attempt::number(&events, validator, Some(validation))?;
     let report = artifacts::read(
         store,
-        &format!("{directory}/{validator}/attempt-1/result.json"),
+        &format!("{directory}/{validator}/attempt-{validation_attempt}/result.json"),
     )?;
     anyhow::ensure!(
         format!("{:x}", Sha256::digest(&report)) == *validation,
@@ -124,6 +127,7 @@ pub(super) fn resolve(
             input: &input,
             head: &commit,
             heads: &heads,
+            repair_authors: &revision.authors,
             report: std::str::from_utf8(&report)?,
             validation,
             reviewer: &reviewer,

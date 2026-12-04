@@ -19,8 +19,8 @@ pub(crate) fn prepare(
     let a = reconciliation::prepare(store, code, key, execution, cancel.clone())?;
     let def = StoredDefinition::load(store, key)?;
     let journal = WorkflowJournal::open(store, key, execution)?;
-    let view = ExecutionView::replay(&def.graph, execution, &journal.read()?)
-        .map_err(anyhow::Error::msg)?;
+    let events = journal.read()?;
+    let view = ExecutionView::replay(&def.graph, execution, &events).map_err(anyhow::Error::msg)?;
     let node = def
         .graph
         .nodes()
@@ -111,10 +111,11 @@ pub(crate) fn prepare(
         .find(|(_, fields)| fields.get("validated_work_ref") == Some(&a.qa.validation))
         .map(|(id, _)| id)
         .ok_or_else(|| anyhow::anyhow!("missing exact verification record for publication"))?;
+    let attempt = validation_attempt::number(&events, verification_node, Some(&a.qa.validation))?;
     let verification = artifacts::read(
         store,
         &format!(
-            "{}/results/{execution}/{verification_node}/attempt-1/result.json",
+            "{}/results/{execution}/{verification_node}/attempt-{attempt}/result.json",
             key.directory()
         ),
     )?;
