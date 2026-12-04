@@ -145,6 +145,16 @@ pub(crate) fn reconcile_inactive_planning_work(project: &mut crate::app::session
             .filter(|work| project.task_turns.contains_key(&work.key))
             .map(|work| work.uid.clone()),
     );
+    excluded.extend(
+        updated
+            .iter()
+            .filter(|work| {
+                work.planning_workflow.as_ref().is_some_and(|binding| {
+                    binding.stage != crate::core::executable_workflow::PlanningStage::Finished
+                })
+            })
+            .map(|work| work.uid.clone()),
+    );
     excluded.extend(conflicts);
     let mut changes = crate::core::planning_work::reconcile_inactive_excluding(
         &project.state,

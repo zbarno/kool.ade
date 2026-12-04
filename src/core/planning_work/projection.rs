@@ -95,6 +95,7 @@ pub fn cards(state: &crate::core::state::PlannerState, work: &[Work]) -> Vec<Wor
                 feature_uid: Some(metadata.uid),
                 parent_uid: None,
                 task_intent_uid: None,
+                planning_workflow: None,
                 task_intent_history: Vec::new(),
                 task_decisions: Vec::new(),
                 task_intent_cycles: Vec::new(),

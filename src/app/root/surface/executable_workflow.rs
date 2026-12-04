@@ -1,0 +1,83 @@
+macro_rules! executable_workflow_surface_methods {
+    () => {
+        fn workflow_project_id(&self) -> Option<uuid::Uuid> {
+            match &self.screen {
+                Screen::Connected(project) => Some(project.state.planning_store.project_id),
+                Screen::Welcome => None,
+            }
+        }
+
+        fn workflow_artifact(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            node: &str,
+            digest: &str,
+        ) -> Result<String, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::feature::read_presentation(
+                &project.state.planning_store,
+                key,
+                execution,
+                node,
+                digest,
+            )
+            .map_err(|e| e.to_string())
+        }
+
+        fn workflow_history(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+        ) -> Result<Vec<crate::core::executable_workflow::ObservedEvent>, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::WorkflowJournal::open(
+                &project.state.planning_store,
+                key,
+                execution,
+            )
+            .and_then(|journal| journal.read())
+            .map_err(|error| error.to_string())
+        }
+
+        #[cfg(target_os = "linux")]
+        fn approve_discovery_report(
+            &mut self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            subject: &str,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &mut self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            super::executable_workflow::confirm(project, key, execution, subject)
+                .map_err(|error| error.to_string())
+        }
+
+        fn planned_workflow(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+        ) -> Result<Option<crate::core::executable_workflow::StoredDefinition>, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Ok(None);
+            };
+            match crate::core::executable_workflow::StoredDefinition::load(
+                &project.state.planning_store,
+                key,
+            ) {
+                Ok(definition) => Ok(Some(definition)),
+                Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
+                    if source.kind() == std::io::ErrorKind::NotFound =>
+                {
+                    Ok(None)
+                }
+                Err(error) => Err(error.to_string()),
+            }
+        }
+    };
+}
+pub(super) use executable_workflow_surface_methods;
