@@ -20,6 +20,7 @@ pub(super) struct CaptureHarness<'a> {
     feature: Option<String>,
     batch: Option<String>,
     task: Option<String>,
+    pub(super) workflow_child: Option<crate::persistence::telemetry::record::WorkflowChild>,
     run: String,
     pub(super) session: String,
     telemetry_complete: std::sync::atomic::AtomicBool,
@@ -50,6 +51,7 @@ impl<'a> CaptureHarness<'a> {
             feature,
             batch: metadata.map(|metadata| metadata.batch_uid.clone()),
             task: task_uid.map(str::to_owned),
+            workflow_child: None,
             run: uuid::Uuid::new_v4().hyphenated().to_string(),
             session: uuid::Uuid::new_v4().hyphenated().to_string(),
             telemetry_complete: std::sync::atomic::AtomicBool::new(true),
@@ -104,6 +106,7 @@ impl<'a> CaptureHarness<'a> {
                     .map(|identity| identity.execution_id.clone())
                     .unwrap_or_else(|| self.run.clone()),
             );
+            record.workflow_child = self.workflow_child.clone();
             record.repository = self.repository.clone();
             record.feature = self.feature.clone();
             record.batch = self.batch.clone();
@@ -142,6 +145,7 @@ impl<'a> CaptureHarness<'a> {
                     record.applied_price.as_ref().map(|p| p.revision.clone());
                 record.provider_cost_usd_micros = usage.estimated_cost_usd_micros;
                 record.model_calls = Some(1);
+                record.model_call_id = Some(usage.call_id.clone());
                 record.provider = call.as_ref().and_then(|call| call.provider.clone());
                 record.api = call.as_ref().and_then(|call| call.api.clone());
                 record.model = usage.model.clone().or(record.model);
@@ -174,67 +178,8 @@ impl<'a> CaptureHarness<'a> {
     }
 }
 
-/// Records Kool.ad/e's active implementation span independently from model
-/// calls, even when no provider usage is available or a run ends with error.
-pub(super) struct ActiveSpan {
-    record: InvocationRecord,
-    started: Instant,
-    progress: std::sync::mpsc::Sender<LiveProgress>,
-}
-
-impl ActiveSpan {
-    pub(super) fn new(
-        project_root: &std::path::Path,
-        ticket_text: &str,
-        metadata: Option<&TaskMetadata>,
-        task_uid: Option<&str>,
-        session: &str,
-        progress: std::sync::mpsc::Sender<LiveProgress>,
-    ) -> Self {
-        let project = project_root
-            .canonicalize()
-            .unwrap_or_else(|_| project_root.to_path_buf());
-        let mut record = InvocationRecord::new(project_slug(&project), "Kool.ad/e");
-        record.session = Some(session.to_owned());
-        record.repository = metadata.map(|metadata| metadata.repository_id.clone());
-        record.feature = ticket_text
-            .lines()
-            .find_map(|line| line.strip_prefix("Feature: "))
-            .and_then(|value| {
-                crate::core::workflow::feature_ids_in(value)
-                    .into_iter()
-                    .next()
-            });
-        record.batch = metadata.map(|metadata| metadata.batch_uid.clone());
-        record.task = task_uid.map(str::to_owned);
-        record.phase = Some("active_implementation".into());
-        record.model_calls = Some(0);
-        Self {
-            record,
-            started: Instant::now(),
-            progress,
-        }
-    }
-}
-
-impl Drop for ActiveSpan {
-    fn drop(&mut self) {
-        let ended_at = chrono::Utc::now();
-        let duration = self.started.elapsed();
-        self.record.started_at =
-            Some(ended_at - chrono::Duration::from_std(duration).unwrap_or_default());
-        self.record.ended_at = Some(ended_at);
-        self.record.duration_millis = Some(duration.as_millis().min(u128::from(u64::MAX)) as u64);
-        self.record.outcome = "ended".into();
-        let slug = self.record.project.clone();
-        if let Err(error) = crate::persistence::telemetry::append(&slug, &self.record) {
-            let _ = self.progress.send(LiveProgress {
-                activity: Some(format!("Active-time telemetry could not be saved: {error}. Work continues; metrics may be incomplete.")),
-                ..Default::default()
-            });
-        }
-    }
-}
+mod active_span;
+pub(super) use active_span::ActiveSpan;
 
 #[cfg(test)]
 #[path = "telemetry/tests.rs"]

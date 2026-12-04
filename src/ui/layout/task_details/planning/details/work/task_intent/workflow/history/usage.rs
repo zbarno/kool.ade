@@ -51,7 +51,7 @@ pub(in super::super) fn paint(
     });
 }
 
-fn usd(micros: u128) -> String {
+pub(super) fn usd(micros: u128) -> String {
     format!("USD {}.{:06}", micros / 1_000_000, micros % 1_000_000)
 }
 
