@@ -12,7 +12,7 @@ pub(super) fn verify_batch(
     key: DefinitionKey,
     execution: Uuid,
     card: &str,
-    complete_children: bool,
+    case: Case,
 ) {
     let Screen::Connected(project) = &mut app.screen else {
         unreachable!()
@@ -61,7 +61,7 @@ pub(super) fn verify_batch(
     app.task_harness = Some(harness);
     app.start_task_generation(card, feature_id);
     assert!(native::finish(app));
-    let (harness, generated) = native::harness(vec![if complete_children {
+    let (harness, generated) = native::harness(vec![if case != Case::Hold {
         native::decomposer_graph(app)
     } else {
         dependencies::five_children(app)
@@ -96,7 +96,7 @@ pub(super) fn verify_batch(
         &project.state.planning_store,
         &project.state.workflow,
     );
-    let ticket = if complete_children {
+    let ticket = if case != Case::Hold {
         documents
             .iter()
             .find(|d| {
@@ -127,7 +127,7 @@ pub(super) fn verify_batch(
         .expect_err("changed prerequisites must not acquire a worker slot");
     assert!(error.to_string().contains("prerequisites differ"));
 
-    if !complete_children {
+    if case == Case::Hold {
         dependencies::verify_slots(&store, &documents);
     }
     assert!(claim(&child_text).unwrap().is_some());
@@ -174,7 +174,7 @@ pub(super) fn verify_batch(
         std::fs::read_to_string(state.task_repository.join("implemented.txt")).unwrap(),
         "implemented\n"
     );
-    let markers = if complete_children {
+    let markers = if case != Case::Hold {
         for other in &documents {
             if other.path != ticket.path
                 && other
@@ -228,6 +228,9 @@ pub(super) fn verify_batch(
         .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"implemented\n");
+    if case.repairs() {
+        super::super::repair_case::assert_chapters(&workflow, commit);
+    }
     assert!(!workflow.join("implemented.txt").exists());
     assert!(
         feature::group::integrate(
@@ -245,7 +248,9 @@ pub(super) fn verify_batch(
     until_with_timeout(app, Duration::from_secs(120), |s| {
         matches!(
             s,
-            PlanningStage::WorkValidated | PlanningStage::ValidationFailed
+            PlanningStage::WorkValidated
+                | PlanningStage::ValidationFailed
+                | PlanningStage::ValidationRepairPending
         )
     });
     let checked = journal.read().unwrap();
@@ -259,8 +264,24 @@ pub(super) fn verify_batch(
         panic!("missing validation result")
     };
     let output = feature::read_presentation(&store, key, execution, node, digest).unwrap();
+    if case.repairs() {
+        assert!(
+            !passed,
+            "incompatible child changes passed aggregate validation"
+        );
+        super::super::repair_case::verify_request(
+            &store, &code, key, execution, node, digest, &output,
+        );
+        if case == Case::LiveRepair {
+            super::super::repair_case::verify_live_repair(
+                app, &store, key, execution, node, &workflow,
+            );
+        }
+        return;
+    }
     validation_replay::verify_unknown_result(&store, key, execution, &checked);
     assert!(*passed, "{output}");
+    assert!(output.contains("Validation attempt 1"));
     assert!(output.contains("Passed · cat implemented.txt"));
     assert!(
         feature::validation::run(
@@ -358,7 +379,7 @@ pub(super) fn verify_batch(
         input,
     );
     child_completion::wait(app, &store, &snapshot.feature_uid);
-    if complete_children {
+    if case == Case::Publish {
         child_completion::finish(app, snapshot);
         runtime_qa::reconciliation::verify(app, &assignment, &request);
     }

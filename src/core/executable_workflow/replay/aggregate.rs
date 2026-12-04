@@ -187,6 +187,40 @@ impl ExecutionView {
                     .or_default()
                     .insert(output.into(), sha.clone());
             }
+            ValidationRepairApplied {
+                node,
+                failed,
+                candidate,
+                next_attempt,
+            } => {
+                let limit = graph
+                    .nodes()
+                    .iter()
+                    .find(|n| n.node_id == *node && n.node_type == NodeType::RepairLoop)
+                    .and_then(|n| n.arguments["max_attempts"].as_u64())
+                    .ok_or("missing repair recipe")?;
+                let next = self.validation_retries.get(node).copied().unwrap_or(0) + 2;
+                if !digest(candidate)
+                    || *next_attempt != next
+                    || next as u64 > limit
+                    || self
+                        .artifacts
+                        .get(node)
+                        .and_then(|a| a.get("failed_validation_ref"))
+                        != Some(failed)
+                    || self
+                        .artifacts
+                        .get(node)
+                        .is_some_and(|a| a.contains_key("unknown_validation_ref"))
+                {
+                    return Err("repair does not continue the active failed validation".into());
+                }
+                self.advance(node, NodeStatus::Waiting, NodeStatus::Running)?;
+                self.validation_retries.insert(node.clone(), next - 1);
+                let outputs = self.artifacts.entry(node.clone()).or_default();
+                outputs.remove("failed_validation_ref");
+                outputs.insert("repair_candidate_ref".into(), candidate.clone());
+            }
             ValidationChecked {
                 node,
                 subject,

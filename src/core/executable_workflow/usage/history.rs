@@ -60,6 +60,28 @@ pub fn load(
     };
     for node in definition.graph.nodes() {
         let node_id = || node.node_id.clone();
+        if node.node_type == crate::core::executable_workflow::NodeType::RepairLoop {
+            let limit = node
+                .arguments
+                .get("max_attempts")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| anyhow::anyhow!("repair recipe has no attempt limit"))?;
+            for failed_attempt in 1..usize::try_from(limit)? {
+                read_attempt(
+                    store,
+                    ProviderAttempt {
+                        definition: key,
+                        execution,
+                        operation: ProviderOperation::ValidationRepair {
+                            node: node_id(),
+                            failed_attempt,
+                        },
+                    },
+                    &mut results,
+                )?;
+            }
+            continue;
+        }
         let operation = match (
             node.arguments.get("operation").and_then(|v| v.as_str()),
             node.arguments.get("capability").and_then(|v| v.as_str()),
@@ -96,6 +118,7 @@ fn read_attempt(
     let directory = attempt.directory();
     let claim = match attempt.operation {
         ProviderOperation::Generate { .. } | ProviderOperation::Draft { .. } => "invocation.json",
+        ProviderOperation::ValidationRepair { .. } => "repair-dispatch.json",
         _ => "claim.json",
     };
     if !store

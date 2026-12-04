@@ -1,4 +1,6 @@
 mod drafter;
+mod repair_case;
+use repair_case::Case;
 mod hosted;
 mod review;
 use super::*;
@@ -17,7 +19,7 @@ use drafter::{Drafter, NATIVE_PLAN, verify_planning_usage};
 #[test]
 #[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
 fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
-    feature_from_planning_to_publication(false);
+    feature_from_planning_to_publication(Case::Hold);
 }
 
 /// Verify that native child completion, aggregate QA and a separate operator
@@ -26,15 +28,22 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
 #[test]
 #[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
 fn feature_graph_publishes_its_approved_pull_request() {
-    feature_from_planning_to_publication(true);
+    feature_from_planning_to_publication(Case::Publish);
 }
 
-fn feature_from_planning_to_publication(complete_children: bool) {
+fn feature_from_planning_to_publication(case: Case) {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
-    let local_home = tempfile::tempdir().unwrap();
+    let local_home = match (case, std::env::var_os("KOOLADE_LIVE_FIXTURE_PARENT")) {
+        (Case::LiveRepair, Some(parent)) => tempfile::tempdir_in(parent),
+        _ => tempfile::tempdir(),
+    }
+    .unwrap();
     env.set("KOOLADE_HOME", local_home.path());
     let price_revision = drafter::configure_author_price();
+    if case == Case::LiveRepair {
+        env.set(crate::harness::CODEX_HARNESS_ENV, "codex");
+    }
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "feature");
     let mut app = board_tests::fixture_with_origin(|code| {
         hosted::install(code, local_home.path(), &mut env).unwrap()
@@ -46,12 +55,8 @@ fn feature_from_planning_to_publication(complete_children: bool) {
     };
     project.state.bootstrap_missing().unwrap();
     let fixture_repo = &project.state.repo_root;
-    std::fs::write(
-        fixture_repo.join("AGENTS.md"),
-        "## Quality gates\n\n- Run `cat implemented.txt`.\n",
-    )
-    .unwrap();
     std::fs::create_dir(fixture_repo.join("qa-fixture")).unwrap();
+    case.install_checks(fixture_repo);
     std::fs::write(
         fixture_repo.join("qa-fixture/package.json"),
         r#"{"dependencies":{"react":"1"}}"#,
@@ -69,7 +74,7 @@ fn feature_from_planning_to_publication(complete_children: bool) {
         vec![
             "add",
             "AGENTS.md",
-            "qa-fixture/package.json",
+            "qa-fixture",
             "build.py",
             "src/server.py",
             "test_app.py",
@@ -126,11 +131,7 @@ fn feature_from_planning_to_publication(complete_children: bool) {
     git(&["commit", "-qm", "Add unrelated manifest"]);
     until(&mut app, |s| *s == PlanningStage::Running);
     let draft_calls = Arc::new(AtomicUsize::new(0));
-    let plan = if complete_children {
-        NATIVE_PLAN.to_owned()
-    } else {
-        NATIVE_PLAN.replace("- Identify each project phase.", "- Identify each project phase.\n- List the milestones of each phase.\n- Link each phase to its owner.\n- Build an ordered index of phases and milestones.\n- Link the ordered index to the ownership directory.")
-    };
+    let plan = case.plan();
     app.task_harness = Some(Box::new(Drafter(draft_calls.clone(), plan.clone())));
     until(&mut app, |s| {
         matches!(s, PlanningStage::PlanReviewReady { .. })
@@ -277,9 +278,9 @@ fn feature_from_planning_to_publication(complete_children: bool) {
         &assignment,
         plan_digest,
         &draft_calls,
-        complete_children,
+        case,
     );
-    if complete_children {
+    if case == Case::Publish {
         until(&mut app, |s| {
             matches!(s, PlanningStage::PullRequestOpened { .. })
         });

@@ -1,5 +1,7 @@
 //! Shared synchronization for tests that mutate process-wide environment state.
 
+pub(crate) mod live_codex;
+
 pub(crate) fn current_change_fixture(
     markdown: &str,
     status: crate::domain::ChangeStatus,

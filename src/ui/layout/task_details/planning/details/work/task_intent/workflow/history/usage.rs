@@ -33,7 +33,7 @@ pub(in super::super) fn paint(
             Err(reason) => { ui.label(reason); }
             Ok(records) if records.is_empty() => { ui.label("No provider attempts recorded for this execution."); }
             Ok(records) => {
-                ui.label("Workflow generation, plan drafting, specification reconciliation and PR preparation");
+                ui.label("Workflow generation, plan drafting, repair, specification reconciliation and PR preparation");
                 ui.label(format!("Reported total tokens · {}", sum(&records, |_, c| c.total_tokens, |n| n.to_string())));
                 ui.label(format!("Provider-reported cost · {}", sum(&records, |_, c| c.estimated_cost_usd_micros, usd)));
                 ui.label(format!("Configured API price estimate · {}", sum(&records, |e, c| price(e, c).and_then(|p| p.usd_micros), usd)));
@@ -42,6 +42,7 @@ pub(in super::super) fn paint(
                         ProviderOperation::Generate { attempt } => format!("Workflow generation · attempt {attempt}"),
                         ProviderOperation::Draft { node } => format!("Plan draft · {node}"),
                         ProviderOperation::Reconcile { node } => format!("Specification reconciliation · {node}"),
+                        ProviderOperation::ValidationRepair { node, failed_attempt } => format!("Repair after attempt {failed_attempt} · {node}"),
                         ProviderOperation::PreparePullRequest { node } => format!("PR preparation · {node}"),
                     };
                     ui.collapsing(label, |ui| details(ui, &item.evidence));
