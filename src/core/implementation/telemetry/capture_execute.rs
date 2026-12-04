@@ -15,6 +15,18 @@ pub(crate) fn execute_plan_review(
     execute(&capture, request, Some(identity))
 }
 
+pub(crate) fn execute_investigation(
+    harness: &dyn crate::harness::AiHarness,
+    request: &PlanningRequest,
+    item: &crate::domain::OpenItem,
+) -> Result<HarnessOutcome, crate::error::AppError> {
+    let root = &request.repo_root;
+    let task = item.task_intent_uid.as_deref().or(item.uid.as_deref());
+    let mut capture = CaptureHarness::new(harness, root, root, "", None, task);
+    capture.feature.clone_from(&item.feature_id);
+    execute(&capture, request, None)
+}
+
 pub(super) fn execute(
     capture: &CaptureHarness<'_>,
     request: &PlanningRequest,
