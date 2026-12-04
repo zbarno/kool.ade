@@ -1,10 +1,11 @@
 use crate::core::executable_workflow::{
-    DefinitionKey, NodeType, PlannedGraph, SourceFile, StoredDefinition,
+    DefinitionKey, EdgeType, NodeType, PlannedGraph, SourceFile, StoredDefinition,
 };
 use std::{collections::BTreeMap, sync::Arc};
 
 mod history;
 mod revisions;
+mod validation_loop;
 
 pub(super) fn paint(
     ui: &mut egui::Ui,
@@ -47,6 +48,8 @@ pub(super) fn paint(
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaArtifactsReady
                 | crate::core::executable_workflow::PlanningStage::AwaitingRuntimeQa
                 | crate::core::executable_workflow::PlanningStage::ReviewFindings
+                | crate::core::executable_workflow::PlanningStage::AwaitingRepairRoute { .. }
+                | crate::core::executable_workflow::PlanningStage::ValidationRepairPending
                 | crate::core::executable_workflow::PlanningStage::ValidationFailed
         )
     });
@@ -87,7 +90,12 @@ fn paint_phase(
             let key = DefinitionKey {
                 task_intent,
                 phase,
-                version: std::num::NonZeroU32::MIN,
+                version: work
+                    .planning_workflow
+                    .as_ref()
+                    .filter(|_| phase == SourceFile::Planning)
+                    .map(|binding| binding.planning_run().version)
+                    .unwrap_or(std::num::NonZeroU32::MIN),
             };
             let history_open = revisions::paint(ui, surface, key, id);
             let cache_id = id.with(("definition", format!("{:?}", work.planning_workflow)));
@@ -151,7 +159,11 @@ fn render(
 ) {
     let graph = &definition.graph;
     let positions = placement(graph);
-    let pitch = egui::vec2(185., 68.);
+    let has_repair = graph
+        .nodes()
+        .iter()
+        .any(|node| node.node_type == NodeType::RepairLoop);
+    let pitch = egui::vec2(185., if has_repair { 102. } else { 68. });
     let size = egui::vec2(152., 50.);
     let columns = positions
         .values()
@@ -191,6 +203,15 @@ fn render(
                 );
             }
             for node in graph.nodes() {
+                if node.node_type == NodeType::RepairLoop {
+                    validation_loop::paint(
+                        ui,
+                        id.with((&node.node_id, graph.digest())),
+                        rect(&node.node_id),
+                        node,
+                        view,
+                    );
+                }
                 let kind = match node.node_type {
                     NodeType::Activity => "Activity",
                     NodeType::Agent => "Agent",
@@ -222,6 +243,20 @@ fn render(
         .find(|node| Some(&node.node_id) == selected.as_ref())
     {
         ui.strong(&node.display_name);
+        for edge in graph.edges().iter().filter(|edge| edge.to == node.node_id) {
+            let label = match edge.edge_type {
+                EdgeType::Approval => "Requires approval from",
+                EdgeType::Join => "Waits for completion of",
+                _ => continue,
+            };
+            if let Some(parent) = graph
+                .nodes()
+                .iter()
+                .find(|parent| parent.node_id == edge.from)
+            {
+                ui.label(format!("{label} {}", parent.display_name));
+            }
+        }
         if let Some(artifacts) = view.and_then(|v| v.artifacts.get(&node.node_id)) {
             for (name, digest) in artifacts {
                 ui.label(format!("Recorded {name}"));

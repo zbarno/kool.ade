@@ -23,16 +23,19 @@ pub(super) fn paint(
     id: egui::Id,
     definition: &StoredDefinition,
 ) {
-    let cache_id = id.with(("history", binding.execution, definition.graph.digest()));
+    let execution = if key.phase == super::SourceFile::Planning {
+        binding.planning_run().execution
+    } else {
+        binding.execution
+    };
+    let cache_id = id.with(("history", execution, definition.graph.digest()));
     let cached = ui
         .data_mut(|d| d.get_temp::<Cached>(cache_id))
         .filter(|c| c.read_at.elapsed() < Duration::from_millis(300))
         .unwrap_or_else(|| {
             let cache = Cached {
                 read_at: Instant::now(),
-                events: surface
-                    .workflow_history(key, binding.execution)
-                    .map(Arc::new),
+                events: surface.workflow_history(key, execution).map(Arc::new),
             };
             ui.data_mut(|d| d.insert_temp(cache_id, cache.clone()));
             cache
@@ -46,11 +49,11 @@ pub(super) fn paint(
     };
     let selected = replay_controls::paint(
         ui,
-        id.with(("replay", binding.execution, definition.graph.digest())),
+        id.with(("replay", execution, definition.graph.digest())),
         &events,
     );
     let end = selected.unwrap_or(events.len()).min(events.len());
-    match ExecutionView::replay(&definition.graph, binding.execution, &events[..end]) {
+    match ExecutionView::replay(&definition.graph, execution, &events[..end]) {
         Ok(view) => {
             super::render(ui, id, definition, Some(&view));
             let selected_node = ui.data_mut(|d| {
@@ -59,7 +62,7 @@ pub(super) fn paint(
             if let Some(node) = selected_node.as_deref()
                 && let Some(digest) = view.expanded_groups.get(node)
             {
-                children::paint(ui, surface, key, binding.execution, node, digest, &view);
+                children::paint(ui, surface, key, execution, node, digest, &view);
             }
             if selected.is_none()
                 && binding.stage.configuring_runtime_qa()
@@ -69,10 +72,8 @@ pub(super) fn paint(
                     .get(node)
                     .and_then(|m| m.get("qa_assignment_ref"))
             {
-                let reference = format!(
-                    "workflow-qa/{}/{}/{assignment}",
-                    key.task_intent, binding.execution
-                );
+                let reference =
+                    format!("workflow-qa/{}/{}/{assignment}", key.task_intent, execution);
                 let cache_id = id.with(("runtime-targets", &reference));
                 type RuntimeCache = (
                     Instant,
@@ -107,14 +108,14 @@ pub(super) fn paint(
                     Instant,
                     Option<(String, crate::ui::task_detail::RuntimeQaScenarioProposal)>,
                 );
-                let cache_id = id.with(("runtime-scenarios", binding.execution));
+                let cache_id = id.with(("runtime-scenarios", execution));
                 let (_, proposal) = ui
                     .data_mut(|d| d.get_temp::<ScenarioCache>(cache_id))
                     .filter(|(at, _)| at.elapsed() < Duration::from_secs(1))
                     .unwrap_or_else(|| {
                         let value = (
                             Instant::now(),
-                            surface.workflow_scenario_proposal(key.task_intent, binding.execution),
+                            surface.workflow_scenario_proposal(key.task_intent, execution),
                         );
                         ui.data_mut(|d| d.insert_temp(cache_id, value.clone()));
                         value
@@ -133,7 +134,7 @@ pub(super) fn paint(
                     .iter()
                     .find(|(_, waiting)| *waiting == subject)
             {
-                publication::paint(ui, surface, id, key, binding.execution, node, subject);
+                publication::paint(ui, surface, id, key, execution, node, subject);
             }
             if selected.is_none() {
                 match &binding.stage {
@@ -174,15 +175,15 @@ pub(super) fn paint(
                 })
             {
                 egui::CollapsingHeader::new("Recorded output")
-                    .id_salt((id, binding.execution, &node, digest))
+                    .id_salt((id, execution, &node, digest))
                     .show(ui, |ui| {
-                        let cache = id.with(("artifact", binding.execution, &node, digest));
+                        let cache = id.with(("artifact", execution, &node, digest));
                         let text = ui
                             .data_mut(|d| d.get_temp::<Arc<String>>(cache))
                             .unwrap_or_else(|| {
                                 let text = Arc::new(
                                     surface
-                                        .workflow_artifact(key, binding.execution, &node, digest)
+                                        .workflow_artifact(key, execution, &node, digest)
                                         .unwrap_or_else(|e| {
                                             format!("Could not load the output: {e}")
                                         }),
@@ -202,11 +203,11 @@ pub(super) fn paint(
     if selected.is_none()
         && let PlanningStage::AwaitingPlanApproval { node, subject } = &binding.stage
     {
-        let cache = id.with(("reviewed-plan", binding.execution, subject));
+        let cache = id.with(("reviewed-plan", execution, subject));
         let plan = ui.data_mut(|d| d.get_temp::<Arc<String>>(cache));
         let plan = match plan {
             Some(plan) => plan,
-            None => match surface.reviewed_workflow_plan(key, binding.execution, subject) {
+            None => match surface.reviewed_workflow_plan(key, execution, subject) {
                 Ok(text) => {
                     let text = Arc::new(text);
                     ui.data_mut(|d| d.insert_temp(cache, text.clone()));
@@ -222,7 +223,7 @@ pub(super) fn paint(
             ui.label(plan.as_str());
         });
         if ui.button("Approve implementation plan").clicked() {
-            match surface.approve_workflow_plan(key, binding.execution, node, subject) {
+            match surface.approve_workflow_plan(key, execution, node, subject) {
                 Ok(()) => ui.data_mut(|d| {
                     d.remove::<Cached>(cache_id);
                     d.remove::<String>(id.with("approval_error"));
@@ -242,7 +243,7 @@ pub(super) fn paint(
         ui.label("Discovery finished using the fixture. No repository commands were requested.");
         ui.monospace(subject);
         if ui.button("Approve discovery report").clicked() {
-            let result = surface.approve_discovery_report(key, binding.execution, subject);
+            let result = surface.approve_discovery_report(key, execution, subject);
             ui.data_mut(|d| {
                 d.remove::<Cached>(cache_id);
                 if let Err(error) = result {

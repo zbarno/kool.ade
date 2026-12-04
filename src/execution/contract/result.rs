@@ -26,6 +26,19 @@ pub struct ExecutionResultV1 {
 }
 
 impl ExecutionResultV1 {
+    pub(crate) fn unsuccessful_command_exit(&self) -> Option<i32> {
+        self.exit_code.filter(|code| {
+            *code > 0
+                && self.signal.is_none()
+                && !self.timed_out
+                && !self.cancelled
+                && self
+                    .failure
+                    .as_ref()
+                    .is_none_or(|failure| failure == &ExecutionError::unsuccessful_command())
+        })
+    }
+
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.schema_version == 1,

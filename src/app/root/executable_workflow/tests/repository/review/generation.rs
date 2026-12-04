@@ -11,7 +11,7 @@ pub(super) fn verify_batch(
     key: DefinitionKey,
     execution: Uuid,
     card: &str,
-    complete_children: bool,
+    case: Case,
 ) {
     let Screen::Connected(project) = &mut app.screen else {
         unreachable!()
@@ -181,6 +181,9 @@ pub(super) fn verify_batch(
         .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"implemented\n");
+    if case.repairs() {
+        super::super::repair_case::assert_chapters(&workflow, commit);
+    }
     assert!(!workflow.join("implemented.txt").exists());
     assert!(
         feature::group::integrate(
@@ -194,10 +197,13 @@ pub(super) fn verify_batch(
     );
     assert_eq!(events.len(), journal.read().unwrap().len());
     assert!(!code.join("implemented.txt").exists());
-    until(app, |s| {
+    // Aggregate validation starts a rootless executor and waits for a complete project command.
+    until_deadline(app, Duration::from_secs(120), |s| {
         matches!(
             s,
-            PlanningStage::WorkValidated | PlanningStage::ValidationFailed
+            PlanningStage::WorkValidated
+                | PlanningStage::ValidationFailed
+                | PlanningStage::ValidationRepairPending
         )
     });
     let checked = journal.read().unwrap();
@@ -211,9 +217,25 @@ pub(super) fn verify_batch(
         panic!("missing validation result")
     };
     let output = feature::read_presentation(&store, key, execution, node, digest).unwrap();
+    if case.repairs() {
+        assert!(
+            !passed,
+            "incompatible child changes passed aggregate validation"
+        );
+        super::super::repair_case::verify_request(
+            &store, &code, key, execution, node, digest, &output,
+        );
+        if case == Case::LiveRepair {
+            super::super::repair_case::verify_live_repair(
+                app, &store, key, execution, node, &workflow,
+            );
+        }
+        return;
+    }
     validation_replay::verify_unknown_result(&store, key, execution, &checked);
     assert!(*passed, "{output}");
-    assert!(output.contains("Passed · test -f implemented.txt"));
+    assert!(output.contains("Validation attempt 1"));
+    assert!(output.contains("Passed · cat implemented.txt"));
     assert!(
         feature::validation::run(
             &store,
@@ -231,6 +253,27 @@ pub(super) fn verify_batch(
             key.task_intent
         )))
         .unwrap();
+    let log = result_path.with_file_name("check-1.log");
+    assert!(output.contains(log.to_str().unwrap()));
+    let original_log = std::fs::read(&log).unwrap();
+    assert_eq!(
+        std::str::from_utf8(&original_log).unwrap().trim(),
+        "implemented"
+    );
+    let altered = vec![b'x'; original_log.len()];
+    std::fs::write(&log, altered).unwrap();
+    assert!(feature::read_presentation(&store, key, execution, node, digest).is_err());
+    assert!(
+        feature::validation::run(
+            &store,
+            &code,
+            key,
+            execution,
+            Arc::new(AtomicBool::new(false))
+        )
+        .is_err()
+    );
+    std::fs::write(&log, original_log).unwrap();
     let original = std::fs::read(&result_path).unwrap();
     std::fs::write(&result_path, b"{}").unwrap();
     assert!(
@@ -289,7 +332,7 @@ pub(super) fn verify_batch(
         input,
     );
     child_completion::wait(app, &store, &snapshot.feature_uid);
-    if complete_children {
+    if case == Case::Publish {
         child_completion::finish(app, snapshot);
         runtime_qa::reconciliation::verify(app, &assignment, &request);
     }

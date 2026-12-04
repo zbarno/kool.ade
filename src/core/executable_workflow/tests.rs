@@ -68,6 +68,34 @@ fn immutable_definition_survives_reopen_and_conflicting_retries() {
     let conflict = compiled.replace("Discover project context", "Different label");
     assert!(StoredDefinition::create(&store(), key, SOURCE, &conflict).is_err());
     let saved = StoredDefinition::load(&store(), key).unwrap();
+    assert!(saved.origin.is_none());
+    let authored_key = DefinitionKey {
+        version: 2.try_into().unwrap(),
+        ..key
+    };
+    let origin = super::GenerationOrigin {
+        execution: Uuid::new_v4(),
+        attempt: 1.try_into().unwrap(),
+        invocation_sha256: "a".repeat(64),
+        validator_version: 1,
+        reason: "Repository baseline changed".into(),
+    };
+    let save = |origin| {
+        StoredDefinition::create_authored(&store(), authored_key, SOURCE, compiled, origin)
+    };
+    save(origin.clone()).unwrap();
+    save(origin.clone()).unwrap();
+    let different = super::GenerationOrigin {
+        execution: Uuid::new_v4(),
+        ..origin.clone()
+    };
+    assert!(save(different).is_err());
+    assert_eq!(
+        StoredDefinition::load(&store(), authored_key)
+            .unwrap()
+            .origin,
+        Some(origin)
+    );
     assert_eq!(saved.graph.nodes().len(), 3);
     assert!(
         saved
@@ -259,4 +287,97 @@ fn discovery_driver_reopens_at_review_and_requires_the_displayed_subject() {
     }
     assert_eq!(advance(), DiscoveryProgress::Completed);
     assert_eq!(advance(), DiscoveryProgress::Completed);
+}
+
+#[test]
+fn typed_prerequisites_replay_only_after_their_observed_inputs() {
+    use super::{ExecutionView, ObservedEvent, Transition};
+    let mut candidate: Value = serde_json::from_slice(COMPILED).unwrap();
+    let parse_legacy = {
+        let mut legacy = candidate.clone();
+        legacy["edges"][1]["edge_type"] = json!("dependency");
+        parse(&legacy).unwrap()
+    };
+    assert_ne!(parse_legacy.digest(), parse(&candidate).unwrap().digest());
+    candidate["edges"][0]["edge_type"] = json!("approval");
+    assert!(parse(&candidate).is_err());
+    candidate["edges"][0]["edge_type"] = json!("join");
+    assert!(parse(&candidate).is_err());
+    candidate["edges"][0]["edge_type"] = json!("dependency");
+    candidate["edges"].as_array_mut().unwrap().push(json!({
+        "edge_id":"discover.complete", "from":"discover", "to":"complete", "edge_type":"join"
+    }));
+    let graph = parse(&candidate).unwrap();
+    let execution = uuid::Uuid::new_v4();
+    let events = |steps: Vec<Transition>| {
+        steps
+            .into_iter()
+            .enumerate()
+            .map(|(i, transition)| ObservedEvent {
+                schema_version: 1,
+                execution,
+                graph_digest: graph.digest().into(),
+                sequence: i as u64 + 1,
+                observed_at: chrono::Utc::now(),
+                transition,
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut steps = vec![
+        Transition::Activated,
+        Transition::Started {
+            node: "discover".into(),
+        },
+        Transition::Succeeded {
+            node: "discover".into(),
+        },
+        Transition::Traversed {
+            edge: "discover.complete".into(),
+        },
+    ];
+    for premature in [
+        Transition::Started {
+            node: "complete".into(),
+        },
+        Transition::Traversed {
+            edge: "approve.complete".into(),
+        },
+    ] {
+        let mut prefix = steps.clone();
+        prefix.push(premature);
+        assert!(ExecutionView::replay(&graph, execution, &events(prefix)).is_err());
+    }
+    let subject = "1".repeat(64);
+    steps.extend([
+        Transition::Traversed {
+            edge: "discover.approve".into(),
+        },
+        Transition::Started {
+            node: "approve".into(),
+        },
+        Transition::ApprovalRequested {
+            node: "approve".into(),
+            subject: subject.clone(),
+        },
+        Transition::ApprovalRecorded {
+            node: "approve".into(),
+            subject,
+            receipt: uuid::Uuid::new_v4(),
+        },
+        Transition::Traversed {
+            edge: "approve.complete".into(),
+        },
+        Transition::Started {
+            node: "complete".into(),
+        },
+        Transition::Succeeded {
+            node: "complete".into(),
+        },
+        Transition::Completed,
+    ]);
+    assert!(
+        ExecutionView::replay(&graph, execution, &events(steps))
+            .unwrap()
+            .completed
+    );
 }

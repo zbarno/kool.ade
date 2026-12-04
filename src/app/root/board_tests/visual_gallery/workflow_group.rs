@@ -146,6 +146,7 @@ fn render_implementation_workflow_group() {
             .unwrap();
     }
     work.planning_workflow = Some(PlanningBinding {
+        approved_planning_run: None,
         execution,
         stage: PlanningStage::ImplementingTasks,
         template: PlanningTemplate::Feature,

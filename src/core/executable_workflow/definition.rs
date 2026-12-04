@@ -29,6 +29,17 @@ impl DefinitionKey {
     }
 }
 
+/// Identifies the exact successful Man.ager invocation under generation/<execution>/<attempt>.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GenerationOrigin {
+    pub execution: Uuid,
+    pub attempt: std::num::NonZeroU8,
+    pub invocation_sha256: String,
+    pub validator_version: u32,
+    pub reason: String,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
@@ -36,12 +47,15 @@ struct Record {
     project: Uuid,
     key: DefinitionKey,
     graph_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<GenerationOrigin>,
     source: String,
     graph: Box<serde_json::value::RawValue>,
 }
 
 pub struct StoredDefinition {
     pub graph: PlannedGraph,
+    pub origin: Option<GenerationOrigin>,
     source: String,
     file: SourceFile,
 }
@@ -61,6 +75,27 @@ impl StoredDefinition {
         source: &str,
         compiler_json: &str,
     ) -> Result<(), StoreError> {
+        Self::save(store, key, source, compiler_json, None)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn create_authored(
+        store: &PlanningStore,
+        key: DefinitionKey,
+        source: &str,
+        compiler_json: &str,
+        origin: GenerationOrigin,
+    ) -> Result<(), StoreError> {
+        Self::save(store, key, source, compiler_json, Some(origin))
+    }
+
+    fn save(
+        store: &PlanningStore,
+        key: DefinitionKey,
+        source: &str,
+        compiler_json: &str,
+        origin: Option<GenerationOrigin>,
+    ) -> Result<(), StoreError> {
         if source.len() > 65536 {
             return Err(StoreError::MalformedState(
                 "workflow source exceeds limit".into(),
@@ -75,7 +110,8 @@ impl StoredDefinition {
             .validate_phase_contract(key.phase)
             .map_err(StoreError::MalformedState)?;
         let record = Record {
-            schema_version: 1,
+            schema_version: if origin.is_some() { 2 } else { 1 },
+            origin,
             project: store.project_id,
             key,
             graph_digest: graph.digest().into(),
@@ -90,7 +126,9 @@ impl StoredDefinition {
                 if source.kind() == std::io::ErrorKind::AlreadyExists =>
             {
                 let prior = Self::load(store, key)?;
-                if prior.graph.digest() == graph.digest() {
+                if prior.graph.digest() == graph.digest()
+                    && (record.origin.is_none() || prior.origin == record.origin)
+                {
                     Ok(())
                 } else {
                     Err(StoreError::MalformedState(
@@ -121,8 +159,10 @@ impl StoredDefinition {
         }
         let record: Record = serde_json::from_slice(&bytes)
             .map_err(|e| StoreError::MalformedState(e.to_string()))?;
-        if record.schema_version != 1
-            || record.project != store.project_id
+        if !matches!(
+            (record.schema_version, &record.origin),
+            (1, None) | (2, Some(_))
+        ) || record.project != store.project_id
             || record.key != key
             || record.source.len() > 65536
         {
@@ -143,6 +183,7 @@ impl StoredDefinition {
         Ok(Self {
             graph,
             source: record.source,
+            origin: record.origin,
             file: key.phase,
         })
     }

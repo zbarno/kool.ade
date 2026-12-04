@@ -59,3 +59,42 @@ fn legacy_results_default_phase_timings_and_new_results_validate_them() {
     current.phase_timings.cleanup_ms = Some(24 * 60 * 60 * 1000 + 1);
     assert!(current.validate().is_err());
 }
+
+#[test]
+fn only_a_completed_unsuccessful_command_is_a_failed_project_check() {
+    let mut completed = result(Vec::new());
+    assert_eq!(completed.unsuccessful_command_exit(), None);
+    completed.exit_code = Some(1);
+    assert_eq!(completed.unsuccessful_command_exit(), Some(1));
+    completed.failure = Some(ExecutionError::unsuccessful_command());
+    assert_eq!(completed.unsuccessful_command_exit(), Some(1));
+    for incomplete in [
+        ExecutionResultV1 {
+            timed_out: true,
+            ..completed.clone()
+        },
+        ExecutionResultV1 {
+            cancelled: true,
+            ..completed.clone()
+        },
+        ExecutionResultV1 {
+            signal: Some(9),
+            exit_code: None,
+            ..completed.clone()
+        },
+        ExecutionResultV1 {
+            exit_code: None,
+            ..completed.clone()
+        },
+        ExecutionResultV1 {
+            failure: Some(ExecutionError::new(
+                ExecutionErrorKind::ExecutionFailed,
+                "workspace synchronization failed",
+                false,
+            )),
+            ..completed
+        },
+    ] {
+        assert_eq!(incomplete.unsuccessful_command_exit(), None);
+    }
+}

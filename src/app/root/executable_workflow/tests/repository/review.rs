@@ -1,4 +1,5 @@
 mod generation;
+mod planning_link;
 use super::*;
 
 pub(super) fn confirm_reviewed_plan(
@@ -7,7 +8,7 @@ pub(super) fn confirm_reviewed_plan(
     assignment: &feature::Assignment,
     plan_digest: &str,
     draft_calls: &AtomicUsize,
-    complete_children: bool,
+    case: Case,
 ) {
     let key = assignment.key;
     let execution = assignment.execution;
@@ -129,6 +130,15 @@ pub(super) fn confirm_reviewed_plan(
         feature::implementation_input(&assignment.store, implementation, execution).unwrap();
     assert_eq!(handoff.reviewed_plan.sha256, approved.sha256);
     assert_eq!(handoff.git_intent, assignment.intent);
+    planning_link::check(&assignment.store, implementation, execution, &handoff);
+    // The fixture temporarily changed the persisted binding to exercise stale workers.
+    // Refresh its board revision before resuming the live controller.
+    let Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    project.planning_work = crate::core::planning_work::load(&assignment.store).unwrap();
+    project.state.baseline_planning_revision = assignment.store.revision().unwrap();
+
     // Simulate an interruption between recording the provider response and
     // publishing the definition. Recovery must reuse the exact recorded source.
     let definition = format!(
@@ -282,7 +292,7 @@ pub(super) fn confirm_reviewed_plan(
         implementation,
         execution,
         &card,
-        complete_children,
+        case,
     );
     assert_eq!(draft_calls.load(Ordering::SeqCst), 2);
 }

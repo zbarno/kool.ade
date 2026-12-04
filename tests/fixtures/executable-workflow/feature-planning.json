@@ -26,7 +26,7 @@
     },
     {
       "edge_id": "approve_plan.planning_complete",
-      "edge_type": "dependency",
+      "edge_type": "approval",
       "from": "approve_plan",
       "to": "planning_complete"
     }
