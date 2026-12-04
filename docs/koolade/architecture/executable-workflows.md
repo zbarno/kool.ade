@@ -52,7 +52,7 @@ New definitions for `feature-planning-v1` and `feature-implementation-v1` underg
 
 Planning links repository context, specification, plan, independent review and approval. The completion node must identify the approved plan and receipt from the same decision. Implementation links the approved plan and prepared workspace to decomposition, implementation, validation, independent review, QA, reconciliation and PR preparation/publication. The publication input must cite the review used by QA and the QA result used by reconciliation. Actual launch, review, user approval and Git publication still require runtime authorization from the existing lifecycle owners.
 
-The isolated compiler and private definition creation both validate new definitions. Loading a previously recorded definition continues to use its stored graph identity for historical inspection and replay.
+The isolated compiler and private definition creation both validate new definitions. Historical inspection verifies the stored graph identity and source mapping. When resuming work, the controller also checks the phase contract and capability assignments supported by the installed version. An incompatible definition parks the task in Needs Attention. Earlier observations and structurally readable definitions remain available for inspection.
 
 ## Feature planning pilot
 

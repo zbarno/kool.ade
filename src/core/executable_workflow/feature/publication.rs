@@ -17,7 +17,7 @@ pub(crate) fn prepare(
     harness: &dyn crate::harness::AiHarness,
 ) -> anyhow::Result<super::super::PlanningStage> {
     let a = reconciliation::prepare(store, code, key, execution, cancel.clone())?;
-    let def = StoredDefinition::load(store, key)?;
+    let def = StoredDefinition::load_for_execution(store, key)?;
     let journal = WorkflowJournal::open(store, key, execution)?;
     let view = ExecutionView::replay(&def.graph, execution, &journal.read()?)
         .map_err(anyhow::Error::msg)?;

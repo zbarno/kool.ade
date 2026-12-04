@@ -47,7 +47,7 @@ impl ChildSlot {
             input.snapshot.content_hash == self.plan,
             "child plan authorization changed"
         );
-        let definition = StoredDefinition::load(&self.store, self.key)?;
+        let definition = StoredDefinition::load_for_execution(&self.store, self.key)?;
         let events = WorkflowJournal::open(&self.store, self.key, self.execution)?.read()?;
         let view = ExecutionView::replay(&definition.graph, self.execution, &events)
             .map_err(anyhow::Error::msg)?;

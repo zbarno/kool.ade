@@ -75,8 +75,14 @@ impl PlannedGraph {
             return Err("workflow compiler output exceeds limit".into());
         }
         let mut graph: Candidate = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-        if graph.schema_version != 1 || graph.source_digest != source.digest() {
-            return Err("workflow schema or source digest mismatch".into());
+        if graph.schema_version != 1 {
+            return Err(format!(
+                "Unsupported workflow IR version {}. This build supports version 1.",
+                graph.schema_version
+            ));
+        }
+        if graph.source_digest != source.digest() {
+            return Err("workflow source digest mismatch".into());
         }
         if graph.nodes.is_empty() || graph.nodes.len() > 128 || graph.edges.len() > 1024 {
             return Err("workflow size outside static graph limits".into());

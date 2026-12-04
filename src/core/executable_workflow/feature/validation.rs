@@ -36,7 +36,7 @@ impl AuthorizationGenerationVerifier for Fence {
                 input.snapshot.content_hash == self.plan,
                 "plan approval changed"
             );
-            let definition = StoredDefinition::load(&self.store, self.key)?;
+            let definition = StoredDefinition::load_for_execution(&self.store, self.key)?;
             let events = WorkflowJournal::open(&self.store, self.key, self.execution)?.read()?;
             let view = ExecutionView::replay(&definition.graph, self.execution, &events)
                 .map_err(anyhow::Error::msg)?;
@@ -72,7 +72,7 @@ pub(crate) fn run(
     execution: Uuid,
     cancel: Arc<AtomicBool>,
 ) -> anyhow::Result<bool> {
-    let def = StoredDefinition::load(store, key)?;
+    let def = StoredDefinition::load_for_execution(store, key)?;
     let graph = &def.graph;
     let node = graph
         .nodes()

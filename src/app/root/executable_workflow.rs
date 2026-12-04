@@ -165,6 +165,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
         | PlanningStage::AwaitingPlanApproval { subject, .. } = &binding.stage
         {
             use crate::core::executable_workflow::{Transition, WorkflowJournal};
+            StoredDefinition::load_for_execution(store, key)?;
             let events = WorkflowJournal::open(store, key, binding.execution)?.read()?;
             // The receipt is durable before the board projection. A restart in
             // between those writes must never request the same approval again.
@@ -193,7 +194,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 ..key
             };
             if !implementation {
-                match StoredDefinition::load(store, key) {
+                match StoredDefinition::load_for_execution(store, key) {
                     Ok(_) => return Ok(Some(PlanningStage::Running)),
                     Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
                         if source.kind() == std::io::ErrorKind::NotFound => {}

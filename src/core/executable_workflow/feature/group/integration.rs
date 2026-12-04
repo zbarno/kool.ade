@@ -11,7 +11,7 @@ pub(crate) fn integrate(
     execution: Uuid,
     cancel: Arc<AtomicBool>,
 ) -> anyhow::Result<bool> {
-    let definition = StoredDefinition::load(store, key)?;
+    let definition = StoredDefinition::load_for_execution(store, key)?;
     let graph = &definition.graph;
     let journal = WorkflowJournal::open(store, key, execution)?;
     let _lock = super::lock_children(store, key, execution)?;
