@@ -153,6 +153,7 @@ impl ExecutionView {
             | PublicationAuthorized { .. }
             | PublicationPrepared { .. } => self.publication(graph, execution, transition)?,
             IntegrationReviewed { .. }
+            | ValidationOutcomeUnknown { .. }
             | ValidationChecked { .. }
             | GroupIntegrated { .. }
             | SpecificationReconciled { .. }

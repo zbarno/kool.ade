@@ -44,7 +44,7 @@ pub(super) fn execute(
             policy.accrual.as_ref(),
         )?;
     }
-    integration::integrate_subtasks(planning_store, context.state_root, dir, state, runner)?;
+    integration::integrate_subtasks(planning_store, context.state_root, repo, dir, state, runner)?;
     verification::prepare_verified(
         Some(planning_store),
         repo,

@@ -65,6 +65,23 @@ struct Evidence {
     preparation_error: Option<String>,
 }
 
+impl Evidence {
+    fn verdict(&self) -> anyhow::Result<bool> {
+        for check in &self.checks {
+            anyhow::ensure!(
+                check.passed.is_some(),
+                "Validation outcome is unknown for {}. Reconcile operation {} before retrying. {}",
+                check.command,
+                self.operation,
+                check.detail
+            );
+        }
+        Ok(self.preparation_error.is_none()
+            && !self.checks.is_empty()
+            && self.checks.iter().all(|check| check.passed == Some(true)))
+    }
+}
+
 pub(crate) fn run(
     store: &PlanningStore,
     code: &Path,
@@ -98,6 +115,14 @@ pub(crate) fn run(
     let view = read()?;
     let recorded = match view.nodes[id] {
         NodeStatus::Succeeded => Some("validated_work_ref"),
+        NodeStatus::Waiting
+            if view
+                .artifacts
+                .get(id)
+                .is_some_and(|fields| fields.contains_key("unknown_validation_ref")) =>
+        {
+            Some("unknown_validation_ref")
+        }
         NodeStatus::Waiting => Some("failed_validation_ref"),
         _ => None,
     };
@@ -142,10 +167,22 @@ pub(crate) fn run(
         let bytes = artifacts::read(store, &result_path)?;
         anyhow::ensure!(
             store.read(format!("{attempt}/intent.json"))? == intent
-                && view.artifacts[id][output] == format!("{:x}", Sha256::digest(bytes)),
+                && view.artifacts[id][output] == format!("{:x}", Sha256::digest(&bytes)),
             "recorded validation evidence differs from its dispatch or result"
         );
-        return Ok(output == "validated_work_ref");
+        let result: Evidence = serde_json::from_slice(&bytes)?;
+        verify_logs(store, &attempt, &result)?;
+        let verdict = result.verdict();
+        anyhow::ensure!(
+            matches!(
+                (output, &verdict),
+                ("validated_work_ref", Ok(true))
+                    | ("failed_validation_ref", Ok(false))
+                    | ("unknown_validation_ref", Err(_))
+            ),
+            "recorded validation verdict differs from its evidence"
+        );
+        return verdict;
     }
     let fence = Arc::new(Fence {
         store: store.clone(),
@@ -166,6 +203,7 @@ pub(crate) fn run(
                 task: key.task_intent,
                 execution,
                 intent: &input.git_intent,
+                attempt_dir: &attempt,
                 head,
                 cancel,
                 fence: fence.clone(),
@@ -204,9 +242,8 @@ pub(crate) fn run(
         result.operation == operation && result.subject == *subject && result.head == head,
         "validation result belongs to another revision"
     );
-    let passed = result.preparation_error.is_none()
-        && !result.checks.is_empty()
-        && result.checks.iter().all(|check| check.passed);
+    verify_logs(store, &attempt, &result)?;
+    let verdict = result.verdict();
     let digest = format!("{:x}", Sha256::digest(&bytes));
     journal.append(ObservedEvent {
         schema_version: 1,
@@ -214,12 +251,53 @@ pub(crate) fn run(
         graph_digest: graph.digest().to_owned(),
         sequence: journal.read()?.len() as u64 + 1,
         observed_at: chrono::Utc::now(),
-        transition: Transition::ValidationChecked {
-            node: id.clone(),
-            subject: subject.clone(),
-            digest,
-            passed,
+        transition: match &verdict {
+            Ok(passed) => Transition::ValidationChecked {
+                node: id.clone(),
+                subject: subject.clone(),
+                digest,
+                passed: *passed,
+            },
+            Err(_) => Transition::ValidationOutcomeUnknown {
+                node: id.clone(),
+                subject: subject.clone(),
+                digest,
+            },
         },
     })?;
-    Ok(passed)
+    verdict
+}
+
+fn verify_logs(store: &PlanningStore, attempt: &str, result: &Evidence) -> anyhow::Result<()> {
+    for (index, check) in result.checks.iter().enumerate() {
+        if let Some(bytes) = check.output_bytes {
+            artifacts::verified_log_path(store, attempt, index, &check.output_sha256, bytes)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persisted_uncertain_check_requires_reconciliation_before_a_verdict() {
+        let mut record = serde_json::json!({
+            "operation":"operation-1","subject":"input","head":"revision",
+            "checks":[{"command":"cargo test","passed":null,"output_sha256":"output","detail":"worker disconnected"}],
+            "preparation_error":null
+        });
+        let verdict = |value| serde_json::from_value::<Evidence>(value).unwrap().verdict();
+        assert!(
+            verdict(record.clone())
+                .unwrap_err()
+                .to_string()
+                .contains("Reconcile operation operation-1")
+        );
+        for passed in [false, true] {
+            record["checks"][0]["passed"] = passed.into();
+            assert_eq!(verdict(record.clone()).unwrap(), passed);
+        }
+    }
 }

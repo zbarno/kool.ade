@@ -5,12 +5,15 @@ pub(super) fn apply(
     state: &mut PlannerState,
     comparison: &crate::domain::PlanComparison,
     transcript: &str,
+    author: Option<(&str, &str)>,
+    feature_id: Option<&str>,
 ) -> anyhow::Result<ApplyReceipt> {
-    let (id, body) = state
-        .active_feature
-        .as_ref()
-        .cloned()
-        .ok_or_else(|| anyhow::anyhow!("Plan comparison has no feature target"))?;
+    let (id, body) = match feature_id {
+        Some(target) => state.active_features.iter().find(|(id, _)| id == target),
+        None => state.active_feature.as_ref(),
+    }
+    .cloned()
+    .ok_or_else(|| anyhow::anyhow!("Plan comparison has no feature target"))?;
     anyhow::ensure!(
         crate::artifacts::product_docs::current_document(
             &state.planning_store,
@@ -37,6 +40,13 @@ pub(super) fn apply(
     history.dedup_by(|previous, next| previous == next);
     let record = crate::core::workflow::PlanComparisonRecord {
         schema_version: 1,
+        author: author
+            .map(|(run, session)| {
+                crate::core::lifecycle::plan_snapshot::PlanAuthorProvenanceV1::for_feature(
+                    &body, run, session,
+                )
+            })
+            .transpose()?,
         feature_id: id.clone(),
         alternatives: comparison.clone(),
         history,
