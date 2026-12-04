@@ -13,6 +13,8 @@ pub(super) struct Request<'a> {
     pub(super) task_uid: Option<&'a str>,
     pub(super) metadata: &'a Option<crate::artifacts::task_docs::TaskMetadata>,
     pub(super) publication_mode: PublicationMode,
+    pub(super) prerequisite:
+        Option<&'a crate::core::executable_workflow::feature::group::PrerequisiteBase>,
     pub(super) dir: &'a Path,
     pub(super) runner: &'a Runner,
 }
@@ -28,6 +30,7 @@ pub(super) fn load_or_create(request: Request<'_>) -> anyhow::Result<Implementat
         task_uid,
         metadata,
         publication_mode,
+        prerequisite,
         dir,
         runner,
     } = request;
@@ -107,7 +110,20 @@ pub(super) fn load_or_create(request: Request<'_>) -> anyhow::Result<Implementat
         let task_repository_path =
             task_repository::task_path(state_root, &source.repository_id, ticket)?;
         let destination = source.destination_branch;
-        let head = source.base_commit;
+        let head = if let Some(start) = prerequisite {
+            anyhow::ensure!(
+                source.source_commit == source.base_commit && saved_plan.is_none(),
+                "group prerequisites require a resolved assigned source"
+            );
+            source.cache.import_local_branch(
+                &start.workspace,
+                &format!("koolade-cache/{}", start.commit),
+                &start.commit,
+                runner,
+            )?
+        } else {
+            source.base_commit
+        };
         let explicit_source = metadata.source_branch.clone();
         let source_ref = Some(source.source_ref);
         let source_commit = Some(source.source_commit);
@@ -117,8 +133,12 @@ pub(super) fn load_or_create(request: Request<'_>) -> anyhow::Result<Implementat
         let push_repository = source.cache.push_identity_url.clone();
         let repository_cache = Some(source.cache.path);
         let repository_kind = TaskRepositoryKind::Clone;
-        let dependency_context =
-            completed_dependency_context_with_store(planning_store, state_root, ticket, text)?;
+        let dependency_context = match prerequisite {
+            Some(start) => Some(start.context.clone()),
+            None => {
+                completed_dependency_context_with_store(planning_store, state_root, ticket, text)?
+            }
+        };
         Implementation {
             ticket: ticket.into(),
             task_uid: task_uid.map(str::to_owned),
@@ -165,6 +185,13 @@ pub(super) fn load_or_create(request: Request<'_>) -> anyhow::Result<Implementat
         }
     };
 
+    if let Some(start) = prerequisite {
+        anyhow::ensure!(
+            state.base_commit == start.commit
+                && state.completed_dependency_context.as_ref() == Some(&start.context),
+            "saved child workspace does not match its reviewed prerequisites"
+        );
+    }
     if let Some(task) = crate::core::lifecycle::LifecycleStore::new(planning_store)
         .task_for_planning_item(ticket)?
     {

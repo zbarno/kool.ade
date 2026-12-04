@@ -35,6 +35,24 @@ pub fn next_ready_ticket_with_lifecycle_subtasks(
     running: &std::collections::BTreeSet<String>,
     completed_subtasks: &std::collections::BTreeSet<String>,
 ) -> Result<Option<String>, String> {
+    next_ready_ticket_with_reviewed_dependencies(
+        docs,
+        states,
+        excluded,
+        running,
+        completed_subtasks,
+        &Default::default(),
+    )
+}
+
+pub fn next_ready_ticket_with_reviewed_dependencies(
+    docs: &[TaskDocument],
+    states: &BTreeMap<String, Implementation>,
+    excluded: &std::collections::BTreeSet<String>,
+    running: &std::collections::BTreeSet<String>,
+    completed_subtasks: &std::collections::BTreeSet<String>,
+    reviewed_edges: &std::collections::BTreeSet<(String, String)>,
+) -> Result<Option<String>, String> {
     let mut docs = docs
         .iter()
         .filter(|doc| !doc.path.ends_with("/README.md"))
@@ -75,7 +93,9 @@ pub fn next_ready_ticket_with_lifecycle_subtasks(
             ));
             continue;
         }
-        if let Err(reason) = dependency_waiting_reason(doc, &docs, states, completed_subtasks) {
+        if let Err(reason) =
+            dependency_waiting_reason(doc, &docs, states, completed_subtasks, reviewed_edges)
+        {
             waiting.push(reason);
             continue 'tasks;
         }
@@ -102,14 +122,33 @@ pub fn ready_tickets_with_lifecycle_subtasks(
     running: &std::collections::BTreeSet<String>,
     completed_subtasks: &std::collections::BTreeSet<String>,
 ) -> Vec<String> {
+    ready_tickets_with_reviewed_dependencies(
+        docs,
+        states,
+        excluded,
+        running,
+        completed_subtasks,
+        &Default::default(),
+    )
+}
+
+pub fn ready_tickets_with_reviewed_dependencies(
+    docs: &[TaskDocument],
+    states: &BTreeMap<String, Implementation>,
+    excluded: &std::collections::BTreeSet<String>,
+    running: &std::collections::BTreeSet<String>,
+    completed_subtasks: &std::collections::BTreeSet<String>,
+    reviewed_edges: &std::collections::BTreeSet<(String, String)>,
+) -> Vec<String> {
     let mut excluded = excluded.clone();
     let mut ready = Vec::new();
-    while let Ok(Some(ticket)) = next_ready_ticket_with_lifecycle_subtasks(
+    while let Ok(Some(ticket)) = next_ready_ticket_with_reviewed_dependencies(
         docs,
         states,
         &excluded,
         running,
         completed_subtasks,
+        reviewed_edges,
     ) {
         excluded.insert(ticket.clone());
         ready.push(ticket);
@@ -131,6 +170,22 @@ pub fn ticket_readiness_with_lifecycle_subtasks(
     ticket: &str,
     completed_subtasks: &std::collections::BTreeSet<String>,
 ) -> Result<(), String> {
+    ticket_readiness_with_reviewed_dependencies(
+        docs,
+        states,
+        ticket,
+        completed_subtasks,
+        &Default::default(),
+    )
+}
+
+pub fn ticket_readiness_with_reviewed_dependencies(
+    docs: &[TaskDocument],
+    states: &BTreeMap<String, Implementation>,
+    ticket: &str,
+    completed_subtasks: &std::collections::BTreeSet<String>,
+    reviewed_edges: &std::collections::BTreeSet<(String, String)>,
+) -> Result<(), String> {
     let docs = docs
         .iter()
         .filter(|doc| !doc.path.ends_with("/README.md"))
@@ -139,7 +194,7 @@ pub fn ticket_readiness_with_lifecycle_subtasks(
         .iter()
         .find(|doc| doc.path == ticket)
         .ok_or_else(|| format!("Task {ticket} is no longer on the board"))?;
-    dependency_waiting_reason(doc, &docs, states, completed_subtasks)
+    dependency_waiting_reason(doc, &docs, states, completed_subtasks, reviewed_edges)
 }
 
 fn dependency_waiting_reason(
@@ -147,6 +202,7 @@ fn dependency_waiting_reason(
     docs: &[&TaskDocument],
     states: &BTreeMap<String, Implementation>,
     completed_subtasks: &std::collections::BTreeSet<String>,
+    reviewed_edges: &std::collections::BTreeSet<(String, String)>,
 ) -> Result<(), String> {
     if let Some(metadata) = &doc.metadata
         && metadata.parent_task_uid.is_none()
@@ -179,6 +235,17 @@ fn dependency_waiting_reason(
         )
     })?;
     for dependency in dependencies {
+        if let Some(metadata) = &doc.metadata
+            && docs
+                .iter()
+                .find(|candidate| candidate.path == dependency)
+                .and_then(|candidate| candidate.metadata.as_ref())
+                .is_some_and(|prior| {
+                    reviewed_edges.contains(&(metadata.uid.clone(), prior.uid.clone()))
+                })
+        {
+            continue;
+        }
         let sibling_subtask = doc
             .metadata
             .as_ref()

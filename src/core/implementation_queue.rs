@@ -11,6 +11,10 @@ pub use selection::{
     next_ready_ticket_with_running_scopes, next_ticket, ready_tickets_with_lifecycle_subtasks,
     ticket_readiness, ticket_readiness_with_lifecycle_subtasks,
 };
+pub use selection::{
+    next_ready_ticket_with_reviewed_dependencies, ready_tickets_with_reviewed_dependencies,
+    ticket_readiness_with_reviewed_dependencies,
+};
 pub use state::Queue;
 #[cfg(test)]
 use state::directory;

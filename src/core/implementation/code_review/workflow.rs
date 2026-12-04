@@ -102,6 +102,15 @@ pub(crate) fn review_aggregate(
             .ok_or_else(|| anyhow::anyhow!("missing child execution"))?;
         let child = receipt::load_receipt(&dir, planning)?
             .ok_or_else(|| anyhow::anyhow!("missing child review receipt"))?;
+        let child_base = super::super::integration::reviewed_child_base(
+            &workspace, base, expected, &records, &task, &runner,
+        )?;
+        anyhow::ensure!(
+            task.dependency_task_uids
+                .iter()
+                .all(|uid| heads.contains_key(uid)),
+            "child review references a prerequisite outside this integration"
+        );
         anyhow::ensure!(
             child.head_sha == *expected
                 && task.approved_plan_sha256 == input.snapshot.content_hash
@@ -113,7 +122,7 @@ pub(crate) fn review_aggregate(
                     .is_some_and(|gate| gate.reviewer_run_id.as_deref()
                         == Some(&child.reviewer_run_id)
                         && gate.decision == crate::core::lifecycle::GateDecision::Approved)
-                && child.base_sha == *base
+                && child.base_sha == child_base
                 && task.reviewed_code_head_sha.as_ref() == Some(expected)
                 && receipt::is_approved_verdict(&child.verdict),
             "child review no longer covers this integration"
