@@ -118,25 +118,6 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 },
             );
         }
-        if binding.stage == PlanningStage::WorkValidated {
-            let reviewer = super::configured_harness_for_project_task(
-                harness,
-                Some(crate::persistence::harness_settings::IMPLEMENTATION),
-                &project.state.harness_routes.routes,
-                &work.routing_overrides,
-            );
-            implementation::start_review(
-                project,
-                &work.uid,
-                &binding,
-                DefinitionKey {
-                    phase: SourceFile::Implementation,
-                    ..key
-                },
-                reviewer,
-            )?;
-            return Ok(None);
-        }
         if matches!(
             binding.stage,
             PlanningStage::WorkspacePrepared
@@ -145,16 +126,21 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 | PlanningStage::TasksGenerated
                 | PlanningStage::ImplementingTasks
                 | PlanningStage::WorkReviewed
+                | PlanningStage::WorkValidated
                 | PlanningStage::WorkIntegrated
+                | PlanningStage::ValidationRepairPending
+                | PlanningStage::AwaitingRepairRoute { .. }
         ) {
             return implementation::advance(
                 project,
                 &work.uid,
+                &work.routing_overrides,
                 &binding,
                 DefinitionKey {
                     phase: SourceFile::Implementation,
                     ..key
                 },
+                harness,
             );
         }
         if let PlanningStage::PlanReviewReady { node, subject } = &binding.stage {

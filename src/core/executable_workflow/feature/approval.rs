@@ -59,6 +59,8 @@ pub(crate) fn operator_approved(
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaArtifactsReady
                 | crate::core::executable_workflow::PlanningStage::AwaitingRuntimeQa
                 | crate::core::executable_workflow::PlanningStage::ReviewFindings
+                | crate::core::executable_workflow::PlanningStage::AwaitingRepairRoute { .. }
+                | crate::core::executable_workflow::PlanningStage::ValidationRepairPending
                 | crate::core::executable_workflow::PlanningStage::ValidationFailed
         )
         || root.feature_uid.as_ref() != Some(&snapshot.feature_uid)

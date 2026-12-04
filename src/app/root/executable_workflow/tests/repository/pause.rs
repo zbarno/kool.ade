@@ -9,9 +9,14 @@ pub(super) fn during_first_draft(
     key: DefinitionKey,
     execution: Uuid,
     calls: &Arc<AtomicUsize>,
+    plan: &str,
 ) {
     let release = Arc::new(AtomicBool::new(false));
-    app.task_harness = Some(Box::new(Drafter(calls.clone(), Some(release.clone()))));
+    app.task_harness = Some(Box::new(Drafter {
+        calls: calls.clone(),
+        plan: plan.to_owned(),
+        release: Some(release.clone()),
+    }));
     until(app, |_| calls.load(Ordering::Acquire) == 1);
     let journal = WorkflowJournal::open(store, key, execution).unwrap();
     let before = journal.read().unwrap().len() as u64;
@@ -42,7 +47,11 @@ pub(super) fn during_first_draft(
         std::thread::sleep(Duration::from_millis(5));
     }
     // Resume creates a new worker. Supply the fixture provider for that dispatch.
-    app.task_harness = Some(Box::new(Drafter(calls.clone(), None)));
+    app.task_harness = Some(Box::new(Drafter {
+        calls: calls.clone(),
+        plan: plan.to_owned(),
+        release: None,
+    }));
     app.set_workflow_paused(key, execution, before + 2, false)
         .unwrap();
 }
