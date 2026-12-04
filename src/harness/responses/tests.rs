@@ -248,6 +248,24 @@ fn plan_remediation_decodes_the_documented_fields_and_preserves_canonical_receip
     let canonical = serde_json::to_value(&parsed).unwrap();
     assert_eq!(canonical["reviewReceiptUid"], receipt);
     assert!(canonical.get("review_receipt_uid").is_none());
+    let flat = serde_json::json!({"finding_id":"F-001","action":"repair_plan","rationale":"Specify the input type."});
+    response["plan_remediation"]["dispositions"][0] = flat.clone();
+    assert_eq!(
+        decode_turn(&response.to_string(), TurnPurpose::PlanRemediation)
+            .unwrap()
+            .plan_remediation,
+        Some(parsed)
+    );
+    for invalid in [
+        serde_json::json!({"finding_id":"F-001","action":"repair_plan"}),
+        serde_json::json!({"finding_id":"F-001","action":"approve","rationale":"Skip review."}),
+        serde_json::json!({"finding_id":"F-001","action":"repair_plan","rationale":"Repair.","extra":true}),
+        serde_json::json!({"finding_id":"F-001","findingId":"F-002","action":"repair_plan","rationale":"Repair."}),
+    ] {
+        response["plan_remediation"]["dispositions"][0] = invalid;
+        assert!(decode_turn(&response.to_string(), TurnPurpose::PlanRemediation).is_err());
+    }
+    response["plan_remediation"]["dispositions"][0] = flat;
     response["plan_remediation"]["reviewReceiptUid"] = serde_json::json!(receipt);
     assert!(decode_turn(&response.to_string(), TurnPurpose::PlanRemediation).is_err());
 }
