@@ -1,5 +1,6 @@
 mod child_usage;
 mod children;
+mod export;
 mod publication;
 pub(super) mod usage;
 use crate::core::executable_workflow::{
@@ -70,6 +71,14 @@ pub(super) fn paint(
         Ok(view) => {
             super::render(ui, id, definition, Some(&view));
             if selected.is_none() {
+                export::paint(
+                    ui,
+                    surface,
+                    key,
+                    binding.execution,
+                    &definition.graph,
+                    &view,
+                );
                 usage::paint(ui, surface, key, binding.execution, id);
                 if !view.child_attempts.is_empty() {
                     child_usage::paint(ui, surface, key, binding.execution, id);
