@@ -2,6 +2,7 @@ mod validation;
 use super::*;
 use sha2::{Digest, Sha256};
 use std::io::Read;
+#[cfg(target_os = "linux")]
 pub(super) use validation::verified_log_path;
 
 pub(super) const MAX_BYTES: usize = 2 * 1024 * 1024;

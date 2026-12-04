@@ -47,6 +47,8 @@ impl std::error::Error for VerificationOutcomeUnknown {}
 /// A completed verification process returned a nonzero exit status.
 #[derive(Debug)]
 pub(super) struct VerificationCommandFailed {
+    // Only the Linux workflow controller records the exit code as structured evidence.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) code: i32,
     pub(super) detail: String,
 }
