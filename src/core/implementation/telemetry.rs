@@ -7,6 +7,7 @@ use crate::{
 };
 
 mod capture_execute;
+pub(crate) use capture_execute::execute_plan_review;
 mod outcome;
 use outcome::{invocation_outcome, split_harness};
 

@@ -2,6 +2,19 @@ use super::CaptureHarness;
 use crate::harness::{HarnessOutcome, LiveProgress, PlanningRequest, ReviewExecutionIdentity};
 use std::{sync::mpsc, time::Instant};
 
+pub(crate) fn execute_plan_review(
+    harness: &dyn crate::harness::AiHarness,
+    request: &PlanningRequest,
+    feature: &str,
+    identity: &ReviewExecutionIdentity,
+) -> Result<HarnessOutcome, crate::error::AppError> {
+    let root = &request.repo_root;
+    let mut capture =
+        CaptureHarness::new(harness, root, root, "", None, request.task_id.as_deref());
+    capture.feature = Some(feature.to_owned());
+    execute(&capture, request, Some(identity))
+}
+
 pub(super) fn execute(
     capture: &CaptureHarness<'_>,
     request: &PlanningRequest,
