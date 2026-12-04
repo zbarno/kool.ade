@@ -8,10 +8,15 @@ pub(crate) fn install_verification_executor()
             .output()?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::ensure!(
-            output.status.success(),
-            "Docker verification command failed: {command}\\n{stdout}{stderr}"
-        );
+        if !output.status.success() {
+            let detail = format!("Docker verification command failed: {command}\n{stdout}{stderr}");
+            if let Some(code) = output.status.code() {
+                return Err(anyhow::Error::msg(
+                    super::super::super::runner::VerificationCommandFailed { code, detail },
+                ));
+            }
+            anyhow::bail!(detail);
+        }
         Ok(format!("{stdout}{stderr}"))
     })
 }
