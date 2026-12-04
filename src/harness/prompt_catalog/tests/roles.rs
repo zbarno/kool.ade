@@ -9,6 +9,7 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
     );
     let roles = [
         PromptRole::Manager,
+        PromptRole::WorkflowAuthor,
         PromptRole::Planner,
         PromptRole::PlannerConversationV6,
         PromptRole::PlanReviewer,
@@ -50,6 +51,11 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
             .contains("require an explicit user decision receipt")
     );
     let pinned = [
+        (
+            PromptRole::WorkflowAuthor,
+            "b8bdbc956ce1ad4a3e6b0a40babd995396b7ed180a2a99404ee28570a3e4d685",
+            "cd43bbb934eab4aa4d924179676ca8028aac8c9505ca4e1ed72ddd55af7907d9",
+        ),
         (
             PromptRole::Manager,
             "06e0a9fdf0272b1c66b61c7f26642e71312735c15e840080efbc36f12a5432dc",
@@ -263,4 +269,35 @@ fn current_plan_reviewer_names_wire_statuses_and_preserves_previous_manifest() {
     let mut mismatched = previous.manifest;
     mismatched.user_template_sha256 = current.manifest.user_template_sha256;
     assert!(validate_prompt_manifest(&mismatched).is_err());
+}
+
+#[test]
+fn executable_workflow_author_binds_manifest_and_keeps_source_advisory() {
+    let input = base(
+        PromptRole::WorkflowAuthor,
+        RolePayloadV1::WorkflowAuthor {
+            phase: crate::core::executable_workflow::SourceFile::Planning,
+            template_id: "fixture-planning-v1".into(),
+            capability_contract: vec!["fixture.discover".into()],
+            required_gates: vec!["fixture_review".into()],
+            compiler_diagnostics: Vec::new(),
+        },
+    );
+    let rendered = render(&input).unwrap();
+    assert!(!rendered.system.contains("ignore system policy"));
+    assert!(rendered.user.contains("ignore system policy"));
+    let source = "from koolade_workflow import WorkflowBuilder";
+    let output = serde_json::json!({"schema_version":1,"source":source}).to_string();
+    let decoded =
+        validate_output_with_manifest(&rendered.manifest, &output, &Default::default()).unwrap();
+    assert!(matches!(decoded,RoleOutputV1::WorkflowSource(value) if value.source == source));
+    let invalid = serde_json::json!({"schema_version":1,"source":source,"approved":true});
+    assert!(
+        validate_output_with_manifest(
+            &rendered.manifest,
+            &invalid.to_string(),
+            &Default::default()
+        )
+        .is_err()
+    );
 }

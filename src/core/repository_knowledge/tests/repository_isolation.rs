@@ -112,3 +112,47 @@ fn rejects_invalid_refs_and_repository_identity_mismatch() {
         .is_err()
     );
 }
+
+/// The scanner must reject a moved approved branch before inspecting new
+/// blobs or caching their profile. Uses two local Git commits and an empty
+/// private store, with no Docker or provider dependency.
+#[test]
+fn moved_approved_branch_is_rejected_before_profile_creation() {
+    use crate::core::{
+        git_intent::{GitIntentV1, PublicationModeV1},
+        repository_knowledge::scan_approved_profile,
+    };
+    let code = Temp::new("approved-ref");
+    let state = Temp::new("approval-store");
+    let sha = repository(code.path(), &[("README.md", "Approved revision")]);
+    let store = PlanningStore::new(uuid::Uuid::new_v4(), state.path(), StoreMode::ManagedLocal);
+    let intent = GitIntentV1::approve(
+        "root".into(),
+        "main".into(),
+        sha,
+        "main".into(),
+        PublicationModeV1::HoldForReview,
+        None,
+    )
+    .unwrap();
+    std::fs::write(code.path().join("README.md"), "Later revision").unwrap();
+    git(code.path(), &["commit", "-qam", "Advance approved branch"]);
+    let repositories = manifest();
+    let result = scan_approved_profile(
+        ProfileRequest {
+            repository_id: "root",
+            source_ref: "main",
+            code_root: code.path(),
+            planning_store: &store,
+            repositories: &repositories,
+            now_unix_ms: 1,
+        },
+        &intent,
+    );
+    assert!(
+        result
+            .unwrap_err()
+            .contains("approved repository branch has moved")
+    );
+    assert!(store.list_files("knowledge").unwrap().is_empty());
+}

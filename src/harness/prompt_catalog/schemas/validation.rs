@@ -13,6 +13,8 @@ mod task_graph;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum RoleOutputV1 {
+    WorkflowSource(WorkflowSourceV1),
+    WorkflowDraft(WorkflowDraftV1),
     Manager(ManagerOutputV3),
     PlannerV3(PlannerOutputV2),
     Review(ReviewVerdictV1),
@@ -24,6 +26,20 @@ pub enum RoleOutputV1 {
     PlanningTurn(Box<crate::harness::TurnEnvelope>),
     QaScenarioDraft(crate::harness::prompt_catalog::QaScenarioDraftV1),
     BootstrapConversation(crate::harness::BootstrapConversationResponseV1),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowSourceV1 {
+    pub schema_version: u32,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowDraftV1 {
+    pub schema_version: u32,
+    pub markdown: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -174,6 +190,8 @@ fn decode(
         };
     }
     match role {
+        PromptRole::WorkflowDraft => parse!(WorkflowDraftV1, WorkflowDraft),
+        PromptRole::WorkflowAuthor => parse!(WorkflowSourceV1, WorkflowSource),
         PromptRole::Manager => parse!(ManagerOutputV3, Manager),
         PromptRole::Planner => parse!(PlannerOutputV2, PlannerV3),
         PromptRole::PlannerConversationV6 => {

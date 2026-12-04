@@ -33,7 +33,9 @@ pub(super) fn reconcile(project: &mut Project) {
         .planning_work
         .iter()
         .filter(|work| {
-            work.parent_uid.is_none()
+            work.planning_workflow.as_ref().is_none_or(|binding| {
+                binding.stage == crate::core::executable_workflow::PlanningStage::Finished
+            }) && work.parent_uid.is_none()
                 && work.task_intent_root_uid() == Some(work.uid.as_str())
                 && work.task_intent_archived_at_ms.is_none()
                 && !project
