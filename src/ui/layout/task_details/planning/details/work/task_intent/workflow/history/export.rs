@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(
             export["edges"],
             json!([
-            {"from":0,"to":1,"kind":"dependency","traversed":false},
+            {"from":0,"to":1,"kind":"approval","traversed":false},
             {"from":2,"to":0,"kind":"dependency","traversed":false}])
         );
         let attempt = &export["provider_attempts"][0];
