@@ -228,13 +228,7 @@ pub(super) async fn finish_command(
     };
     #[cfg(test)]
     run_stage_out_test_hook(&request.execution_id).await;
-    let failure = (code != 0).then(|| {
-        ExecutionError::new(
-            ExecutionErrorKind::ExecutionFailed,
-            "Command exited unsuccessfully",
-            false,
-        )
-    });
+    let failure = (code != 0).then(ExecutionError::unsuccessful_command);
     state::finish_with_artifacts(
         execution,
         if failure.is_some() {

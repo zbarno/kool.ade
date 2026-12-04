@@ -8,7 +8,7 @@ pub(super) fn confirm_reviewed_plan(
     assignment: &feature::Assignment,
     plan_digest: &str,
     draft_calls: &AtomicUsize,
-    complete_children: bool,
+    case: Case,
 ) {
     let key = assignment.key;
     let execution = assignment.execution;
@@ -292,7 +292,7 @@ pub(super) fn confirm_reviewed_plan(
         implementation,
         execution,
         &card,
-        complete_children,
+        case,
     );
     assert_eq!(draft_calls.load(Ordering::SeqCst), 2);
 }
