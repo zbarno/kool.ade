@@ -140,28 +140,14 @@ impl KooladeApp {
                 }
                 return;
             }
-            let published_feature = project
-                .state
-                .active_features
-                .iter()
-                .find(|(id, _)| id == feature_id)
-                .and_then(|(_, markdown)| {
-                    let identity = crate::domain::ArtifactIdentity::from_markdown(markdown)
-                        .ok()
-                        .flatten()?;
-                    Some(
-                        crate::app::root::feature_approval::publication::pin_is_published(
-                            project,
-                            &identity.uid,
-                            markdown,
-                        ),
-                    )
-                })
-                .unwrap_or(false);
-            if !published_feature {
+            if let Some(detail) =
+                crate::app::root::feature_approval::publication::generation_blocker(
+                    project, feature_id,
+                )
+            {
                 project.planning_work[index].status =
                     crate::core::planning_work::WorkStatus::NeedsAttention;
-                project.planning_work[index].detail = "Blocked: merge the consented feature documentation PR and refresh the published-spec pin before generating tasks.".into();
+                project.planning_work[index].detail = detail;
                 if let Err(error) = project.save_planning_work() {
                     self.toasts.danger(format!(
                         "Published feature documentation is required, but the blocked task status could not be saved: {error}"
