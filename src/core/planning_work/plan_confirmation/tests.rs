@@ -327,6 +327,29 @@ fn evaluation_stamp_cleared_once_and_excluded_cards_unstamped() {
     }
     let empty = std::collections::BTreeSet::new();
 
+    // Only work that can actually dispatch receives a durable prompt stamp.
+    let mut pair = vec![seeded_card(false, None), seeded_card(false, None)];
+    pair[1].key = "plan-confirmation-second".into();
+    pair[1].feature_id = Some("F2".into());
+    pair[1].plan_confirmation.as_mut().unwrap().feature_uid = feature_uid();
+    for index in 0..2 {
+        let mut pass = super::PlanConfirmationReport::default();
+        super::reduce::manage_evaluation_prompts(&mut pair, &mut pass, &empty);
+        assert_eq!(pass.evaluations_wanted.len(), 1);
+        assert_eq!(pass.evaluations_wanted[0].work_key, pair[index].key);
+        assert_eq!(
+            pair.iter()
+                .filter(|card| card
+                    .plan_confirmation
+                    .as_ref()
+                    .unwrap()
+                    .evaluation_prompted_for
+                    .is_some())
+                .count(),
+            index + 1
+        );
+    }
+
     // Ready card with a lingering stamp: clears once, then stays quiet.
     let mut work = vec![seeded_card(true, Some("rev-1"))];
     let mut report = super::PlanConfirmationReport::default();

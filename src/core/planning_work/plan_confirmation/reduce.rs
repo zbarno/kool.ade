@@ -211,7 +211,10 @@ pub(super) fn manage_evaluation_prompts(
         }
         let promotable =
             !payload.ready && payload.cause != Some(PlanNotReadyCause::MalformedDocument);
+        // The activity launcher can start one main turn per tick. Leave the
+        // other eligible cards unstamped until a later tick claims them.
         if promotable
+            && report.evaluations_wanted.is_empty()
             && payload.evaluation_prompted_for.as_deref()
                 != Some(payload.snapshot_spec_revision.as_str())
         {
@@ -221,8 +224,8 @@ pub(super) fn manage_evaluation_prompts(
             report.changed = true;
             report.evaluations_wanted.push(ReadinessEvaluationRequest {
                 work_key: item.key.clone(),
-                feature_id: item.feature_id.clone().unwrap_or_default(),
-                feature_title: item.title.clone(),
+                feature_uid: payload.feature_uid.clone(),
+                spec_revision: payload.snapshot_spec_revision.clone(),
             });
         } else if !promotable && payload.evaluation_prompted_for.is_some() {
             payload.evaluation_prompted_for = None;

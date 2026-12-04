@@ -75,9 +75,9 @@ pub(super) fn render(
     };
     let (feature_id, feature_text) = project
         .state
-        .active_feature
-        .as_ref()
-        .filter(|(_, text)| {
+        .active_features
+        .iter()
+        .find(|(_, text)| {
             crate::domain::ArtifactIdentity::from_markdown(text)
                 .ok()
                 .flatten()
@@ -162,6 +162,41 @@ pub(super) fn render(
         feature_evidence_id.clone(),
         repository_evidence_id.clone(),
     ]);
+    for work in &project.planning_work {
+        let Some(card) = &work.plan_confirmation else {
+            continue;
+        };
+        if card.feature_uid != feature_uid || card.snapshot_spec_revision != snapshot.spec_revision
+        {
+            continue;
+        }
+        let Some(answer) = project
+            .task_chats
+            .messages
+            .get(&work.key)
+            .and_then(|history| {
+                history.iter().rev().find(|message| {
+                    message.role == crate::domain::chatlog::ChatRole::User
+                        && !message.clarification
+                        && message.answer_context.as_deref()
+                            == Some(snapshot.spec_revision.as_str())
+                })
+            })
+        else {
+            continue;
+        };
+        let id = format!("plan-review-answer:{}", answer.id);
+        if evidence_ids.insert(id.clone()) {
+            evidence_manifest.push(EvidenceItem {
+                id,
+                workspace_uid: workspace_uid.clone(),
+                origin: EvidenceOrigin::User,
+                confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+                source: "User-reported evidence on the current plan review card".into(),
+                content: crate::core::context_build::clip_bytes(&answer.text, 4096),
+            });
+        }
+    }
     for question in &questions {
         let id = format!("clarification:{}", question.uid);
         evidence_ids.insert(id.clone());
@@ -185,6 +220,8 @@ pub(super) fn render(
     }
     let mut research_evidence = evidence_ids.iter().cloned().collect::<Vec<_>>();
     research_evidence.sort();
+    let readiness_axes = serde_json::to_string(&crate::core::planning::MATERIAL_AXES)
+        .map_err(|error| error.to_string())?;
     let input = RoleInputV1 {
         role: PromptRole::Planner,
         workspace_uid: workspace_uid.clone(),
@@ -205,7 +242,7 @@ pub(super) fn render(
             previous_answers,
             research_evidence,
             requested_scope: format!(
-                "Reassess feature plan revision {plan_revision} after the recorded clarification. Inspect the supplied read-only repository overview before asking. Use strong repository precedent to resolve technical choices, cite its evidence ID and rationale, and ask only when a choice changes user intent or exceeds agent authority. Put an evidence-backed resolution for an existing technical question in resolvedQuestions. Only resolve Integration, Api, Performance, Operations, Testing, or Deployment choices; never resolve user intent, scope, UX, security, privacy, data ownership, or failure policy for the user. Do not repeat a resolved question. Preserve explicit optional deferrals with their owner, risk, verification test, and follow-up task; do not treat a deferral as a product decision. Propose only material new questions and traceable readiness evidence.{}",
+                "Reassess feature plan revision {plan_revision} after the recorded clarification. Inspect the supplied read-only repository overview before asking. Use strong repository precedent to resolve technical choices, cite its evidence ID and rationale, and ask only when a choice changes user intent or exceeds agent authority. Put an evidence-backed resolution for an existing technical question in resolvedQuestions. Only resolve Integration, Api, Performance, Operations, Testing, or Deployment choices; never resolve user intent, scope, UX, security, privacy, data ownership, or failure policy for the user. Do not repeat a resolved question. Preserve explicit optional deferrals with their owner, risk, verification test, and follow-up task; do not treat a deferral as a product decision. Propose only material new questions and traceable readiness evidence. Return exactly proposedQuestions, resolvedQuestions, draftChanges (an array of strings), and readiness. Inside readiness return only ready (boolean), blockers (array of strings), evidence (array of supplied evidence ID strings), assessedAxes (array of strings), and acceptanceTests (array of objects containing only requirementId and testRef strings). Evaluate these axes: {readiness_axes}. Include only axes actually assessed, cite the current plan requirement IDs, and report any missing evidence as a blocker.{}",
                 capability_plan_guidance
             ),
             opportunity_origin: opportunity_context

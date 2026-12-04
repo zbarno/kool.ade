@@ -24,7 +24,8 @@ impl KooladeApp {
         if let Screen::Connected(project) = &mut self.screen {
             crate::app::manager::operational_recovery::advance(project);
             reconcile_inactive_planning_work(project);
-            let can_claim_readiness_prompt = project.active_turn.is_none();
+            let can_claim_readiness_prompt =
+                project.active_turn.is_none() && project.activity.clarification_planner.is_none();
             let effects = crate::app::root::plan_confirmation_sync::sync_with_prompt_claim(
                 project,
                 can_claim_readiness_prompt,
@@ -84,18 +85,29 @@ impl KooladeApp {
                 Some(key),
             );
         }
-        if let Some(evaluation) = plan_confirmation_evaluation {
-            // One evaluation at a time; the reconciler queues the rest
-            // (prompt-once per spec revision).
-            self.start_turn_for_work(
-                &format!(
-                    "Evaluate planning readiness for \"{}\": recompute the persisted readiness assessment strictly from the current plan document and record every unresolved blocker verbatim.",
-                    evaluation.feature_title
-                ),
-                crate::core::workflow::TurnPurpose::ReadinessEvaluation,
-                None,
-                Some(evaluation.work_key),
-            );
+        if let Some(evaluation) = plan_confirmation_evaluation
+            && let Screen::Connected(project) = &self.screen
+        {
+            let target =
+                super::super::planner_pass::spec_revision(project, &evaluation.feature_uid)
+                    .and_then(|current| {
+                        if current != evaluation.spec_revision {
+                            return Err("the plan changed before assessment".to_owned());
+                        }
+                        super::super::clarification::for_snapshot(
+                            project,
+                            &evaluation.feature_uid,
+                            &current,
+                            true,
+                        )
+                    });
+            match target {
+                Ok(Some((uid, revision))) => self.start_clarification_planner(&uid, revision),
+                Ok(None) => {}
+                Err(error) => self
+                    .toasts
+                    .warning(format!("Could not assess the plan: {error}")),
+            }
         }
         if let Some((ticket, work_id)) = code_review_repair {
             self.start_implementation(ticket.clone(), false);

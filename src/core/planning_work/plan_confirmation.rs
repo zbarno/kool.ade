@@ -105,8 +105,8 @@ pub struct PlanConfirmationAnnouncement {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadinessEvaluationRequest {
     pub work_key: String,
-    pub feature_id: String,
-    pub feature_title: String,
+    pub feature_uid: String,
+    pub spec_revision: String,
 }
 
 #[derive(Debug, Clone, Default)]
