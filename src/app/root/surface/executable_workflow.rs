@@ -83,6 +83,7 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|e| e.to_string())
         }
 
+        #[cfg(target_os = "linux")]
         fn set_workflow_paused(
             &mut self,
             key: crate::core::executable_workflow::DefinitionKey,

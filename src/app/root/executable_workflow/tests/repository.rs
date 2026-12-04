@@ -1,5 +1,6 @@
 mod drafter;
 mod hosted;
+mod pause;
 mod review;
 use super::*;
 use crate::core::executable_workflow::{Transition, WorkflowJournal};
@@ -125,7 +126,11 @@ fn feature_from_planning_to_publication(complete_children: bool) {
     git(&["commit", "-qm", "Add unrelated manifest"]);
     until(&mut app, |s| *s == PlanningStage::Running);
     let draft_calls = Arc::new(AtomicUsize::new(0));
-    app.task_harness = Some(Box::new(Drafter(draft_calls.clone())));
+    if complete_children {
+        app.task_harness = Some(Box::new(Drafter(draft_calls.clone(), None)));
+    } else {
+        pause::during_first_draft(&mut app, &store, key, execution, &draft_calls);
+    }
     until(&mut app, |s| {
         matches!(s, PlanningStage::PlanReviewReady { .. })
     });

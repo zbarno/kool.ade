@@ -21,11 +21,13 @@ mod artifacts;
 pub use artifacts::read_presentation;
 pub mod decomposition;
 mod dispatch;
+#[cfg(target_os = "linux")]
 pub(crate) use dispatch::checked_input;
 mod draft;
 pub(crate) mod group;
 pub use group::{GroupMember, members as group_members};
 mod implementation;
+mod planning_observation;
 mod workspace;
 pub use workspace::prepare_workspace;
 mod inspection;
@@ -231,14 +233,17 @@ impl Assignment {
             }
         };
         anyhow::ensure!(!cancel.load(Ordering::Acquire), "workflow cancelled");
-        journal.append(ObservedEvent {
-            schema_version: 1,
-            execution: self.execution,
-            graph_digest: graph.digest().into(),
-            sequence: events.len() as u64 + 1,
-            observed_at: chrono::Utc::now(),
-            transition,
-        })?;
+        planning_observation::append(
+            &journal,
+            ObservedEvent {
+                schema_version: 1,
+                execution: self.execution,
+                graph_digest: graph.digest().into(),
+                sequence: events.len() as u64 + 1,
+                observed_at: chrono::Utc::now(),
+                transition,
+            },
+        )?;
         Ok(None)
     }
 }

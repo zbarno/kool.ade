@@ -117,6 +117,7 @@ impl KooladeApp {
         };
         project.state.baseline_planning_revision = revision;
         project.cancelled_work = ids;
+        #[cfg(target_os = "linux")]
         if let Err(error) =
             crate::app::root::executable_workflow::control::cancellation::reconcile(project)
         {

@@ -77,7 +77,8 @@ pub(super) fn paint(
                 }
                 RunControl::Running => {}
             }
-            if selected.is_none()
+            if cfg!(target_os = "linux")
+                && selected.is_none()
                 && view.active
                 && key.phase == binding.stage.phase()
                 && !matches!(view.control, RunControl::Cancelled { .. })
