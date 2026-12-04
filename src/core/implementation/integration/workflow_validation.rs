@@ -146,3 +146,93 @@ pub(in crate::core::implementation) fn integrated_checkout(
     runner.git(copy, &["merge-base", "--is-ancestor", base, head])?;
     Ok(scratch)
 }
+
+/// Materialize only the aggregate revision selected by the workflow for runtime inspection.
+pub(crate) fn workflow_qa_checkout(
+    store: &PlanningStore,
+    code: &Path,
+    execution: Uuid,
+    intent: &GitIntentV1,
+    head: &str,
+    cancel: Arc<AtomicBool>,
+) -> anyhow::Result<tempfile::TempDir> {
+    anyhow::ensure!(
+        crate::execution::contract::is_valid_sha(head),
+        "invalid integrated QA revision"
+    );
+    let (workspace, _) =
+        repository_cache::prepare_workflow_clone(store, code, execution, intent, cancel.clone())?;
+    let runner = Runner {
+        gh: "gh".into(),
+        runtime_config_source: Some(code.to_owned()),
+        deadline: Instant::now() + crate::core::turn::configured_turn_timeout(),
+        cancel,
+        progress: std::sync::mpsc::channel().0,
+        authorization_verifier: None,
+    };
+    integrated_checkout(&workspace, head, &intent.source_sha, &runner)
+}
+
+/// Retain the reviewed checkout and approved build outputs across recipe operations.
+pub(crate) fn workflow_qa_workspace(
+    store: &PlanningStore,
+    code: &Path,
+    assignment: &crate::core::executable_workflow::feature::qa::Assignment,
+    intent: &GitIntentV1,
+    cancel: Arc<AtomicBool>,
+) -> anyhow::Result<PathBuf> {
+    let (workflow, _) = repository_cache::prepare_workflow_clone(
+        store,
+        code,
+        assignment.execution,
+        intent,
+        cancel.clone(),
+    )?;
+    let parent = workflow
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("workflow allocation has no parent"))?;
+    let path = parent.join(format!("qa-{}", assignment.operation));
+    let owner = serde_json::to_vec(&(
+        1_u16,
+        store.project_id,
+        assignment.execution,
+        assignment.operation,
+        &intent.approval_revision,
+        &assignment.head,
+    ))?;
+    let runner = Runner {
+        gh: "gh".into(),
+        runtime_config_source: None,
+        deadline: Instant::now() + Duration::from_secs(120),
+        cancel,
+        progress: std::sync::mpsc::channel().0,
+        authorization_verifier: None,
+    };
+    if !path.try_exists()? {
+        let scratch =
+            integrated_checkout(&workflow, &assignment.head, &intent.source_sha, &runner)?;
+        fs::write(
+            scratch.path().join(".git/koolade-runtime-qa-owner.json"),
+            &owner,
+        )?;
+        fs::rename(scratch.path(), &path)?;
+    }
+    let meta = fs::symlink_metadata(&path)?;
+    anyhow::ensure!(
+        meta.is_dir() && !meta.is_symlink(),
+        "changed Runtime QA allocation"
+    );
+    repository_cache::RepositoryCache::verify_task_repository(&path, &runner)?;
+    let file = path.join(".git/koolade-runtime-qa-owner.json");
+    let meta = fs::symlink_metadata(&file)?;
+    anyhow::ensure!(
+        meta.is_file()
+            && meta.len() == owner.len() as u64
+            && fs::read(file)? == owner
+            && runner.git(&path, &["rev-parse", "HEAD"])? == assignment.head
+            && runner.git(&path, &["rev-parse", "--abbrev-ref", "HEAD"])? == "HEAD"
+            && runner.git(&path, &["remote"])?.is_empty(),
+        "Runtime QA checkout lost its reviewed revision or assignment"
+    );
+    Ok(path)
+}

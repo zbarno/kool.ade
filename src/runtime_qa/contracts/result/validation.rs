@@ -24,8 +24,8 @@ impl QaResultV1 {
             || self.run_id != request.qa_run_id
             || !is_uuid(&self.reviewer_execution_id)
             || !is_uuid(&self.reviewer_session_id)
-            || self.reviewer_execution_id == request.author_run_id
-            || self.reviewer_session_id == request.author_session_id
+            || !request
+                .reviewer_is_independent(&self.reviewer_execution_id, &self.reviewer_session_id)
             || self.evidence_manifest_sha256 != evidence_hash
             || (self.schema_version == CURRENT_QA_RESULT_SCHEMA_VERSION
                 && self.scenario_set_sha256 != approved_scenario_hash)

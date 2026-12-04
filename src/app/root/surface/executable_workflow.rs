@@ -7,6 +7,37 @@ macro_rules! executable_workflow_surface_methods {
             }
         }
 
+        #[cfg(target_os = "linux")]
+        fn workflow_runtime_capability(
+            &self,
+            reference: &str,
+        ) -> Option<crate::ui::task_detail::RuntimeCapabilityView> {
+            let Screen::Connected(project) = &self.screen else {
+                return None;
+            };
+            details::runtime_capability::for_ticket(project, reference)
+        }
+        #[cfg(target_os = "linux")]
+        fn workflow_scenario_proposal(
+            &self,
+            task: uuid::Uuid,
+            execution: uuid::Uuid,
+        ) -> Option<(String, crate::ui::task_detail::RuntimeQaScenarioProposal)> {
+            let Screen::Connected(project) = &self.screen else {
+                return None;
+            };
+            let request = crate::app::root::tick::activity::runtime_qa::recorded_workflow_request(
+                project, task, execution,
+            )
+            .ok()?;
+            let revision = request.workflow_subject.as_ref()?.manifest_revision;
+            Some((
+                format!("workflow-run/{task}/{}", request.qa_run_id),
+                details::runtime_qa_scenario_proposal::for_request(
+                    project, &request, revision, false,
+                )?,
+            ))
+        }
         fn workflow_group_members(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

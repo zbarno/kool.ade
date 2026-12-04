@@ -45,9 +45,24 @@ pub fn read_presentation(
         .ok_or_else(|| anyhow::anyhow!("unknown planning node"))?;
     let events = WorkflowJournal::open(store, key, execution)?.read()?;
     if key.phase == SourceFile::Implementation {
+        #[cfg(target_os="linux")]
+        if events.iter().any(|e| matches!(&e.transition,Transition::RuntimeArtifactsVerified{node:n,request,..} if n==node && request==digest)) {
+            let request=super::qa::recipes::read_request(store,key,execution,node,digest)?;
+            return Ok(format!("Runtime QA request {}\nReviewed revision {}\nApproved criteria\n{}",request.qa_run_id,request.code_head_sha,request.acceptance_criteria.join("\n")));
+        }
         let output = events
             .iter()
             .find_map(|e| match &e.transition {
+                Transition::RuntimeArtifactsVerified {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("runtime_artifacts_ref"),
+                Transition::RuntimeQaAssigned {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("qa_assignment_ref"),
                 Transition::IntegrationReviewed {
                     node: n,
                     digest: hash,
@@ -78,6 +93,8 @@ pub fn read_presentation(
             })?;
         let file = if matches!(output, "validation_result" | "review_result") {
             "attempt-1/result.json".to_owned()
+        } else if output == "qa_assignment_ref" {
+            "assignment.json".to_owned()
         } else {
             format!("{output}.json")
         };
@@ -93,6 +110,32 @@ pub fn read_presentation(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing implementation evidence field"))
         };
+        if output == "runtime_artifacts_ref" {
+            return Ok(format!(
+                "Verified runtime artifacts for {} at {}\nArtifact snapshot {}\nStartup receipt {}",
+                field("target")?,
+                field("head")?,
+                field("snapshot_sha256")?,
+                body["start"]["receipt_id"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("missing startup receipt"))?
+            ));
+        }
+        if output == "qa_assignment_ref" {
+            return Ok(format!(
+                "Runtime QA assignment {}\nReviewed revision {}\nApproved plan {}\nAcceptance criteria\n{}",
+                field("operation")?,
+                field("head")?,
+                field("plan")?,
+                body["acceptance_criteria"]
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("missing acceptance criteria"))?
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ));
+        }
         if output == "review_result" {
             let mut lines = vec![format!(
                 "Independent review of integrated revision {}",

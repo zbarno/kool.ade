@@ -71,9 +71,29 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
         "## Quality gates\n\n- Run `cat implemented.txt`.\n",
     )
     .unwrap();
+    std::fs::create_dir(fixture_repo.join("qa-fixture")).unwrap();
+    std::fs::write(
+        fixture_repo.join("qa-fixture/package.json"),
+        r#"{"dependencies":{"react":"1"}}"#,
+    )
+    .unwrap();
+    let service = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/runtime_qa/python_headless");
+    for file in ["build.py", "src/server.py", "test_app.py"] {
+        let dest = fixture_repo.join(file);
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(service.join(file), dest).unwrap();
+    }
     for args in [
         vec!["switch", "-q", "-c", "work-base", "main"],
-        vec!["add", "AGENTS.md"],
+        vec![
+            "add",
+            "AGENTS.md",
+            "qa-fixture/package.json",
+            "build.py",
+            "src/server.py",
+            "test_app.py",
+        ],
         vec!["commit", "-qm", "Define synthetic project check"],
         vec!["switch", "-q", "main"],
     ] {

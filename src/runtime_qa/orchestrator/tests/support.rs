@@ -137,6 +137,7 @@ pub(crate) fn fixture() -> (QaRunRequestV1, Vec<QaScenarioV1>, QaTaskServiceLeas
     let uid = || uuid::Uuid::new_v4().hyphenated().to_string();
     let sha = || "a".repeat(64);
     let request = QaRunRequestV1 {
+        workflow_subject: None,
         schema_version: 1,
         mode: Default::default(),
         runtime_image_digest: Some(format!("sha256:{}", "a".repeat(64))),

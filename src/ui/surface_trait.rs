@@ -331,6 +331,21 @@ pub trait Surface {
         None
     }
 
+    fn workflow_scenario_proposal(
+        &self,
+        _task: uuid::Uuid,
+        _execution: uuid::Uuid,
+    ) -> Option<(String, task_detail::RuntimeQaScenarioProposal)> {
+        None
+    }
+
+    fn workflow_runtime_capability(
+        &self,
+        _reference: &str,
+    ) -> Option<task_detail::RuntimeCapabilityView> {
+        None
+    }
+
     fn workflow_group_members(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,
