@@ -126,7 +126,12 @@ class Compiler:
                         and item.id not in seen, "unknown or duplicate dependency")
                 seen.add(item.id)
                 parent = self.bindings[item.id]
-                self.edges.append({"from": parent, "to": uid, "edge_type": "dependency",
+                edge_type = "dependency"
+                if self.nodes[parent]["node_type"] == "approval":
+                    edge_type = "approval"
+                elif len(dependencies.elts) > 1:
+                    edge_type = "join"
+                self.edges.append({"from": parent, "to": uid, "edge_type": edge_type,
                                    "edge_id": f"{parent}.{uid}"})
         self.nodes[uid] = {
             "node_id": uid, "node_type": fn.attr, "display_name": label,
