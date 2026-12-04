@@ -184,6 +184,32 @@ macro_rules! executable_workflow_surface_methods {
                 .map_err(|error| error.to_string())
         }
 
+        fn workflow_versions(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+        ) -> Result<Vec<std::num::NonZeroU32>, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Ok(Vec::new());
+            };
+            crate::core::executable_workflow::revisions::versions(
+                &project.state.planning_store,
+                key,
+            )
+            .map_err(|error| error.to_string())
+        }
+        fn workflow_executions(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+        ) -> Result<Vec<uuid::Uuid>, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Ok(Vec::new());
+            };
+            crate::core::executable_workflow::revisions::executions(
+                &project.state.planning_store,
+                key,
+            )
+            .map_err(|error| error.to_string())
+        }
         fn planned_workflow(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

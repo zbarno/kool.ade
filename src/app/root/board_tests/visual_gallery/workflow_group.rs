@@ -37,6 +37,29 @@ fn render_implementation_workflow_group() {
         )),
     )
     .unwrap();
+    let second_version = DefinitionKey {
+        version: std::num::NonZeroU32::new(2).unwrap(),
+        ..key
+    };
+    let revised_source = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/executable-workflow/feature-implementation.py"
+    ))
+    .replace("max_parallel=3", "max_parallel=2");
+    let source_digest = format!("{:x}", Sha256::digest(revised_source.as_bytes()));
+    let compiled = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/executable-workflow/feature-implementation.json"
+    ));
+    let mut graph: serde_json::Value = serde_json::from_str(compiled).unwrap();
+    graph["source_digest"] = source_digest.clone().into();
+    for node in graph["nodes"].as_array_mut().unwrap() {
+        node["span"]["source_digest"] = source_digest.clone().into();
+        if node["node_id"] == "implement_children" {
+            node["arguments"]["max_parallel"] = 2.into();
+        }
+    }
+    StoredDefinition::create(store, second_version, &revised_source, &graph.to_string()).unwrap();
     let definition = StoredDefinition::load(store, key).unwrap();
     let execution = uuid::Uuid::new_v4();
     let first = uuid::Uuid::new_v4().to_string();
@@ -147,4 +170,18 @@ fn render_implementation_workflow_group() {
     );
     gallery.save("implementation-workflow-replay");
     gallery.click("Live");
+    let Screen::Connected(project) = &mut gallery.app.screen else {
+        unreachable!()
+    };
+    let parked = &mut project.planning_work[0];
+    parked.status = crate::core::planning_work::WorkStatus::NeedsAttention;
+    parked.planning_workflow.as_mut().unwrap().stage = PlanningStage::NeedsAttention;
+    parked.detail = "Workflow scheduling is parked.".into();
+    // Both phases expose history, but the synthetic task only has implementation versions.
+    gallery.click("Planning workflow");
+    gallery.click("Version history");
+    let frame = gallery.frame(vec![]);
+    assert!(text_position(&frame, "Changed · implement children (implement_children)").is_some());
+    assert!(text_position(&frame, "No recorded execution for this version.").is_some());
+    gallery.save("implementation-workflow-versions");
 }

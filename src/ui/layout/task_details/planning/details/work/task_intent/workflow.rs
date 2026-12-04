@@ -4,6 +4,7 @@ use crate::core::executable_workflow::{
 use std::{collections::BTreeMap, sync::Arc};
 
 mod history;
+mod revisions;
 
 pub(super) fn paint(
     ui: &mut egui::Ui,
@@ -24,7 +25,7 @@ pub(super) fn paint(
         task_intent,
         SourceFile::Planning,
     );
-    if work.planning_workflow.as_ref().is_some_and(|b| {
+    let show_implementation = work.planning_workflow.as_ref().is_some_and(|b| {
         matches!(
             b.stage,
             crate::core::executable_workflow::PlanningStage::ImplementationPlanned
@@ -48,7 +49,12 @@ pub(super) fn paint(
                 | crate::core::executable_workflow::PlanningStage::ReviewFindings
                 | crate::core::executable_workflow::PlanningStage::ValidationFailed
         )
-    }) {
+    });
+    let parked = work.planning_workflow.as_ref().is_some_and(|binding| {
+        binding.stage == crate::core::executable_workflow::PlanningStage::NeedsAttention
+    });
+    let has_history = parked && revisions::has_implementation(ui, surface, project, task_intent);
+    if show_implementation || has_history {
         paint_phase(
             ui,
             surface,
@@ -83,6 +89,7 @@ fn paint_phase(
                 phase,
                 version: std::num::NonZeroU32::MIN,
             };
+            revisions::paint(ui, surface, key, id);
             let cache_id = id.with(("definition", format!("{:?}", work.planning_workflow)));
             let cached = ui.data_mut(|data| data.get_temp::<Loaded>(cache_id));
             let loaded = cached.unwrap_or_else(|| {

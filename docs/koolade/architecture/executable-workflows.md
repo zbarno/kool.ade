@@ -17,6 +17,8 @@ Man.ager authors a planning workflow for a TaskIntent. After the operator adopts
 
 Source file identity is restricted to planning.py and implementation.py. Hash the exact UTF-8 artifact bytes with SHA-256. Source spans use Python AST coordinates with one-based lines, zero-based UTF-8 byte columns and an exclusive end. The inspector must validate the file, digest and character boundaries before displaying a selection.
 
+Open **Version history** in Task Details to compare stored definitions from the same task and phase. The comparison groups node and connection changes by stable ID. Moving a node in the Python source or to another graph level is visible separately from editing its contents. Expand **Python source** or **Compiled workflow (JSON)** to inspect the selected definition. Select a recorded execution and event to inspect the graph for that version. Inspecting a revision grants no approval and reuses no results.
+
 ## Lifecycle gates by request
 
 | Root request in WorkKind | Projection and scheduling rule |

@@ -61,6 +61,14 @@ struct Candidate {
     edges: Vec<Edge>,
 }
 
+impl Candidate {
+    fn canonical_ir(&self) -> serde_json::Result<Value> {
+        let mut value = serde_json::to_value(self)?;
+        value.sort_all_objects();
+        Ok(value)
+    }
+}
+
 pub struct PlannedGraph {
     candidate: Candidate,
     digest: String,
@@ -88,8 +96,7 @@ impl PlannedGraph {
             .edges
             .sort_unstable_by(|a, b| a.edge_id.cmp(&b.edge_id));
         let levels = validate_dependencies(&graph, source)?;
-        let mut canonical = serde_json::to_value(&graph).map_err(|e| e.to_string())?;
-        canonical.sort_all_objects();
+        let canonical = graph.canonical_ir().map_err(|e| e.to_string())?;
         let bytes = serde_json::to_vec(&canonical).map_err(|e| e.to_string())?;
         Ok(Self {
             candidate: graph,
@@ -114,6 +121,11 @@ impl PlannedGraph {
             return Err("workflow phase does not match the selected template".into());
         }
         contract::validate(&self.candidate, &self.levels, phase)
+    }
+
+    /// Validated canonical IR whose compact JSON encoding identifies this definition.
+    pub fn canonical_ir(&self) -> serde_json::Result<Value> {
+        self.candidate.canonical_ir()
     }
 
     pub fn template(&self) -> &str {

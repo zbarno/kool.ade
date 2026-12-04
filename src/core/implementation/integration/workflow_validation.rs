@@ -11,9 +11,31 @@ use uuid::Uuid;
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct GateResult {
     pub command: String,
-    pub passed: bool,
+    /// None when the backend lost contact after dispatch.
+    pub passed: Option<bool>,
     pub output_sha256: String,
     pub detail: String,
+}
+
+impl GateResult {
+    fn from_verification(command: String, outcome: anyhow::Result<String>) -> Self {
+        let passed = match &outcome {
+            Ok(_) => Some(true),
+            Err(error) if error.is::<super::super::runner::VerificationOutcomeUnknown>() => None,
+            Err(_) => Some(false),
+        };
+        let text = outcome.unwrap_or_else(|error| format!("{error:#}"));
+        Self {
+            command,
+            passed,
+            output_sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
+            detail: if passed == Some(true) {
+                String::new()
+            } else {
+                text.chars().take(2048).collect()
+            },
+        }
+    }
 }
 
 pub(crate) struct ValidationContext<'a> {
@@ -84,20 +106,11 @@ pub(crate) fn validate_integration(ctx: ValidationContext<'_>) -> anyhow::Result
     for command in checks {
         fence.verify(&generation)?;
         let outcome = runner.verify(copy, &command, &workspace_ref, Some(destination.clone()));
-        let passed = outcome.is_ok();
-        let text = outcome.unwrap_or_else(|e| format!("{e:#}"));
-        results.push(GateResult {
-            command,
-            passed,
-            output_sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
-            detail: if passed {
-                String::new()
-            } else {
-                text.chars().take(2048).collect()
-            },
-        });
+        let result = GateResult::from_verification(command, outcome);
+        let proceed = result.passed == Some(true);
+        results.push(result);
         fence.verify(&generation)?;
-        if !passed {
+        if !proceed {
             break;
         }
     }
@@ -226,4 +239,30 @@ pub(crate) fn workflow_qa_workspace(
         "Runtime QA checkout lost its reviewed revision or assignment"
     );
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aggregate_gate_preserves_a_disconnected_workers_unknown_outcome() {
+        let error = anyhow::Error::new(super::super::super::runner::VerificationOutcomeUnknown)
+            .context("checking aggregate");
+        let gate = GateResult::from_verification("cargo test".into(), Err(error));
+        assert_eq!(gate.passed, None);
+        assert!(gate.detail.contains("outcome is unknown"));
+        let stored = serde_json::to_vec(&gate).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<GateResult>(&stored)
+                .unwrap()
+                .passed,
+            None
+        );
+        let failed = GateResult::from_verification(
+            "cargo test".into(),
+            Err(anyhow::anyhow!("assertion failed")),
+        );
+        assert_eq!(failed.passed, Some(false));
+    }
 }
