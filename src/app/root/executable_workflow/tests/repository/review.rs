@@ -117,15 +117,16 @@ pub(super) fn confirm_reviewed_plan(
         phase: SourceFile::Implementation,
         ..key
     };
-    let expected_calls = if complete_children { 1 } else { 2 };
-    app.task_harness = Some(if complete_children {
-        Box::new(Author(authored.clone()))
-    } else {
+    let omit_qa_once = case == Case::Hold;
+    let expected_calls = if omit_qa_once { 2 } else { 1 };
+    app.task_harness = Some(if omit_qa_once {
         Box::new(repair_author::OmitQaOnce {
             calls: authored.clone(),
             store: assignment.store.clone(),
             key: implementation,
         })
+    } else {
+        Box::new(Author(authored.clone()))
     });
     until(app, |s| *s == PlanningStage::ImplementationPlanned);
     let compiled = StoredDefinition::load(&assignment.store, implementation).unwrap();
