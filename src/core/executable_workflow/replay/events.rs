@@ -15,6 +15,11 @@ pub struct ReviewedPlan {
 #[serde(rename_all = "snake_case", tag = "type", deny_unknown_fields)]
 pub enum Transition {
     Activated,
+    Paused,
+    Resumed,
+    Cancelled {
+        generation: u64,
+    },
     Started {
         node: String,
     },

@@ -1,3 +1,4 @@
+mod control;
 use super::{PlannedGraph, SourceFile, WorkflowSource};
 use serde_json::{Value, json};
 

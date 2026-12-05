@@ -11,6 +11,19 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
         return None;
     }
     controller.next_tick = Some(Instant::now() + Duration::from_millis(300));
+    if controller
+        .cancellation_retry
+        .is_none_or(|next| Instant::now() >= next)
+        && let Err(error) = control::cancellation::reconcile(project)
+    {
+        eprintln!(
+            "Could not record workflow cancellation: {}",
+            crate::error::redact_secrets(&error.to_string())
+        );
+        project.activity.planning_workflow.cancellation_retry =
+            Some(Instant::now() + Duration::from_secs(10));
+    }
+    let controller = &mut project.activity.planning_workflow;
     if let Some(worker) = &controller.worker {
         let current = project
             .planning_work
@@ -62,7 +75,8 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
         }
         return None;
     }
-    project
+    let mut failure = None;
+    let selected = project
         .planning_work
         .iter()
         .find(|work| {
@@ -117,6 +131,18 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
                 && !project
                     .cancelled_work
                     .contains(&crate::persistence::cancelled_work::planning_id(&work.uid))
+                && match control::dispatch_allowed(&project.state.planning_store, work) {
+                    Ok(allowed) => allowed,
+                    Err(error) => {
+                        failure = Some((work.uid.clone(), error));
+                        true
+                    }
+                }
         })
-        .cloned()
+        .cloned();
+    if let Some((uid, error)) = failure {
+        transition(project, &uid, Err(error));
+        return None;
+    }
+    selected
 }

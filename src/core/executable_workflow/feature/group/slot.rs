@@ -43,6 +43,7 @@ impl ChildSlot {
         })
     }
     pub(super) fn verify(&self) -> anyhow::Result<()> {
+        super::ensure_parent_current(&self.store, self.key.task_intent)?;
         let input = implementation_input(&self.store, self.key, self.execution)?;
         anyhow::ensure!(
             input.snapshot.content_hash == self.plan,
@@ -52,6 +53,10 @@ impl ChildSlot {
         let events = WorkflowJournal::open(&self.store, self.key, self.execution)?.read()?;
         let view = ExecutionView::replay(&definition.graph, self.execution, &events)
             .map_err(anyhow::Error::msg)?;
+        anyhow::ensure!(
+            view.control.allows_dispatch(),
+            "workflow child dispatch is suspended"
+        );
         anyhow::ensure!(
             view.nodes.get(&self.node) == Some(&NodeStatus::Running),
             "task group is no longer running"

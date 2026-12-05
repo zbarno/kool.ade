@@ -130,6 +130,42 @@ pub(super) fn verify_batch(
     if case == Case::Hold {
         dependencies::verify_slots(&store, &documents);
     }
+    {
+        // Exercise both a new native task claim and the verifier retained by
+        // an already claimed worker across durable pause/resume observations.
+        let slot = Arc::new(claim(&child_text).unwrap().unwrap());
+        let fence = slot.fence(None);
+        let generation = fence.generation();
+        let journal = WorkflowJournal::open(&store, key, execution).unwrap();
+        use crate::ui::Surface;
+        let sequence = journal.read().unwrap().last().unwrap().sequence;
+        fence.verify(&generation).unwrap();
+        app.set_workflow_paused(key, execution, sequence, true)
+            .unwrap();
+        let reloaded = crate::core::planning_work::load_one(&store, key.task_intent).unwrap();
+        assert!(
+            !crate::app::root::executable_workflow::control::dispatch_allowed(&store, &reloaded)
+                .unwrap()
+        );
+        assert!(
+            app.set_workflow_paused(key, execution, sequence, false)
+                .is_err()
+        );
+        assert!(
+            claim(&child_text)
+                .unwrap_err()
+                .to_string()
+                .contains("suspended")
+        );
+        assert!(fence.verify(&generation).is_err());
+        app.set_workflow_paused(key, execution, sequence + 1, false)
+            .unwrap();
+        assert!(
+            crate::app::root::executable_workflow::control::dispatch_allowed(&store, &reloaded)
+                .unwrap()
+        );
+        fence.verify(&generation).unwrap();
+    }
     assert!(claim(&child_text).unwrap().is_some());
     let state = crate::core::implementation::run_generated_child(&store, &code, &ticket.path)
         .expect("execute and independently review the generated child");
@@ -272,9 +308,9 @@ pub(super) fn verify_batch(
         super::super::repair_case::verify_request(
             &store, &code, key, execution, node, digest, &output,
         );
-        if case == Case::LiveRepair {
+        if case.live_repair() {
             super::super::repair_case::verify_live_repair(
-                app, &store, key, execution, node, &workflow,
+                app, &store, key, execution, node, &workflow, case,
             );
         }
         return;
