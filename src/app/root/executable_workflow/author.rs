@@ -3,9 +3,7 @@
 use crate::execution::workflow_compiler::InvalidSource;
 use crate::{
     artifacts::planning_store::PlanningStore,
-    core::executable_workflow::{
-        DefinitionKey, PlannedGraph, SourceFile, StoredDefinition, WorkflowSource,
-    },
+    core::executable_workflow::{DefinitionKey, PlannedGraph, SourceFile, StoredDefinition},
     execution::contract::WorkspaceRef,
     harness::{AiHarness, prompt_catalog::*},
 };
@@ -97,6 +95,7 @@ impl Assignment {
             None
         };
         let mut diagnostics = Vec::new();
+        let mut repair_diagnostics = Vec::new();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
@@ -148,6 +147,7 @@ impl Assignment {
                     capability_contract: vec![capabilities.into()],
                     required_gates: vec![gates.into()],
                     compiler_diagnostics: diagnostics.clone(),
+                    repair_diagnostics: repair_diagnostics.clone(),
                 },
             };
             let rendered = render(&input).map_err(anyhow::Error::msg)?;
@@ -163,6 +163,7 @@ impl Assignment {
                 );
             }
             let response = self.invoke_attempt(&path, harness.as_ref(), &rendered, &cancelled)?;
+            let mut code = WorkflowDiagnosticCode::ResponseSchema;
             let result = (|| -> anyhow::Result<()> {
                 let RoleOutputV1::WorkflowSource(output) = validate_output_with_manifest(
                     &rendered.manifest,
@@ -178,14 +179,14 @@ impl Assignment {
                     &format!("{path}/{filename}"),
                     output.source.as_bytes(),
                 )?;
-                let candidate = runtime.block_on(crate::execution::workflow_compiler::compile(
-                    self.key.phase,
-                    &output.source,
-                ))?;
-                let source = WorkflowSource::new(self.key.phase, &output.source);
-                let graph = PlannedGraph::from_compiler(candidate.as_bytes(), &source)
-                    .map_err(anyhow::Error::msg)?;
+                code = WorkflowDiagnosticCode::SourceCompilation;
+                let (candidate, graph) =
+                    runtime.block_on(crate::execution::workflow_compiler::compile_candidate(
+                        self.key.phase,
+                        &output.source,
+                    ))?;
                 if graph.template() != template_id {
+                    code = WorkflowDiagnosticCode::TemplateMismatch;
                     return Err(InvalidSource(
                         "returned template differs from the assigned phase".into(),
                     )
@@ -195,6 +196,7 @@ impl Assignment {
                     !cancelled.load(Ordering::Acquire),
                     "workflow generation cancelled"
                 );
+                code = attempt::contract_diagnostic(&graph, implementation);
                 graph
                     .validate_phase_contract(self.key.phase)
                     .map_err(InvalidSource)?;
@@ -230,6 +232,12 @@ impl Assignment {
                 Ok(()) => return Ok(()),
                 Err(error) => {
                     let message = crate::core::context_build::clip_bytes(&error.to_string(), 1000);
+                    if error.is::<InvalidSource>()
+                        && let Some(recorded) =
+                            attempt::repair_diagnostic(&self.store, &path, attempt, code, &message)?
+                    {
+                        repair_diagnostics.push(recorded);
+                    }
                     attempt::preserve(
                         &self.store,
                         &format!("{path}/diagnostic.txt"),
