@@ -213,6 +213,7 @@ pub(crate) fn queued_task(lifecycle: &LifecycleStore<'_>) -> (String, QaRunReque
         )
         .unwrap();
     let request = QaRunRequestV1 {
+        workflow_subject: None,
         schema_version: 1,
         mode: Default::default(),
         runtime_image_digest: Some(format!("sha256:{}", "a".repeat(64))),

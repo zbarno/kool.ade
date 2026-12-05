@@ -52,6 +52,7 @@ mod plan_confirmation_sync;
 pub(crate) mod planner_pass;
 mod planning_work;
 mod requested_action;
+mod runtime_binding;
 pub(in crate::app::root) mod runtime_dependencies;
 pub(crate) mod runtime_qa_applicability;
 mod runtime_qa_scenarios;

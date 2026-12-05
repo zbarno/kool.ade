@@ -1,0 +1,107 @@
+use super::*;
+
+impl ExecutionView {
+    pub(super) fn request_plan_review(
+        &mut self,
+        graph: &PlannedGraph,
+        node: &str,
+        subject: &str,
+    ) -> Result<(), String> {
+        let producer = graph
+            .nodes()
+            .iter()
+            .find(|n| n.node_id == node && n.node_type == NodeType::ReviewLoop)
+            .and_then(|review| review.arguments["subject"]["node"].as_str());
+        let expected = producer.and_then(|id| self.artifacts.get(id)?.get("artifact_ref"));
+        if graph.template() != "feature-planning-v1"
+            || expected.map(String::as_str) != Some(subject)
+        {
+            return Err("plan review subject differs from its recorded input".into());
+        }
+        self.advance(node, NodeStatus::Running, NodeStatus::Waiting)?;
+        self.waiting_for.insert(node.to_owned(), subject.to_owned());
+
+        Ok(())
+    }
+    pub(super) fn record_plan_review(
+        &mut self,
+        graph: &PlannedGraph,
+        node: &str,
+        subject: &str,
+        evidence: &ReviewedPlan,
+    ) -> Result<(), String> {
+        if !graph
+            .nodes()
+            .iter()
+            .any(|n| n.node_id == node && n.node_type == NodeType::ReviewLoop)
+            || self.waiting_for.get(node).map(String::as_str) != Some(subject)
+            || !digest(&evidence.sha256)
+            || evidence.snapshot.is_nil()
+            || evidence.user_confirmation.is_nil()
+            || evidence.independent_review.is_nil()
+            || evidence.user_confirmation == evidence.independent_review
+        {
+            return Err("plan review evidence disagrees with its durable wait".into());
+        }
+        self.reviewed_plans
+            .insert(node.to_owned(), evidence.clone());
+        self.advance(node, NodeStatus::Waiting, NodeStatus::Succeeded)?;
+        self.waiting_for.remove(node);
+        self.artifacts
+            .entry(node.to_owned())
+            .or_default()
+            .insert("approved_artifact_ref".into(), evidence.sha256.clone());
+
+        Ok(())
+    }
+    pub(super) fn record_plan_approval(
+        &mut self,
+        graph: &PlannedGraph,
+        node: &str,
+        subject: &str,
+        receipt: &crate::core::lifecycle::GateReceipt,
+    ) -> Result<(), String> {
+        use crate::core::lifecycle::{GateActor, GateDecision};
+        receipt.validate()?;
+        let approval = graph
+            .nodes()
+            .iter()
+            .find(|n| n.node_id == node && n.node_type == NodeType::Approval);
+        let reviewed = approval
+            .and_then(|n| n.arguments["subject"]["node"].as_str())
+            .and_then(|reviewer| self.reviewed_plans.get(reviewer))
+            .ok_or("approval has no independently reviewed snapshot")?;
+        if receipt.subject_uid != reviewed.snapshot.to_string()
+            || reviewed.sha256 != subject
+            || !receipt
+                .evidence_refs
+                .contains(&format!("user_confirmation:{}", reviewed.user_confirmation))
+            || !receipt.evidence_refs.contains(&format!(
+                "independent_review:{}",
+                reviewed.independent_review
+            ))
+        {
+            return Err("approval refers to different native review evidence".into());
+        }
+        if graph.template() != "feature-planning-v1"
+            || !approval.is_some_and(|n| n.arguments["kind"] == "implementation_plan")
+            || self.waiting_for.get(node).map(String::as_str) != Some(subject)
+            || receipt.subject_sha256 != subject
+            || receipt.actor != GateActor::User
+            || receipt.decision != GateDecision::Approved
+            || !receipt
+                .evidence_refs
+                .iter()
+                .any(|r| r == "policy:feature-plan-approval/v1")
+        {
+            return Err("implementation approval differs from its actor, policy or subject".into());
+        }
+        self.advance(node, NodeStatus::Waiting, NodeStatus::Succeeded)?;
+        self.waiting_for.remove(node);
+        let outputs = self.artifacts.entry(node.to_owned()).or_default();
+        outputs.insert("approved_artifact_ref".into(), subject.to_owned());
+        outputs.insert("receipt_ref".into(), receipt.receipt_uid.clone());
+
+        Ok(())
+    }
+}

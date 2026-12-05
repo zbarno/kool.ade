@@ -10,7 +10,7 @@ mod source;
 pub use definition::{DefinitionKey, StoredDefinition};
 pub use graph::{Edge, EdgeType, Node, NodeType, PlannedGraph};
 pub use journal::WorkflowJournal;
-pub use replay::{ExecutionView, NodeStatus, ObservedEvent, Transition};
+pub use replay::{ChildState, ExecutionView, NodeStatus, ObservedEvent, ReviewedPlan, Transition};
 pub use source::{SourceFile, SourceLocation, SourceSpan, WorkflowSource};
 
 #[cfg(test)]
@@ -36,8 +36,32 @@ pub enum PlanningStage {
     Review { subject: String },
     PlanReviewReady { node: String, subject: String },
     NativePlanReview { node: String, subject: String },
+    AwaitingPlanApproval { node: String, subject: String },
+    PlanApproved,
+    ImplementationPlanned,
+    WorkspacePrepared,
+    Decomposing,
+    TasksGenerated,
+    ImplementingTasks,
+    WorkIntegrated,
+    WorkValidated,
+    WorkReviewed,
+    AwaitingRuntimeQa,
+    RuntimeQaRecipeAttention { revision: u64, reason: String },
+    RuntimeQaArtifactsReady,
+    ReviewFindings,
+    ValidationFailed,
     NeedsAttention,
     Finished,
+}
+
+impl PlanningStage {
+    pub(crate) fn configuring_runtime_qa(&self) -> bool {
+        matches!(
+            self,
+            Self::AwaitingRuntimeQa | Self::RuntimeQaRecipeAttention { .. }
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]

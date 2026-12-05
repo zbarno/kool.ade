@@ -50,15 +50,7 @@ pub(super) fn add(
             "Build recipes require 1 to 128 unique canonical repository-relative artifact paths; Test-only targets must leave the artifact list empty.".into(),
         );
     }
-    let document = project
-        .task_documents
-        .iter()
-        .find(|document| document.path == ticket)
-        .ok_or_else(|| "Task is no longer available.".to_owned())?;
-    let metadata = document
-        .metadata
-        .as_ref()
-        .ok_or_else(|| "Task identity is unavailable.".to_owned())?;
+    let binding = crate::app::root::runtime_binding::Binding::resolve(project, ticket)?;
     let available_dependencies =
         crate::app::root::runtime_dependencies::prepared_dependencies_for_ticket(project, ticket)
             .into_iter()
@@ -66,34 +58,12 @@ pub(super) fn add(
             .collect::<std::collections::BTreeSet<_>>();
     let selected_dependencies =
         validate_required_dependencies(required_dependencies, &available_dependencies)?;
-    let implementation = project
-        .implementation_states
-        .get(ticket)
-        .ok_or_else(|| "Task implementation is unavailable.".to_owned())?;
-    let workspace_id = implementation
-        .workspace_uid
-        .as_deref()
-        .ok_or_else(|| "Task workspace identity is unavailable.".to_owned())?;
-    let source_sha = implementation
-        .verified_head
-        .as_deref()
-        .ok_or_else(|| "Task source has no verified commit yet.".to_owned())?;
-    let store = ProjectRuntimeStore::new(&project.state.planning_store);
+    let store = ProjectRuntimeStore::new(&binding.store);
     let manifest = store
         .load_manifest()
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "Discover project targets before adding a custom target.".to_owned())?;
-    if implementation
-        .task_uid
-        .as_deref()
-        .is_some_and(|uid| uid != metadata.uid)
-        || manifest.workspace_id != workspace_id
-        || manifest.repository_id != metadata.repository_id
-        || manifest.source_sha != source_sha
-    {
-        return Err("Runtime state is stale or belongs to a different task, workspace, repository, or source revision. Discover again.".into());
-    }
-
+    binding.validate(&manifest)?;
     let approval_id = approval_proof.receipt_uid();
     let approval_ref = format!("user-approval:{approval_id}");
     let mut recipes = Vec::new();
@@ -156,8 +126,8 @@ pub(super) fn add(
     let artifact_spec = artifact_spec_id.as_ref().map(|_| &artifact_paths);
     let target = AppTargetV1 {
         target_id,
-        owning_task_id: metadata.uid.clone(),
-        repository_id: metadata.repository_id.clone(),
+        owning_task_id: binding.task.clone(),
+        repository_id: binding.repository.clone(),
         app_surface,
         project_relative_root: crate::project_runtime::normalize_custom_target_root(
             project_relative_root.trim(),
@@ -179,7 +149,7 @@ pub(super) fn add(
         .map_err(|error| format!("Custom target is invalid: {error}"))?;
     let approval = GateReceipt {
         receipt_uid: approval_id,
-        subject_uid: metadata.uid.clone(),
+        subject_uid: binding.task.clone(),
         subject_sha256: ProjectRuntimeStore::user_target_proposal_sha256(
             &manifest.workspace_id,
             &manifest.repository_id,

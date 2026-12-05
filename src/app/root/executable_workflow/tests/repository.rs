@@ -1,8 +1,10 @@
+mod review;
 use super::*;
 use crate::core::executable_workflow::{Transition, WorkflowJournal};
+use review::confirm_reviewed_plan;
 use sha2::{Digest, Sha256};
 
-const NATIVE_PLAN: &str = "## Intent\nImprove the project outline.\n\n## Current Behavior\nThe outline is hard to scan.\n\n## Desired Behavior\nReaders can find each project phase.\n\n## Scope\n- Update outline headings.\n\n## Affected Product Areas\nProject outline\n\n## Requirements\n- Identify each project phase.\n\n## Decisions and Assumptions\nAdd phase headings and verify navigation with the existing outline test.\n\n## Acceptance Criteria\n- The outline lists the project phases in order.";
+const NATIVE_PLAN: &str = "## Intent\nImprove the project outline.\n\n## Current Behavior\nThe outline is hard to scan.\n\n## Desired Behavior\nReaders can find each project phase.\n\n## Scope\n- Update outline headings.\n\n## Affected Product Areas\nProject outline in `product:overview`\n\n## Requirements\n- Identify each project phase.\n\n## Decisions and Assumptions\nAdd phase headings and verify navigation with the existing outline test.\n\n## Acceptance Criteria\n- The outline lists the project phases in order.";
 
 struct Drafter(Arc<AtomicUsize>);
 impl AiHarness for Drafter {
@@ -45,17 +47,66 @@ impl AiHarness for Drafter {
 /// Native Feature creation, source generation, real rootless compilation and
 /// controller dispatch must agree on the approved branch while HEAD is on a
 /// different commit. A scanner unit test cannot establish that binding.
-/// Uses a temporary Git repository, fake author and a local locked Docker image.
+/// Uses temporary Git and application storage, scripted authors and reviews,
+/// and real rootless Docker compilation, image smoke and aggregate verification.
+/// Set KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1 to prepare the disposable test home.
 #[test]
-#[ignore = "requires Linux rootless Docker with the locked Python image"]
+#[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
 fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
+    let local_home = tempfile::tempdir().unwrap();
+    env.set("KOOLADE_HOME", local_home.path());
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "feature");
     let mut app = board_tests::fixture();
     let calls = Arc::new(AtomicUsize::new(0));
     app.task_harness = Some(Box::new(Author(calls.clone())));
-    create_feature(&mut app);
+    let Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    project.state.bootstrap_missing().unwrap();
+    let fixture_repo = &project.state.repo_root;
+    std::fs::write(
+        fixture_repo.join("AGENTS.md"),
+        "## Quality gates\n\n- Run `cat implemented.txt`.\n",
+    )
+    .unwrap();
+    std::fs::create_dir(fixture_repo.join("qa-fixture")).unwrap();
+    std::fs::write(
+        fixture_repo.join("qa-fixture/package.json"),
+        r#"{"dependencies":{"react":"1"}}"#,
+    )
+    .unwrap();
+    let service = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/runtime_qa/python_headless");
+    for file in ["build.py", "src/server.py", "test_app.py"] {
+        let dest = fixture_repo.join(file);
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(service.join(file), dest).unwrap();
+    }
+    for args in [
+        vec!["switch", "-q", "-c", "work-base", "main"],
+        vec![
+            "add",
+            "AGENTS.md",
+            "qa-fixture/package.json",
+            "build.py",
+            "src/server.py",
+            "test_app.py",
+        ],
+        vec!["commit", "-qm", "Define synthetic project check"],
+        vec!["switch", "-q", "main"],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(fixture_repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    create_feature_from(&mut app, "work-base");
     let Screen::Connected(project) = &app.screen else {
         unreachable!()
     };
@@ -218,6 +269,7 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
             .unwrap()
             .is_some()
     );
+    let feature_id = feature_id.to_owned();
     let assignment = feature::Assignment {
         store,
         key,
@@ -230,7 +282,14 @@ fn feature_graph_inspects_the_approved_branch_and_persists_its_output() {
         .run(&AtomicBool::new(false), |_| panic!("replayed generation"))
         .unwrap();
     assert!(
-        matches!(stage,PlanningStage::PlanReviewReady{subject,..} if subject==outputs["generate_plan"])
+        matches!(stage,PlanningStage::NativePlanReview{subject,..} if subject==outputs["generate_plan"])
+    );
+    confirm_reviewed_plan(
+        &mut app,
+        &feature_id,
+        &assignment,
+        plan_digest,
+        &draft_calls,
     );
     let path = format!(
         "workflows/definitions/{}/planning/1/results/{execution}/generate_plan/artifact_ref.json",

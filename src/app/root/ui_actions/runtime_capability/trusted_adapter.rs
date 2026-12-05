@@ -15,33 +15,16 @@ impl KooladeApp {
         let result = match &self.screen {
             Screen::Connected(project) => (|| {
                 use crate::project_runtime::AppSurface;
-                let document = project
-                    .task_documents
-                    .iter()
-                    .find(|document| document.path == ticket)
-                    .ok_or_else(|| "Task is no longer available.".to_owned())?;
-                let metadata = document
-                    .metadata
-                    .as_ref()
-                    .ok_or_else(|| "Task identity is unavailable.".to_owned())?;
-                let implementation = project
-                    .implementation_states
-                    .get(ticket)
-                    .ok_or_else(|| "Task implementation is unavailable.".to_owned())?;
-                let store = ProjectRuntimeStore::new(&project.state.planning_store);
+                let binding = crate::app::root::runtime_binding::Binding::resolve(project, ticket)?;
+                let store = ProjectRuntimeStore::new(&binding.store);
                 let manifest = store
                     .load_manifest()
                     .map_err(|error| error.to_string())?
                     .ok_or_else(|| {
                         "Discover project targets before applying an adapter.".to_owned()
                     })?;
-                super::validate_binding(
-                    &manifest,
-                    &metadata.uid,
-                    &metadata.repository_id,
-                    implementation,
-                )?;
-                if !manifest.is_active_target(&metadata.uid, target_id) {
+                binding.validate(&manifest)?;
+                if !manifest.is_active_target(&binding.task, target_id) {
                     return Err(
                         "Select this task target explicitly before applying an adapter.".into(),
                     );
@@ -67,7 +50,7 @@ impl KooladeApp {
                 // Reinspect the selected checkout so a manifest edit cannot
                 // claim a language unsupported by metadata at this target root.
                 let evidence = crate::project_runtime::detect_candidate_targets(
-                    &implementation.task_repository,
+                    binding.checkout(project)?.as_ref(),
                 )
                 .map_err(|error| format!("Target metadata could not be verified: {error}"))?;
                 let language = evidence

@@ -110,6 +110,7 @@ pub(super) fn verify_post_qa_spec_repair(
     assert_eq!(runs.load(run_uid).unwrap().phase, Phase::Qa);
 
     let request = crate::runtime_qa::QaRunRequestV1 {
+        workflow_subject: None,
         schema_version: 1,
         mode: Default::default(),
         runtime_image_digest: Some(format!("sha256:{}", "a".repeat(64))),

@@ -39,39 +39,6 @@ fn start_candidate(
     task: &TaskRecord,
     candidate: super::RecipeCandidate,
 ) -> Result<crate::runtime_qa::RuntimeRecipeWorkerHandle, String> {
-    let super::RecipeCandidate {
-        target_id,
-        operation,
-        clone_path,
-        workspace,
-        required_tools,
-        project_relative_root,
-        required_dependencies,
-        allowed_untracked_outputs,
-    } = candidate;
-    let planning_store = project.state.planning_store.clone();
-    let store = ProjectRuntimeStore::new(&planning_store);
-    let manifest = store
-        .load_manifest()
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "runtime manifest disappeared before recipe claim".to_owned())?;
-    if !manifest.is_active_target(&workspace.task_id, &target_id) {
-        return Err("the active runtime target changed before recipe claim".into());
-    }
-    let target = manifest
-        .candidate_targets
-        .iter()
-        .find(|target| target.target_id == target_id)
-        .ok_or_else(|| "runtime target disappeared before recipe claim".to_owned())?;
-    let recipe_refs: Vec<&str> = match operation {
-        RuntimeOperation::Build => target.build_recipe_ref.iter().map(String::as_str).collect(),
-        RuntimeOperation::Test => target.test_recipe_refs.iter().map(String::as_str).collect(),
-        RuntimeOperation::Start => target.start_recipe_ref.iter().map(String::as_str).collect(),
-    };
-    let recipe_ids = recipe_refs
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
     let task_uid = task.task_uid.clone();
     let item_uid = task
         .planning_item_uid
@@ -92,8 +59,59 @@ fn start_candidate(
         crate::app::root::runtime_dependencies::prepared_dependency_cache_refs_for_ticket(
             project,
             &ticket,
-            &required_dependencies,
+            &candidate.required_dependencies,
         )?;
+    start_bound(
+        project.state.planning_store.clone(),
+        task_uid,
+        ticket,
+        candidate,
+        selected_dependency_cache_refs,
+    )
+}
+
+pub(super) fn start_bound(
+    planning_store: crate::artifacts::planning_store::PlanningStore,
+    task_uid: String,
+    ticket: String,
+    candidate: super::RecipeCandidate,
+    selected_dependency_cache_refs: Vec<(String, crate::execution::contract::DependencyCacheRefV1)>,
+) -> Result<crate::runtime_qa::RuntimeRecipeWorkerHandle, String> {
+    let super::RecipeCandidate {
+        manifest_revision,
+        target_id,
+        operation,
+        clone_path,
+        workspace,
+        required_tools,
+        project_relative_root,
+        required_dependencies: _,
+        allowed_untracked_outputs,
+    } = candidate;
+    let store = ProjectRuntimeStore::new(&planning_store);
+    let manifest = store
+        .load_manifest()
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "runtime manifest disappeared before recipe claim".to_owned())?;
+    if manifest.revision != manifest_revision
+        || !manifest.is_active_target(&workspace.task_id, &target_id)
+    {
+        return Err("the active runtime target changed before recipe claim".into());
+    }
+    let target = manifest
+        .candidate_targets
+        .iter()
+        .find(|target| target.target_id == target_id)
+        .ok_or_else(|| "runtime target disappeared before recipe claim".to_owned())?;
+    let recipe_refs: Vec<&str> = match operation {
+        RuntimeOperation::Build => target.build_recipe_ref.iter().map(String::as_str).collect(),
+        RuntimeOperation::Test => target.test_recipe_refs.iter().map(String::as_str).collect(),
+        RuntimeOperation::Start => target.start_recipe_ref.iter().map(String::as_str).collect(),
+    };
+    let recipe_ids = recipe_refs
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
     let mut claim_time = store
         .receipts_for_task(&workspace.task_id)
         .map_err(|error| error.to_string())?
@@ -185,7 +203,7 @@ fn start_candidate(
                 let store = ProjectRuntimeStore::new(&planning_store);
                 let executor = ProjectRuntimeExecutor::new(&store);
                 let receipts = executor
-                    .execute(&session, &target_id, operation)
+                    .execute_at_revision(&session, &target_id, operation, Some(manifest_revision))
                     .map_err(|error| format!("runtime recipe execution failed: {error}"))?;
                 if worker_cancel.load(Ordering::Acquire) {
                     return Err("runtime recipe was cancelled".into());

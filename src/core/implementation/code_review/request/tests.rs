@@ -31,7 +31,7 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
     let diff = "diff --git a/src/lib.rs b/src/lib.rs\n+fn behavior() {}\n";
     let requirements = ["AC-1".into()];
     let (request, manifest, evidence_ids) = build_request(CodeReviewRequestInput {
-        state: &state,
+        target: (&state).into(),
         feature_uid: "00000000-0000-4000-8000-000000000001",
         subject_hash: &"c".repeat(64),
         approved_plan_hash: &"d".repeat(64),

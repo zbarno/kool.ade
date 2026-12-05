@@ -1,5 +1,19 @@
 use super::*;
 
+impl TaskRoutingSnapshot {
+    pub(crate) fn for_active_feature(state: &PlannerState) -> anyhow::Result<Self> {
+        let Some((id, body)) = &state.active_feature else {
+            return Ok(Self::default());
+        };
+        let identity = crate::domain::ArtifactIdentity::from_markdown(body)?;
+        crate::core::planning_work::routing_for_feature(
+            &state.planning_store,
+            id,
+            identity.as_ref().map(|i| i.uid.as_str()),
+        )
+    }
+}
+
 /// Called after ordinary envelope validation but before any writes.
 pub fn prepare(
     state: &PlannerState,
@@ -87,7 +101,8 @@ pub fn prepare(
                         .then(|| workflow.standalone_task_git_intents.clone())
                 })
                 .unwrap_or_default(),
-            task_routing: Default::default(),
+            task_routing: TaskRoutingSnapshot::for_active_feature(state)
+                .map_err(|err| vec![err.to_string()])?,
             stories,
         });
         workflow.brief.as_mut().unwrap().ready_for_tasks = false;

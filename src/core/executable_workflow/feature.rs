@@ -14,10 +14,21 @@ use std::{
 };
 use uuid::Uuid;
 
+mod approval;
+pub(crate) use approval::operator_approved;
+pub use approval::{approve, presentation as reviewed_presentation};
 mod artifacts;
 pub use artifacts::read_presentation;
+pub mod decomposition;
+mod dispatch;
 mod draft;
+pub(crate) mod group;
+pub use group::{GroupMember, members as group_members};
+mod implementation;
+mod workspace;
+pub use workspace::prepare_workspace;
 mod inspection;
+pub use implementation::{ImplementationInput, implementation_input};
 mod native;
 pub use draft::DraftInput;
 pub use native::{PlanInvocation, bind_native_plan};
@@ -67,7 +78,16 @@ impl Assignment {
         let events = journal.read()?;
         let view =
             ExecutionView::replay(graph, self.execution, &events).map_err(anyhow::Error::msg)?;
-        let transition = if !view.active && !view.completed {
+        if view.completed {
+            return Ok(Some(super::PlanningStage::PlanApproved));
+        }
+        let transition = if view
+            .nodes
+            .values()
+            .all(|status| *status == NodeStatus::Succeeded)
+        {
+            Transition::Completed
+        } else if !view.active {
             Transition::Activated
         } else if let Some(edge) = graph.edges().iter().find(|e| {
             view.nodes[&e.from] == NodeStatus::Succeeded && !view.traversed.contains(&e.edge_id)
@@ -113,13 +133,72 @@ impl Assignment {
                         node: node.node_id.clone(),
                         subject: subject.clone(),
                     },
+                    NodeStatus::Waiting => match native::evidence::current(
+                        &self.store,
+                        self.key,
+                        self.execution,
+                        &node.node_id,
+                        subject,
+                    )? {
+                        native::evidence::Evidence::Unbound => {
+                            return Ok(Some(super::PlanningStage::PlanReviewReady {
+                                node: node.node_id.clone(),
+                                subject: subject.clone(),
+                            }));
+                        }
+                        native::evidence::Evidence::Waiting => {
+                            return Ok(Some(super::PlanningStage::NativePlanReview {
+                                node: node.node_id.clone(),
+                                subject: subject.clone(),
+                            }));
+                        }
+                        native::evidence::Evidence::Approved(evidence) => {
+                            Transition::PlanReviewed {
+                                node: node.node_id.clone(),
+                                subject: subject.clone(),
+                                evidence,
+                            }
+                        }
+                    },
+                    NodeStatus::Succeeded => anyhow::bail!("completed review cannot be dispatched"),
+                }
+            } else if node.node_type == NodeType::Complete {
+                match view.nodes[&node.node_id] {
+                    NodeStatus::Pending => Transition::Started {
+                        node: node.node_id.clone(),
+                    },
+                    NodeStatus::Running => Transition::Succeeded {
+                        node: node.node_id.clone(),
+                    },
+                    _ => anyhow::bail!("unexpected completion state"),
+                }
+            } else if node.node_type == NodeType::Approval {
+                let reviewed = node.arguments["subject"]["node"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("approval subject is missing"))?;
+                let subject = view
+                    .artifacts
+                    .get(reviewed)
+                    .and_then(|outputs| outputs.get("approved_artifact_ref"))
+                    .ok_or_else(|| anyhow::anyhow!("approval lacks the reviewed artifact"))?
+                    .clone();
+                match view.nodes[&node.node_id] {
+                    NodeStatus::Pending => Transition::Started {
+                        node: node.node_id.clone(),
+                    },
+                    NodeStatus::Running => Transition::ApprovalRequested {
+                        node: node.node_id.clone(),
+                        subject,
+                    },
                     NodeStatus::Waiting => {
-                        return Ok(Some(super::PlanningStage::PlanReviewReady {
+                        return Ok(Some(super::PlanningStage::AwaitingPlanApproval {
                             node: node.node_id.clone(),
-                            subject: subject.clone(),
+                            subject,
                         }));
                     }
-                    NodeStatus::Succeeded => anyhow::bail!("completed review cannot be dispatched"),
+                    NodeStatus::Succeeded => {
+                        anyhow::bail!("completed approval cannot be dispatched")
+                    }
                 }
             } else {
                 anyhow::ensure!(
@@ -159,3 +238,12 @@ impl Assignment {
         Ok(None)
     }
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) mod validation;
+
+#[cfg(target_os = "linux")]
+pub(crate) mod review;
+
+#[cfg(target_os = "linux")]
+pub(crate) mod qa;

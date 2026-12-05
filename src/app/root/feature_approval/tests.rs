@@ -33,7 +33,9 @@ impl crate::harness::AiHarness for Harness {
         })
     }
 }
-fn harness(replies: Vec<String>) -> (Box<dyn crate::harness::AiHarness>, Arc<Mutex<Vec<String>>>) {
+pub(in crate::app::root) fn harness(
+    replies: Vec<String>,
+) -> (Box<dyn crate::harness::AiHarness>, Arc<Mutex<Vec<String>>>) {
     let calls = Arc::new(Mutex::new(Vec::new()));
     (
         Box::new(Harness {
@@ -46,7 +48,7 @@ fn harness(replies: Vec<String>) -> (Box<dyn crate::harness::AiHarness>, Arc<Mut
 
 #[path = "tests/support.rs"]
 mod support;
-use support::decomposer_graph;
+pub(in crate::app::root) use support::decomposer_graph;
 pub(crate) use support::setup;
 pub(crate) use support::{
     approve_test_git_intent, assert_current_test_plan_confirmation, ensure_test_plan_adopted,
@@ -54,7 +56,7 @@ pub(crate) use support::{
     record_test_plan_review_and_merge, remove_fixture_root,
 };
 
-fn finish(app: &mut KooladeApp) -> bool {
+pub(in crate::app::root) fn finish(app: &mut KooladeApp) -> bool {
     let Screen::Connected(p) = &app.screen else {
         panic!()
     };
@@ -72,6 +74,11 @@ fn finish(app: &mut KooladeApp) -> bool {
             break *outcome;
         }
     };
+    match &outcome {
+        TurnOutcome::Rejected { problems, .. } => eprintln!("Native turn rejected: {problems:?}"),
+        TurnOutcome::HarnessFailed { error, .. } => eprintln!("Native harness failed: {error}"),
+        _ => {}
+    }
     let applied = matches!(&outcome, TurnOutcome::Applied { .. });
     let Screen::Connected(mut p) = std::mem::replace(&mut app.screen, Screen::Welcome) else {
         panic!()

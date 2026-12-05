@@ -41,6 +41,10 @@ pub struct PublishedSpecReader {
     published_ref: String,
 }
 
+pub(crate) fn feature_document_path(uid: &str) -> String {
+    format!("docs/koolade/features/{uid}.md")
+}
+
 impl PublishedSpecReader {
     pub fn new(
         repository_root: impl Into<PathBuf>,

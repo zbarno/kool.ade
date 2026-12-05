@@ -103,44 +103,60 @@ impl KooladeApp {
                 return;
             }
         };
-        if let Some(record) = workflow.plan_comparisons.get_mut(id) {
-            record.alternatives.selected_plan = Some(plan_id.to_owned());
-            record.selected_plan = Some(plan_id.to_owned());
-            record.status = crate::core::workflow::PlanComparisonStatus::Adopted;
-            record.updated_at_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|elapsed| elapsed.as_millis())
-                .unwrap_or(record.updated_at_ms);
-            if let Err(error) = record.validate() {
+        let Some(record) = workflow.plan_comparisons.get_mut(id) else {
+            self.toasts
+                .warning("The comparison changed. Reopen the feature and compare again.");
+            return;
+        };
+        if Some(&*record) != project.state.workflow.plan_comparisons.get(id)
+            || record.status != crate::core::workflow::PlanComparisonStatus::Proposed
+        {
+            self.toasts
+                .warning("The comparison changed. Reopen the feature and compare again.");
+            return;
+        }
+        let author_change = match record
+            .author
+            .as_ref()
+            .map(|source| -> anyhow::Result<_> {
+                use crate::core::lifecycle::plan_snapshot::{
+                    PlanAuthorProvenanceV1, prepare_author_record,
+                };
+                let bind = |text: &str| {
+                    PlanAuthorProvenanceV1::for_feature(
+                        text,
+                        &source.author_run_id,
+                        &source.author_session_id,
+                    )
+                };
+                anyhow::ensure!(
+                    bind(&current)? == *source,
+                    "The compared feature changed. Compare plans again."
+                );
+                Ok(prepare_author_record(store, &bind(&updated)?)?)
+            })
+            .transpose()
+        {
+            Ok(change) => change,
+            Err(error) => {
                 self.toasts.danger(format!("Cannot adopt plan: {error}"));
                 return;
             }
-        } else {
-            let record = crate::core::workflow::PlanComparisonRecord {
-                schema_version: 1,
-                feature_id: id.to_owned(),
-                alternatives: crate::domain::PlanComparison {
-                    selected_plan: Some(plan_id.to_owned()),
-                    ..comparison.clone()
-                },
-                history: Vec::new(),
-                transcript: String::new(),
-                status: crate::core::workflow::PlanComparisonStatus::Adopted,
-                selected_plan: Some(plan_id.to_owned()),
-                updated_at_ms: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|elapsed| elapsed.as_millis())
-                    .unwrap_or_default(),
-            };
-            if let Err(error) = record.validate() {
-                self.toasts.danger(format!("Cannot adopt plan: {error}"));
-                return;
-            }
-            workflow.plan_comparisons.insert(id.to_owned(), record);
+        };
+        record.alternatives.selected_plan = Some(plan_id.to_owned());
+        record.selected_plan = Some(plan_id.to_owned());
+        record.status = crate::core::workflow::PlanComparisonStatus::Adopted;
+        record.updated_at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis())
+            .unwrap_or(record.updated_at_ms);
+        if let Err(error) = record.validate() {
+            self.toasts.danger(format!("Cannot adopt plan: {error}"));
+            return;
         }
         workflow.approved_features.remove(id);
         let adr_relative = adr_path;
-        let (mut changes, workflow_checks) =
+        let (mut changes, mut workflow_checks) =
             match crate::artifacts::task_docs::workflow_record_changes(store, &workflow) {
                 Ok(changes) => changes,
                 Err(error) => {
@@ -159,6 +175,10 @@ impl KooladeApp {
                     .danger(format!("Cannot save selected plan: {error}"));
                 return;
             }
+        }
+        if let Some((check, bytes)) = author_change {
+            changes.push((check.path.clone(), bytes));
+            workflow_checks.push(check);
         }
         changes.push((adr_relative, adr_content.into_bytes()));
         let committed_revision = match store.transaction_with_revision_and_record_revisions(
