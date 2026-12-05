@@ -41,6 +41,7 @@ pub struct PlanningTurnResponse {
     #[serde(alias = "plan_alternatives")]
     pub plans: Option<Vec<PlanAlternative>>,
     pub recommendation: Option<PlanRecommendation>,
+    #[serde(alias = "plan_remediation")]
     pub plan_remediation: Option<crate::core::lifecycle::PlanRemediationV1>,
 }
 

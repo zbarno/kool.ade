@@ -13,6 +13,8 @@ use crate::core::planning_work::{Work, WorkKind, WorkStatus};
 
 #[path = "tests/answer_reconciliation.rs"]
 mod answer_reconciliation;
+#[path = "tests/interview_refresh.rs"]
+mod interview_refresh;
 #[path = "tests/reconciliation_failure.rs"]
 mod reconciliation_failure;
 #[path = "tests/restart_stale_snapshot.rs"]
@@ -57,7 +59,7 @@ fn feature_uid() -> String {
 
 fn spec_body(uid: &str) -> String {
     format!(
-        "# FEAT-IT: Saved views\n\n<!-- koolade-artifact-id:v1 {{\"uid\":\"{uid}\",\"displayId\":\"FEAT-IT\",\"title\":\"Saved views\"}} -->\n\n## Intent\n\nAnalysts want reusable saved views so daily context is never lost.\n\n## Current Behavior\n\nViews cannot be saved.\n\n## Desired Behavior\n\nAnalysts can save, list, and reopen saved views.\n\n## Scope\n\n- Persist and restore named views\n- Out of scope: sharing views across users\n\n## Affected Product Areas\n\nView gallery and persistence.\n\n## Requirements\n\n- REQ-001: Saved views are restored after restart.\n\n## Decisions and Assumptions\n\n- Views are stored locally.\n\n## Acceptance Criteria\n\n1. A saved view can be reopened.\n2. The saved list survives relaunch.\n\n<!-- koolade-change:v1 {{\"schemaVersion\":1,\"uid\":\"{uid}\",\"displayId\":\"FEAT-IT\",\"status\":\"draft\"}} -->\n"
+        "# FEAT-IT: Saved views\n\n<!-- koolade-artifact-id:v1 {{\"uid\":\"{uid}\",\"displayId\":\"FEAT-IT\",\"title\":\"Saved views\"}} -->\n\n## Intent\n\nAnalysts want reusable saved views so daily context is never lost.\n\n## Current Behavior\n\nViews cannot be saved.\n\n## Desired Behavior\n\nAnalysts can save, list, and reopen saved views.\n\n## Scope\n\n- Persist and restore named views\n- Out of scope: sharing views across users\n\n## Affected Product Areas\n\nView gallery and persistence.\n\n## Requirements\n\n- REQ-001: Saved views are restored after restart.\n\n## Decisions and Assumptions\n\n- Views are stored locally.\n\n## Acceptance Criteria\n\n1. A saved view can be reopened.\n2. The saved list survives relaunch.\n\n<!-- koolade-change:v1 {{\"schemaVersion\":2,\"uid\":\"{uid}\",\"displayId\":\"FEAT-IT\",\"status\":\"ready\"}} -->\n"
     )
 }
 
@@ -77,7 +79,10 @@ fn intent_root(feature_uid: &str) -> Work {
 /// `active_features`, TaskIntent root into `planning_work`, optionally the
 /// full readiness checklist proving Ready for the current spec revision.
 fn seed(repo: &Repo, feature_uid: &str, with_readiness: bool) -> Project {
-    let body = spec_body(feature_uid);
+    seed_body(repo, feature_uid, with_readiness, spec_body(feature_uid))
+}
+
+fn seed_body(repo: &Repo, feature_uid: &str, with_readiness: bool, body: String) -> Project {
     let mut project = project_from(&repo.root);
     let store = &project.state.planning_store;
     let identity = crate::domain::ArtifactIdentity::from_markdown(&body)

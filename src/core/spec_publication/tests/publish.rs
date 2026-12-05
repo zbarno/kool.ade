@@ -54,6 +54,18 @@ fn coordinator_publishes_only_the_approved_docs_branch_and_explicit_pull_request
         r#"#!/bin/sh
 if [ "$1" = repo ]; then echo zbarno/spec-test; exit 0; fi
 if [ "$1" = api ]; then printf '987654321\ttest-operator\n'; exit 0; fi
+if [ "$1" = pr ] && [ "$2" = list ]; then
+  case "$(cat '{}.lookup' 2>/dev/null)" in
+    unavailable) exit 1 ;;
+    closed) printf '[{{"state":"CLOSED"}}]'; exit 0 ;;
+    ambiguous) printf '[{{}},{{}}]'; exit 0 ;;
+  esac
+  [ -f '{}' ] || {{ echo '[]'; exit 0; }}
+  printf '['
+  "$0" pr view "$4" || exit 1
+  printf ']'
+  exit 0
+fi
 if [ "$1" = pr ] && [ "$2" = view ]; then
   if [ -f '{}' ]; then
     if [ -f '{}' ]; then sed 's/"baseRefName":"main"/"baseRefName":"release"/' '{}';
@@ -63,7 +75,7 @@ if [ "$1" = pr ] && [ "$2" = view ]; then
   fi
   exit 1
 fi
-printf '%s\n' "$@" > '{}'
+printf '%s\n' "$@" >> '{}'
 branch=""
 while [ "$#" -gt 0 ]; do if [ "$1" = --head ]; then branch="$2"; shift 2; else shift; fi; done
 touch '{}'
@@ -72,9 +84,11 @@ head_sha=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
 base_sha=$(git rev-parse refs/remotes/origin/main)
 if [ -f '{}' ]; then base=release; fi
 if [ -f '{}' ]; then head_sha=0000000000000000000000000000000000000000; fi
-printf '{{"url":"https://github.com/zbarno/spec-test/pull/19","baseRefName":"%s","baseRefOid":"%s","headRefName":"%s","headRefOid":"%s","headRepository":{{"nameWithOwner":"zbarno/spec-test"}}}}\n' "$base" "$base_sha" "$branch" "$head_sha" > '{}'
+printf '{{"state":"OPEN","url":"https://github.com/zbarno/spec-test/pull/19","baseRefName":"%s","baseRefOid":"%s","headRefName":"%s","headRefOid":"%s","headRepository":{{"nameWithOwner":"zbarno/spec-test"}}}}\n' "$base" "$base_sha" "$branch" "$head_sha" > '{}'
 echo https://github.com/zbarno/spec-test/pull/19
 "#,
+        gh_log.display(),
+        gh_created.display(),
         gh_created.display(),
         gh_retargeted.display(),
         gh_response.display(),
@@ -126,6 +140,25 @@ echo https://github.com/zbarno/spec-test/pull/19
         "publication retry should reuse the same PR"
     );
     let created_args = fs::read_to_string(&gh_log).unwrap();
+    for (case, expected) in [
+        ("unavailable", "cannot determine whether"),
+        ("closed", "no longer open"),
+        ("ambiguous", "multiple pull requests"),
+    ] {
+        fs::write(temp.path().join("gh-args.txt.lookup"), case).unwrap();
+        let error = publish_with_gh(
+            &source,
+            "primary-code",
+            &pin,
+            &changes,
+            &consent,
+            gh.as_os_str(),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains(expected), "{error:#}");
+        assert_eq!(fs::read_to_string(&gh_log).unwrap(), created_args);
+    }
+    fs::remove_file(temp.path().join("gh-args.txt.lookup")).unwrap();
     fs::write(&gh_retargeted, "retargeted").unwrap();
     let retargeted = publish_with_gh(
         &source,

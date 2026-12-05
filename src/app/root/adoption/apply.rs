@@ -108,6 +108,7 @@ impl KooladeApp {
                 &key,
                 &outcome,
                 will_continue,
+                task_conversation.is_some(),
                 superseded_task_reply,
             );
             if let Err(error) = project.save_planning_work() {

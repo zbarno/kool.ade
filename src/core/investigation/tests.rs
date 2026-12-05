@@ -14,7 +14,16 @@ impl AiHarness for StaticHarness {
     }
     fn execute(&self, request: &PlanningRequest) -> Result<HarnessOutcome, crate::error::AppError> {
         assert_eq!(request.mode, ExecutionMode::Investigation);
-        assert_eq!(request.reasoning_level, "off");
+        for provider in [
+            "pi",
+            "codex",
+            "claude",
+            "opencode",
+            "antigravity",
+            "copilot",
+        ] {
+            crate::harness::validate_reasoning_level(provider, &request.reasoning_level).unwrap();
+        }
         let workspace = request
             .execution_workspace
             .as_ref()

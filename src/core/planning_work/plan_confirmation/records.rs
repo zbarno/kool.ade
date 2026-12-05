@@ -39,7 +39,7 @@ pub(super) fn create_record(
             false,
             false,
             false,
-            false,
+            None,
             false,
         ),
     );
@@ -92,7 +92,7 @@ pub(super) fn update_record(
     blockers: Vec<String>,
     confirmed: bool,
     review_failed: bool,
-    review_unable: bool,
+    incomplete_review_retry: Option<bool>,
     approved: bool,
     hash: &str,
     spec_revision: &str,
@@ -136,7 +136,7 @@ pub(super) fn update_record(
         confirmed,
         drift,
         review_failed,
-        review_unable,
+        incomplete_review_retry,
         approved,
     );
 
@@ -168,6 +168,12 @@ pub(super) fn update_record(
         && card.task_intent_uid.as_deref() == Some(root.task_intent_uid.as_str());
     if unchanged {
         return Ok(()); // Idempotent steady state; no record churn.
+    }
+    if payload.snapshot_spec_revision != spec_revision
+        || payload.snapshot_content_hash != hash
+        || cause != Some(PlanNotReadyCause::InterviewNeeded)
+    {
+        payload.interview_refresh = None;
     }
     payload.snapshot_content_hash = hash.to_owned();
     payload.snapshot_spec_revision = spec_revision.to_owned();
@@ -226,6 +232,7 @@ pub(super) fn new_payload(
         ready,
         cause,
         blockers,
+        interview_refresh: None,
         evaluation_prompted_for: None,
         announced_ready: None,
         evaluated_at_unix_ms: now_ms(),

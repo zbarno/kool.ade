@@ -58,6 +58,52 @@ fn ready_plan_yields_an_in_review_card_that_survives_reload_as_a_noop() {
     remove_planning_store_for(&repo.root);
 }
 
+/// Covers persisted assessment, feature metadata and manager dispatch together.
+/// A reducer-only test cannot establish which action the app claims on reload.
+/// Uses a temporary local Git repository and private store, with no provider.
+#[test]
+fn assessed_draft_requests_one_scoped_interview_before_confirmation() {
+    let repo = repo("assessed-draft");
+    let uid = feature_uid();
+    let draft = spec_body(&uid).replace(r#""status":"ready""#, r#""status":"draft""#);
+    let mut project = seed_body(&repo, &uid, true, draft.clone());
+    let effects = sync(&mut project);
+    let card = the_card(&project);
+    assert_eq!(card.status, WorkStatus::NeedsAttention);
+    let payload = card.plan_confirmation.as_ref().unwrap();
+    assert_eq!(
+        payload.cause,
+        Some(crate::core::planning_work::PlanNotReadyCause::InterviewNeeded)
+    );
+    let [request] = effects.evaluations_wanted.as_slice() else {
+        panic!("expected one scoped interview");
+    };
+    assert_eq!(request.interview_feature.as_deref(), Some("FEAT-IT"));
+    assert_eq!(request.feature_uid, uid);
+    assert_eq!(request.spec_revision, payload.snapshot_spec_revision);
+
+    let mut state = project.state.clone();
+    let unrelated = ("OTHER".to_owned(), "An unrelated plan".to_owned());
+    state.active_features.push(unrelated.clone());
+    state.active_feature = Some(unrelated);
+    let assessed = super::super::assessed_feature(&state, card, "FEAT-IT").unwrap();
+    assert!(super::super::assessed_feature(&state, card, "OTHER").is_err());
+    assert_eq!(state.planning_contract(), Some("An unrelated plan"));
+    state.active_feature = Some(assessed);
+    assert_eq!(state.planning_contract(), Some(draft.as_str()));
+    let mut stale = card.clone();
+    stale
+        .plan_confirmation
+        .as_mut()
+        .unwrap()
+        .snapshot_spec_revision = "old".into();
+    assert!(super::super::assessed_feature(&state, &stale, "FEAT-IT").is_err());
+    project.planning_work =
+        crate::core::planning_work::load(&project.state.planning_store).unwrap();
+    assert!(sync(&mut project).evaluations_wanted.is_empty());
+    remove_planning_store_for(&repo.root);
+}
+
 #[test]
 fn unready_plan_creates_needs_attention_and_evaluates_once_per_spec_revision() {
     let repo = repo("unready");

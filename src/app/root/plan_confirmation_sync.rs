@@ -14,6 +14,35 @@ use crate::core::planning_work::ReadinessEvaluationRequest;
 #[path = "plan_confirmation_sync/tests.rs"]
 mod tests;
 
+pub(super) fn assessed_feature(
+    state: &crate::core::state::PlannerState,
+    card: &crate::core::planning_work::Work,
+    feature_id: &str,
+) -> Result<(String, String), String> {
+    let payload = card
+        .plan_confirmation
+        .as_ref()
+        .ok_or_else(|| "The plan review has no assessed snapshot.".to_owned())?;
+    let feature = state
+        .active_features
+        .iter()
+        .find(|(id, _)| id == feature_id)
+        .ok_or_else(|| "The assessed feature is no longer active.".to_owned())?;
+    if card.feature_id.as_deref() != Some(feature_id)
+        || card.feature_uid.as_ref() != Some(&payload.feature_uid)
+        || payload.cause != Some(crate::core::planning_work::PlanNotReadyCause::InterviewNeeded)
+        || super::planner_pass::spec_revision_for_markdown(
+            &state.planning_store,
+            &payload.feature_uid,
+            feature_id,
+            &feature.1,
+        )? != payload.snapshot_spec_revision
+    {
+        return Err("The plan review no longer matches the assessed feature.".into());
+    }
+    Ok(feature.clone())
+}
+
 pub(crate) struct Effects {
     pub announcements: Vec<String>,
     pub evaluations_wanted: Vec<ReadinessEvaluationRequest>,
@@ -147,4 +176,80 @@ fn sync_with_reconciler(
         effects.evaluations_wanted.clear();
     }
     effects
+}
+
+pub(crate) fn prepare_interview(
+    project: &mut crate::app::session::Project,
+    work_key: &str,
+    current: Option<crate::harness::CapabilityRefreshBindingV1>,
+    blocked: Option<String>,
+) -> Result<bool, String> {
+    let payload = project
+        .planning_work
+        .iter_mut()
+        .find(|card| card.key == work_key)
+        .and_then(|card| card.plan_confirmation.as_mut())
+        .ok_or_else(|| "The assessed plan card is no longer available.".to_owned())?;
+    if let Some(expected) = payload.interview_refresh.take() {
+        let same = current
+            .as_ref()
+            .is_some_and(|route| route.same_route(&expected));
+        if let Err(error) = project.save_planning_work() {
+            if let Some(payload) = project
+                .planning_work
+                .iter_mut()
+                .find(|card| card.key == work_key)
+                .and_then(|card| card.plan_confirmation.as_mut())
+            {
+                payload.interview_refresh = Some(expected);
+            }
+            return Err(error);
+        }
+        if !same {
+            return Err("The coding tool or model changed during verification. Reassess the plan on its card.".into());
+        }
+        return blocked.map_or(Ok(true), Err);
+    }
+    if let Some(message) = blocked {
+        let Some(route) = current.filter(|route| route.is_valid()) else {
+            return Err(message);
+        };
+        payload.interview_refresh = Some(route);
+        project.save_planning_work()?;
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// Re-arm a previously requested interview without changing the assessment,
+/// approval or publication state. Reconciliation claims the next dispatch.
+pub(super) fn retry_interview(project: &mut Project, key: &str, hash: &str) -> Result<(), String> {
+    if project.active_turn.is_some()
+        || project.activity.clarification_planner.is_some()
+        || busy_keys(project).contains(key)
+    {
+        return Err("This plan card is busy or cancelled.".into());
+    }
+    let card = project
+        .planning_work
+        .iter_mut()
+        .find(|card| card.key == key)
+        .ok_or_else(|| "Reopen the plan card to retry its feature brief.".to_owned())?;
+    let feature = card
+        .feature_id
+        .as_deref()
+        .ok_or_else(|| "The plan card has no feature.".to_owned())?;
+    assessed_feature(&project.state, card, feature)?;
+    let payload = card
+        .plan_confirmation
+        .as_mut()
+        .expect("assessed feature has a confirmation payload");
+    if payload.snapshot_content_hash != hash || payload.ready || payload.interview_refresh.is_some()
+    {
+        return Err("The plan card changed. Reopen it to see its current status.".into());
+    }
+    if payload.evaluation_prompted_for.take().is_some() {
+        project.save_planning_work()?;
+    }
+    Ok(())
 }

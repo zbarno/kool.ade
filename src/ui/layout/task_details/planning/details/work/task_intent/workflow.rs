@@ -120,6 +120,9 @@ fn paint_phase(
                     }
                 }
                 missing => {
+                    if let Some(binding) = &work.planning_workflow {
+                        history::usage::paint(ui, surface, key, binding.execution, id);
+                    }
                     match missing {
                         Err(error) => {
                             ui.label(format!("Could not load the workflow: {error}"));

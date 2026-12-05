@@ -60,6 +60,30 @@ fn request_changes_is_candidate_bound_and_gives_the_exact_feature_work_all_revie
     )
     .unwrap();
 
+    // Before any review, the same UI action must accept an ordinary planning
+    // reply on the original feature card without fabricating a review receipt.
+    let (feedback, calls) = harness(vec![
+        r#"{"schema_version":2,"assistant_message":"Which part of the plan should change?","document_updates":[],"open_items_added":[],"open_items_updated":[],"open_items_resolved":[]}"#.into(),
+    ]);
+    app.task_harness = Some(feedback);
+    app.request_feature_changes("CHG-004", &snapshot.content_hash);
+    assert!(
+        matches!(&app.screen, Screen::Connected(project) if project.active_planning_work.as_deref() == Some(feature_work_key.as_str()))
+    );
+    assert!(finish(&mut app), "pre-review feedback should be accepted");
+    assert!(calls.lock().unwrap()[0].contains("before independent review"));
+    let Screen::Connected(project) = &app.screen else {
+        panic!("project remains connected")
+    };
+    assert!(
+        crate::core::lifecycle::plan_snapshot::plan_review_receipt(
+            &project.state.planning_store,
+            &snapshot,
+        )
+        .unwrap()
+        .is_none()
+    );
+
     app.approve_feature_only("CHG-004");
     record_test_plan_review(
         &mut app,

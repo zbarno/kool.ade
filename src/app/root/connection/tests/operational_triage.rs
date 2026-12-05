@@ -200,6 +200,35 @@ fn failed_agent_investigation_gets_one_owned_retry_and_a_persistent_blocker() {
             .attempts,
         1
     );
+    let settings_dir = tempfile::tempdir().unwrap();
+    app.task_harness = None;
+    crate::persistence::harness_settings::with_settings_path(
+        settings_dir.path().join("harness.json"),
+        || {
+            crate::persistence::harness_settings::save(
+                &crate::persistence::harness_settings::HarnessSettings {
+                    default_harness: Some("unavailable-fixture-provider".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            app.advance_investigation();
+        },
+    );
+    let Screen::Connected(project) = &mut app.screen else {
+        panic!("connected fixture")
+    };
+    assert!(project.investigation.is_none());
+    assert!(project.investigation_cooldown_until.is_some());
+    assert_eq!(
+        project
+            .planning_work
+            .iter()
+            .find_map(|w| w.operational_recovery.as_ref())
+            .unwrap()
+            .investigation_claims,
+        0
+    );
     let _worker_lock = crate::core::investigation::try_claim(&project.state, key)
         .unwrap()
         .unwrap();

@@ -6,6 +6,9 @@ use super::{EvidenceItem, PromptRole, RoleInputV1};
 mod validation;
 use validation::validate_input;
 
+const ASSIGNED_PLANNER_PRIVILEGES: &str =
+    "read_only_assigned_repository; propose_typed_actions_only";
+
 const MAX_EVIDENCE_BYTES: usize = 64 * 1024;
 const MAX_TASK_REQUEST_BYTES: usize = 256 * 1024;
 const MAX_RENDERED_USER_BYTES: usize = 512 * 1024;
@@ -45,6 +48,7 @@ pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole,
         PromptRole::Planner,
         PromptRole::PlannerConversationV6,
         PromptRole::PlanReviewer,
+        PromptRole::PlanReviewerV2,
         PromptRole::Decomposer,
         PromptRole::Implementer,
         PromptRole::CodeReviewer,
@@ -66,7 +70,9 @@ pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole,
         || manifest.policy_template_sha256 != digest(role.policy())
         || manifest.user_template_sha256 != digest(role.user())
         || manifest.output_schema_version != role.output_schema_version()
-        || manifest.privilege_profile != role.privileges()
+        || !(manifest.privilege_profile == role.privileges()
+            || (role == PromptRole::Planner
+                && manifest.privilege_profile == ASSIGNED_PLANNER_PRIVILEGES))
     {
         return Err(format!(
             "prompt manifest does not match the current {} schema and templates",
@@ -80,6 +86,18 @@ pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole,
 /// system contains repository-owned template/policy text only; context and
 /// quoted evidence are bounded data in the user message.
 pub fn render(input: &RoleInputV1) -> Result<RenderedPrompt, String> {
+    render_with_privileges(input, input.role.privileges())
+}
+
+/// The caller has bound this planning pass to an app-owned repository checkout.
+pub(crate) fn render_assigned_planner(input: &RoleInputV1) -> Result<RenderedPrompt, String> {
+    if input.role != PromptRole::Planner {
+        return Err("assigned planning tools require the planner role".into());
+    }
+    render_with_privileges(input, ASSIGNED_PLANNER_PRIVILEGES)
+}
+
+fn render_with_privileges(input: &RoleInputV1, privileges: &str) -> Result<RenderedPrompt, String> {
     validate_input(input)?;
     let system_template = input.role.system();
     let user_template = input.role.user();
@@ -87,7 +105,7 @@ pub fn render(input: &RoleInputV1) -> Result<RenderedPrompt, String> {
         "{}\nRole: {}\nPermissions: {}\n",
         input.role.policy().trim_end(),
         input.role.id(),
-        input.role.privileges()
+        privileges
     );
     let system = format!(
         "{}\n\nTRUSTED POLICY\n{}",
@@ -178,7 +196,7 @@ pub fn render(input: &RoleInputV1) -> Result<RenderedPrompt, String> {
         policy_template_sha256: digest(input.role.policy()),
         user_template_sha256: digest(user_template),
         output_schema_version: input.output_schema_version.clone(),
-        privilege_profile: input.role.privileges().into(),
+        privilege_profile: privileges.into(),
     };
     Ok(RenderedPrompt {
         system,

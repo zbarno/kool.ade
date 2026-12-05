@@ -168,14 +168,20 @@ pub(crate) fn run(
         Ok(()) => {
             fence.verify(&generation)?;
             let started = chrono::Utc::now();
-            let response = harness.execute(&request);
+            let response = crate::harness::workflow_response::invoke_prepared(
+                store, &harness, request, &crate::core::executable_workflow::usage::ProviderAttempt {
+                    definition: key, execution, operation: crate::core::executable_workflow::usage::ProviderOperation::ValidationRepair {
+                        node: node.node_id.clone(), failed_attempt: number,
+                    },
+                },
+            );
             let author = harness.current_execution_identity();
             let bytes = serde_json::to_vec(&serde_json::json!({
                 "operation":operation, "started_at":started,"ended_at":chrono::Utc::now(),
                 "failed_head":evidence.head, "failed_validation_ref":failed,
                 "author_run":author.as_ref().map(|a| &a.execution_id), "author_session":author.as_ref().map(|a| &a.session_id),
-                "provider_report":response.as_ref().ok().map(|r|&r.final_text),
-                "error":response.as_ref().err().map(|e|e.detail()),
+                "provider_report":response.as_ref().ok(),
+                "error":response.as_ref().err().map(|e|e.to_string()),
             }))?;
             store.atomic_create(&result, &bytes)?;
             bytes

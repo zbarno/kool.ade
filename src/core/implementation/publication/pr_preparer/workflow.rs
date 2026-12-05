@@ -8,7 +8,7 @@ pub(crate) struct WorkflowProposalInput<'a> {
     pub assignment: &'a Assignment,
     pub branch: &'a str,
     pub repository: &'a Path,
-    pub directory: String,
+    pub attempt: crate::core::executable_workflow::usage::ProviderAttempt,
     pub previously_prepared: bool,
     pub diff: String,
     pub commits: Vec<String>,
@@ -66,7 +66,7 @@ pub(crate) fn prepare_workflow_proposal(
         &scope,
         &runner,
     )?;
-    let dir = input.directory;
+    let dir = input.attempt.directory();
     let path = format!("{dir}/claim.json");
     let claim = serde_json::to_vec(&(
         &scope.scope_sha256,
@@ -83,9 +83,12 @@ pub(crate) fn prepare_workflow_proposal(
         );
     }
     let response = match store.atomic_create(&path, &claim) {
-        Ok(()) => {
-            crate::harness::workflow_response::invoke_prepared(store, harness, req.request, &dir)?
-        }
+        Ok(()) => crate::harness::workflow_response::invoke_prepared(
+            store,
+            harness,
+            req.request,
+            &input.attempt,
+        )?,
         Err(StoreError::Io { source, .. })
             if source.kind() == std::io::ErrorKind::AlreadyExists =>
         {

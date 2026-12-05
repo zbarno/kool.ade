@@ -40,7 +40,7 @@ pub fn decode_turn_object(json: &str, purpose: TurnPurpose) -> Result<TurnEnvelo
                 }
             }
         }
-        let planning_json = normalize_planning_noops(json)?;
+        let planning_json = normalize_planning_fields(json, purpose)?;
         let response = serde_json::from_str::<PlanningTurnResponse>(&planning_json)
             .map_err(|error| error.to_string())?;
         if purpose == TurnPurpose::ComparePlans {
@@ -59,10 +59,23 @@ pub fn decode_turn_object(json: &str, purpose: TurnPurpose) -> Result<TurnEnvelo
 /// field carries no payload, so discard only that no-op spelling before the
 /// strict planning schema decode. Non-null story data remains unknown here
 /// and is still rejected at the boundary.
-fn normalize_planning_noops(json: &str) -> Result<String, String> {
+fn normalize_planning_fields(json: &str, purpose: TurnPurpose) -> Result<String, String> {
     let mut value: serde_json::Value =
         serde_json::from_str(json).map_err(|error| error.to_string())?;
     if let Some(object) = value.as_object_mut() {
+        if purpose == TurnPurpose::PlanRemediation {
+            for field in ["plan_remediation", "planRemediation"] {
+                if let Some(dispositions) = object
+                    .get_mut(field)
+                    .and_then(|record| record.get_mut("dispositions"))
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    for disposition in dispositions {
+                        normalize_finding_action(disposition);
+                    }
+                }
+            }
+        }
         for field in ["task_stories", "taskStories"] {
             if object.get(field).is_some_and(serde_json::Value::is_null) {
                 object.remove(field);
@@ -94,6 +107,27 @@ fn normalize_planning_noops(json: &str) -> Result<String, String> {
         }
     }
     serde_json::to_string(&value).map_err(|error| error.to_string())
+}
+
+/// Some providers put the tagged action fields alongside the finding ID.
+/// Preserve every field for the strict action decoder, including unknown ones.
+fn normalize_finding_action(disposition: &mut serde_json::Value) {
+    let Some(fields) = disposition.as_object_mut() else {
+        return;
+    };
+    if !fields
+        .get("action")
+        .is_some_and(serde_json::Value::is_string)
+    {
+        return;
+    }
+    let mut action = std::mem::take(fields);
+    for key in ["finding_id", "findingId"] {
+        if let Some(id) = action.remove(key) {
+            fields.insert(key.into(), id);
+        }
+    }
+    fields.insert("action".into(), serde_json::Value::Object(action));
 }
 
 pub fn decode_investigation(text: &str) -> Result<InvestigationResponse, String> {

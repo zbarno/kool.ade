@@ -7,6 +7,7 @@ mod journal;
 mod replay;
 pub mod revisions;
 mod source;
+pub mod usage;
 
 pub use definition::{DefinitionKey, GenerationOrigin, StoredDefinition};
 pub use graph::{Edge, EdgeType, Node, NodeType, PlannedGraph};

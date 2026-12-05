@@ -1,4 +1,4 @@
-use super::{PlanRequirementV1, PlanSnapshotV1};
+use super::PlanSnapshotV1;
 
 pub(super) fn parse_acceptance_criterion(
     index: usize,
@@ -44,20 +44,15 @@ pub(super) fn validate_acceptance_criteria(snapshot: &PlanSnapshotV1) -> Result<
     if !identified || ids.len() != snapshot.acceptance_criteria.len() {
         return Err("plan acceptance criteria need unique IDs and nonempty text".into());
     }
-    if snapshot
-        .requirements
-        .iter()
-        .any(|requirement: &PlanRequirementV1| {
-            requirement.acceptance_criteria_ids.iter().any(|id| {
-                !snapshot.acceptance_criteria.iter().any(|criterion| {
-                    criterion
-                        .split_once(':')
-                        .is_some_and(|(criterion_id, _)| criterion_id == id)
-                })
-            })
-        })
-    {
-        return Err("plan requirement references an unknown acceptance criterion".into());
+    for requirement in &snapshot.requirements {
+        for reference in &requirement.acceptance_criteria_ids {
+            if !ids.contains(reference.as_str()) {
+                return Err(format!(
+                    "Requirement {} references unknown acceptance criterion {reference}. Use the matching AC-nnn ID from Acceptance Criteria.",
+                    requirement.stable_id
+                ));
+            }
+        }
     }
     Ok(())
 }

@@ -5,6 +5,7 @@ pub(super) fn update(
     key: &str,
     outcome: &TurnOutcome,
     will_continue: bool,
+    task_reply: bool,
     superseded_reply: bool,
 ) {
     let Some(work) = project.planning_work.iter_mut().find(|work| {
@@ -24,6 +25,20 @@ pub(super) fn update(
         TurnOutcome::Applied {
             state, normalized, ..
         } => {
+            // A fresh answer on the review card can retry a missing assessment.
+            // Completing the main evaluation must not schedule itself again.
+            if task_reply
+                && !superseded_reply
+                && let Some(payload) = &mut work.plan_confirmation
+                && !payload.ready
+                && matches!(
+                    payload.cause,
+                    Some(crate::core::planning_work::PlanNotReadyCause::AssessmentNeeded
+                        | crate::core::planning_work::PlanNotReadyCause::RequirementsOutstanding)
+                )
+            {
+                payload.evaluation_prompted_for = None;
+            }
             let model_offer = normalized.follow_up_task.clone().map(|offer| {
                 crate::core::planning_work::FollowUpTaskOffer {
                     title: offer.title,
