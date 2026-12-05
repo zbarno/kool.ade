@@ -4,6 +4,7 @@ use crate::core::executable_workflow::{
 use std::{collections::BTreeMap, sync::Arc};
 
 mod history;
+mod review_loop;
 mod revisions;
 mod validation_loop;
 
@@ -90,9 +91,14 @@ fn paint_phase(
             let key = DefinitionKey {
                 task_intent,
                 phase,
-                version: std::num::NonZeroU32::MIN,
+                version: work
+                    .planning_workflow
+                    .as_ref()
+                    .filter(|_| phase == SourceFile::Planning)
+                    .map(|binding| binding.planning_run().version)
+                    .unwrap_or(std::num::NonZeroU32::MIN),
             };
-            revisions::paint(ui, surface, key, id);
+            let history_open = revisions::paint(ui, surface, key, id);
             let cache_id = id.with(("definition", format!("{:?}", work.planning_workflow)));
             let cached = ui.data_mut(|data| data.get_temp::<Loaded>(cache_id));
             let loaded = cached.unwrap_or_else(|| {
@@ -104,6 +110,9 @@ fn paint_phase(
             });
             match loaded {
                 Ok(Some(definition)) => {
+                    if history_open {
+                        ui.strong(format!("Task workflow · Version {}", key.version));
+                    }
                     if let Some(binding) = &work.planning_workflow {
                         history::paint(ui, surface, key, binding, id, &definition);
                     } else {
@@ -251,6 +260,28 @@ fn render(
             {
                 ui.label(format!("{label} {}", parent.display_name));
             }
+        }
+        if node.node_type == NodeType::ReviewLoop {
+            let observed = view.is_some_and(|v| {
+                v.plan_review_attempts
+                    .get(&node.node_id)
+                    .is_some_and(|attempts| {
+                        attempts
+                            .iter()
+                            .any(|attempt| v.plan_remediations.contains_key(&attempt.receipt))
+                    })
+            });
+            let rereviewed = view.is_some_and(|view| {
+                view.plan_review_attempts
+                    .get(&node.node_id)
+                    .is_some_and(|attempts| {
+                        attempts.iter().enumerate().any(|(index, source)| {
+                            view.rereview_receipt(source.receipt, &attempts[index + 1..])
+                                .is_some()
+                        })
+                    })
+            });
+            review_loop::paint(ui, node, observed, rereviewed);
         }
         if let Some(artifacts) = view.and_then(|v| v.artifacts.get(&node.node_id)) {
             for (name, digest) in artifacts {

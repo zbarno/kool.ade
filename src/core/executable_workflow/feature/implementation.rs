@@ -25,12 +25,32 @@ pub fn implementation_input(
         key.phase == SourceFile::Implementation,
         "expected implementation phase"
     );
+    let root = crate::core::planning_work::load_one(store, key.task_intent)?;
+    let intent = root
+        .git_intents
+        .get("root")
+        .ok_or_else(|| anyhow::anyhow!("missing assigned Git intent"))?;
+    let binding = root
+        .planning_workflow
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("implementation assignment is unavailable"))?;
+    anyhow::ensure!(
+        binding.execution == execution
+            && binding.git_intent_revision.as_ref() == Some(&intent.approval_revision),
+        "implementation assignment changed"
+    );
+    anyhow::ensure!(
+        key.version == std::num::NonZeroU32::MIN,
+        "implementation version has no active migration"
+    );
+    let run = binding.planning_run();
     let planning = DefinitionKey {
         phase: SourceFile::Planning,
+        version: run.version,
         ..key
     };
     let definition = StoredDefinition::load_for_execution(store, planning)?;
-    let events = WorkflowJournal::open(store, planning, execution)?.read()?;
+    let events = WorkflowJournal::open(store, planning, run.execution)?.read()?;
     anyhow::ensure!(
         matches!(
             events.last().map(|e| &e.transition),
@@ -63,7 +83,7 @@ pub fn implementation_input(
         })
         .ok_or_else(|| anyhow::anyhow!("implementation requires exact plan approval"))?;
     anyhow::ensure!(
-        matches!(native::evidence::current(store, planning, execution, review_node, proposal)?, native::evidence::Evidence::Approved(e) if &e == reviewed_plan),
+        matches!(native::evidence::current(store, planning, run.execution, review_node, proposal)?, native::evidence::Evidence::Approved(e) if &e == reviewed_plan),
         "native authorization has changed"
     );
     let snapshot = plan_snapshot::load_persisted(store, &reviewed_plan.snapshot.to_string())?
@@ -73,21 +93,9 @@ pub fn implementation_input(
         "operator authorization changed"
     );
     let approved_contract = super::approval::current_contract(store, &snapshot)?;
-    let root = crate::core::planning_work::load_one(store, key.task_intent)?;
-    let intent = root
-        .git_intents
-        .get("root")
-        .ok_or_else(|| anyhow::anyhow!("missing assigned Git intent"))?;
-    anyhow::ensure!(
-        root.planning_workflow
-            .as_ref()
-            .is_some_and(|binding| binding.execution == execution
-                && binding.git_intent_revision.as_ref() == Some(&intent.approval_revision)),
-        "implementation assignment changed"
-    );
     Ok(ImplementationInput {
         task_intent: key.task_intent,
-        planning_execution: execution,
+        planning_execution: run.execution,
         planning_graph: definition.graph.digest().into(),
         reviewed_plan: reviewed_plan.clone(),
         operator_receipt,

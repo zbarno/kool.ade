@@ -74,13 +74,13 @@ pub(crate) fn operator_approved(
     {
         return Ok(false);
     }
-    let execution = binding.execution;
+    let run = binding.planning_run();
     let key = DefinitionKey {
         task_intent: task,
         phase: SourceFile::Planning,
-        version: std::num::NonZeroU32::MIN,
+        version: run.version,
     };
-    let events = WorkflowJournal::open(store, key, execution)?.read()?;
+    let events = WorkflowJournal::open(store, key, run.execution)?.read()?;
     let Some(user) =
         crate::core::lifecycle::plan_snapshot::user_confirmation_receipt(store, snapshot)?
     else {

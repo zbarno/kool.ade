@@ -61,6 +61,12 @@ fn render_implementation_workflow_group() {
     }
     StoredDefinition::create(store, second_version, &revised_source, &graph.to_string()).unwrap();
     let definition = StoredDefinition::load(store, key).unwrap();
+    let revised = StoredDefinition::load(store, second_version).unwrap();
+    let affected = revisions::diff::compare(&definition, &revised).affected_prior_nodes;
+    assert!(affected.contains("implement_children"));
+    assert!(affected.contains("prepare_and_publish_pr"));
+    assert!(!affected.contains("prepare_workspace"));
+    assert!(!affected.contains("decompose"));
     let execution = uuid::Uuid::new_v4();
     let first = uuid::Uuid::new_v4().to_string();
     let second = uuid::Uuid::new_v4().to_string();
@@ -78,6 +84,7 @@ fn render_implementation_workflow_group() {
     let storage = uuid::Uuid::parse_str(&first).unwrap();
     let form = uuid::Uuid::parse_str(&second).unwrap();
     let stored = uuid::Uuid::new_v4();
+    let start = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
     for (index, transition) in [
         Activated,
         Started {
@@ -133,12 +140,13 @@ fn render_implementation_workflow_group() {
                 sequence: index as u64 + 1,
                 execution,
                 graph_digest: definition.graph.digest().into(),
-                observed_at: chrono::Utc::now(),
+                observed_at: start + chrono::Duration::seconds(index as i64 * 60),
                 transition,
             })
             .unwrap();
     }
     work.planning_workflow = Some(PlanningBinding {
+        approved_planning_run: None,
         execution,
         stage: PlanningStage::ImplementingTasks,
         template: PlanningTemplate::Feature,
@@ -157,6 +165,18 @@ fn render_implementation_workflow_group() {
     gallery.save("implementation-workflow-group");
     let frame = gallery.frame(vec![]);
     assert!(text_position(&frame, "Connect invitation flow").is_some());
+    gallery.click("Replay");
+    gallery.click("Previous event");
+    let frame = gallery.frame(vec![]);
+    assert!(
+        text_position(
+            &frame,
+            "Recorded 2023-11-14T22:23:20+00:00 · 600 s from first event"
+        )
+        .is_some()
+    );
+    gallery.save("implementation-workflow-replay");
+    gallery.click("Live");
     let Screen::Connected(project) = &mut gallery.app.screen else {
         unreachable!()
     };
@@ -170,5 +190,19 @@ fn render_implementation_workflow_group() {
     let frame = gallery.frame(vec![]);
     assert!(text_position(&frame, "Changed · implement children (implement_children)").is_some());
     assert!(text_position(&frame, "No recorded execution for this version.").is_some());
+    assert!(text_position(&frame, "Task workflow · Version 1").is_some());
+    gallery.click("Prior evidence to recheck (version 1)");
+    let frame = gallery.frame(vec![]);
+    assert!(
+        text_position(
+            &frame,
+            &format!(
+                "implement_children · Reviewed child {storage} · {}",
+                "a".repeat(40)
+            )
+        )
+        .is_some()
+    );
+    assert!(!text_contains(&frame, "prepare_workspace · workspace_ref"));
     gallery.save("implementation-workflow-versions");
 }

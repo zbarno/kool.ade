@@ -140,13 +140,32 @@ impl Assignment {
                         node: node.node_id.clone(),
                         subject: subject.clone(),
                     },
-                    NodeStatus::Waiting => match native::evidence::current(
+                    NodeStatus::Waiting => match native::evidence::at_wait(
                         &self.store,
                         self.key,
                         self.execution,
                         &node.node_id,
                         subject,
+                        &view,
                     )? {
+                        native::evidence::Evidence::Remediated {
+                            receipt,
+                            digest,
+                            result,
+                        } => Transition::PlanRemediationObserved {
+                            node: node.node_id.clone(),
+                            subject: subject.clone(),
+                            receipt,
+                            disposition_sha256: digest,
+                            result,
+                        },
+                        native::evidence::Evidence::Observed(attempt) => {
+                            Transition::PlanReviewObserved {
+                                node: node.node_id.clone(),
+                                subject: subject.clone(),
+                                attempt,
+                            }
+                        }
                         native::evidence::Evidence::Unbound => {
                             return Ok(Some(super::PlanningStage::PlanReviewReady {
                                 node: node.node_id.clone(),

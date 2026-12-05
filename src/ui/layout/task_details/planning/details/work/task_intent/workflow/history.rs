@@ -2,6 +2,7 @@ mod child_usage;
 mod children;
 mod export;
 mod publication;
+mod replay_controls;
 pub(super) mod usage;
 use crate::core::executable_workflow::{
     DefinitionKey, ExecutionView, ObservedEvent, PlanningBinding, PlanningStage, StoredDefinition,
@@ -25,16 +26,19 @@ pub(super) fn paint(
     id: egui::Id,
     definition: &StoredDefinition,
 ) {
-    let cache_id = id.with(("history", binding.execution));
+    let execution = if key.phase == super::SourceFile::Planning {
+        binding.planning_run().execution
+    } else {
+        binding.execution
+    };
+    let cache_id = id.with(("history", execution, definition.graph.digest()));
     let cached = ui
         .data_mut(|d| d.get_temp::<Cached>(cache_id))
         .filter(|c| c.read_at.elapsed() < Duration::from_millis(300))
         .unwrap_or_else(|| {
             let cache = Cached {
                 read_at: Instant::now(),
-                events: surface
-                    .workflow_history(key, binding.execution)
-                    .map(Arc::new),
+                events: surface.workflow_history(key, execution).map(Arc::new),
             };
             ui.data_mut(|d| d.insert_temp(cache_id, cache.clone()));
             cache
@@ -46,29 +50,14 @@ pub(super) fn paint(
             return;
         }
     };
-    let playhead = id.with(("replay", binding.execution));
-    let mut selected = ui.data_mut(|d| d.get_temp::<usize>(playhead));
-    ui.horizontal(|ui| {
-        if ui.selectable_label(selected.is_none(), "Live").clicked() {
-            selected = None;
-        }
-        if ui.selectable_label(selected.is_some(), "Replay").clicked() {
-            selected = Some(events.len());
-        }
-        if let Some(n) = &mut selected {
-            ui.add(egui::Slider::new(n, 0..=events.len()).text("Event"));
-        }
-    });
-    ui.data_mut(|d| {
-        if let Some(n) = selected {
-            d.insert_temp(playhead, n);
-        } else {
-            d.remove::<usize>(playhead)
-        }
-    });
+    let selected = replay_controls::paint(
+        ui,
+        id.with(("replay", execution, definition.graph.digest())),
+        &events,
+    );
     let end = selected.unwrap_or(events.len()).min(events.len());
     let allow_actions;
-    match ExecutionView::replay(&definition.graph, binding.execution, &events[..end]) {
+    match ExecutionView::replay(&definition.graph, execution, &events[..end]) {
         Ok(view) => {
             use crate::core::executable_workflow::RunControl;
             match view.control {
@@ -96,8 +85,7 @@ pub(super) fn paint(
                     })
                     .clicked()
                 {
-                    let result =
-                        surface.set_workflow_paused(key, binding.execution, last.sequence, pause);
+                    let result = surface.set_workflow_paused(key, execution, last.sequence, pause);
                     ui.data_mut(|d| {
                         d.remove::<Cached>(cache_id);
                         d.remove::<String>(id.with("control_error"));
@@ -116,26 +104,54 @@ pub(super) fn paint(
             allow_actions = selected.is_none() && view.active && view.control.allows_dispatch();
             super::render(ui, id, definition, Some(&view));
             if selected.is_none() {
-                export::paint(
-                    ui,
-                    surface,
-                    key,
-                    binding.execution,
-                    &definition.graph,
-                    &view,
-                );
-                usage::paint(ui, surface, key, binding.execution, id);
+                export::paint(ui, surface, key, execution, &definition.graph, &view);
+                usage::paint(ui, surface, key, execution, id);
                 if !view.child_attempts.is_empty() {
-                    child_usage::paint(ui, surface, key, binding.execution, id);
+                    child_usage::paint(ui, surface, key, execution, id);
                 }
             }
             let selected_node = ui.data_mut(|d| {
                 d.get_temp::<String>(id.with(("selected", definition.graph.digest())))
             });
+            if let Some(attempts) = selected_node
+                .as_ref()
+                .and_then(|node| view.plan_review_attempts.get(node))
+            {
+                for (index, attempt) in attempts.iter().enumerate() {
+                    use crate::harness::prompt_catalog::ReviewOutcomeV1;
+                    let verdict = match attempt.outcome {
+                        Some(ReviewOutcomeV1::BlockingFindings) => "Changes requested",
+                        Some(ReviewOutcomeV1::ReviewUnable) => "Incomplete review",
+                        Some(ReviewOutcomeV1::Pass) => "Passed",
+                        None => "Verdict detail unavailable",
+                    };
+                    let label = if attempt.arbitration {
+                        "Arbitration"
+                    } else {
+                        "Review"
+                    };
+                    ui.collapsing(format!("{label} {} · {verdict}", index + 1), |ui| {
+                        ui.label(format!("Plan snapshot {}", attempt.snapshot));
+                        ui.label(format!("Review receipt {}", attempt.receipt));
+                        ui.label(format!("Reviewer run {}", attempt.reviewer_run));
+                        if let Some(digest) = view.plan_remediations.get(&attempt.receipt) {
+                            ui.label("Man.ager recorded a disposition for these findings.");
+                            ui.monospace(digest);
+                            if let Some(receipt) =
+                                view.rereview_receipt(attempt.receipt, &attempts[index + 1..])
+                            {
+                                ui.label(format!(
+                                    "Independent review of the revised plan: {receipt}"
+                                ));
+                            }
+                        }
+                    });
+                }
+            }
             if let Some(node) = selected_node.as_deref()
                 && let Some(digest) = view.expanded_groups.get(node)
             {
-                children::paint(ui, surface, key, binding.execution, node, digest, &view);
+                children::paint(ui, surface, key, execution, node, digest, &view);
             }
             if allow_actions
                 && binding.stage.configuring_runtime_qa()
@@ -145,10 +161,8 @@ pub(super) fn paint(
                     .get(node)
                     .and_then(|m| m.get("qa_assignment_ref"))
             {
-                let reference = format!(
-                    "workflow-qa/{}/{}/{assignment}",
-                    key.task_intent, binding.execution
-                );
+                let reference =
+                    format!("workflow-qa/{}/{}/{assignment}", key.task_intent, execution);
                 let cache_id = id.with(("runtime-targets", &reference));
                 type RuntimeCache = (
                     Instant,
@@ -183,14 +197,14 @@ pub(super) fn paint(
                     Instant,
                     Option<(String, crate::ui::task_detail::RuntimeQaScenarioProposal)>,
                 );
-                let cache_id = id.with(("runtime-scenarios", binding.execution));
+                let cache_id = id.with(("runtime-scenarios", execution));
                 let (_, proposal) = ui
                     .data_mut(|d| d.get_temp::<ScenarioCache>(cache_id))
                     .filter(|(at, _)| at.elapsed() < Duration::from_secs(1))
                     .unwrap_or_else(|| {
                         let value = (
                             Instant::now(),
-                            surface.workflow_scenario_proposal(key.task_intent, binding.execution),
+                            surface.workflow_scenario_proposal(key.task_intent, execution),
                         );
                         ui.data_mut(|d| d.insert_temp(cache_id, value.clone()));
                         value
@@ -209,7 +223,7 @@ pub(super) fn paint(
                     .iter()
                     .find(|(_, waiting)| *waiting == subject)
             {
-                publication::paint(ui, surface, id, key, binding.execution, node, subject);
+                publication::paint(ui, surface, id, key, execution, node, subject);
             }
             if selected.is_none() {
                 match &binding.stage {
@@ -250,15 +264,15 @@ pub(super) fn paint(
                 })
             {
                 egui::CollapsingHeader::new("Recorded output")
-                    .id_salt((id, binding.execution, &node, digest))
+                    .id_salt((id, execution, &node, digest))
                     .show(ui, |ui| {
-                        let cache = id.with(("artifact", binding.execution, &node, digest));
+                        let cache = id.with(("artifact", execution, &node, digest));
                         let text = ui
                             .data_mut(|d| d.get_temp::<Arc<String>>(cache))
                             .unwrap_or_else(|| {
                                 let text = Arc::new(
                                     surface
-                                        .workflow_artifact(key, binding.execution, &node, digest)
+                                        .workflow_artifact(key, execution, &node, digest)
                                         .unwrap_or_else(|e| {
                                             format!("Could not load the output: {e}")
                                         }),
@@ -276,11 +290,11 @@ pub(super) fn paint(
         }
     }
     if allow_actions && let PlanningStage::AwaitingPlanApproval { node, subject } = &binding.stage {
-        let cache = id.with(("reviewed-plan", binding.execution, subject));
+        let cache = id.with(("reviewed-plan", execution, subject));
         let plan = ui.data_mut(|d| d.get_temp::<Arc<String>>(cache));
         let plan = match plan {
             Some(plan) => plan,
-            None => match surface.reviewed_workflow_plan(key, binding.execution, subject) {
+            None => match surface.reviewed_workflow_plan(key, execution, subject) {
                 Ok(text) => {
                     let text = Arc::new(text);
                     ui.data_mut(|d| d.insert_temp(cache, text.clone()));
@@ -296,7 +310,7 @@ pub(super) fn paint(
             ui.label(plan.as_str());
         });
         if ui.button("Approve implementation plan").clicked() {
-            match surface.approve_workflow_plan(key, binding.execution, node, subject) {
+            match surface.approve_workflow_plan(key, execution, node, subject) {
                 Ok(()) => ui.data_mut(|d| {
                     d.remove::<Cached>(cache_id);
                     d.remove::<String>(id.with("approval_error"));
@@ -314,7 +328,7 @@ pub(super) fn paint(
         ui.label("Discovery finished using the fixture. No repository commands were requested.");
         ui.monospace(subject);
         if ui.button("Approve discovery report").clicked() {
-            let result = surface.approve_discovery_report(key, binding.execution, subject);
+            let result = surface.approve_discovery_report(key, execution, subject);
             ui.data_mut(|d| {
                 d.remove::<Cached>(cache_id);
                 if let Err(error) = result {

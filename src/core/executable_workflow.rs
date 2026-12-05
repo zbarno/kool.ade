@@ -9,7 +9,7 @@ pub mod revisions;
 mod source;
 pub mod usage;
 
-pub use definition::{DefinitionKey, StoredDefinition};
+pub use definition::{DefinitionKey, GenerationOrigin, StoredDefinition};
 pub use graph::{Edge, EdgeType, Node, NodeType, PlannedGraph};
 pub use journal::WorkflowJournal;
 pub use replay::{
@@ -20,16 +20,36 @@ pub use source::{SourceFile, SourceLocation, SourceSpan, WorkflowSource};
 #[cfg(test)]
 mod tests;
 
+/// Journal that completed planning and recorded the operator's approval.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PlanningRun {
+    pub version: std::num::NonZeroU32,
+    pub execution: uuid::Uuid,
+}
+
 /// Persisted only on new pilot roots. Legacy work has no binding.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PlanningBinding {
     pub execution: uuid::Uuid,
     pub stage: PlanningStage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_planning_run: Option<PlanningRun>,
     #[serde(default)]
     pub template: PlanningTemplate,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_intent_revision: Option<String>,
+}
+
+impl PlanningBinding {
+    pub(crate) fn planning_run(&self) -> PlanningRun {
+        // Existing tasks used a single execution for both phases at version 1.
+        self.approved_planning_run.unwrap_or(PlanningRun {
+            version: std::num::NonZeroU32::MIN,
+            execution: self.execution,
+        })
+    }
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]

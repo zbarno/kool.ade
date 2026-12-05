@@ -257,6 +257,37 @@ fn request_changes_is_candidate_bound_and_gives_the_exact_feature_work_all_revie
         serde_json::from_slice(&persisted).unwrap();
     assert_eq!(persisted.snapshot_hash, snapshot.content_hash);
     assert_eq!(persisted.dispositions[0].finding_id, "TEST-FINDING");
+    let result: serde_json::Value = serde_json::from_slice(
+        &project
+            .state
+            .planning_store
+            .read(format!(
+                "state/lifecycle_plan_repair_results/{}.json",
+                persisted.review_receipt_uid
+            ))
+            .unwrap(),
+    )
+    .unwrap();
+    let (_, revised) = project
+        .state
+        .active_features
+        .iter()
+        .find(|(id, _)| id == "CHG-004")
+        .unwrap();
+    let candidate = crate::core::lifecycle::plan_snapshot::from_feature_with_author(
+        &project.state.planning_store,
+        "CHG-004",
+        &identity,
+        revised,
+        &crate::core::workflow::feature_contract(revised),
+    )
+    .unwrap();
+    assert_ne!(candidate.uid, snapshot.uid);
+    assert_eq!(result["previousSnapshotUid"], snapshot.uid);
+    assert_eq!(result["previousSnapshotSha256"], snapshot.content_hash);
+    assert_eq!(result["reviewReceiptUid"], persisted.review_receipt_uid);
+    assert_eq!(result["resultSnapshotUid"], candidate.uid);
+    assert_eq!(result["resultSnapshotSha256"], candidate.content_hash);
     assert!(!crate::core::workflow::feature_approved(
         &project.state.planning_store,
         &project.state.workflow,

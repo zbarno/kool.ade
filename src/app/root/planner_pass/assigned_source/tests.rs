@@ -45,6 +45,7 @@ fn readiness_requires_the_owning_tasks_current_git_intent() {
     .unwrap();
     work.git_intents.insert("root".into(), intent.clone());
     work.planning_workflow = Some(PlanningBinding {
+        approved_planning_run: None,
         execution: Uuid::new_v4(),
         template: PlanningTemplate::Feature,
         stage: PlanningStage::Running,

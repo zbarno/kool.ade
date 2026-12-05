@@ -174,6 +174,9 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         return;
     }
     let sync = matches!(stage, PlanningStage::NativePlanReview { .. });
+    if stage == PlanningStage::PlanApproved {
+        binding.approved_planning_run = Some(binding.planning_run());
+    }
     binding.stage = stage;
     work.status = status;
     work.detail = detail;

@@ -5,7 +5,9 @@ use crate::artifacts::planning_store::{PlanningStore, RecordRevisionCheck, Store
 use super::PlanSnapshotV1;
 #[path = "store/review.rs"]
 mod review;
+pub use review::PlanReviewObservation;
 pub(super) use review::load_review_verdict;
+pub(crate) use review::observations;
 pub(super) use review::recorded_review_decision;
 #[cfg(test)]
 pub(super) use review::review_change;
