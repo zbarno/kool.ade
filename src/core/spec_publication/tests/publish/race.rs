@@ -65,6 +65,7 @@ fn remote_advance_during_pr_verification_closes_created_spec_pull_request() {
         r#"#!/bin/sh
 if [ "$1" = repo ]; then echo zbarno/spec-test; exit 0; fi
 if [ "$1" = api ]; then printf '987654321\ttest-operator\n'; exit 0; fi
+if [ "$1" = pr ] && [ "$2" = list ]; then echo '[]'; exit 0; fi
 if [ "$1" = pr ] && [ "$2" = view ]; then
   if [ -f '{}' ]; then
     cat '{}'

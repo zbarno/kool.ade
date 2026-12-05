@@ -9,7 +9,7 @@ use crate::core::executable_workflow::{Transition, WorkflowJournal};
 use review::confirm_reviewed_plan;
 use sha2::{Digest, Sha256};
 
-use drafter::{Drafter, NATIVE_PLAN};
+use drafter::{Drafter, NATIVE_PLAN, verify_planning_usage};
 
 /// Native Feature creation, source generation, real rootless compilation and
 /// controller dispatch must agree on the approved branch while HEAD is on a
@@ -148,6 +148,7 @@ fn feature_from_planning_to_publication(case: Case) {
         matches!(s, PlanningStage::PlanReviewReady { .. })
     });
     assert_eq!(draft_calls.load(Ordering::SeqCst), 2);
+    verify_planning_usage(&store, key, execution);
     let history = WorkflowJournal::open(&store, key, execution)
         .unwrap()
         .read()

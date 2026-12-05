@@ -233,8 +233,8 @@ pub(super) fn verify_batch(
     );
     assert_eq!(events.len(), journal.read().unwrap().len());
     assert!(!code.join("implemented.txt").exists());
-    // Aggregate validation starts a rootless executor and waits for a complete project command.
-    until_deadline(app, Duration::from_secs(120), |s| {
+    // Isolated aggregate validation includes rootless image preparation and a real test command.
+    until_with_timeout(app, Duration::from_secs(120), |s| {
         matches!(
             s,
             PlanningStage::WorkValidated

@@ -83,6 +83,22 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|e| e.to_string())
         }
 
+        fn workflow_provider_usage(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+        ) -> Result<Vec<crate::core::executable_workflow::usage::AttemptUsage>, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::usage::load(
+                &project.state.planning_store,
+                key,
+                execution,
+            )
+            .map_err(|error| error.to_string())
+        }
+
         #[cfg(target_os = "linux")]
         fn set_workflow_paused(
             &mut self,
@@ -99,6 +115,7 @@ macro_rules! executable_workflow_surface_methods {
             )
             .map_err(|e| e.to_string())
         }
+
         fn workflow_history(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

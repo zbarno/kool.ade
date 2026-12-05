@@ -3,7 +3,6 @@ use super::*;
 impl KooladeApp {
     pub(super) fn retry_plan_review(&mut self, id: &str) {
         let screen = &mut self.screen;
-        #[cfg(not(test))]
         let harness_slot = &mut self.task_harness;
         let Screen::Connected(project) = screen else {
             return;
@@ -55,17 +54,18 @@ impl KooladeApp {
             return;
         }
         #[cfg(test)]
-        let review_start: Result<_, String> =
-            Err("test-only reviewer outcomes must be supplied explicitly".into());
+        let harness = harness_slot
+            .take()
+            .ok_or_else(|| "test reviewer unavailable".to_owned());
         #[cfg(not(test))]
-        let review_start = {
-            let harness = crate::app::root::configured_harness_for_project(
-                harness_slot,
-                Some(crate::persistence::harness_settings::PLAN_REVIEW),
-                &project.state.harness_routes.routes,
-            );
-            crate::app::root::plan_review::PlanReview::start(project, id.to_owned(), harness)
-        };
+        let harness = Ok(crate::app::root::configured_harness_for_project(
+            harness_slot,
+            Some(crate::persistence::harness_settings::PLAN_REVIEW),
+            &project.state.harness_routes.routes,
+        ));
+        let review_start = harness.and_then(|harness| {
+            crate::app::root::plan_review::PlanReview::retry(project, id.to_owned(), harness)
+        });
         match review_start {
             Ok(review) => {
                 project.activity.plan_review = Some(review);

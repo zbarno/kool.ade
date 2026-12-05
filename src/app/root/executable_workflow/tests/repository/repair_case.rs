@@ -204,7 +204,7 @@ pub(super) fn verify_live_repair(
     );
     let _helper = crate::harness::execution_security::override_test_app_binary(app_binary);
     app.task_harness = None;
-    until_deadline(app, Duration::from_secs(15), |stage| {
+    until_with_timeout(app, Duration::from_secs(15), |stage| {
         matches!(stage, PlanningStage::AwaitingRepairRoute { .. })
     });
     let claim = format!(
@@ -245,7 +245,7 @@ pub(super) fn verify_live_repair(
     if case == Case::LiveRepairPaused {
         super::pause::during_repair(app, store, key, execution, node, &claim);
     }
-    until_deadline(
+    until_with_timeout(
         app,
         crate::core::turn::configured_turn_timeout() + Duration::from_secs(90),
         |stage| {
@@ -262,6 +262,30 @@ pub(super) fn verify_live_repair(
     let first = record("attempt-1/result.json");
     let candidate = record("attempt-1/repair-candidate.json");
     let second = record("attempt-2/result.json");
+    use crate::core::executable_workflow::usage::{self, ProviderOperation, UsageEvidence};
+    let usage = usage::load(store, key, execution).unwrap();
+    let mut repairs = usage.iter().filter(|u| matches!(&u.attempt.operation, ProviderOperation::ValidationRepair {node: n, failed_attempt: 1} if n == node));
+    let UsageEvidence::Recorded(meter) = &repairs.next().expect("repair provider attempt").evidence
+    else {
+        panic!("missing repair usage evidence")
+    };
+    assert!(repairs.next().is_none());
+    assert!(meter.duration_ms > 0);
+    assert!(
+        meter
+            .calls
+            .iter()
+            .any(|c| c.total_tokens.is_some_and(|tokens| tokens > 0))
+    );
+    let time = |result: &serde_json::Value| result["checks"][0]["duration_ms"].as_u64().unwrap();
+    let total = time(&first) + time(&second);
+    let digest = format!(
+        "{:x}",
+        Sha256::digest(store.read(format!("{dir}/attempt-2/result.json")).unwrap())
+    );
+    let shown = feature::read_presentation(store, key, execution, node, &digest).unwrap();
+    assert!(shown.contains("Validation attempt 1") && shown.contains("Validation attempt 2"));
+    assert!(shown.contains(&format!("Total measured command runtime: {total} ms")));
     assert_eq!(first["checks"][0]["exit_code"], 19);
     assert_eq!(
         second["checks"][0]["command"],

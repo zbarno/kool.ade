@@ -1,6 +1,7 @@
 use super::*;
 
 mod liveness;
+mod plan_readiness;
 
 #[cfg(test)]
 pub(crate) fn synchronize_self_improvement_run_for_test(
@@ -26,12 +27,16 @@ impl KooladeApp {
             crate::app::root::executable_workflow::advance(project, &mut self.task_harness);
             crate::app::manager::operational_recovery::advance(project);
             reconcile_inactive_planning_work(project);
-            let can_claim_readiness_prompt = project.active_turn.is_none();
+            let can_claim_readiness_prompt =
+                project.active_turn.is_none() && project.activity.clarification_planner.is_none();
             let effects = crate::app::root::plan_confirmation_sync::sync_with_prompt_claim(
                 project,
                 can_claim_readiness_prompt,
             );
             plan_confirmation_evaluation = effects.evaluations_wanted.into_iter().next();
+            if can_claim_readiness_prompt && plan_confirmation_evaluation.is_none() {
+                plan_confirmation_evaluation = plan_readiness::refreshed_interview(project);
+            }
             for event in effects.announcements {
                 self.toasts.info(event);
             }
@@ -63,7 +68,9 @@ impl KooladeApp {
             }
             manager::advance(project, &mut self.task_harness);
             liveness::reconcile(project);
-            plan_repair = crate::app::manager::next_plan_repair(project);
+            if plan_confirmation_evaluation.is_none() {
+                plan_repair = crate::app::manager::next_plan_repair(project);
+            }
             if plan_repair.is_none() {
                 code_review_repair = crate::app::manager::next_code_review_repair(project);
             }
@@ -87,17 +94,7 @@ impl KooladeApp {
             );
         }
         if let Some(evaluation) = plan_confirmation_evaluation {
-            // One evaluation at a time; the reconciler queues the rest
-            // (prompt-once per spec revision).
-            self.start_turn_for_work(
-                &format!(
-                    "Evaluate planning readiness for \"{}\": recompute the persisted readiness assessment strictly from the current plan document and record every unresolved blocker verbatim.",
-                    evaluation.feature_title
-                ),
-                crate::core::workflow::TurnPurpose::ReadinessEvaluation,
-                None,
-                Some(evaluation.work_key),
-            );
+            self.advance_plan_readiness(evaluation);
         }
         if let Some((ticket, work_id)) = code_review_repair {
             self.start_implementation(ticket.clone(), false);

@@ -368,6 +368,14 @@ pub trait Surface {
         Err("Workflow output is unavailable.".into())
     }
 
+    fn workflow_provider_usage(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+    ) -> Result<Vec<crate::core::executable_workflow::usage::AttemptUsage>, String> {
+        Ok(Vec::new())
+    }
+
     fn set_workflow_paused(
         &mut self,
         _key: crate::core::executable_workflow::DefinitionKey,

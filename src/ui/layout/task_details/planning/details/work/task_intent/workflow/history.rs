@@ -1,5 +1,6 @@
 mod children;
 mod publication;
+pub(super) mod usage;
 use crate::core::executable_workflow::{
     DefinitionKey, ExecutionView, ObservedEvent, PlanningBinding, PlanningStage, StoredDefinition,
 };
@@ -112,6 +113,9 @@ pub(super) fn paint(
             }
             allow_actions = selected.is_none() && view.active && view.control.allows_dispatch();
             super::render(ui, id, definition, Some(&view));
+            if selected.is_none() {
+                usage::paint(ui, surface, key, binding.execution, id);
+            }
             let selected_node = ui.data_mut(|d| {
                 d.get_temp::<String>(id.with(("selected", definition.graph.digest())))
             });

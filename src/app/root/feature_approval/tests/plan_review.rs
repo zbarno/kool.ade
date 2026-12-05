@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 #[path = "plan_review/lifecycle.rs"]
 mod lifecycle;
+#[path = "plan_review/retry.rs"]
+mod retry;
 
 #[derive(Default)]
 struct ReviewObservation {
@@ -150,23 +152,7 @@ fn user_confirmation_runs_independent_plan_reviewer_and_persists_its_exact_verdi
         project.activity.pending
     );
 
-    let context = egui::Context::default();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    loop {
-        app.tick(0.016, &context);
-        let reviewing = matches!(
-            &app.screen,
-            Screen::Connected(project) if project.activity.plan_review.is_some()
-        );
-        if !reviewing {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "review worker completes in budget"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    finish_review(&mut app);
 
     let Screen::Connected(project) = &app.screen else {
         unreachable!()
@@ -234,6 +220,26 @@ fn user_confirmation_runs_independent_plan_reviewer_and_persists_its_exact_verdi
     let reloaded = crate::core::state::PlannerState::load(&root).unwrap();
     lifecycle::assert_review_reconciled(&reloaded.planning_store, &reloaded.workflow, &snapshot);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+fn finish_review(app: &mut KooladeApp) {
+    let context = egui::Context::default();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        app.tick(0.016, &context);
+        let reviewing = matches!(
+            &app.screen,
+            Screen::Connected(project) if project.activity.plan_review.is_some()
+        );
+        if !reviewing {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "review worker completes in budget"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 fn prepare_reviewable_plan(app: &mut KooladeApp, root: &std::path::Path) {

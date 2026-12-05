@@ -1,6 +1,62 @@
 use super::*;
 
-pub(super) fn presentation(
+pub(super) fn history(
+    store: &PlanningStore,
+    key: DefinitionKey,
+    execution: Uuid,
+    node: &str,
+    digest: &str,
+    events: &[ObservedEvent],
+) -> anyhow::Result<String> {
+    let through = validation_attempt::number(events, node, Some(digest))?;
+    let receipts = events.iter().filter_map(|event| match &event.transition {
+        Transition::ValidationChecked {
+            node: id, digest, ..
+        }
+        | Transition::ValidationOutcomeUnknown {
+            node: id, digest, ..
+        } if id == node => Some(digest),
+        _ => None,
+    });
+    let mut sections = Vec::new();
+    let mut total = 0_u128;
+    let mut measured = 0;
+    let mut missing = false;
+    for (index, hash) in receipts.take(through).enumerate() {
+        let number = index + 1;
+        let path = format!(
+            "{}/results/{execution}/{node}/attempt-{number}/result.json",
+            key.directory()
+        );
+        let bytes = read(store, &path)?;
+        anyhow::ensure!(
+            &format!("{:x}", Sha256::digest(&bytes)) == hash,
+            "recorded implementation evidence changed"
+        );
+        let body = serde_json::from_slice::<serde_json::Value>(&bytes)?;
+        sections.push(presentation(store, &path, number, &body)?);
+        for gate in body["checks"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("missing recorded project checks"))?
+        {
+            if let Some(ms) = gate["duration_ms"].as_u64() {
+                total += u128::from(ms);
+                measured += 1;
+            } else {
+                missing = true;
+            }
+        }
+    }
+    if measured > 0 {
+        sections.push(format!(
+            "Total measured command runtime: {total} ms{}",
+            if missing { " (partial)" } else { "" }
+        ));
+    }
+    Ok(sections.join("\n\n"))
+}
+
+fn presentation(
     store: &PlanningStore,
     path: &str,
     number: usize,

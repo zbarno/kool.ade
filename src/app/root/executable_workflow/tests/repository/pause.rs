@@ -88,7 +88,7 @@ pub(super) fn during_repair(
         key.directory()
     );
     let exists = |path: &str| store.resolve(std::path::Path::new(path)).unwrap().is_file();
-    until_deadline(app, Duration::from_secs(120), |_| exists(claim));
+    until_with_timeout(app, Duration::from_secs(120), |_| exists(claim));
     // Keep the worker running and give the signed-in request time to enter its provider.
     std::thread::sleep(Duration::from_secs(1));
     assert!(!exists(&receipt), "provider already returned before pause");

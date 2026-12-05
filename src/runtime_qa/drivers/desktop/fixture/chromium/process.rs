@@ -78,6 +78,9 @@ impl ChromiumProcess {
                 "--disable-sync",
                 "--disable-extensions",
                 "--disable-component-update",
+                // The fixture renders one local page within the QA process limit.
+                "--renderer-process-limit=1",
+                "--num-raster-threads=1",
                 "--disable-gpu",
                 "--disable-dev-shm-usage",
                 "--remote-debugging-address=127.0.0.1",

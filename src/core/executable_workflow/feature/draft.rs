@@ -6,7 +6,7 @@ pub struct DraftInput {
     pub operation: String,
     pub input_sha256: String,
     pub evidence: String,
-    pub attempt_path: String,
+    pub attempt: super::super::usage::ProviderAttempt,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -65,17 +65,18 @@ impl Assignment {
                 } else {
                     inspection::prompt_evidence(&input)?
                 };
-                let attempt_path = format!(
-                    "{}/invocations/{}/{}/1",
-                    self.key.directory(),
-                    self.execution,
-                    node.node_id
-                );
+                let attempt = super::super::usage::ProviderAttempt {
+                    definition: self.key,
+                    execution: self.execution,
+                    operation: super::super::usage::ProviderOperation::Draft {
+                        node: node.node_id.clone(),
+                    },
+                };
                 let markdown = generate(DraftInput {
                     operation: operation.into(),
                     input_sha256: input_hash.clone(),
                     evidence,
-                    attempt_path,
+                    attempt,
                 })?;
                 anyhow::ensure!(!cancel.load(Ordering::Acquire), "generation cancelled");
                 anyhow::ensure!(

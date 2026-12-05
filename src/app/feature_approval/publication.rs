@@ -1,5 +1,9 @@
 //! Explicitly consented feature-document publication.
 
+#[path = "publication/generation.rs"]
+mod generation;
+pub(crate) use generation::generation_blocker;
+
 #[path = "publication/model.rs"]
 mod model;
 #[path = "publication/navigation.rs"]
@@ -28,7 +32,6 @@ pub(super) use validation::{
     reviewed_snapshot, sha256, validate_identity, validate_pending_changes,
 };
 
-#[cfg(test)]
 pub(crate) fn has_pending(
     store: &crate::artifacts::planning_store::PlanningStore,
     feature_uid: &str,
