@@ -38,6 +38,7 @@ pub(crate) struct AggregateContext<'a> {
     pub report: &'a str,
     pub validation: &'a str,
     pub reviewer: &'a ReviewExecutionIdentity,
+    pub attempt: crate::core::executable_workflow::usage::ProviderAttempt,
     pub harness: Option<&'a dyn AiHarness>,
     pub cancel: Arc<AtomicBool>,
 }
@@ -56,6 +57,7 @@ pub(crate) fn review_aggregate(
         report,
         validation,
         reviewer,
+        attempt,
         harness,
         cancel,
     } = ctx;
@@ -185,10 +187,15 @@ pub(crate) fn review_aggregate(
         );
         serde_json::to_string(&prior.verdict)?
     } else {
-        harness
-            .ok_or_else(|| anyhow::anyhow!("missing reviewer for new dispatch"))?
-            .execute_review(&request, reviewer)?
-            .final_text
+        let harness =
+            harness.ok_or_else(|| anyhow::anyhow!("missing reviewer for new dispatch"))?;
+        crate::harness::workflow_response::invoke_metered(
+            store,
+            harness,
+            request,
+            &attempt,
+            |request| harness.execute_review(request, reviewer),
+        )?
     };
     let verdict = super::verdict::check(&response, &subject, &evidence_ids, &requirements, &paths)?;
     Ok(AggregateReview {

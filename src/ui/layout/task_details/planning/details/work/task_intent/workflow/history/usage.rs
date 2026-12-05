@@ -42,6 +42,7 @@ pub(in super::super) fn paint(
                         ProviderOperation::Generate { attempt } => format!("Workflow generation · attempt {attempt}"),
                         ProviderOperation::Draft { node } => format!("Plan draft · {node}"),
                         ProviderOperation::Reconcile { node } => format!("Specification reconciliation · {node}"),
+                        ProviderOperation::AggregateReview { node } => format!("Integrated code review · {node}"),
                         ProviderOperation::ValidationRepair { node, failed_attempt } => format!("Repair after attempt {failed_attempt} · {node}"),
                         ProviderOperation::PreparePullRequest { node } => format!("PR preparation · {node}"),
                     };

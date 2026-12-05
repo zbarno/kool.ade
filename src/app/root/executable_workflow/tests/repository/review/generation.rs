@@ -368,6 +368,16 @@ pub(super) fn verify_batch(
         .unwrap()
     );
     assert_eq!(reviewed.len(), journal.read().unwrap().len());
+    use crate::core::executable_workflow::usage::{self, ProviderOperation};
+    let attempts = usage::load(&store, key, execution).unwrap();
+    let reviews: Vec<_> = attempts.iter().filter(|attempt| matches!(
+        &attempt.attempt.operation, ProviderOperation::AggregateReview { node } if node == review_node
+    )).collect();
+    assert_eq!(reviews.len(), 1);
+    let calls = reviews[0].evidence.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].call_id, "synthetic-integrated-review");
+    assert_eq!(calls[0].total_tokens, Some(17));
     let (assignment, request) = runtime_qa::verify(
         app,
         &store,
