@@ -60,6 +60,46 @@ On Linux, `KOOLADE_EXECUTABLE_WORKFLOW_PILOT=feature` selects the full Feature p
 
 The configured Man.ager generates the private specification from the goal and bounded repository evidence, then generates an implementation plan from that specification. Each call records its manifest, input digest, provider usage and raw response. The graph journal identifies each output by digest. Reopening the project reuses recorded outputs. An interrupted call without a recorded response requires reconciliation. Task Details exposes the recorded output for a selected node in Live and Replay modes.
 
-The plan waits for independent review at the generated review node. The current pilot stops there while the integration with native plan review and operator approval is being developed. A generated draft cannot authorize implementation.
+The review node creates a private native Feature draft linked to the original TaskIntent and author invocation. Readiness, plan adoption, operator confirmation and independent review run through the native plan workflow. The graph records the snapshot identifier, hash and effective confirmation and reviewer receipt identifiers. Task Details then presents the reviewed plan for a separate decision to begin implementation. This action records a user gate receipt against the same snapshot and completes the planning phase. A superseded snapshot or cancelled request requires fresh authorization.
 
 ![Task Details showing the planning nodes, selected plan source and recorded plan text](../../ui-review/feature-planning-output.png)
+
+## Feature implementation handoff
+
+Man.ager receives the approved plan text, snapshot, review and operator receipts, and root Git intent when generating `implementation.py`. The private generation record binds a provider attempt to its prompt, phase and execution. Recovery uses its recorded response if present. An interrupted invocation with an unknown result requires reconciliation.
+
+The workspace activity prepares an independent Git clone at the approved commit on a task-owned local branch. It records the workspace allocation and checks ownership, branch, commit and clean state before reusing the clone. The clone has no Git remotes.
+
+The decomposition activity delegates to the native Generate tasks card. The card requires the approved Feature document in the published specification tree. The controller checks the resulting task documents against the native lifecycle records, plan snapshot and Git assignment before recording `task_graph_ref`. Task Details can display the recorded batch identity and task count from the event history.
+
+Task group expansion references the immutable task graph by its digest. Selecting the group in Task Details shows the recorded children, dependencies and subtask joins at that point in replay. Each native child requires a matching task identity, content hash and Git intent. A local slot enforces the group's parallel limit while the native execution owns the child. Child runs retain their changes locally for the subsequent integration and publication gates.
+
+The journal records each native child start with its task and attempt IDs. After a successful native review, it records the exact reviewed Git head. A stopped attempt remains visible in replay. The child graph shows these states at the selected event, and selecting a verified child displays its commit.
+
+The child diagram computes placement once for each recorded group expansion. The same placement is used for live status and replay. The canvas draws visible tasks and dependency arrows in the scroll viewport.
+
+Run the in-memory renderer benchmark with `cargo +1.98.1 test --locked --lib workflow_group_frame_benchmark -- --ignored --nocapture`. It uses groups of 50, 200 and 1,000 children, measures layout and collapsed and expanded CPU frames including tessellation, and reports event projection and midpoint seek time. Linux also reports resident process memory. The projection measurements use an already loaded event sequence. Disk reads, GPU presentation and provider execution are outside this benchmark.
+
+Reference measurements used Linux x86-64, an Intel Core i7-1195G7, 15.4 GiB of system memory reported by Linux and the unoptimized Rust test profile. Other local validation jobs ran concurrently. Each of three fresh processes rendered five warm-up frames and 100 measured frames per condition in a 900 × 500 viewport. The table shows the largest measurement across runs. Frame columns show the largest per-run 95th percentile. Memory is resident size of the whole benchmark process after rendering.
+
+| Child tasks | Layout (ms) | Collapsed frame (ms) | Expanded frame (ms) | Event update (ms) | Midpoint seek (ms) | RSS (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 0.60 | 0.63 | 11.51 | 0.31 | 0.16 | 57.3 |
+| 200 | 0.35 | 0.42 | 8.74 | 0.94 | 0.88 | 57.6 |
+| 1,000 | 3.54 | 0.63 | 11.58 | 12.24 | 4.61 | 58.0 |
+
+For regression investigation on comparable hardware and this profile, use budgets of 5 ms for placement, 1 ms for a collapsed p95 frame, 16 ms for an expanded p95 frame, 16 ms for projecting the updated sequence, 6 ms for seeking to its midpoint, and 64 MiB RSS. These thresholds round up from the observed maxima. Measure new baselines for other profiles or hardware.
+
+[View the implementation task group in Task Details](../../ui-review/implementation-workflow-group.png).
+
+Once every child has a reviewed head, the controller checks each task clone against its allocation, approved source and independent review receipt. It combines the commits in the workflow repository using local Git objects. A conflict preserves both child histories and the checked-out files. The group records the resulting commit, input graph and child heads as `merged_work_ref`. Aggregate validation and publication consume their own evidence.
+
+The project quality gate recipe uses the instruction files at the approved source commit and the paths changed by integration. It checks out the exact integrated commit into a disposable clone and runs the selected commands through the local Docker verification session. Each attempt records its dispatch identity before execution. A successful result binds the integrated revision and check outputs. A failed check or missing environment produces a visible failed result. An interrupted dispatch without a result requires reconciliation before another attempt.
+
+The aggregate CodeReviewer receives the complete integrated diff, affected paths, approved requirements, child authors and validation report. The controller assigns a distinct review run and session and uses the existing CodeReviewer response validator. A recorded verdict can be restored by reconstructing its request and checking coverage against the same immutable subject. Review findings and a passing review appear as separate outcomes in Task Details.
+
+After aggregate review, Runtime QA receives the integrated commit, full diff digest, validated report, original authors and reviewer, and the approved requirements and acceptance criteria. Its operation identity survives restart. The controller discovers application targets in a temporary checkout of that commit and keeps the runtime manifest scoped to the assignment. Select the active Runtime QA node in the live workflow to inspect targets and configure recipes through Project runtime. The assignment and discovered targets alone leave QA pending.
+
+The recipe worker runs the locally approved Build, Test and Start recipes in an isolated checkout of the reviewed commit. Each operation records its claim before launch. An unfinished claim requires reconciliation. Task Details shows dependency requests through the existing broker. The worker checks the retained artifact bytes against the Build and Start receipts before it records a QA request.
+
+The private QA request carries the approved acceptance criteria, review subject, combined diff, artifact digest and contributing author identities. The graph keeps the QA node running while it awaits scenario execution and independent review. Replay can show the verified runtime artifacts without launching a recipe.

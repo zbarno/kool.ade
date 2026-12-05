@@ -1,3 +1,4 @@
+mod children;
 use crate::core::executable_workflow::{
     DefinitionKey, ExecutionView, ObservedEvent, PlanningBinding, PlanningStage, StoredDefinition,
 };
@@ -68,11 +69,89 @@ pub(super) fn paint(
             let selected_node = ui.data_mut(|d| {
                 d.get_temp::<String>(id.with(("selected", definition.graph.digest())))
             });
-            if let Some(node) = selected_node
-                && let Some(digest) = view
+            if let Some(node) = selected_node.as_deref()
+                && let Some(digest) = view.expanded_groups.get(node)
+            {
+                children::paint(ui, surface, key, binding.execution, node, digest, &view);
+            }
+            if selected.is_none()
+                && binding.stage.configuring_runtime_qa()
+                && let Some(node) = selected_node.as_ref()
+                && let Some(assignment) = view
                     .artifacts
-                    .get(&node)
-                    .and_then(|fields| fields.get("artifact_ref"))
+                    .get(node)
+                    .and_then(|m| m.get("qa_assignment_ref"))
+            {
+                let reference = format!(
+                    "workflow-qa/{}/{}/{assignment}",
+                    key.task_intent, binding.execution
+                );
+                let cache_id = id.with(("runtime-targets", &reference));
+                type RuntimeCache = (
+                    Instant,
+                    Option<crate::ui::task_detail::RuntimeCapabilityView>,
+                );
+                let (_, runtime) = ui
+                    .data_mut(|d| d.get_temp::<RuntimeCache>(cache_id))
+                    .filter(|(at, _)| at.elapsed() < Duration::from_secs(1))
+                    .unwrap_or_else(|| {
+                        let value = (
+                            Instant::now(),
+                            surface.workflow_runtime_capability(&reference),
+                        );
+                        ui.data_mut(|d| d.insert_temp(cache_id, value.clone()));
+                        value
+                    });
+                if let Some(runtime) = runtime {
+                    crate::ui::layout::task_details::details::runtime_capability::paint_runtime(
+                        ui, surface, &reference, &runtime,
+                    );
+                }
+            }
+            if selected.is_none()
+                && binding.stage
+                    == crate::core::executable_workflow::PlanningStage::RuntimeQaArtifactsReady
+                && selected_node
+                    .as_ref()
+                    .and_then(|node| view.artifacts.get(node))
+                    .is_some_and(|fields| fields.contains_key("runtime_request_ref"))
+            {
+                type ScenarioCache = (
+                    Instant,
+                    Option<(String, crate::ui::task_detail::RuntimeQaScenarioProposal)>,
+                );
+                let cache_id = id.with(("runtime-scenarios", binding.execution));
+                let (_, proposal) = ui
+                    .data_mut(|d| d.get_temp::<ScenarioCache>(cache_id))
+                    .filter(|(at, _)| at.elapsed() < Duration::from_secs(1))
+                    .unwrap_or_else(|| {
+                        let value = (
+                            Instant::now(),
+                            surface.workflow_scenario_proposal(key.task_intent, binding.execution),
+                        );
+                        ui.data_mut(|d| d.insert_temp(cache_id, value.clone()));
+                        value
+                    });
+                if let Some((ticket, proposal)) = proposal {
+                    crate::ui::layout::task_details::details::runtime_qa_scenarios::paint_proposal(
+                        ui, surface, &ticket, &proposal, false,
+                    );
+                }
+            }
+            if let Some(node) = selected_node
+                && let Some(digest) = view.artifacts.get(&node).and_then(|fields| {
+                    fields
+                        .get("artifact_ref")
+                        .or_else(|| fields.get("runtime_artifacts_ref"))
+                        .or_else(|| fields.get("qa_assignment_ref"))
+                        .or_else(|| fields.get("workspace_ref"))
+                        .or_else(|| fields.get("task_graph_ref"))
+                        .or_else(|| fields.get("merged_work_ref"))
+                        .or_else(|| fields.get("validated_work_ref"))
+                        .or_else(|| fields.get("failed_validation_ref"))
+                        .or_else(|| fields.get("evidence_ref"))
+                        .or_else(|| fields.get("review_findings_ref"))
+                })
             {
                 egui::CollapsingHeader::new("Recorded output")
                     .id_salt((id, binding.execution, &node, digest))
@@ -98,6 +177,43 @@ pub(super) fn paint(
         Err(error) => {
             ui.label(error);
             return;
+        }
+    }
+    if selected.is_none()
+        && let PlanningStage::AwaitingPlanApproval { node, subject } = &binding.stage
+    {
+        let cache = id.with(("reviewed-plan", binding.execution, subject));
+        let plan = ui.data_mut(|d| d.get_temp::<Arc<String>>(cache));
+        let plan = match plan {
+            Some(plan) => plan,
+            None => match surface.reviewed_workflow_plan(key, binding.execution, subject) {
+                Ok(text) => {
+                    let text = Arc::new(text);
+                    ui.data_mut(|d| d.insert_temp(cache, text.clone()));
+                    text
+                }
+                Err(error) => {
+                    ui.label(error);
+                    return;
+                }
+            },
+        };
+        ui.collapsing("Reviewed implementation plan", |ui| {
+            ui.label(plan.as_str());
+        });
+        if ui.button("Approve implementation plan").clicked() {
+            match surface.approve_workflow_plan(key, binding.execution, node, subject) {
+                Ok(()) => ui.data_mut(|d| {
+                    d.remove::<Cached>(cache_id);
+                    d.remove::<String>(id.with("approval_error"));
+                }),
+                Err(error) => {
+                    ui.data_mut(|d| d.insert_temp(id.with("approval_error"), error));
+                }
+            }
+        }
+        if let Some(error) = ui.data_mut(|d| d.get_temp::<String>(id.with("approval_error"))) {
+            ui.label(error);
         }
     }
     if selected.is_none()

@@ -171,7 +171,7 @@ impl Runner {
             "Selected destination branch is missing; execution provenance cannot be recorded"
         );
         let cache = RepositoryCache::from_saved_state(state, self)?;
-        let destination = match cache.refresh_branch_if_advertised(&state.base, self)? {
+        let destination = match cache.destination_head(&state.base, self)? {
             Some(destination) => destination,
             None if state.source_ref.as_deref() == Some(state.base.as_str()) => {
                 let source_commit = state

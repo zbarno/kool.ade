@@ -86,6 +86,15 @@ pub(crate) fn validate_request_fresh(
     task_uid: &str,
     expected: &crate::runtime_qa::QaRunRequestV1,
 ) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if expected.workflow_subject.is_some() {
+        if task_uid != expected.parent_task_uid {
+            return Err("Runtime QA request belongs to another task".into());
+        }
+        return request::workflow::current::prepare(project, expected)
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+    }
     let lifecycle = LifecycleStore::new(&project.state.planning_store);
     let task = lifecycle
         .load_task(task_uid)
@@ -114,6 +123,25 @@ pub(crate) fn persist_synthesized_proposal(
     request_snapshot: &crate::runtime_qa::QaRunRequestV1,
     proposal: &crate::runtime_qa::QaScenarioProposalV1,
 ) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if request_snapshot.workflow_subject.is_some() {
+        let (prepared, revision) = request::workflow::current::prepare(project, request_snapshot)
+            .map_err(|e| e.to_string())?;
+        let evidence = request::source_evidence(&prepared)?;
+        let store = crate::runtime_qa::RuntimeQaStore::new(
+            crate::runtime_qa::RuntimeQaStore::local_root_for_workspace(
+                project.state.planning_store.project_id,
+            )?,
+        );
+        return crate::runtime_qa::scenario_synthesis::persist_proposal_if_fresh(
+            &store,
+            request_snapshot,
+            proposal,
+            &evidence,
+            &prepared.request,
+            revision,
+        );
+    }
     let lifecycle = LifecycleStore::new(&project.state.planning_store);
     let task = lifecycle
         .load_task(&request_snapshot.parent_task_uid)
@@ -134,4 +162,44 @@ pub(crate) fn persist_synthesized_proposal(
         &current,
         task.revision,
     )
+}
+
+#[cfg(target_os = "linux")]
+pub(in crate::app::root) fn workflow_scenario_inputs(
+    project: &Project,
+    task: uuid::Uuid,
+    run: &str,
+) -> Result<
+    (
+        crate::runtime_qa::QaRunRequestV1,
+        u64,
+        crate::runtime_qa::scenario_synthesis::QaScenarioSourceEvidenceV1,
+        std::path::PathBuf,
+    ),
+    String,
+> {
+    let (_, _, request) =
+        request::workflow::current::recorded(project, task).map_err(|e| e.to_string())?;
+    if request.qa_run_id != run {
+        return Err("Runtime QA request has been superseded".into());
+    }
+    let (prepared, revision) =
+        request::workflow::current::prepare(project, &request).map_err(|e| e.to_string())?;
+    Ok((
+        request,
+        revision,
+        request::source_evidence(&prepared)?,
+        prepared.task_clone,
+    ))
+}
+
+#[cfg(target_os = "linux")]
+pub(in crate::app::root) fn recorded_workflow_request(
+    project: &Project,
+    task: uuid::Uuid,
+    execution: uuid::Uuid,
+) -> anyhow::Result<crate::runtime_qa::QaRunRequestV1> {
+    let (_, current, request) = request::workflow::current::recorded(project, task)?;
+    anyhow::ensure!(current == execution, "workflow execution changed");
+    Ok(request)
 }

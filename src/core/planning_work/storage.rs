@@ -83,28 +83,7 @@ fn read_record_files(
             .map_err(|_| anyhow::anyhow!("Invalid work record filename {}", file.name))?
             .hyphenated()
             .to_string();
-        let relative = format!("{}/{uid}.json", paths::WORK_RECORDS);
-        let bytes = store.read(&relative)?;
-        let mut record: WorkRecord = serde_json::from_slice(&bytes)?;
-        anyhow::ensure!(
-            record.schema_version == RECORD_SCHEMA_VERSION,
-            "Unsupported work record schema version {} in {relative}",
-            record.schema_version
-        );
-        anyhow::ensure!(
-            record.uid == uid && record.data.uid == uid,
-            "Work UID mismatch in {relative}"
-        );
-        anyhow::ensure!(
-            record.revision > 0,
-            "Work record {relative} has revision zero"
-        );
-        anyhow::ensure!(
-            record.created_at_ms <= record.updated_at_ms,
-            "Work record {relative} has invalid timestamps"
-        );
-        record.data.record_revision = record.revision;
-        record.data.record_baseline = Some(serde_json::to_string(&record.data)?);
+        let record = read_work_record(store, &uid)?;
         records.push(record);
     }
     records.sort_by(|left, right| {
@@ -113,6 +92,42 @@ fn read_record_files(
             .then_with(|| left.uid.cmp(&right.uid))
     });
     Ok(records)
+}
+
+pub(crate) fn load_one(
+    store: &crate::artifacts::planning_store::PlanningStore,
+    uid: uuid::Uuid,
+) -> anyhow::Result<Work> {
+    Ok(read_work_record(store, &uid.to_string())?.data)
+}
+
+fn read_work_record(
+    store: &crate::artifacts::planning_store::PlanningStore,
+    uid: &str,
+) -> anyhow::Result<WorkRecord> {
+    let relative = format!("{}/{uid}.json", paths::WORK_RECORDS);
+    let bytes = store.read(&relative)?;
+    let mut record: WorkRecord = serde_json::from_slice(&bytes)?;
+    anyhow::ensure!(
+        record.schema_version == RECORD_SCHEMA_VERSION,
+        "Unsupported work record schema version {} in {relative}",
+        record.schema_version
+    );
+    anyhow::ensure!(
+        record.uid == uid && record.data.uid == uid,
+        "Work UID mismatch in {relative}"
+    );
+    anyhow::ensure!(
+        record.revision > 0,
+        "Work record {relative} has revision zero"
+    );
+    anyhow::ensure!(
+        record.created_at_ms <= record.updated_at_ms,
+        "Work record {relative} has invalid timestamps"
+    );
+    record.data.record_revision = record.revision;
+    record.data.record_baseline = Some(serde_json::to_string(&record.data)?);
+    Ok(record)
 }
 
 /// Build atomic current-record writes and their revision fences.

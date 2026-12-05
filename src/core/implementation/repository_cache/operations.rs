@@ -60,6 +60,7 @@ pub(super) fn create_independent_clone(
         destination,
         commit_identity,
         remotes,
+        workflow_owner,
     } = request;
     anyhow::ensure!(
         !destination.exists(),
@@ -106,6 +107,12 @@ pub(super) fn create_independent_clone(
             "Task repository did not start at the pinned commit on its assigned branch"
         );
         verify_independent_repository(&temp, runner)?;
+        if let Some(owner) = workflow_owner {
+            crate::artifacts::atomic_create_bytes(
+                &temp.join(".git/koolade-workflow-owner.json"),
+                owner,
+            )?;
+        }
         fs::rename(&temp, destination)?;
         verify_independent_repository(destination, runner)
     })();
@@ -125,6 +132,7 @@ pub(super) struct CloneRequest<'a> {
     pub(super) source_commit: &'a str,
     pub(super) task_branch: &'a str,
     pub(super) destination: &'a Path,
+    pub(super) workflow_owner: Option<&'a [u8]>,
     pub(super) commit_identity: &'a super::GitCommitIdentity,
     pub(super) remotes: CloneRemotes<'a>,
 }

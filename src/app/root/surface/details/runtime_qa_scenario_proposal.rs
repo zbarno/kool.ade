@@ -15,6 +15,21 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaSce
         return None;
     }
     let request = task.qa_execution.as_ref()?.request.as_ref()?;
+    for_request(
+        project,
+        request,
+        task.revision,
+        task.qa_execution
+            .as_ref()?
+            .has_blocked_infrastructure_report(),
+    )
+}
+pub(in crate::app::root::surface) fn for_request(
+    project: &Project,
+    request: &crate::runtime_qa::QaRunRequestV1,
+    revision: u64,
+    infrastructure_retry: bool,
+) -> Option<RuntimeQaScenarioProposal> {
     request.require_runnable().ok()?;
     let store = crate::runtime_qa::RuntimeQaStore::new(
         crate::runtime_qa::RuntimeQaStore::local_root_for_workspace(
@@ -25,20 +40,17 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaSce
     let proposal = store.load_scenario_proposal(request).ok();
     let stale = proposal
         .as_ref()
-        .is_some_and(|proposal| proposal.task_revision != task.revision);
+        .is_some_and(|proposal| proposal.task_revision != revision);
     let approved = store
-        .load_approved_scenario_proposal(request, task.revision)
+        .load_approved_scenario_proposal(request, revision)
         .ok();
     Some(RuntimeQaScenarioProposal {
-        task_revision: task.revision,
+        task_revision: revision,
         proposal_sha256: proposal
             .as_ref()
             .and_then(|proposal| proposal.proposal_sha256().ok()),
         scenarios: proposal.map_or_else(Vec::new, |proposal| proposal.scenarios),
-        infrastructure_retry: task
-            .qa_execution
-            .as_ref()?
-            .has_blocked_infrastructure_report(),
+        infrastructure_retry,
         approved: approved.is_some(),
         approved_execution_target: approved.map(|approved| approved.execution_target),
         computer_qa_available: request.relevant_platforms

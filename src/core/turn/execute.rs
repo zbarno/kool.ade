@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use crate::core::apply::apply;
+use crate::core::apply::apply_with_author;
 use crate::core::state::PlannerState;
 use crate::core::validation::{self};
 use crate::error::AppError;
@@ -31,17 +31,19 @@ pub(super) struct TaskReplyGuard<'a> {
     pub(super) expected_feature_uid: Option<&'a str>,
 }
 
-struct RunOptions<'a> {
-    task: Option<&'a str>,
-    task_reply_guard: Option<TaskReplyGuard<'a>>,
-    timeout: Duration,
-    read_only: bool,
+pub(super) struct RunOptions<'a> {
+    pub(super) author: Option<(&'a str, &'a str)>,
+    pub(super) task: Option<&'a str>,
+    pub(super) task_reply_guard: Option<TaskReplyGuard<'a>>,
+    pub(super) timeout: Duration,
+    pub(super) read_only: bool,
 }
 
 pub(super) fn task_feature_uid(state: &PlannerState, task: &str) -> Option<String> {
     feature_target::task_feature_uid(state, task)
 }
 
+#[cfg(test)]
 pub(super) fn run_turn(
     inputs: &TurnInputs,
     harness: &dyn AiHarness,
@@ -57,6 +59,7 @@ pub(super) fn run_turn(
         cancel,
         progress_tx,
         RunOptions {
+            author: None,
             task,
             task_reply_guard,
             timeout,
@@ -65,6 +68,7 @@ pub(super) fn run_turn(
     )
 }
 
+#[cfg(test)]
 pub(super) fn run_turn_read_only(
     inputs: &TurnInputs,
     harness: &dyn AiHarness,
@@ -80,6 +84,7 @@ pub(super) fn run_turn_read_only(
         cancel,
         progress_tx,
         RunOptions {
+            author: None,
             task,
             task_reply_guard,
             timeout,
@@ -88,7 +93,7 @@ pub(super) fn run_turn_read_only(
     )
 }
 
-fn run_turn_mode(
+pub(super) fn run_turn_mode(
     inputs: &TurnInputs,
     harness: &dyn AiHarness,
     cancel: &Arc<AtomicBool>,
@@ -96,6 +101,7 @@ fn run_turn_mode(
     options: RunOptions<'_>,
 ) -> TurnOutcome {
     let RunOptions {
+        author,
         task,
         task_reply_guard,
         timeout,
@@ -249,7 +255,7 @@ fn run_turn_mode(
                 super::controller::user_replied_human_item_ids(&inputs.state, task);
             match validation::validate_for_turn_with_user_message(
                 &env,
-                &inputs.state,
+                prepared.comparison_state.as_ref().unwrap_or(&inputs.state),
                 &user,
                 inputs.purpose,
                 &user_replied_item_ids,
@@ -270,15 +276,8 @@ fn run_turn_mode(
                             started.elapsed(),
                         );
                     }
-                    normalized.task_intent_context = task
-                        .and_then(|key| crate::core::planning_work::find(&inputs.state, key))
-                        .and_then(|work| {
-                            Some(crate::core::validation::TaskIntentWorkContext {
-                                parent_work_uid: work.uid.clone(),
-                                root_uid: work.task_intent_root_uid()?.to_owned(),
-                                cycle_uid: work.task_intent_cycle_uid.clone(),
-                            })
-                        });
+                    normalized.task_intent_context =
+                        task.and_then(|key| feature_target::task_intent_context(&inputs.state, key));
                     if let Err(problem) =
                         feature_target::validate_updates(
                             &inputs.state,
@@ -330,7 +329,7 @@ fn run_turn_mode(
                     }
                     let mut state = inputs.state.clone();
                     generation::adopt_revision(&mut state, generation_revision);
-                    let receipt = match apply(&mut state, &normalized) {
+                    let receipt = match apply_with_author(&mut state, &normalized, author, inputs.comparison_feature.as_deref()) {
                         Ok(rc) => rc,
                         Err(err) => {
                             if matches!(

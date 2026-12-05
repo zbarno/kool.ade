@@ -141,8 +141,7 @@ impl<'a> RuntimeQaOrchestrator<'a> {
         }
         let role = validate_prompt_manifest(&prompt)?;
         if !matches!(role, PromptRole::RuntimeQaReviewerV3)
-            || reviewer_execution_id == request.author_run_id
-            || reviewer_session_id == request.author_session_id
+            || !request.reviewer_is_independent(reviewer_execution_id, reviewer_session_id)
             || !crate::runtime_qa::contracts::is_uuid(reviewer_execution_id)
             || !crate::runtime_qa::contracts::is_uuid(reviewer_session_id)
         {
