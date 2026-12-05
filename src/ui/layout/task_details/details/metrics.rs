@@ -54,7 +54,7 @@ fn paint_report(ui: &mut egui::Ui, report: &crate::persistence::telemetry::Imple
     row(
         ui,
         "Estimated API cost",
-        &cost(report.estimated_cost_usd_micros),
+        &cost(report.estimated_cost_usd_micros, report.unpriced_records),
     );
     if !report.by_harness_model.is_empty() {
         ui.add_space(3.0);
@@ -66,7 +66,10 @@ fn paint_report(ui: &mut egui::Ui, report: &crate::persistence::telemetry::Imple
                 duration(breakdown.duration_millis),
                 optional(breakdown.model_calls),
                 optional(breakdown.total_tokens),
-                cost(breakdown.estimated_cost_usd_micros)
+                cost(
+                    breakdown.estimated_cost_usd_micros,
+                    breakdown.unpriced_records
+                )
             ));
         }
     }
@@ -79,7 +82,10 @@ fn paint_report(ui: &mut egui::Ui, report: &crate::persistence::telemetry::Imple
                 breakdown.label,
                 duration(breakdown.duration_millis),
                 optional(breakdown.model_calls),
-                cost(breakdown.estimated_cost_usd_micros)
+                cost(
+                    breakdown.estimated_cost_usd_micros,
+                    breakdown.unpriced_records
+                )
             ));
         }
     }
@@ -111,8 +117,17 @@ fn duration(millis: u64) -> String {
     }
 }
 
-fn cost(micros: Option<u64>) -> String {
-    micros
-        .map(|micros| format!("${}.{:06}", micros / 1_000_000, micros % 1_000_000))
-        .unwrap_or_else(|| "Not reported".into())
+fn cost(micros: Option<u64>, unpriced: usize) -> String {
+    match micros {
+        Some(value) => {
+            let known = format!("USD {}.{:06}", value / 1_000_000, value % 1_000_000);
+            if unpriced == 0 {
+                known
+            } else {
+                format!("{known} known · {unpriced} unpriced")
+            }
+        }
+        None if unpriced > 0 => format!("Unknown · {unpriced} unpriced"),
+        None => "Not reported".into(),
+    }
 }

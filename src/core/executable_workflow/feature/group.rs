@@ -1,8 +1,10 @@
 //! Native child dispatch requires an active task group and a slot in this execution.
 mod attempt;
+pub(crate) use attempt::PrerequisiteBase;
 mod expansion;
 #[cfg(target_os = "linux")]
 mod integration;
+pub(crate) use expansion::reviewed_dependencies;
 pub use expansion::{GroupMember, members};
 #[cfg(target_os = "linux")]
 pub(crate) use integration::integrate;
@@ -140,6 +142,27 @@ pub(crate) fn claim(
             && task.task_spec_sha256.as_ref() == Some(&content_hash),
         "child differs from its approved task graph or assigned Git intent"
     );
+    anyhow::ensure!(
+        member["dependencies"] == serde_json::to_value(&task.dependency_task_uids)?
+            && task.dependency_task_uids.len() == meta.dependency_uids.len(),
+        "child prerequisites differ from the approved task graph"
+    );
+    let mut prerequisites = std::collections::BTreeMap::new();
+    for (dependency, planning_uid) in task.dependency_task_uids.iter().zip(&meta.dependency_uids) {
+        anyhow::ensure!(
+            record["tasks"][dependency]["planning_uid"] == planning_uid.as_str(),
+            "prerequisite planning identity differs from the approved task graph"
+        );
+        let uid = Uuid::parse_str(dependency)?;
+        let Some(head) = slot::verified_head(&view, &node.node_id, uid) else {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "workflow prerequisite is awaiting a verified head",
+            )
+            .into());
+        };
+        prerequisites.insert(uid, head.to_owned());
+    }
     let limit = node.arguments["max_parallel"]
         .as_u64()
         .filter(|n| (1..=3).contains(n))
@@ -160,6 +183,7 @@ pub(crate) fn claim(
                 return Ok(Some(ChildSlot {
                     task: Uuid::parse_str(&task.task_uid)?,
                     _lock: file,
+                    prerequisites,
                     store: store.clone(),
                     key,
                     execution: binding.execution,

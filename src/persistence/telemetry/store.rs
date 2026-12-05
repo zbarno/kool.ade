@@ -18,7 +18,7 @@
 //! repository worktree and is never Git-committed.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 
 use super::record::{InvocationRecord, SCHEMA_VERSION};
@@ -77,24 +77,35 @@ pub fn append(slug: &str, record: &InvocationRecord) -> std::io::Result<()> {
 /// (a torn trailing write must not brick history). The log itself is not
 /// rewritten here; call [`sweep_corrupt_lines`] to park them separately.
 pub fn load(slug: &str) -> (Vec<InvocationRecord>, usize) {
-    let bytes = match fs::read(invocations_path(slug)) {
-        Ok(bytes) => bytes,
-        Err(_) => return (Vec::new(), 0),
+    load_matching(slug, |_| true).unwrap_or_default()
+}
+
+pub(crate) fn load_matching(
+    slug: &str,
+    matches: impl Fn(&InvocationRecord) -> bool,
+) -> std::io::Result<(Vec<InvocationRecord>, usize)> {
+    let file = match fs::File::open(invocations_path(slug)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
+        Err(error) => return Err(error),
     };
-    let text = String::from_utf8_lossy(&bytes);
+    let mut reader = BufReader::new(file);
     let mut records = Vec::new();
-    let mut skipped = 0usize;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
+    let mut skipped = 0;
+    let mut bytes = Vec::new();
+    while reader.read_until(b'\n', &mut bytes)? != 0 {
+        let text = String::from_utf8_lossy(&bytes);
+        let line = text.trim();
+        if !line.is_empty() {
+            match parse_record(line) {
+                Some(record) if matches(&record) => records.push(record),
+                Some(_) => {}
+                None => skipped += 1,
+            }
         }
-        match parse_record(line) {
-            Some(record) => records.push(record),
-            None => skipped += 1,
-        }
+        bytes.clear();
     }
-    (records, skipped)
+    Ok((records, skipped))
 }
 
 /// Park undecodable lines in the quarantine file.

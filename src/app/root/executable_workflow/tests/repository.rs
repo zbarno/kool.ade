@@ -44,6 +44,7 @@ fn feature_from_planning_to_publication(case: Case) {
     }
     .unwrap();
     env.set("KOOLADE_HOME", local_home.path());
+    let price_revision = drafter::configure_author_price();
     if case.live_repair() {
         env.set(crate::harness::CODEX_HARNESS_ENV, "codex");
     }
@@ -148,7 +149,7 @@ fn feature_from_planning_to_publication(case: Case) {
         matches!(s, PlanningStage::PlanReviewReady { .. })
     });
     assert_eq!(draft_calls.load(Ordering::SeqCst), 2);
-    verify_planning_usage(&store, key, execution);
+    verify_planning_usage(&store, key, execution, &price_revision);
     let history = WorkflowJournal::open(&store, key, execution)
         .unwrap()
         .read()

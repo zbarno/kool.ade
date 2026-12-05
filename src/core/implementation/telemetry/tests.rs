@@ -250,22 +250,8 @@ fn concurrent_tasks_in_one_repository_keep_separate_attributed_histories() {
         Some("task-beta"),
     );
     let (active_tx, _active_rx) = mpsc::channel();
-    let first_active = ActiveSpan::new(
-        &root,
-        "# Synthetic task\n\nFeature: Example F23\n",
-        None,
-        Some("task-alpha"),
-        "session-alpha",
-        active_tx.clone(),
-    );
-    let second_active = ActiveSpan::new(
-        &root,
-        "# Synthetic task\n\nFeature: Example F23\n",
-        None,
-        Some("task-beta"),
-        "session-beta",
-        active_tx,
-    );
+    let first_active = ActiveSpan::new(&first, active_tx.clone());
+    let second_active = ActiveSpan::new(&second, active_tx);
     std::thread::scope(|scope| {
         let a = scope.spawn(|| {
             let (tx, _rx) = mpsc::channel();

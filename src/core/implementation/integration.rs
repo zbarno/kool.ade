@@ -11,6 +11,8 @@ pub(super) use reviewed::prepare_reviewed_for_pull_request;
 pub(super) use subtasks::integrate_subtasks;
 #[cfg(target_os = "linux")]
 pub(crate) use workflow::integrate_workflow_heads;
+#[cfg(target_os = "linux")]
+pub(super) use workflow::reviewed_child_base;
 
 pub(super) fn validate_subtasks_for_pr(
     dir: &Path,

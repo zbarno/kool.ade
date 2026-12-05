@@ -38,6 +38,7 @@ pub(crate) struct AggregateContext<'a> {
     pub report: &'a str,
     pub validation: &'a str,
     pub reviewer: &'a ReviewExecutionIdentity,
+    pub attempt: crate::core::executable_workflow::usage::ProviderAttempt,
     pub harness: Option<&'a dyn AiHarness>,
     pub cancel: Arc<AtomicBool>,
 }
@@ -56,6 +57,7 @@ pub(crate) fn review_aggregate(
         report,
         validation,
         reviewer,
+        attempt,
         harness,
         cancel,
     } = ctx;
@@ -104,6 +106,15 @@ pub(crate) fn review_aggregate(
             .ok_or_else(|| anyhow::anyhow!("missing child execution"))?;
         let child = receipt::load_receipt(&dir, planning)?
             .ok_or_else(|| anyhow::anyhow!("missing child review receipt"))?;
+        let child_base = super::super::integration::reviewed_child_base(
+            &workspace, base, expected, &records, &task, &runner,
+        )?;
+        anyhow::ensure!(
+            task.dependency_task_uids
+                .iter()
+                .all(|uid| heads.contains_key(uid)),
+            "child review references a prerequisite outside this integration"
+        );
         anyhow::ensure!(
             child.head_sha == *expected
                 && task.approved_plan_sha256 == input.snapshot.content_hash
@@ -115,7 +126,7 @@ pub(crate) fn review_aggregate(
                     .is_some_and(|gate| gate.reviewer_run_id.as_deref()
                         == Some(&child.reviewer_run_id)
                         && gate.decision == crate::core::lifecycle::GateDecision::Approved)
-                && child.base_sha == *base
+                && child.base_sha == child_base
                 && task.reviewed_code_head_sha.as_ref() == Some(expected)
                 && receipt::is_approved_verdict(&child.verdict),
             "child review no longer covers this integration"
@@ -176,10 +187,15 @@ pub(crate) fn review_aggregate(
         );
         serde_json::to_string(&prior.verdict)?
     } else {
-        harness
-            .ok_or_else(|| anyhow::anyhow!("missing reviewer for new dispatch"))?
-            .execute_review(&request, reviewer)?
-            .final_text
+        let harness =
+            harness.ok_or_else(|| anyhow::anyhow!("missing reviewer for new dispatch"))?;
+        crate::harness::workflow_response::invoke_metered(
+            store,
+            harness,
+            request,
+            &attempt,
+            |request| harness.execute_review(request, reviewer),
+        )?
     };
     let verdict = super::verdict::check(&response, &subject, &evidence_ids, &requirements, &paths)?;
     Ok(AggregateReview {

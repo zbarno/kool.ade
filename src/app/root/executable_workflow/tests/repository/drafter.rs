@@ -51,10 +51,30 @@ impl AiHarness for Drafter {
     }
 }
 
+pub(super) fn configure_author_price() -> String {
+    use crate::persistence::telemetry::pricing::{self, Billing, InputRates, ModelPrice, Schedule};
+    let prior = pricing::load().unwrap();
+    let schedule = Schedule {
+        version: 1,
+        models: vec![ModelPrice {
+            harness: "fixture".into(),
+            provider: "fixture-provider".into(),
+            model: "fixture-model".into(),
+            billing: Billing::Metered {
+                input: InputRates::Combined { rate: 1_000_000 },
+                output: 2_000_000,
+            },
+        }],
+    };
+    pricing::replace(&prior.revision(), &schedule).unwrap();
+    schedule.revision()
+}
+
 pub(super) fn verify_planning_usage(
     store: &crate::artifacts::planning_store::PlanningStore,
     key: DefinitionKey,
     execution: Uuid,
+    price_revision: &str,
 ) {
     use crate::core::executable_workflow::usage::{self, ProviderOperation, UsageEvidence};
     let records = usage::load(store, key, execution).unwrap();
@@ -68,6 +88,9 @@ pub(super) fn verify_planning_usage(
         panic!("missing timed author attempt");
     };
     assert_eq!(saved.calls.len(), 1);
+    let applied = &saved.prices["workflow-author-fixture"];
+    assert_eq!(applied.revision, price_revision);
+    assert_eq!(applied.usd_micros, Some(18));
     assert_eq!(saved.calls[0].total_tokens, Some(13));
     assert_eq!(saved.calls[0].reasoning_tokens, Some(2));
     assert_eq!(saved.calls[0].estimated_cost_usd_micros, None);

@@ -16,13 +16,25 @@ pub(super) fn prepare_workspace(
     state: &mut Implementation,
     runner: &Runner,
 ) -> anyhow::Result<(bool, String)> {
-    prepare_clone(repository_cache, dir, state, runner)
+    prepare_clone(repository_cache, dir, state, None, runner)
+}
+
+pub(in crate::core::implementation) fn prepare_prerequisite_workspace(
+    cache: &Path,
+    dir: &Path,
+    state: &mut Implementation,
+    reviewed: &str,
+    runner: &Runner,
+) -> anyhow::Result<(bool, String)> {
+    anyhow::ensure!(state.base_commit == reviewed, "group checkout base changed");
+    prepare_clone(cache, dir, state, Some(reviewed), runner)
 }
 
 fn prepare_clone(
     repository_cache_path: &Path,
     dir: &Path,
     state: &mut Implementation,
+    reviewed_base: Option<&str>,
     runner: &Runner,
 ) -> anyhow::Result<(bool, String)> {
     runner.update("Preparing the task repository…");
@@ -104,9 +116,8 @@ fn prepare_clone(
         !state.task_repository_ready,
         "Saved task repository is missing. Its path is preserved in task details; no fresh clone was created"
     );
-    let source_commit = state
-        .source_commit
-        .as_deref()
+    let source_commit = reviewed_base
+        .or(state.source_commit.as_deref())
         .ok_or_else(|| anyhow::anyhow!("Saved task source commit is missing"))?;
     let commit_identity =
         crate::core::implementation::repository_cache::read_task_git_identity(dir)?;

@@ -8,6 +8,7 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub(crate) struct ChildSlot {
     pub(super) task: Uuid,
+    pub(super) prerequisites: std::collections::BTreeMap<Uuid, String>,
     pub(super) _lock: fs::File,
     pub(super) store: PlanningStore,
     pub(super) key: DefinitionKey,
@@ -41,7 +42,7 @@ impl ChildSlot {
             prior,
         })
     }
-    fn verify(&self) -> anyhow::Result<()> {
+    pub(super) fn verify(&self) -> anyhow::Result<()> {
         super::ensure_parent_current(&self.store, self.key.task_intent)?;
         let input = implementation_input(&self.store, self.key, self.execution)?;
         anyhow::ensure!(
@@ -60,7 +61,21 @@ impl ChildSlot {
             view.nodes.get(&self.node) == Some(&NodeStatus::Running),
             "task group is no longer running"
         );
+        for (uid, head) in &self.prerequisites {
+            anyhow::ensure!(
+                verified_head(&view, &self.node, *uid) == Some(head.as_str()),
+                "verified prerequisite changed during child execution"
+            );
+        }
         Ok(())
+    }
+}
+
+pub(super) fn verified_head<'a>(view: &'a ExecutionView, node: &str, uid: Uuid) -> Option<&'a str> {
+    let attempt = view.child_attempts.get(&(node.to_owned(), uid))?;
+    match &attempt.state {
+        crate::core::executable_workflow::ChildState::Verified(head) => Some(head.as_str()),
+        _ => None,
     }
 }
 

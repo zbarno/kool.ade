@@ -32,6 +32,7 @@ pub(super) fn execute(
     request: &PlanningRequest,
     identity: Option<&ReviewExecutionIdentity>,
 ) -> Result<HarnessOutcome, crate::error::AppError> {
+    let schedule = crate::persistence::telemetry::pricing::CapturedSchedule::load();
     let start = Instant::now();
     let (tx, rx) = mpsc::channel();
     let mut captured = request.clone();
@@ -71,7 +72,9 @@ pub(super) fn execute(
         Ok(result) => super::invocation_outcome(result),
         Err(_) => "interrupted",
     };
-    if let Some(error) = capture.persist(request, start, latest.clone(), outcome, identity) {
+    if let Some(error) =
+        capture.persist(request, start, latest.clone(), outcome, identity, &schedule)
+    {
         capture
             .telemetry_complete
             .store(false, std::sync::atomic::Ordering::SeqCst);

@@ -368,6 +368,14 @@ pub trait Surface {
         Err("Workflow output is unavailable.".into())
     }
 
+    fn workflow_child_usage(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+    ) -> Result<crate::core::executable_workflow::usage::children::History, String> {
+        Ok(Default::default())
+    }
+
     fn workflow_provider_usage(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,
