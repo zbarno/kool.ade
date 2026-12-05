@@ -144,7 +144,7 @@ fn prepared_cache_must_match_the_runtime_planning_item_identity() {
 
     assert!(!valid_cache_ref(
         &request(task_uid, crate::harness::PackageEcosystem::Npm),
-        &task,
+        task.planning_item_uid.as_deref().unwrap(),
         project_uid,
         "sha256:lock",
         &cache_ref(
@@ -154,7 +154,7 @@ fn prepared_cache_must_match_the_runtime_planning_item_identity() {
     ));
     assert!(valid_cache_ref(
         &request(planning_uid, crate::harness::PackageEcosystem::Npm),
-        &task,
+        task.planning_item_uid.as_deref().unwrap(),
         project_uid,
         "sha256:lock",
         &cache_ref(
@@ -167,7 +167,7 @@ fn prepared_cache_must_match_the_runtime_planning_item_identity() {
             "66666666-6666-4666-8666-666666666666",
             crate::harness::PackageEcosystem::Npm
         ),
-        &task,
+        task.planning_item_uid.as_deref().unwrap(),
         project_uid,
         "sha256:lock",
         &cache_ref(
@@ -178,7 +178,7 @@ fn prepared_cache_must_match_the_runtime_planning_item_identity() {
 
     assert!(valid_cache_ref(
         &request(planning_uid, crate::harness::PackageEcosystem::Pip),
-        &task,
+        task.planning_item_uid.as_deref().unwrap(),
         project_uid,
         "sha256:lock",
         &cache_ref(
@@ -188,7 +188,7 @@ fn prepared_cache_must_match_the_runtime_planning_item_identity() {
     ));
     assert!(!valid_cache_ref(
         &request(planning_uid, crate::harness::PackageEcosystem::Pip),
-        &task,
+        task.planning_item_uid.as_deref().unwrap(),
         project_uid,
         "sha256:lock",
         &cache_ref(

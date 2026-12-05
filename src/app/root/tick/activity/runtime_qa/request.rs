@@ -15,6 +15,8 @@ pub(super) use targets::{
 };
 mod task_spec;
 mod validated;
+#[cfg(target_os = "linux")]
+pub(super) mod workflow;
 pub(super) use artifact::artifact_bundle_sha256;
 use artifact::recipe_sha256;
 use validated::from_reviewed_task;
@@ -55,43 +57,10 @@ pub(super) struct PreparedCandidate<'a> {
     pub(super) artifact_paths: &'a [String],
 }
 
-pub(super) fn scenario_synthesis_evidence(
-    project: &Project,
-    task: &TaskRecord,
-    prepared: &PreparedRequest,
-) -> Result<crate::runtime_qa::scenario_synthesis::QaScenarioSourceEvidenceV1, String> {
-    let current = prepare(project, task)?;
-    if current.request != prepared.request
-        || current.build_receipt != prepared.build_receipt
-        || current.target != prepared.target
-        || current.artifact_paths != prepared.artifact_paths
-    {
-        return Err(
-            "Runtime QA build, target, or artifact set changed during scenario synthesis.".into(),
-        );
-    }
-    use crate::runtime_qa::scenario_synthesis::QaScenarioSourceEvidenceV1;
-    let evidence = if let Some(path) = current.request.desktop_git_bundle_path()? {
-        QaScenarioSourceEvidenceV1::from_git_fixture(
-            &current.task_clone,
-            &current.artifact_paths,
-            &current.build_receipt.artifact_hashes,
-            path,
-        )?
-    } else {
-        QaScenarioSourceEvidenceV1::from_prepared(
-            &current.task_clone,
-            &current.artifact_paths,
-            &current.build_receipt.artifact_hashes,
-        )?
-    };
-    evidence.with_feedback(
-        task.qa_execution
-            .as_ref()
-            .and_then(|qa| qa.scenario_feedback.clone()),
-    )
-}
-
+mod scenario_evidence;
+pub(super) use scenario_evidence::scenario_synthesis_evidence;
+#[cfg(target_os = "linux")]
+pub(super) use scenario_evidence::source_evidence;
 pub(super) fn request_task_revision(task: &TaskRecord) -> u64 {
     let Some(execution) = task.qa_execution.as_ref() else {
         return task.revision;
@@ -233,18 +202,7 @@ fn prepare_at_revision(
             "the successful start receipt does not match the approved build artifacts".into(),
         );
     }
-    let artifact_ref = target
-        .artifact_spec_ref
-        .as_deref()
-        .ok_or_else(|| "the approved target has no artifact allowlist".to_owned())?;
-    let target_artifact_paths = manifest
-        .artifact_specs
-        .get(artifact_ref)
-        .ok_or_else(|| "the target artifact allowlist is missing".to_owned())?;
-    let artifact_paths = target_artifact_paths
-        .iter()
-        .map(|path| workspace_target_path(&target.project_relative_root, path))
-        .collect::<Result<Vec<_>, _>>()?;
+    let artifact_paths = approved_artifact_paths(&manifest, target)?;
     let mut startup_recipe = recipe.clone();
     startup_recipe.working_directory_relative = workspace_target_path(
         &target.project_relative_root,
@@ -311,3 +269,21 @@ fn prepare_at_revision(
 #[cfg(test)]
 #[path = "request_tests.rs"]
 mod tests;
+
+pub(super) fn approved_artifact_paths(
+    manifest: &crate::project_runtime::ProjectCapabilityManifestV1,
+    target: &AppTargetV1,
+) -> Result<Vec<String>, String> {
+    let artifact_ref = target
+        .artifact_spec_ref
+        .as_deref()
+        .ok_or_else(|| "the approved target has no artifact allowlist".to_owned())?;
+    let target_artifact_paths = manifest
+        .artifact_specs
+        .get(artifact_ref)
+        .ok_or_else(|| "the target artifact allowlist is missing".to_owned())?;
+    target_artifact_paths
+        .iter()
+        .map(|path| workspace_target_path(&target.project_relative_root, path))
+        .collect()
+}

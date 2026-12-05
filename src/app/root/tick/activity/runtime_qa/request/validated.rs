@@ -57,7 +57,92 @@ pub(super) fn from_reviewed_task(
         );
     }
     let criteria = acceptance_criteria(task_text)?;
-    if target.owning_task_id != task.planning_item_uid.as_deref().unwrap_or_default()
+    let review = task.code_review.as_ref().expect("validated above");
+    let subject = ReviewedSubject {
+        namespace: uuid::Uuid::parse_str(&task.task_uid)
+            .map_err(|_| "runtime QA task identity is invalid")?,
+        revision: request_task_revision,
+        task: &task.task_uid,
+        item: task
+            .planning_item_uid
+            .as_deref()
+            .ok_or("runtime QA planning item is missing")?,
+        feature: &task.feature_uid,
+        head: task
+            .reviewed_code_head_sha
+            .as_deref()
+            .expect("reviewed head validated above"),
+        diff_hash: task
+            .implementation_sha256
+            .as_deref()
+            .ok_or("reviewed hash missing")?,
+        review_hash: task
+            .reviewed_code_subject_sha256
+            .as_deref()
+            .ok_or("reviewed code subject hash is missing from lifecycle state")?,
+        plan: &task.approved_plan_sha256,
+        author_run: review.author_run_id.as_deref().expect("validated above"),
+        author_session: review
+            .author_session_id
+            .as_deref()
+            .expect("validated above"),
+        requirement_ids: (1..=criteria.len())
+            .map(|i| format!("criterion-{i}"))
+            .collect(),
+        criteria,
+        workflow: None,
+    };
+    from_subject(
+        subject,
+        TargetEvidence {
+            target,
+            startup_recipe_sha256,
+            build,
+            artifact_paths,
+            dependency_cache_refs,
+        },
+        lock,
+    )
+}
+
+pub(super) struct ReviewedSubject<'a> {
+    pub namespace: uuid::Uuid,
+    pub revision: u64,
+    pub task: &'a str,
+    pub item: &'a str,
+    pub feature: &'a str,
+    pub head: &'a str,
+    pub diff_hash: &'a str,
+    pub review_hash: &'a str,
+    pub plan: &'a str,
+    pub author_run: &'a str,
+    pub author_session: &'a str,
+    pub requirement_ids: Vec<String>,
+    pub criteria: Vec<String>,
+    pub workflow: Option<Box<crate::runtime_qa::QaWorkflowSubjectV1>>,
+}
+
+pub(super) struct TargetEvidence<'a> {
+    pub target: &'a crate::project_runtime::AppTargetV1,
+    pub startup_recipe_sha256: &'a str,
+    pub build: &'a crate::project_runtime::RuntimeReceiptV1,
+    pub artifact_paths: &'a [String],
+    pub dependency_cache_refs: &'a [(String, crate::execution::contract::DependencyCacheRefV1)],
+}
+
+pub(super) fn from_subject(
+    subject: ReviewedSubject<'_>,
+    evidence: TargetEvidence<'_>,
+    lock: &ImageLock,
+) -> Result<QaRunRequestV1, String> {
+    let TargetEvidence {
+        target,
+        startup_recipe_sha256,
+        build,
+        artifact_paths,
+        dependency_cache_refs,
+    } = evidence;
+    if target.owning_task_id != subject.item
         || target.start_recipe_ref.is_none()
         || !matches!(
             target.capability_state,
@@ -69,7 +154,7 @@ pub(super) fn from_reviewed_task(
         || build.operation != RuntimeOperation::Build
         || build.state != RuntimeReceiptState::Passed
         || build.exit_code != Some(0)
-        || build.source_sha != implementation.verified_head.as_deref().unwrap_or_default()
+        || build.source_sha != subject.head
         || build.recipe_id != target.build_recipe_ref
         || artifact_paths.is_empty()
         || build.artifact_hashes.len() != artifact_paths.len()
@@ -111,7 +196,6 @@ pub(super) fn from_reviewed_task(
         .ok_or_else(|| {
             format!("the approved {profile_key} image profile has no reviewed driver version")
         })?;
-    let review = task.code_review.as_ref().expect("validated above");
     let cache_refs = qa_dependency_cache_refs(dependency_cache_refs);
     let cache_identity = format!(
         "{:x}",
@@ -125,48 +209,37 @@ pub(super) fn from_reviewed_task(
         QaRunMode::Production,
         profile_key,
         image.digest,
-        request_task_revision,
+        subject.revision,
         build.source_sha,
-        task.implementation_sha256.as_deref().unwrap_or_default(),
+        subject.diff_hash,
         target.target_id,
         cache_identity,
     );
-    let namespace =
-        uuid::Uuid::parse_str(&task.task_uid).map_err(|_| "runtime QA task identity is invalid")?;
     let request = QaRunRequestV1 {
+        workflow_subject: subject.workflow,
         schema_version: 2,
         mode: QaRunMode::Production,
         runtime_image_digest: Some(image.digest),
         runtime_image_profile: Some(profile),
-        qa_run_id: uuid::Uuid::new_v5(&namespace, execution_key.as_bytes())
+        qa_run_id: uuid::Uuid::new_v5(&subject.namespace, execution_key.as_bytes())
             .hyphenated()
             .to_string(),
-        parent_task_uid: task.task_uid.clone(),
+        parent_task_uid: subject.task.to_owned(),
         target_id: Some(target.target_id.clone()),
-        planning_item_uid: task.planning_item_uid.clone(),
-        feature_uid: task.feature_uid.clone(),
-        code_head_sha: task
-            .reviewed_code_head_sha
-            .clone()
-            .expect("reviewed head validated above"),
+        planning_item_uid: Some(subject.item.to_owned()),
+        feature_uid: subject.feature.to_owned(),
+        code_head_sha: subject.head.to_owned(),
         build_artifact_sha256: artifact_sha256,
-        complete_diff_hash: task.implementation_sha256.clone().expect("reviewed hash"),
-        review_subject_sha256: task
-            .reviewed_code_subject_sha256
-            .clone()
-            .ok_or("reviewed code subject hash is missing from lifecycle state")?,
-        approved_spec_hash: task.approved_plan_sha256.clone(),
-        requirement_ids: criteria
-            .iter()
-            .enumerate()
-            .map(|(i, _)| format!("criterion-{}", i + 1))
-            .collect(),
-        acceptance_criteria: criteria,
+        complete_diff_hash: subject.diff_hash.to_owned(),
+        review_subject_sha256: subject.review_hash.to_owned(),
+        approved_spec_hash: subject.plan.to_owned(),
+        requirement_ids: subject.requirement_ids,
+        acceptance_criteria: subject.criteria,
         relevant_platforms: vec![platform],
         startup_recipe_ref: target.start_recipe_ref.clone().expect("validated above"),
         startup_recipe_sha256: startup_recipe_sha256.to_owned(),
         execution_session_id: uuid::Uuid::new_v5(
-            &namespace,
+            &subject.namespace,
             format!("{execution_key}:session").as_bytes(),
         )
         .hyphenated()
@@ -182,8 +255,8 @@ pub(super) fn from_reviewed_task(
             max_evidence_bytes: 64 * 1024 * 1024,
             max_screenshots: 128,
         },
-        author_run_id: review.author_run_id.clone().expect("validated above"),
-        author_session_id: review.author_session_id.clone().expect("validated above"),
+        author_run_id: subject.author_run.to_owned(),
+        author_session_id: subject.author_session.to_owned(),
     };
     request.validate()?;
     request.verify_desktop_git_bundle_artifact(artifact_paths)?;

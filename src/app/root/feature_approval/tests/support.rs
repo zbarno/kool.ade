@@ -2,7 +2,7 @@
 mod fixture;
 #[path = "support/receipts.rs"]
 mod receipts;
-pub(super) use fixture::decomposer_graph;
+pub(in crate::app::root) use fixture::decomposer_graph;
 pub(crate) use fixture::{approve_test_git_intent, planning_store, private_store_root, setup};
 pub(crate) use receipts::{
     assert_current_test_plan_confirmation, ensure_test_plan_adopted, record_test_plan_author,

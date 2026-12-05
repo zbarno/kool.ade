@@ -12,6 +12,7 @@ const MAX_EVIDENCE_ITEM: usize = 12 * 1024;
 const RECEIPT_FILE: &str = "code-review-v1.json";
 
 mod subject;
+mod verdict;
 use subject::ReviewSubject;
 
 pub(super) fn review_verified(
@@ -183,3 +184,8 @@ mod manager_findings;
 pub(crate) use manager_findings::{
     ManagerCodeReviewFindings, finding_fingerprint, manager_findings_for_task,
 };
+
+#[cfg(target_os = "linux")]
+mod workflow;
+#[cfg(target_os = "linux")]
+pub(crate) use workflow::{AggregateContext, AggregateReview, review_aggregate};

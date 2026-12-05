@@ -480,6 +480,7 @@ mod tests {
         let file_hash = format!("{:x}", sha2::Sha256::digest(b"test executable"));
         let build_manifest = serde_json::to_vec(&[("bin/editor", file_hash)]).unwrap();
         QaRunRequestV1 {
+            workflow_subject: None,
             schema_version: 1,
             mode: Default::default(),
             runtime_image_digest: Some(format!("sha256:{}", "a".repeat(64))),

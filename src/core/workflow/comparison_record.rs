@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 pub struct PlanComparisonRecord {
     pub schema_version: u32,
     pub feature_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<crate::core::lifecycle::plan_snapshot::PlanAuthorProvenanceV1>,
     pub alternatives: crate::domain::PlanComparison,
     /// Prior proposals for this feature, retained when a comparison is retried.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

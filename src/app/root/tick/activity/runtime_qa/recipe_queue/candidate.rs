@@ -33,6 +33,7 @@ pub(super) fn can_queue_prerequisite_recovery(
 }
 
 pub(super) struct ApprovedCandidate {
+    pub(super) manifest_revision: u64,
     pub(super) target_id: String,
     pub(super) operation: RuntimeOperation,
     pub(super) clone_path: std::path::PathBuf,
@@ -109,6 +110,7 @@ pub(super) fn approved_candidate(
     allowed_untracked_outputs.sort();
     allowed_untracked_outputs.dedup();
     Ok(Some(ApprovedCandidate {
+        manifest_revision: manifest.revision,
         target_id: target.target_id.clone(),
         operation,
         clone_path: clone_path.to_owned(),
@@ -175,7 +177,7 @@ fn workspace_output_path(target_root: &str, path: &str) -> String {
     }
 }
 
-pub(super) fn latest_receipt<'a>(
+pub(in crate::app::root::tick::activity::runtime_qa) fn latest_receipt<'a>(
     receipts: &'a [RuntimeReceiptV1],
     operation: RuntimeOperation,
     target_id: &str,

@@ -4,8 +4,33 @@ use super::*;
 #[path = "request/tests.rs"]
 mod tests;
 
+pub(super) struct ReviewTarget<'a> {
+    pub workspace_uid: Option<&'a str>,
+    pub task_uid: Option<&'a str>,
+    pub goal: &'a str,
+    pub base: &'a str,
+    pub head: &'a str,
+    pub checkout: &'a Path,
+}
+
+impl<'a> From<&'a Implementation> for ReviewTarget<'a> {
+    fn from(state: &'a Implementation) -> Self {
+        Self {
+            workspace_uid: state
+                .workspace_uid
+                .as_deref()
+                .or(state.project_id.as_deref()),
+            task_uid: state.task_uid.as_deref(),
+            goal: &state.ticket_text,
+            base: &state.base_commit,
+            head: state.verified_head.as_deref().unwrap_or_default(),
+            checkout: &state.task_repository,
+        }
+    }
+}
+
 pub(super) struct CodeReviewRequestInput<'a> {
-    pub state: &'a Implementation,
+    pub target: ReviewTarget<'a>,
     pub feature_uid: &'a str,
     pub subject_hash: &'a str,
     pub approved_plan_hash: &'a str,
@@ -27,7 +52,7 @@ pub(super) fn build_request(
     std::collections::HashSet<String>,
 )> {
     let CodeReviewRequestInput {
-        state,
+        target,
         feature_uid,
         subject_hash,
         approved_plan_hash,
@@ -45,11 +70,7 @@ pub(super) fn build_request(
         RolePayloadV1,
     };
     let role = PromptRole::CodeReviewer;
-    let workspace_uid = state
-        .workspace_uid
-        .clone()
-        .or_else(|| state.project_id.clone())
-        .unwrap_or_else(|| feature_uid.to_owned());
+    let workspace_uid = target.workspace_uid.unwrap_or(feature_uid).to_owned();
     let mut evidence = Vec::new();
     let mut evidence_ids = std::collections::HashSet::new();
     let mut add = |id: &str, source: &str, content: &str| -> anyhow::Result<()> {
@@ -123,8 +144,8 @@ pub(super) fn build_request(
         role,
         workspace_uid,
         feature_uid: feature_uid.into(),
-        task_uid: state.task_uid.clone(),
-        original_goal: crate::core::context_build::clip(&state.ticket_text, 4000),
+        task_uid: target.task_uid.map(str::to_owned),
+        original_goal: crate::core::context_build::clip(target.goal, 4000),
         approved_spec_ref: Some("approved-task-specification".into()),
         approved_spec_hash: Some(approved_plan_hash.into()),
         decision_refs: Vec::new(),
@@ -132,11 +153,7 @@ pub(super) fn build_request(
         execution_policy_ref: "code-review/read-only-immutable-diff/v1".into(),
         output_schema_version: role.output_schema_version().into(),
         payload: RolePayloadV1::Review {
-            subject_revision: format!(
-                "{}...{}",
-                state.base_commit,
-                state.verified_head.as_deref().unwrap_or_default()
-            ),
+            subject_revision: format!("{}...{}", target.base, target.head),
             subject_hash: subject_hash.into(),
             author_run_id: author.execution_id.clone(),
             reviewer_run_id: reviewer.execution_id.clone(),
@@ -151,14 +168,14 @@ pub(super) fn build_request(
     let request = PlanningRequest {
         investigation_authorization: None,
         mode: ExecutionMode::ReadOnlyAnalysis,
-        task_id: state.task_uid.clone(),
+        task_id: target.task_uid.map(str::to_owned),
         execution_workspace: None,
         destination_sha: None,
         authorization_verifier: None,
         prompt_manifest: Some(rendered.manifest.clone()),
         reasoning_level: "high".into(),
         telemetry_phase: Some("independent_code_review".into()),
-        repo_root: state.task_repository.clone(),
+        repo_root: target.checkout.to_owned(),
         runtime_config_source: None,
         prompt_body: rendered.user,
         system_instructions: rendered.system,
