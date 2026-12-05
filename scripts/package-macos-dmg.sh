@@ -87,8 +87,13 @@ if [[ -n "$bundled_runtime_dir" ]]; then
 fi
 
 artifact="$artifact_root/koolade-${version}-macos-${architecture}.dmg"
-hdiutil create -quiet -volname "Kool.ad/e" -srcfolder "$app_root" -format UDZO "$artifact"
-hdiutil verify "$artifact" > "$artifact_root/package-inspection.txt"
+# Leave space for filesystem metadata and allocation overhead during the copy.
+bundle_kib=$(du -sk "$app_root" | cut -f1)
+bundle_mib=$(( (bundle_kib + 1023) / 1024 ))
+image_mib=$(( bundle_mib + bundle_mib / 8 + 64 ))
+hdiutil create -size "${image_mib}m" -volname "Kool.ad/e" -srcfolder "$app_root" -format UDZO "$artifact" 2>&1 \
+    | tee "$artifact_root/package-creation.log"
+hdiutil verify "$artifact" 2>&1 | tee "$artifact_root/package-inspection.txt"
 if [[ -n "$bundled_runtime_verify_log" ]]; then
     { printf '\nbundled runtime manifest application trust verification:\n'
 cat "$bundled_runtime_verify_log"; } >> "$artifact_root/package-inspection.txt"

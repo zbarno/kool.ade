@@ -291,25 +291,4 @@ fn drifting_project_defers_instead_of_clobbering() {
     let _ = std::fs::remove_dir_all(local_root);
 }
 
-#[test]
-fn uncertain_agent_item_becomes_review_with_evidence() {
-    let (root, local_root, state, _) = fixture();
-    let response = serde_json::json!({"schema_version":2,"assistant_message":"Repository evidence cannot establish retention policy.",
-        "document_updates":[],"open_items_updated":[{"id":"CLR-001","authority":"Review",
-            "recommendation":"Provisionally retain only the last ten queries.",
-            "evidence":"src/search.rs has no persistence or retention contract."}],"next_question_id":null}).to_string();
-    let (progress, _events) = mpsc::channel();
-    let (updated, _) = run(
-        &state,
-        "CLR-001",
-        &StaticHarness(response),
-        progress,
-        Arc::new(AtomicBool::new(false)),
-    )
-    .unwrap();
-    assert_eq!(updated.items[0].authority, Authority::Review);
-    assert!(!updated.items[0].recommendation.is_empty());
-    assert!(!updated.items[0].evidence.is_empty());
-    let _ = std::fs::remove_dir_all(root);
-    let _ = std::fs::remove_dir_all(local_root);
-}
+mod retry_usage;
