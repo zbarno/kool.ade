@@ -6,10 +6,14 @@ use uuid::Uuid;
 
 mod approval;
 pub mod diff;
+#[cfg(target_os = "linux")]
 pub(crate) mod generation;
 pub use approval::RevisionPreview;
-pub(crate) use approval::{approve, preview};
+#[cfg(target_os = "linux")]
+pub(crate) use approval::approve;
+pub(crate) use approval::preview;
 pub(super) mod migration;
+#[cfg(target_os = "linux")]
 pub(crate) mod recovery;
 
 pub fn versions(store: &PlanningStore, key: DefinitionKey) -> anyhow::Result<Vec<NonZeroU32>> {

@@ -7,6 +7,7 @@ use crate::core::{
     workflow::Workflow,
 };
 pub use batch::observe;
+#[cfg(target_os = "linux")]
 pub(in crate::core::executable_workflow) use batch::qualify_reuse;
 
 pub fn start(
@@ -31,6 +32,7 @@ fn accepts_task_batch(goal: &FeatureGoal, snapshot: &PlanSnapshotV1) -> bool {
 }
 
 /// A wakeup only. Observation still checks the exact approved plan and task batch.
+#[cfg(target_os = "linux")]
 pub(crate) fn native_batch_recorded(
     store: &PlanningStore,
     workflow: &Workflow,

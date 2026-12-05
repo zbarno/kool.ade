@@ -1,21 +1,26 @@
 //! Exact operator approval of a privately saved workflow replacement proposal.
 use super::{
-    super::{
-        DefinitionKey, ExecutionView, ObservedEvent, PendingImplementationMigration, SourceFile,
-        StoredDefinition, Transition, WorkflowJournal, feature,
-    },
+    super::{DefinitionKey, StoredDefinition},
     diff,
-    migration::{self, ApprovedMigration, Proposal},
+    migration::Proposal,
 };
-use crate::{
-    artifacts::planning_store::{PlanningStore, StoreError},
-    core::{
+use crate::artifacts::planning_store::{PlanningStore, StoreError};
+use uuid::Uuid;
+#[cfg(target_os = "linux")]
+use {
+    super::{
+        super::{
+            ExecutionView, ObservedEvent, PendingImplementationMigration, SourceFile, Transition,
+            WorkflowJournal, feature,
+        },
+        migration::{self, ApprovedMigration},
+    },
+    crate::core::{
         lifecycle::{GateActor, GateDecision, GateReceipt},
         planning_work::{Work, load_one, record_changes},
     },
+    std::path::Path,
 };
-use std::path::Path;
-use uuid::Uuid;
 
 pub struct RevisionPreview {
     pub version: std::num::NonZeroU32,
@@ -84,6 +89,7 @@ pub(crate) fn preview(
     }))
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn approve(
     store: &PlanningStore,
     repo: &Path,
@@ -195,6 +201,7 @@ pub(crate) fn approve(
     load_one(store, key.task_intent)
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn fence(proposal: &Proposal, subject: &str) -> anyhow::Result<ObservedEvent> {
     Ok(ObservedEvent {
         schema_version: 1,

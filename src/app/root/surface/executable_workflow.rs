@@ -132,6 +132,7 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|e| e.to_string())
         }
 
+        #[cfg(target_os = "linux")]
         fn request_workflow_revision(
             &mut self,
             key: crate::core::executable_workflow::DefinitionKey,
@@ -167,6 +168,7 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|error| error.to_string())
         }
 
+        #[cfg(target_os = "linux")]
         fn approve_workflow_revision(
             &mut self,
             key: crate::core::executable_workflow::DefinitionKey,

@@ -1,5 +1,6 @@
 //! Observe a complete native batch. Status on a board card is only a wakeup.
 mod reuse;
+#[cfg(target_os = "linux")]
 pub(in crate::core::executable_workflow) use reuse::qualify_reuse;
 
 use super::*;

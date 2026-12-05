@@ -8,7 +8,9 @@ pub(super) fn paint(
     id: egui::Id,
 ) {
     ui.collapsing("Review workflow revision", |ui| {
-        paint_request(ui, surface, key, execution, id);
+        if cfg!(target_os = "linux") {
+            paint_request(ui, surface, key, execution, id);
+        }
         let proposal = match surface.workflow_revision_preview(key, execution) {
             Ok(Some(proposal)) => proposal,
             Ok(None) => {
@@ -60,6 +62,9 @@ pub(super) fn paint(
             proposal.execution,
             id,
         );
+        if !cfg!(target_os = "linux") {
+            return;
+        }
         ui.label(
             "The replacement starts paused. Review any new approvals before dispatching work.",
         );

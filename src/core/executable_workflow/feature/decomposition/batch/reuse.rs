@@ -1,15 +1,17 @@
 //! Native task graph results can be carried across an approved revision.
 use super::*;
-use crate::core::{
-    executable_workflow::revisions::{
-        diff,
-        migration::{self, TaskGraphReuse},
-    },
-    published_specs::{PublishedSpecReader, feature_document_path},
-};
+use crate::core::executable_workflow::revisions::{diff, migration};
 use serde_json::{Value, json};
-use std::path::Path;
+#[cfg(target_os = "linux")]
+use {
+    crate::core::{
+        executable_workflow::revisions::migration::TaskGraphReuse,
+        published_specs::{PublishedSpecReader, feature_document_path},
+    },
+    std::path::Path,
+};
 
+#[cfg(target_os = "linux")]
 pub(in crate::core::executable_workflow) fn qualify_reuse(
     store: &PlanningStore,
     repo: &Path,
