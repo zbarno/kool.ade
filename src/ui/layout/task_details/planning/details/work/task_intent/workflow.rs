@@ -16,15 +16,64 @@ pub(super) fn paint(
     else {
         return;
     };
-    let id = ui.make_persistent_id(("planning_workflow", project, task_intent));
-    egui::CollapsingHeader::new("Planning workflow")
+    paint_phase(
+        ui,
+        surface,
+        work,
+        project,
+        task_intent,
+        SourceFile::Planning,
+    );
+    if work.planning_workflow.as_ref().is_some_and(|b| {
+        matches!(
+            b.stage,
+            crate::core::executable_workflow::PlanningStage::ImplementationPlanned
+                | crate::core::executable_workflow::PlanningStage::WorkspacePrepared
+                | crate::core::executable_workflow::PlanningStage::Decomposing
+                | crate::core::executable_workflow::PlanningStage::TasksGenerated
+                | crate::core::executable_workflow::PlanningStage::ImplementingTasks
+                | crate::core::executable_workflow::PlanningStage::WorkIntegrated
+                | crate::core::executable_workflow::PlanningStage::WorkValidated
+                | crate::core::executable_workflow::PlanningStage::WorkReviewed
+                | crate::core::executable_workflow::PlanningStage::RuntimeQaRecipeAttention { .. }
+                | crate::core::executable_workflow::PlanningStage::RuntimeQaArtifactsReady
+                | crate::core::executable_workflow::PlanningStage::AwaitingRuntimeQa
+                | crate::core::executable_workflow::PlanningStage::ReviewFindings
+                | crate::core::executable_workflow::PlanningStage::ValidationFailed
+        )
+    }) {
+        paint_phase(
+            ui,
+            surface,
+            work,
+            project,
+            task_intent,
+            SourceFile::Implementation,
+        );
+    }
+}
+
+fn paint_phase(
+    ui: &mut egui::Ui,
+    surface: &mut dyn crate::ui::Surface,
+    work: &crate::core::planning_work::Work,
+    project: uuid::Uuid,
+    task_intent: uuid::Uuid,
+    phase: SourceFile,
+) {
+    let (title, file) = match phase {
+        SourceFile::Planning => ("Planning workflow", "planning.py"),
+        SourceFile::Implementation => ("Implementation workflow", "implementation.py"),
+    };
+    let id = ui.make_persistent_id((file, project, task_intent));
+    egui::CollapsingHeader::new(title)
         .default_open(work.planning_workflow.is_some())
         .id_salt(id)
         .show(ui, |ui| {
             type Loaded = Result<Option<Arc<StoredDefinition>>, String>;
             let key = DefinitionKey {
                 task_intent,
-                phase: SourceFile::Planning,
+                phase,
                 version: std::num::NonZeroU32::MIN,
             };
             let cache_id = id.with(("definition", format!("{:?}", work.planning_workflow)));
@@ -50,7 +99,9 @@ pub(super) fn paint(
                             ui.label(format!("Could not load the workflow: {error}"));
                         }
                         _ => {
-                            ui.label("No planning graph has been recorded for this request.");
+                            ui.label(format!(
+                                "No {file} graph has been recorded for this request."
+                            ));
                         }
                     }
                     if ui.button("Refresh workflow").clicked() {
@@ -175,8 +226,13 @@ fn render(
             }
         }
         ui.label(format!(
-            "planning.py · lines {}–{}",
-            node.span.start.line, node.span.end.line
+            "{} · lines {}–{}",
+            match node.span.file {
+                SourceFile::Planning => "planning.py",
+                SourceFile::Implementation => "implementation.py",
+            },
+            node.span.start.line,
+            node.span.end.line
         ));
         if let Some(source) = definition.source().excerpt(&node.span) {
             ui.monospace(source);

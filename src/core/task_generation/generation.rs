@@ -38,23 +38,8 @@ pub fn generate(
         .ok_or_else(|| AppError::Other("No approved interview brief.".into()))?;
     let lifecycle_snapshot = approved_snapshot(state)?;
     let run = Run::open(request, state, started)?;
-    let task_routing = state
-        .active_feature
-        .as_ref()
-        .map(|(id, body)| {
-            let uid = crate::domain::ArtifactIdentity::from_markdown(body)
-                .ok()
-                .flatten()
-                .map(|identity| identity.uid);
-            crate::core::planning_work::routing_for_feature(
-                &state.planning_store,
-                id,
-                uid.as_deref(),
-            )
-            .map_err(|error| AppError::Other(format!("Cannot load task routing: {error}")))
-        })
-        .transpose()?
-        .unwrap_or_default();
+    let task_routing = crate::core::workflow::TaskRoutingSnapshot::for_active_feature(state)
+        .map_err(|error| AppError::Other(format!("Cannot load task routing: {error}")))?;
     let base = format!(
         "=== APPLICATION TURN MODE ===\nGENERATE TASK STORIES. The user explicitly approved the current reviewed specification.\n\n=== APPROVED BRIEF ===\n{}\n\n=== APPROVED FEATURE SPECIFICATION ===\n{}\n\n=== FROZEN AFFECTED PRODUCT MODULES AND REPOSITORY BASES ===\n{}\n",
         serde_json::to_string_pretty(brief).unwrap_or_default(),

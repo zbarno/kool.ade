@@ -32,5 +32,5 @@ pub(in crate::app::root::feature_approval) fn paths(uid: &str, snapshot: &str) -
 }
 
 pub(in crate::app::root::feature_approval) fn document_path(uid: &str) -> String {
-    format!("docs/koolade/features/{uid}.md")
+    crate::core::published_specs::feature_document_path(uid)
 }

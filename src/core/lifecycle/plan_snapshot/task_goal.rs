@@ -45,6 +45,22 @@ pub(crate) fn prepare(
 }
 
 pub(super) fn load(store: &PlanningStore, uid: &str) -> Result<Option<(String, String)>, String> {
+    Ok(record(store, uid)?.map(|record| {
+        (
+            format!("task_intent:{}#original_goal", record.task_intent),
+            record.original_goal,
+        )
+    }))
+}
+
+pub(crate) fn workflow_task_intent(
+    store: &PlanningStore,
+    uid: &str,
+) -> Result<Option<Uuid>, String> {
+    Ok(record(store, uid)?.map(|record| record.task_intent))
+}
+
+fn record(store: &PlanningStore, uid: &str) -> Result<Option<TaskGoal>, String> {
     let uid = Uuid::parse_str(uid).map_err(|e| e.to_string())?;
     let bytes = match store.read(path(uid)) {
         Ok(bytes) => bytes,
@@ -62,8 +78,5 @@ pub(super) fn load(store: &PlanningStore, uid: &str) -> Result<Option<(String, S
     {
         return Err("invalid native plan task intent binding".into());
     }
-    Ok(Some((
-        format!("task_intent:{}#original_goal", record.task_intent),
-        record.original_goal,
-    )))
+    Ok(Some(record))
 }

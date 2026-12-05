@@ -30,6 +30,7 @@ pub(super) fn driver_output() -> QaDriverOutputV1 {
 
 pub(super) fn request() -> QaRunRequestV1 {
     QaRunRequestV1 {
+        workflow_subject: None,
         schema_version: 1,
         mode: Default::default(),
         runtime_image_digest: Some(format!("sha256:{}", "a".repeat(64))),
