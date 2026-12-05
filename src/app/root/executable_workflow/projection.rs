@@ -10,6 +10,10 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         return;
     }
     let (stage, status, detail) = match result {
+        Ok(PlanningStage::AwaitingAuthorRoute { phase, reason }) => {
+            let detail = format!("{reason} Workflow generation will resume when the coding tool is available.");
+            (PlanningStage::AwaitingAuthorRoute { phase, reason }, WorkStatus::NeedsAttention, detail)
+        }
         Ok(PlanningStage::Running) => (
             PlanningStage::Running,
             WorkStatus::InProgress,
@@ -104,8 +108,7 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         Ok(PlanningStage::Decomposing) => (
             PlanningStage::Decomposing,
             WorkStatus::InProgress,
-            "Follow the Generate tasks card for specification publication and task generation."
-                .into(),
+            crate::core::planning_work::DECOMPOSITION_DETAIL.into(),
         ),
         Ok(PlanningStage::WorkspacePrepared) => (
             PlanningStage::WorkspacePrepared,

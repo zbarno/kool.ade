@@ -42,6 +42,8 @@ pub use plan_confirmation::{
 mod tests;
 
 pub use projection::{cards, context, find_card};
+#[cfg(target_os = "linux")]
+pub(crate) use reconcile::DECOMPOSITION_DETAIL;
 pub use reconcile::{completed_turn_status, reconcile_inactive, reconcile_inactive_excluding};
 pub use storage::{
     append_discovered, find, load, load_expected, record_changes,

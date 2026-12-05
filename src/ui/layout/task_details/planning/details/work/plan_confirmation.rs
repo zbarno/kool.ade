@@ -60,12 +60,19 @@ pub(super) fn paint(
     }
     let review_unable = work.status == WorkStatus::NeedsAttention
         && decision::review_unable_action(surface, work, payload);
-    ui.heading(if review_unable {
+    let checking_readiness = work.status == WorkStatus::InProgress
+        && !decision::matching_action(surface, work, payload)
+            .is_some_and(|action| action.user_confirmed);
+    ui.heading(if checking_readiness {
+        "Preparing the plan for review".into()
+    } else if review_unable {
         "Plan review is paused".into()
     } else {
         lead_heading(work.status)
     });
-    ui.label(theme::helper_text(if review_unable {
+    ui.label(theme::helper_text(if checking_readiness {
+        "Kool.ad/e is checking the current plan. The result will appear on this card."
+    } else if review_unable {
         "Your approved plan is unchanged. Task creation is paused until a complete review is recorded."
     } else {
         lead_blurb(work, payload)
@@ -82,6 +89,7 @@ pub(super) fn paint(
             decision::paint_decide_area(ui, surface, work, payload);
             decision::paint_snapshot_preview(ui, surface, work);
         }
+        WorkStatus::InProgress if checking_readiness => {}
         WorkStatus::InProgress => {
             ui.label(theme::section_heading("In progress"));
             ui.label(theme::helper_text(

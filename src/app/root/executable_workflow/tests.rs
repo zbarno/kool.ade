@@ -22,6 +22,17 @@ impl AiHarness for Author {
         assert!(request.prompt_body.contains("Improve the project outline"));
         assert!(request.prompt_body.contains("w.review_loop(subject="));
         assert!(request.prompt_body.contains("w.repair_loop(subject="));
+        assert!(
+            request
+                .prompt_body
+                .contains("pass kind and subject to w.approval")
+        );
+        assert!(request.prompt_body.contains("as an unassigned statement"));
+        assert!(
+            request
+                .prompt_body
+                .contains("workflow = w.build() with no arguments")
+        );
         for total in [None, Some(13)] {
             request
                 .progress_tx
@@ -147,8 +158,8 @@ fn created_feature_runs_discovery_and_restores_the_ui_approval_after_restart() {
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "1");
     let mut app = board_tests::fixture();
     let calls = Arc::new(AtomicUsize::new(0));
+    route::wait_before_author_selection(&mut app);
     app.task_harness = Some(Box::new(Author(calls.clone())));
-    create_feature(&mut app);
     until(&mut app, |s| matches!(s, PlanningStage::Review { .. }));
     let Screen::Connected(project) = &app.screen else {
         panic!()
@@ -269,3 +280,5 @@ fn recorded_approval_resumes_after_a_stale_board_projection() {
 
 mod compatibility;
 mod repository;
+
+mod route;

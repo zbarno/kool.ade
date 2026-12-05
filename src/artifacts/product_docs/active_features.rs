@@ -13,13 +13,20 @@ pub fn active_feature_for_workflow<R: PlanningRoot + ?Sized>(
     active_feature_for_workflow_in(&active_features(repo), workflow)
 }
 
+#[derive(Default)]
+pub struct PublishedFeatures {
+    pub active: Vec<(String, String)>,
+    pub content_hashes: std::collections::BTreeMap<String, String>,
+}
+
 /// Read live feature documents from the primary code repository at its
 /// immutable published-spec pin. Local task state is never their authority.
 pub fn published_features(
     reader: &crate::core::published_specs::PublishedSpecReader,
     pin: &crate::core::published_specs::PublishedSpecPin,
-) -> anyhow::Result<Vec<(String, String)>> {
+) -> anyhow::Result<PublishedFeatures> {
     let mut features = std::collections::BTreeMap::new();
+    let mut content_hashes = std::collections::BTreeMap::new();
     for document in reader
         .read_documentation(pin)?
         .into_iter()
@@ -51,6 +58,7 @@ pub fn published_features(
             "published feature metadata does not match its identity"
         );
         if !metadata.status.is_terminal() {
+            content_hashes.insert(document.path, document.content_sha256);
             let body =
                 crate::domain::ChangeMetadata::render_status(&document.content, metadata.status)?;
             anyhow::ensure!(
@@ -59,7 +67,10 @@ pub fn published_features(
             );
         }
     }
-    Ok(features.into_iter().collect())
+    Ok(PublishedFeatures {
+        active: features.into_iter().collect(),
+        content_hashes,
+    })
 }
 
 pub fn active_feature_for_workflow_in(
@@ -123,7 +134,7 @@ pub fn active_features<R: PlanningRoot + ?Sized>(repo: &R) -> Vec<(String, Strin
                 Some(pin) => pin.clone(),
                 None => reader.pin()?,
             };
-            let mut features = published_features(&reader, &pin)?;
+            let mut features = published_features(&reader, &pin)?.active;
             let draft = crate::core::apply::load_current(&store)?;
             crate::core::state::proposals::apply_local_feature_proposals(
                 &mut features,
