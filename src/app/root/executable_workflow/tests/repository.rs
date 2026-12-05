@@ -31,6 +31,16 @@ fn feature_graph_publishes_its_approved_pull_request() {
     feature_from_planning_to_publication(Case::Publish);
 }
 
+/// A lost create response must surface an unknown result and eventually recover
+/// the same PR after restart. Only a native scheduler using durable task state
+/// can demonstrate this boundary. Uses the same local Git, scripted provider
+/// and rootless Docker setup as the normal publication run (about two minutes).
+#[test]
+#[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
+fn feature_graph_recovers_a_lost_pull_request_response() {
+    feature_from_planning_to_publication(Case::LostResponse);
+}
+
 fn feature_from_planning_to_publication(case: Case) {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
@@ -41,6 +51,9 @@ fn feature_from_planning_to_publication(case: Case) {
     .unwrap();
     env.set("KOOLADE_HOME", local_home.path());
     let price_revision = drafter::configure_author_price();
+    if case == Case::LostResponse {
+        std::fs::write(local_home.path().join("lose-create-response"), b"").unwrap();
+    }
     if case == Case::LiveRepair {
         env.set(crate::harness::CODEX_HARNESS_ENV, "codex");
     }
@@ -280,7 +293,7 @@ fn feature_from_planning_to_publication(case: Case) {
         &draft_calls,
         case,
     );
-    if case == Case::Publish {
+    if case.publishes() {
         until(&mut app, |s| {
             matches!(s, PlanningStage::PullRequestOpened { .. })
         });
