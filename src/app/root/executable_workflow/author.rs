@@ -16,6 +16,7 @@ use std::{
 };
 use uuid::Uuid;
 mod attempt;
+mod syntax;
 
 pub(super) struct Assignment {
     pub store: PlanningStore,
@@ -141,7 +142,6 @@ impl Assignment {
                     repair_diagnostics: repair_diagnostics.clone(),
                 },
             };
-            let rendered = render(&input).map_err(anyhow::Error::msg)?;
             let invocation = crate::core::executable_workflow::usage::ProviderAttempt {
                 definition: self.key,
                 execution: self.execution,
@@ -150,6 +150,7 @@ impl Assignment {
                 },
             };
             let path = invocation.directory();
+            let rendered = syntax::render_attempt(&self.store, &path, input)?;
             if let Some(accepted) = &approval {
                 anyhow::ensure!(
                     &crate::core::executable_workflow::feature::implementation_input(
