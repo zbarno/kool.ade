@@ -108,6 +108,8 @@ pub(super) fn paint(
                 }
             }
         }
+    } else if work.planning_workflow.is_some() {
+        ui.label("Follow the current step in Planning workflow.");
     } else if work.status == crate::core::planning_work::WorkStatus::InProgress {
         ui.label("Kool.ad/e is working on this task.");
     } else if matches!(

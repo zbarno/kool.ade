@@ -72,6 +72,9 @@ fn run(state: &PlannerState, work: &mut Vec<Work>) -> anyhow::Result<PlanConfirm
     super::reconcile(state, work, &std::collections::BTreeSet::new())
 }
 
+#[path = "tests/publication.rs"]
+mod publication;
+
 #[test]
 fn unanchored_features_create_no_card() {
     let fx = fixture();

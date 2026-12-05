@@ -37,7 +37,11 @@ pub(super) fn reconcile_feature(
         .trim_start_matches('#')
         .trim()
         .to_owned();
-    let published = meta.status == crate::domain::ChangeStatus::Ready;
+    let document_path = crate::core::published_specs::feature_document_path(&meta.uid);
+    let published = state
+        .published_feature_hashes
+        .get(&document_path)
+        .is_some_and(|hash| hash == &sha256_of(body));
 
     let (snapshot, ready, cause, blockers) = match build_snapshot(state, feature_id, body) {
         Ok(snapshot) => match plan_snapshot::current_readiness(&state.planning_store, &snapshot) {
