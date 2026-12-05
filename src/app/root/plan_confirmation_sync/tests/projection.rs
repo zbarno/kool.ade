@@ -86,6 +86,22 @@ fn assessed_draft_requests_one_scoped_interview_before_confirmation() {
     let unrelated = ("OTHER".to_owned(), "An unrelated plan".to_owned());
     state.active_features.push(unrelated.clone());
     state.active_feature = Some(unrelated);
+    let reply_feature = crate::app::root::connection::reply_feature;
+    let revision = payload.snapshot_spec_revision.as_str();
+    let target = reply_feature(&state, Some(card), Some(revision)).unwrap();
+    let inputs = crate::app::root::connection::reply_inputs(
+        &state,
+        &card.key,
+        Some(card),
+        "Preserve the stated scope.".into(),
+        Vec::new(),
+        target,
+    );
+    assert_eq!(inputs.state.planning_contract(), Some(draft.as_str()));
+    assert_eq!(inputs.comparison_feature.as_deref(), Some("FEAT-IT"));
+    assert!(reply_feature(&state, Some(card), Some("previous revision")).is_err());
+    assert!(reply_feature(&state, Some(card), None).is_err());
+    assert_eq!(reply_feature(&state, None, None).unwrap(), None);
     let assessed = super::super::assessed_feature(&state, card, "FEAT-IT").unwrap();
     assert!(super::super::assessed_feature(&state, card, "OTHER").is_err());
     assert_eq!(state.planning_contract(), Some("An unrelated plan"));

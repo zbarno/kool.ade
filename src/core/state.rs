@@ -40,6 +40,7 @@ pub struct PlannerState {
     pub spec_text: Option<String>,
     /// Immutable published-document revision used by this state snapshot.
     pub published_spec_pin: Option<crate::core::published_specs::PublishedSpecPin>,
+    pub(crate) published_feature_hashes: std::collections::BTreeMap<String, String>,
     /// The single current private proposal set, separate from published truth.
     pub local_spec_draft: Option<crate::core::apply::LocalSpecDraftV1>,
     pub active_feature: Option<(String, String)>,
@@ -140,7 +141,7 @@ impl PlannerState {
         let title = fallback_title;
         let workflow = crate::artifacts::task_docs::load_workflow_unlocked(&loaded_store)?;
         let local_spec_draft = crate::core::apply::load_current(&loaded_store)?;
-        let mut active_features = match (
+        let published_features: crate::artifacts::product_docs::PublishedFeatures = match (
             loaded_store.published_repository_root.as_deref(),
             published.as_ref(),
         ) {
@@ -152,9 +153,13 @@ impl PlannerState {
                 crate::artifacts::product_docs::published_features(&reader, &snapshot.pin)?
             }
             #[cfg(test)]
-            (None, _) => crate::artifacts::product_docs::active_features(&loaded_store),
-            _ => Vec::new(),
+            (None, _) => crate::artifacts::product_docs::PublishedFeatures {
+                active: crate::artifacts::product_docs::active_features(&loaded_store),
+                ..Default::default()
+            },
+            _ => Default::default(),
         };
+        let mut active_features = published_features.active;
         proposals::apply_local_feature_proposals(
             &mut active_features,
             local_spec_draft.as_ref(),
@@ -179,6 +184,7 @@ impl PlannerState {
             baseline_spec: spec.clone(),
             spec_text: spec,
             published_spec_pin: published.map(|snapshot| snapshot.pin),
+            published_feature_hashes: published_features.content_hashes,
             local_spec_draft,
             active_feature,
             active_features,

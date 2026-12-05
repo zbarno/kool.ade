@@ -15,6 +15,12 @@ pub(super) fn for_work(
     );
     let brief = if work.feature_id.is_some()
         && work.feature_id.as_deref() == state.active_feature.as_ref().map(|(id, _)| id.as_str())
+        && crate::artifacts::product_docs::active_feature_for_workflow_in(
+            &state.active_features,
+            &state.workflow,
+        )
+        .as_ref()
+        .is_some_and(|(owner, _)| Some(owner) == work.feature_id.as_ref())
     {
         serde_json::to_string_pretty(&state.workflow.brief).unwrap_or_default()
     } else {
@@ -59,7 +65,7 @@ mod tests {
             ..Default::default()
         });
         state.active_feature = Some(("F7".into(), "Unrelated feature".into()));
-        let work = crate::core::planning_work::Work::new(
+        let mut work = crate::core::planning_work::Work::new(
             "task:unlinked".into(),
             "Reorder board".into(),
             "Reorder lanes".into(),
@@ -69,6 +75,19 @@ mod tests {
         assert!(!prompt.contains("UNRELATED FEATURE INTERVIEW"));
         assert!(prompt.contains("Authoritative linked feature: None"));
         assert!(prompt.contains("has no existing feature approval control"));
+
+        let unrelated = (
+            "F7".to_owned(),
+            "# F7: Unrelated feature interview".to_owned(),
+        );
+        let selected = ("F8".to_owned(), "# F8: Reorder board".to_owned());
+        state.active_features = vec![unrelated.clone(), selected.clone()];
+        state.active_feature = Some(selected);
+        work.feature_id = Some("F8".into());
+        assert!(!for_work(&state, &work, "", "", "").contains("UNRELATED FEATURE INTERVIEW"));
+        state.active_feature = Some(unrelated);
+        work.feature_id = Some("F7".into());
+        assert!(for_work(&state, &work, "", "", "").contains("UNRELATED FEATURE INTERVIEW"));
     }
 
     #[test]
