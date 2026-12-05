@@ -1,6 +1,12 @@
 use super::*;
 
 pub(in crate::app::root) fn fixture() -> KooladeApp {
+    fixture_with_origin(|_| String::new())
+}
+
+pub(in crate::app::root) fn fixture_with_origin(
+    configure: impl FnOnce(&std::path::Path) -> String,
+) -> KooladeApp {
     static NEXT_FIXTURE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let next = || NEXT_FIXTURE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let chat_root = std::env::temp_dir().join(format!(
@@ -80,7 +86,7 @@ pub(in crate::app::root) fn fixture() -> KooladeApp {
         repositories: vec![crate::core::project_repos::Repository {
             id: "root".into(),
             role: "Primary code".into(),
-            remote: String::new(),
+            remote: configure(&code_root),
             display_name: None,
         }],
     };

@@ -9,6 +9,20 @@ impl RepositoryCache {
         destination_ref: &str,
         runner: &Runner,
     ) -> anyhow::Result<()> {
+        self.push_checked(source, commit, destination_ref, runner, false, || Ok(()))
+    }
+
+    /// An empty expected remote value lets a workflow create its uniquely assigned
+    /// ref but can never replace a ref another publisher created in the meantime.
+    pub(in crate::core::implementation) fn push_checked(
+        &self,
+        source: &std::path::Path,
+        commit: &str,
+        destination_ref: &str,
+        runner: &Runner,
+        create_only: bool,
+        verify: impl FnOnce() -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         validate_commit(commit)?;
         runner.git(&self.path, &["check-ref-format", destination_ref])?;
         let push_url = self
@@ -49,10 +63,14 @@ impl RepositoryCache {
                 .is_empty(),
             "Candidate commit was not imported into the app-owned cache"
         );
-        runner.git(
-            &self.path,
-            &["push", push_url, &format!("{commit}:{destination_ref}")],
-        )?;
+        verify()?;
+        let refspec = format!("{commit}:{destination_ref}");
+        if create_only {
+            let expect_absent = format!("--force-with-lease={destination_ref}:");
+            runner.git(&self.path, &["push", &expect_absent, push_url, &refspec])?;
+        } else {
+            runner.git(&self.path, &["push", push_url, &refspec])?;
+        }
         Ok(())
     }
 
@@ -147,3 +165,6 @@ fn validate_commit(commit: &str) -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

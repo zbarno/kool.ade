@@ -68,6 +68,24 @@ impl RoleInputV1 {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkflowDiagnosticCode {
+    ResponseSchema,
+    SourceCompilation,
+    TemplateMismatch,
+    PhaseContract,
+    MissingRequiredQa,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowRepairDiagnostic {
+    pub attempt: u8,
+    pub code: WorkflowDiagnosticCode,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", content = "request", rename_all = "snake_case")]
 pub enum RolePayloadV1 {
@@ -83,6 +101,8 @@ pub enum RolePayloadV1 {
         capability_contract: Vec<String>,
         required_gates: Vec<String>,
         compiler_diagnostics: Vec<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        repair_diagnostics: Vec<WorkflowRepairDiagnostic>,
     },
     Manager {
         board_event_cursor: String,

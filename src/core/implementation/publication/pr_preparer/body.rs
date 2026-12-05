@@ -9,13 +9,14 @@ pub(super) fn write(
     receipt: &PreparedProposalV1,
     scope: &ProposalScope,
 ) -> anyhow::Result<()> {
-    let body = render(receipt, scope)?;
+    let body = render(receipt, scope, Some(&scope.expected.task_uid))?;
     crate::artifacts::atomic_write(&dir.join("pr-body.md"), &body)
 }
 
 pub(super) fn render(
     receipt: &PreparedProposalV1,
     scope: &ProposalScope,
+    parent: Option<&str>,
 ) -> anyhow::Result<String> {
     privacy::validate_model_description(&receipt.proposal.description)?;
     anyhow::ensure!(
@@ -23,12 +24,13 @@ pub(super) fn render(
         "PR description is stale for the current publication scope"
     );
     let mut body = crate::error::redact_secrets(&receipt.proposal.description);
+    body.push_str("\n\n## Reviewed publication scope\n\n");
+    if let Some(parent) = parent {
+        body.push_str(&format!("Parent task: `{parent}`\n\n"));
+    }
     body.push_str(&format!(
-        "\n\n## Reviewed publication scope\n\nParent task: `{}`\n\nSource: `{}`\n\nDestination: `{}`\n\nScope SHA-256: `{}`\n\n### Commits\n\n",
-        scope.expected.task_uid,
-        scope.expected.head_ref,
-        scope.expected.base_ref,
-        scope.scope_sha256,
+        "Source: `{}`\n\nDestination: `{}`\n\nScope SHA-256: `{}`\n\n### Commits\n\n",
+        scope.expected.head_ref, scope.expected.base_ref, scope.scope_sha256,
     ));
     for commit in &scope.expected.commits {
         body.push_str(&format!("- `{commit}`\n"));

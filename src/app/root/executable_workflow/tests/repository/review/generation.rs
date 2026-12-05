@@ -1,4 +1,6 @@
+mod child_completion;
 mod runtime_qa;
+mod validation_replay;
 use super::*;
 use crate::app::root::feature_approval::{publication, tests as native};
 
@@ -9,6 +11,7 @@ pub(super) fn verify_batch(
     key: DefinitionKey,
     execution: Uuid,
     card: &str,
+    case: Case,
 ) {
     let Screen::Connected(project) = &mut app.screen else {
         unreachable!()
@@ -43,6 +46,7 @@ pub(super) fn verify_batch(
     .unwrap();
     publication::simulate_merged_feature(project, &snapshot.feature_uid, &snapshot.content_hash)
         .unwrap();
+    super::super::hosted::push_main(&project.state.repo_root).unwrap();
     let mut reply: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/interview-ready.json"
@@ -177,6 +181,9 @@ pub(super) fn verify_batch(
         .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"implemented\n");
+    if case.repairs() {
+        super::super::repair_case::assert_chapters(&workflow, commit);
+    }
     assert!(!workflow.join("implemented.txt").exists());
     assert!(
         feature::group::integrate(
@@ -190,10 +197,13 @@ pub(super) fn verify_batch(
     );
     assert_eq!(events.len(), journal.read().unwrap().len());
     assert!(!code.join("implemented.txt").exists());
-    until(app, |s| {
+    // Aggregate validation starts a rootless executor and waits for a complete project command.
+    until_deadline(app, Duration::from_secs(120), |s| {
         matches!(
             s,
-            PlanningStage::WorkValidated | PlanningStage::ValidationFailed
+            PlanningStage::WorkValidated
+                | PlanningStage::ValidationFailed
+                | PlanningStage::ValidationRepairPending
         )
     });
     let checked = journal.read().unwrap();
@@ -207,7 +217,24 @@ pub(super) fn verify_batch(
         panic!("missing validation result")
     };
     let output = feature::read_presentation(&store, key, execution, node, digest).unwrap();
+    if case.repairs() {
+        assert!(
+            !passed,
+            "incompatible child changes passed aggregate validation"
+        );
+        super::super::repair_case::verify_request(
+            &store, &code, key, execution, node, digest, &output,
+        );
+        if case == Case::LiveRepair {
+            super::super::repair_case::verify_live_repair(
+                app, &store, key, execution, node, &workflow,
+            );
+        }
+        return;
+    }
+    validation_replay::verify_unknown_result(&store, key, execution, &checked);
     assert!(*passed, "{output}");
+    assert!(output.contains("Validation attempt 1"));
     assert!(output.contains("Passed · cat implemented.txt"));
     assert!(
         feature::validation::run(
@@ -294,7 +321,7 @@ pub(super) fn verify_batch(
         .unwrap()
     );
     assert_eq!(reviewed.len(), journal.read().unwrap().len());
-    runtime_qa::verify(
+    let (assignment, request) = runtime_qa::verify(
         app,
         &store,
         &code,
@@ -304,4 +331,9 @@ pub(super) fn verify_batch(
         review_digest,
         input,
     );
+    child_completion::wait(app, &store, &snapshot.feature_uid);
+    if case == Case::Publish {
+        child_completion::finish(app, snapshot);
+        runtime_qa::reconciliation::verify(app, &assignment, &request);
+    }
 }

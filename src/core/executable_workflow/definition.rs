@@ -14,7 +14,7 @@ pub struct DefinitionKey {
 }
 
 impl DefinitionKey {
-    pub(super) fn directory(self) -> String {
+    pub(crate) fn directory(self) -> String {
         let phase = match self.phase {
             SourceFile::Planning => "planning",
             SourceFile::Implementation => "implementation",
@@ -47,6 +47,10 @@ pub struct StoredDefinition {
 }
 
 impl StoredDefinition {
+    pub fn python_source(&self) -> &str {
+        &self.source
+    }
+
     pub fn source(&self) -> WorkflowSource<'_> {
         WorkflowSource::new(self.file, &self.source)
     }

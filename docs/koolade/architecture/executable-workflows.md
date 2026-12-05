@@ -17,6 +17,8 @@ Man.ager authors a planning workflow for a TaskIntent. After the operator adopts
 
 Source file identity is restricted to planning.py and implementation.py. Hash the exact UTF-8 artifact bytes with SHA-256. Source spans use Python AST coordinates with one-based lines, zero-based UTF-8 byte columns and an exclusive end. The inspector must validate the file, digest and character boundaries before displaying a selection.
 
+Open **Version history** in Task Details to compare stored definitions from the same task and phase. The comparison groups node and connection changes by stable ID. Moving a node in the Python source or to another graph level is visible separately from editing its contents. Expand **Python source** or **Compiled workflow (JSON)** to inspect the selected definition. Select a recorded execution and event to inspect the graph for that version. Inspecting a revision grants no approval and reuses no results.
+
 ## Lifecycle gates by request
 
 | Root request in WorkKind | Projection and scheduling rule |
@@ -49,6 +51,8 @@ ModelCallUsage merges partial observations for each call. Preserve input, output
 ## Feature phase contracts
 
 New definitions for `feature-planning-v1` and `feature-implementation-v1` undergo controller-side checks after structural decoding. The controller resolves typed references in dependency order. A node can consume named workflow inputs for its phase and outputs of its ancestors. The v1 templates bound review and repair loops to three attempts and task groups to three parallel children.
+
+Rejected author output can receive up to two repairs. Man.ager receives the attempt number, diagnostic code and message. For example, omitting required Runtime QA produces `missing_required_qa` and identifies the missing activity and its evidence consumers. Private attempt records preserve the diagnostic used for each retry so a restart can recover the original provider call.
 
 Planning links repository context, specification, plan, independent review and approval. The completion node must identify the approved plan and receipt from the same decision. Implementation links the approved plan and prepared workspace to decomposition, implementation, validation, independent review, QA, reconciliation and PR preparation/publication. The publication input must cite the review used by QA and the QA result used by reconciliation. Actual launch, review, user approval and Git publication still require runtime authorization from the existing lifecycle owners.
 
@@ -109,3 +113,9 @@ Task Details lets the operator approve the exact proposed scenarios for isolated
 The workflow accepts a passing report only after the native QA store validates the observed evidence and independent reviewer receipt against that request. A failed, incomplete or infrastructure-blocked result leaves the QA node waiting. Recovery reuses the saved result and its matching claim. An interrupted attempt with missing evidence needs investigation before another launch.
 
 A passed workflow QA result can become a Feature lifecycle observation after the controller rechecks the aggregate review, dispatch claim, native scenario evidence and reviewer receipt. The SpecReconciler compares that evidence with the approved plan and the current product specification, including pending product drafts. The native Feature history records the resulting requirement deltas and the integrated commit. Task Details exposes the observed history revision. A response or approval for a different subject requires reconciliation before publication can proceed.
+
+### Feature publication
+
+Child completion can advance the native specification history. The scheduler waits for every generated task's completion before it starts aggregate reconciliation and freezes the revision for publication. The PR Preparer receives the commit list and diff against the destination. The operator reviews the public text and authorizes that exact scope in Task Details.
+
+The controller rechecks native authority, the assigned Git endpoints and the expected destination before pushing the reviewed commit to its dedicated branch and requesting a PR. It persists the creation attempt before calling GitHub. On recovery it looks up that branch and checks the open PR's repository, number, source and destination revisions, title and body. The private journal records the observed PR before workflow completion. Terminal replay uses the saved observation.

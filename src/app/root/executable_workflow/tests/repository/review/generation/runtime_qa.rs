@@ -1,6 +1,6 @@
 mod driver;
 mod recipes;
-mod reconciliation;
+pub(super) mod reconciliation;
 mod scenarios;
 use super::*;
 use crate::{
@@ -16,7 +16,7 @@ pub(super) fn verify(
     commit: &str,
     review_digest: &str,
     input: &feature::ImplementationInput,
-) {
+) -> (feature::qa::Assignment, crate::runtime_qa::QaRunRequestV1) {
     let journal = WorkflowJournal::open(store, key, execution).unwrap();
     until(app, |s| *s == PlanningStage::AwaitingRuntimeQa);
     let before = journal.read().unwrap();
@@ -96,5 +96,6 @@ pub(super) fn verify(
         ProjectRuntimeStore::new(store).load_manifest().unwrap(),
         old_project_manifest
     );
-    recipes::verify(app, &runtime, &reference, &assignment, selected.revision);
+    let request = recipes::verify(app, &runtime, &reference, &assignment, selected.revision);
+    (assignment, request)
 }

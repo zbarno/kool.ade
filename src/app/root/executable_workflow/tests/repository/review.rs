@@ -1,4 +1,5 @@
 mod generation;
+mod repair_author;
 use super::*;
 
 pub(super) fn confirm_reviewed_plan(
@@ -7,6 +8,7 @@ pub(super) fn confirm_reviewed_plan(
     assignment: &feature::Assignment,
     plan_digest: &str,
     draft_calls: &AtomicUsize,
+    case: Case,
 ) {
     let key = assignment.key;
     let execution = assignment.execution;
@@ -111,19 +113,29 @@ pub(super) fn confirm_reviewed_plan(
         1
     );
     let authored = Arc::new(AtomicUsize::new(0));
-    app.task_harness = Some(Box::new(Author(authored.clone())));
-    until(app, |s| *s == PlanningStage::ImplementationPlanned);
     let implementation = DefinitionKey {
         phase: SourceFile::Implementation,
         ..key
     };
+    let omit_qa_once = case == Case::Hold;
+    let expected_calls = if omit_qa_once { 2 } else { 1 };
+    app.task_harness = Some(if omit_qa_once {
+        Box::new(repair_author::OmitQaOnce {
+            calls: authored.clone(),
+            store: assignment.store.clone(),
+            key: implementation,
+        })
+    } else {
+        Box::new(Author(authored.clone()))
+    });
+    until(app, |s| *s == PlanningStage::ImplementationPlanned);
     let compiled = StoredDefinition::load(&assignment.store, implementation).unwrap();
     assert_eq!(compiled.graph.template(), "feature-implementation-v1");
     compiled
         .graph
         .validate_phase_contract(SourceFile::Implementation)
         .unwrap();
-    assert_eq!(authored.load(Ordering::SeqCst), 1);
+    assert_eq!(authored.load(Ordering::SeqCst), expected_calls);
     let handoff =
         feature::implementation_input(&assignment.store, implementation, execution).unwrap();
     assert_eq!(handoff.reviewed_plan.sha256, approved.sha256);
@@ -157,7 +169,7 @@ pub(super) fn confirm_reviewed_plan(
         Arc::new(AtomicBool::new(false)),
     )
     .unwrap();
-    assert_eq!(authored.load(Ordering::SeqCst), 1);
+    assert_eq!(authored.load(Ordering::SeqCst), expected_calls);
     assert_eq!(
         StoredDefinition::load(&assignment.store, implementation)
             .unwrap()
@@ -274,6 +286,14 @@ pub(super) fn confirm_reviewed_plan(
     );
     // The fixture owns this sentinel and has verified the controller preserved it.
     std::fs::remove_file(preserved).unwrap();
-    generation::verify_batch(app, feature_id, &handoff, implementation, execution, &card);
+    generation::verify_batch(
+        app,
+        feature_id,
+        &handoff,
+        implementation,
+        execution,
+        &card,
+        case,
+    );
     assert_eq!(draft_calls.load(Ordering::SeqCst), 2);
 }

@@ -1,6 +1,6 @@
 use crate::{
     artifacts::planning_store::{PlanningStore, StoreError},
-    core::lifecycle::{GateActor, GateDecision, GateReceipt, TaskPhase},
+    core::lifecycle::{GateReceipt, TaskPhase},
 };
 
 use super::{
@@ -18,6 +18,8 @@ mod authorize;
 mod gate;
 mod recovery;
 mod scope;
+#[cfg(target_os = "linux")]
+mod workflow;
 pub(super) use authorize::authorize;
 #[cfg(test)]
 pub(in crate::core::lifecycle) use authorize::authorize_before_commit;

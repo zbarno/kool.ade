@@ -13,7 +13,7 @@ pub(super) fn verify(
     ticket: &str,
     assignment: &feature::qa::Assignment,
     revision: u64,
-) {
+) -> crate::runtime_qa::QaRunRequestV1 {
     let python = |args: &str| RuntimeRecipeInput {
         executable_id: "python".to_owned(),
         argv_lines: args.into(),
@@ -152,4 +152,5 @@ pub(super) fn verify(
         assert!(!request.reviewer_is_independent(&Uuid::new_v4().to_string(), session));
     }
     super::scenarios::verify(app, assignment, &request);
+    request
 }

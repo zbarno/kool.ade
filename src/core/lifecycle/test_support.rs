@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+pub(crate) use super::tests::complete_generated_child_qa;
 use crate::artifacts::planning_store::PlanningStore;
 use crate::core::workflow::{self, Workflow};
 use sha2::Digest;

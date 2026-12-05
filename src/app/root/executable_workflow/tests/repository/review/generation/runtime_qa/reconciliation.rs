@@ -2,7 +2,7 @@
 // same input before the graph can advance. This extends the real rootless Feature fixture
 // with one local scripted SpecReconciler call and private history reads.
 use super::*;
-pub(super) fn verify(
+pub(in super::super) fn verify(
     app: &mut KooladeApp,
     a: &feature::qa::Assignment,
     request: &crate::runtime_qa::QaRunRequestV1,
@@ -121,4 +121,177 @@ pub(super) fn verify(
     assert!(rejected.to_string().contains("verified native evidence"));
     assert!(calls.lock().unwrap().is_empty());
     assert_eq!(journal.read().unwrap().len(), events.len());
+    let store = store.clone();
+    let repo = project.state.repo_root.clone();
+    // main still lacks the fixture setup commit from work-base. A PR against it
+    // would ship files outside the reviewed implementation.
+    let extra_changes = feature::publication::prepare(
+        &store,
+        &repo,
+        key,
+        a.execution,
+        Arc::new(AtomicBool::new(false)),
+        unused.as_ref(),
+    )
+    .unwrap_err();
+    assert!(
+        extra_changes
+            .to_string()
+            .contains("destination branch changes the reviewed commits"),
+        "{extra_changes:#}"
+    );
+    assert!(calls.lock().unwrap().is_empty());
+    // Simulate the prerequisite arriving on the disposable project's destination.
+    assert!(
+        std::process::Command::new("git")
+            .args(["merge", "--no-edit", "work-base"])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    super::super::super::super::hosted::push_main(&repo).unwrap();
+    app.task_harness = Some(crate::core::implementation::workflow_reviewer_fixture());
+    until(app, |stage| {
+        matches!(stage, PlanningStage::AwaitingPublication { .. })
+    });
+    let journal = WorkflowJournal::open(&store, key, a.execution).unwrap();
+    let prepared = journal.read().unwrap();
+    let Transition::PublicationPrepared { node, subject, .. } =
+        &prepared.last().unwrap().transition
+    else {
+        panic!("missing publication evidence")
+    };
+    let preview = feature::read_presentation(&store, key, a.execution, node, subject).unwrap();
+    assert!(
+        preview.contains(&a.head)
+            && preview.contains("github.com/fixture/feature-workflow")
+            && preview.contains("main")
+            && preview.contains("implemented.txt")
+            && preview.contains("Summarize the reviewed synthetic task changes.")
+    );
+    let stage = feature::publication::prepare(
+        &store,
+        &repo,
+        key,
+        a.execution,
+        Arc::new(AtomicBool::new(false)),
+        unused.as_ref(),
+    )
+    .unwrap();
+    assert_eq!(
+        stage,
+        PlanningStage::AwaitingPublication {
+            subject: subject.clone()
+        }
+    );
+    // The provider may have finished before the controller persisted its response.
+    // Recovery must keep the existing claim and ask for investigation.
+    let response_path = std::path::Path::new(&assignment.directory)
+        .parent()
+        .unwrap()
+        .join(node)
+        .join("pr-preparer/response.txt");
+    let claim_path = response_path.with_file_name("claim.json");
+    let claim = store.read(&claim_path).unwrap();
+    store.remove(&claim_path).unwrap();
+    let missing_claim = feature::publication::prepare(
+        &store,
+        &repo,
+        key,
+        a.execution,
+        Arc::new(AtomicBool::new(false)),
+        unused.as_ref(),
+    )
+    .unwrap_err();
+    assert!(
+        missing_claim
+            .to_string()
+            .contains("claim is missing for a prior invocation")
+    );
+    store.atomic_create(&claim_path, &claim).unwrap();
+    let saved = store.read(&response_path).unwrap();
+    store.remove(&response_path).unwrap();
+    let uncertain = feature::publication::prepare(
+        &store,
+        &repo,
+        key,
+        a.execution,
+        Arc::new(AtomicBool::new(false)),
+        unused.as_ref(),
+    )
+    .unwrap_err();
+    assert!(
+        uncertain
+            .to_string()
+            .contains("Cannot recover the previous PR Preparer response")
+    );
+    store.atomic_create(&response_path, &saved).unwrap();
+    assert!(calls.lock().unwrap().is_empty());
+    assert_eq!(journal.read().unwrap().len(), prepared.len());
+    let definition = crate::core::executable_workflow::StoredDefinition::load(&store, key).unwrap();
+    let view = crate::core::executable_workflow::ExecutionView::replay(
+        &definition.graph,
+        a.execution,
+        &prepared,
+    )
+    .unwrap();
+    assert_eq!(
+        view.nodes[node],
+        crate::core::executable_workflow::NodeStatus::Waiting
+    );
+    assert!(!view.completed && !view.artifacts[node].contains_key("pull_request_ref"));
+    // Replay verifies scoped receipts without issuing, persisting or dispatching a live approval.
+    let scope = "1".repeat(64);
+    let work_item = definition.graph.publication_work_item(a.execution, node);
+    let receipt = crate::core::lifecycle::GateReceipt::approve_pull_request(
+        &work_item.to_string(),
+        &scope,
+        1,
+    );
+    let mut history = prepared.clone();
+    let mut event = history.last().unwrap().clone();
+    event.sequence += 1;
+    event.transition = Transition::PublicationAuthorized {
+        node: node.clone(),
+        preview: subject.clone(),
+        scope,
+        receipt: Box::new(receipt),
+    };
+    history.push(event);
+    let authorized = crate::core::executable_workflow::ExecutionView::replay(
+        &definition.graph,
+        a.execution,
+        &history,
+    )
+    .unwrap();
+    assert_eq!(
+        authorized.nodes[node],
+        crate::core::executable_workflow::NodeStatus::Waiting
+    );
+    assert!(!authorized.artifacts[node].contains_key("pull_request_ref"));
+    let Transition::PublicationAuthorized { receipt, .. } =
+        &mut history.last_mut().unwrap().transition
+    else {
+        unreachable!()
+    };
+    receipt.subject_uid = Uuid::new_v4().to_string();
+    assert!(
+        crate::core::executable_workflow::ExecutionView::replay(
+            &definition.graph,
+            a.execution,
+            &history,
+        )
+        .is_err()
+    );
+    assert_eq!(journal.read().unwrap().len(), prepared.len());
+    super::super::super::super::hosted::verify_delivery(
+        app,
+        &store,
+        key,
+        a.execution,
+        node,
+        subject,
+        &repo,
+    );
 }

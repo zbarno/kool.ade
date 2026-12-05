@@ -13,5 +13,5 @@ pub use types::{
     BootstrapConversationSourceV1, BootstrapConversationSpeakerV1, BootstrapFactDomainV1,
     BootstrapFactSourceV1, BootstrapFactStatusV1, BootstrapPlatformV1, BootstrapTaskFactV1,
     BootstrapTaskStatusV1, EvidenceConfidentiality, EvidenceItem, EvidenceOrigin, PromptRole,
-    RoleInputV1, RolePayloadV1,
+    RoleInputV1, RolePayloadV1, WorkflowDiagnosticCode, WorkflowRepairDiagnostic,
 };

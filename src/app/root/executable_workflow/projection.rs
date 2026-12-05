@@ -39,6 +39,10 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         Ok(PlanningStage::RuntimeQaRecipeAttention {revision,reason}) => (
             PlanningStage::RuntimeQaRecipeAttention {revision,reason:reason.clone()},WorkStatus::NeedsAttention,reason
         ),
+        Ok(PlanningStage::PullRequestOpened {url}) => (PlanningStage::PullRequestOpened {url:url.clone()}, WorkStatus::Done, format!("Reviewed changes are open for review at {url}")),
+        Ok(PlanningStage::PublicationPending {subject,reason}) => (PlanningStage::PublicationPending{subject,reason:reason.clone()}, WorkStatus::NeedsAttention, reason),
+        Ok(PlanningStage::AwaitingPublication { subject }) => (PlanningStage::AwaitingPublication { subject }, WorkStatus::NeedsAttention, "The reviewed changes are ready for pull request preparation. Publication requires operator authorization.".into()),
+        Ok(PlanningStage::AwaitingChildCompletion { remaining }) => (PlanningStage::AwaitingChildCompletion { remaining }, WorkStatus::InProgress, format!("Aggregate QA passed. The feature specification can be reconciled once the remaining child tasks finish ({remaining} pending).")),
         Ok(PlanningStage::SpecificationReconciled) => (PlanningStage::SpecificationReconciled,WorkStatus::InProgress,"The specification was reconciled against the reviewed code and observed QA. Publication authorization is pending.".into()),
         Ok(PlanningStage::SpecificationFindings{sequence}) => (PlanningStage::SpecificationFindings{sequence},WorkStatus::NeedsAttention,format!("Review the specification findings in feature history, revision {sequence}. Publication is waiting.")),
         Ok(PlanningStage::RuntimeQaReported {outcome}) => {
@@ -72,6 +76,11 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             WorkStatus::InProgress,
             "The integrated changes passed the project quality gates.".into(),
         ),
+        Ok(PlanningStage::AwaitingRepairRoute { reason }) => {
+            let detail = format!("Waiting for the assigned repair worker. {reason}");
+            (PlanningStage::AwaitingRepairRoute { reason }, WorkStatus::InProgress, detail)
+        }
+        Ok(PlanningStage::ValidationRepairPending) => (PlanningStage::ValidationRepairPending, WorkStatus::InProgress, "Integrated verification failed. A repair is pending for the recorded revision.".into()),
         Ok(PlanningStage::ValidationFailed) => (
             PlanningStage::ValidationFailed,
             WorkStatus::NeedsAttention,
@@ -130,12 +139,17 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         PlanningStage::Decomposing
             | PlanningStage::TasksGenerated
             | PlanningStage::ImplementingTasks
+            | PlanningStage::AwaitingPublication { .. }
+            | PlanningStage::PublicationPending { .. }
+            | PlanningStage::AwaitingRepairRoute { .. }
+            | PlanningStage::ValidationRepairPending
             | PlanningStage::WorkIntegrated
             | PlanningStage::WorkValidated
             | PlanningStage::WorkReviewed
             | PlanningStage::AwaitingRuntimeQa
             | PlanningStage::RuntimeQaRecipeAttention { .. }
             | PlanningStage::RuntimeQaArtifactsReady
+            | PlanningStage::AwaitingChildCompletion { .. }
             | PlanningStage::SpecificationFindings { .. }
             | PlanningStage::SpecificationReconciled
             | PlanningStage::RuntimeQaReported { .. }
