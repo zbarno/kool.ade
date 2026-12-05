@@ -32,7 +32,7 @@ pub(crate) fn has_repair_request(
     key: DefinitionKey,
     execution: Uuid,
 ) -> anyhow::Result<bool> {
-    let def = StoredDefinition::load(store, key)?;
+    let def = StoredDefinition::load_for_execution(store, key)?;
     let node = def
         .graph
         .nodes()

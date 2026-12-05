@@ -49,7 +49,7 @@ pub fn implementation_input(
         version: run.version,
         ..key
     };
-    let definition = StoredDefinition::load(store, planning)?;
+    let definition = StoredDefinition::load_for_execution(store, planning)?;
     let events = WorkflowJournal::open(store, planning, run.execution)?.read()?;
     anyhow::ensure!(
         matches!(

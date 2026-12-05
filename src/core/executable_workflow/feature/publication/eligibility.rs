@@ -26,7 +26,7 @@ pub(crate) fn publication_scope(
     anyhow::ensure!(work.planning_workflow.as_ref().is_some_and(|binding|binding.execution==execution
         && matches!(&binding.stage,super::super::super::PlanningStage::AwaitingPublication{subject:expected} | super::super::super::PlanningStage::PublicationPending{subject:expected,..} if expected==subject)),
         "this pull request preview is no longer current");
-    let definition = StoredDefinition::load(store, key)?;
+    let definition = StoredDefinition::load_for_execution(store, key)?;
     let events = WorkflowJournal::open(store, key, execution)?.read()?;
     let view =
         ExecutionView::replay(&definition.graph, execution, &events).map_err(anyhow::Error::msg)?;

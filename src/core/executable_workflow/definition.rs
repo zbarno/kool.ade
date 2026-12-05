@@ -140,6 +140,25 @@ impl StoredDefinition {
         }
     }
 
+    /// Resuming a stored definition requires the current phase and capability policy.
+    /// Historical inspection uses the structural reader below.
+    pub(crate) fn load_for_execution(
+        store: &PlanningStore,
+        key: DefinitionKey,
+    ) -> Result<Self, StoreError> {
+        let definition = Self::load(store, key)?;
+        definition
+            .graph
+            .validate_phase_contract(key.phase)
+            .map_err(|reason| {
+                StoreError::MalformedState(format!(
+                    "Workflow version {} cannot run under the current policy: {reason}",
+                    key.version
+                ))
+            })?;
+        Ok(definition)
+    }
+
     pub fn load(store: &PlanningStore, key: DefinitionKey) -> Result<Self, StoreError> {
         const MAX_BYTES: u64 = 1024 * 1024;
         let path = store.resolve(Path::new(&key.path()))?;
