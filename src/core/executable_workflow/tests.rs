@@ -68,6 +68,34 @@ fn immutable_definition_survives_reopen_and_conflicting_retries() {
     let conflict = compiled.replace("Discover project context", "Different label");
     assert!(StoredDefinition::create(&store(), key, SOURCE, &conflict).is_err());
     let saved = StoredDefinition::load(&store(), key).unwrap();
+    assert!(saved.origin.is_none());
+    let authored_key = DefinitionKey {
+        version: 2.try_into().unwrap(),
+        ..key
+    };
+    let origin = super::GenerationOrigin {
+        execution: Uuid::new_v4(),
+        attempt: 1.try_into().unwrap(),
+        invocation_sha256: "a".repeat(64),
+        validator_version: 1,
+        reason: "Repository baseline changed".into(),
+    };
+    let save = |origin| {
+        StoredDefinition::create_authored(&store(), authored_key, SOURCE, compiled, origin)
+    };
+    save(origin.clone()).unwrap();
+    save(origin.clone()).unwrap();
+    let different = super::GenerationOrigin {
+        execution: Uuid::new_v4(),
+        ..origin.clone()
+    };
+    assert!(save(different).is_err());
+    assert_eq!(
+        StoredDefinition::load(&store(), authored_key)
+            .unwrap()
+            .origin,
+        Some(origin)
+    );
     assert_eq!(saved.graph.nodes().len(), 3);
     assert!(
         saved

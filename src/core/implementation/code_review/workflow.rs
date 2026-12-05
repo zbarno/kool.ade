@@ -30,6 +30,7 @@ impl AggregateReview {
 
 pub(crate) struct AggregateContext<'a> {
     pub store: &'a PlanningStore,
+    pub execution: uuid::Uuid,
     pub code: &'a Path,
     pub input: &'a ImplementationInput,
     pub head: &'a str,
@@ -50,6 +51,7 @@ pub(crate) fn review_aggregate(
     let AggregateContext {
         store,
         code,
+        execution,
         input,
         head,
         heads,
@@ -64,7 +66,7 @@ pub(crate) fn review_aggregate(
     let (workspace, _) = crate::core::implementation::prepare_workflow_clone(
         store,
         code,
-        input.planning_execution,
+        execution,
         &input.git_intent,
         cancel.clone(),
     )?;
@@ -148,7 +150,7 @@ pub(crate) fn review_aggregate(
         runtime_qa_screenshot_review: None,
     };
     let scope = serde_json::to_string(
-        &serde_json::json!({"schema_version":1,"task":input.task_intent,"execution":input.planning_execution,"plan":input.snapshot.content_hash,"base":base,"head":head,"validation":validation,"diff":digest(diff.as_bytes()),"affected_paths":paths,"requirements":requirements,"child_heads":heads,"authors":authors}),
+        &serde_json::json!({"schema_version":1,"task":input.task_intent,"execution":execution,"plan":input.snapshot.content_hash,"base":base,"head":head,"validation":validation,"diff":digest(diff.as_bytes()),"affected_paths":paths,"requirements":requirements,"child_heads":heads,"authors":authors}),
     )?;
     let subject = digest(scope.as_bytes());
     let task = input.task_intent.to_string();

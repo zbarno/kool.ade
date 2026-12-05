@@ -197,9 +197,25 @@ fn created_feature_runs_discovery_and_restores_the_ui_approval_after_restart() {
         phase: SourceFile::Planning,
         version: std::num::NonZeroU32::MIN,
     };
-    let graph = StoredDefinition::load(&project.state.planning_store, key)
-        .unwrap()
-        .graph;
+    let store = &project.state.planning_store;
+    let definition = StoredDefinition::load(store, key).unwrap();
+    let origin = definition.origin.unwrap();
+    assert_eq!(origin.execution, binding.execution);
+    assert_eq!(origin.attempt.get(), 1);
+    assert_eq!(origin.validator_version, 1);
+    let claim = store
+        .read(format!(
+            "{}/generation/{}/1/invocation.json",
+            key.directory(),
+            binding.execution
+        ))
+        .unwrap();
+    use sha2::Digest;
+    assert_eq!(
+        origin.invocation_sha256,
+        format!("{:x}", sha2::Sha256::digest(claim))
+    );
+    let graph = definition.graph;
     let events = crate::core::executable_workflow::WorkflowJournal::open(
         &project.state.planning_store,
         key,
@@ -258,6 +274,7 @@ fn recorded_approval_resumes_after_a_stale_board_projection() {
         }
     };
     work.planning_workflow = Some(PlanningBinding {
+        approved_planning_run: None,
         git_intent_revision: None,
         template: crate::core::executable_workflow::PlanningTemplate::Discovery,
         execution,

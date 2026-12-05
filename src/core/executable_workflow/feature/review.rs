@@ -122,6 +122,7 @@ pub(super) fn resolve(
     let result_path = format!("{attempt}/result.json");
     let context = || -> anyhow::Result<AggregateContext<'_>> {
         Ok(AggregateContext {
+            execution,
             store,
             code,
             input: &input,

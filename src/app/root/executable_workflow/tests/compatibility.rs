@@ -90,6 +90,7 @@ fn recovery_parks_incompatible_workflows_and_preserves_decodable_history() {
                 .unwrap();
         }
         work.planning_workflow = Some(PlanningBinding {
+            approved_planning_run: None,
             execution,
             stage: PlanningStage::Generating,
             template: PlanningTemplate::Discovery,

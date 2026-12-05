@@ -256,6 +256,7 @@ mod tests {
             DECOMPOSITION_DETAIL.into(),
         );
         generated.planning_workflow = Some(crate::core::executable_workflow::PlanningBinding {
+            approved_planning_run: None,
             execution: uuid::Uuid::new_v4(),
             stage: PlanningStage::Decomposing,
             template: crate::core::executable_workflow::PlanningTemplate::Feature,

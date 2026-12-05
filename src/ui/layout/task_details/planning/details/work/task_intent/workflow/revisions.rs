@@ -1,4 +1,5 @@
 //! The version browser reads immutable definitions and recorded events only.
+mod evidence;
 use super::*;
 use crate::core::executable_workflow::{ExecutionView, revisions::diff};
 use std::{
@@ -11,14 +12,16 @@ pub(super) fn paint(
     surface: &dyn crate::ui::Surface,
     key: DefinitionKey,
     id: egui::Id,
-) {
+) -> bool {
     egui::CollapsingHeader::new("Version history")
         .id_salt(id.with("versions"))
         .show(ui, |ui| {
             if let Err(error) = browser(ui, surface, key, id.with("version-browser")) {
                 ui.label(error);
             }
-        });
+        })
+        .body_returned
+        .is_some()
 }
 
 fn list<T: Clone + Send + Sync + 'static>(
@@ -243,6 +246,26 @@ fn comparison(
         for item in items {
             ui.label(format!("{label} · {item}"));
         }
+    }
+    if !changes.affected_prior_nodes.is_empty() {
+        ui.collapsing(
+            format!("Prior evidence to recheck (version {base})"),
+            |ui| {
+                if let Err(reason) = evidence::paint(
+                    ui,
+                    surface,
+                    DefinitionKey {
+                        version: base,
+                        ..key
+                    },
+                    before.as_ref(),
+                    id.with((base, key.version)),
+                    &changes,
+                ) {
+                    ui.label(reason);
+                }
+            },
+        );
     }
     Ok(())
 }

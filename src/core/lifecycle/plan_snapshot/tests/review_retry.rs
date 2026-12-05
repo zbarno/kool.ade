@@ -18,6 +18,7 @@ fn review_unable_attempts_are_persisted_revision_checked_and_bounded() {
     persist_user_confirmation(&store, &snapshot);
 
     let mut persisted_verdict = None;
+    let mut receipt_ids = Vec::new();
     for attempt in 0..3 {
         let receipt = plan_receipt(&snapshot, GateDecision::ChangesRequested);
         let verdict = crate::harness::prompt_catalog::ReviewVerdictV1 {
@@ -48,6 +49,18 @@ fn review_unable_attempts_are_persisted_revision_checked_and_bounded() {
         store
             .transaction_with_record_revisions(&[(path, bytes)], &[check])
             .unwrap();
+        receipt_ids.push(uuid::Uuid::parse_str(&receipt.receipt_uid).unwrap());
+        let observations =
+            crate::core::lifecycle::plan_snapshot::review_observations(&store, &snapshot).unwrap();
+        assert_eq!(
+            observations.iter().map(|a| a.receipt).collect::<Vec<_>>(),
+            receipt_ids
+        );
+        assert!(
+            observations
+                .iter()
+                .all(|a| !a.arbitration && a.outcome == verdict.outcome)
+        );
         persisted_verdict = Some(verdict.clone());
         if attempt == 0 {
             store = PlanningStore::new(

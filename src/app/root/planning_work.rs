@@ -205,6 +205,7 @@ impl KooladeApp {
                     {
                         work.planning_workflow =
                             Some(crate::core::executable_workflow::PlanningBinding {
+                                approved_planning_run: None,
                                 git_intent_revision: approved_git_intent
                                     .as_ref()
                                     .map(|intent| intent.approval_revision.clone()),

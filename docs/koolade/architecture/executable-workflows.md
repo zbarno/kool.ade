@@ -19,6 +19,8 @@ Source file identity is restricted to planning.py and implementation.py. Hash th
 
 Open **Version history** in Task Details to compare stored definitions from the same task and phase. The comparison groups node and connection changes by stable ID. Moving a node in the Python source or to another graph level is visible separately from editing its contents. Expand **Python source** or **Compiled workflow (JSON)** to inspect the selected definition. Select a recorded execution and event to inspect the graph for that version. Inspecting a revision grants no approval and reuses no results.
 
+Expand **Prior evidence to recheck** to inspect results from an earlier run when a step, its execution arguments or its dependencies changed. The list includes affected downstream steps and records the earlier output digest, reviewed child commit or approval subject. An edit to a display name alone leaves the list unchanged.
+
 ## Lifecycle gates by request
 
 | Root request in WorkKind | Projection and scheduling rule |
@@ -63,6 +65,8 @@ The isolated compiler and private definition creation both validate new definiti
 On Linux, `KOOLADE_EXECUTABLE_WORKFLOW_PILOT=feature` selects the full Feature planning template for new Feature roots. The controller pins the execution to the root repository's approved Git intent. The repository inspection node resolves that branch and checks its approved SHA before reading committed blobs. Its private report includes the immutable source provenance. Opening an unrelated branch in the checkout does not change which tree the scanner reads.
 
 The configured Man.ager generates the private specification from the goal and bounded repository evidence, then generates an implementation plan from that specification. Each call records its manifest, input digest, provider usage and raw response. The graph journal identifies each output by digest. Reopening the project reuses recorded outputs. An interrupted call without a recorded response requires reconciliation. Task Details exposes the recorded output for a selected node in Live and Replay modes.
+
+In Task Details, select **Replay** to inspect a recorded execution. Drag the Event slider or step one event at a time. **Play** advances at the selected number of events per second. Playback compresses idle time, while the recorded timestamp and elapsed seconds show when each event actually occurred. Seeking pauses playback. At the last event, **Play** starts again from the beginning. Select **Live** to follow new observations.
 
 The review node creates a private native Feature draft linked to the original TaskIntent and author invocation. Readiness, plan adoption, operator confirmation and independent review run through the native plan workflow. The graph records the snapshot identifier, hash and effective confirmation and reviewer receipt identifiers. Task Details then presents the reviewed plan for a separate decision to begin implementation. This action records a user gate receipt against the same snapshot and completes the planning phase. A superseded snapshot or cancelled request requires fresh authorization.
 

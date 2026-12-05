@@ -85,7 +85,7 @@ impl Assignment {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        for attempt in 1..=3 {
+        for attempt in 1u8..=3 {
             anyhow::ensure!(
                 !cancelled.load(Ordering::Acquire),
                 "workflow generation cancelled"
@@ -194,6 +194,31 @@ impl Assignment {
                 graph
                     .validate_phase_contract(self.key.phase)
                     .map_err(InvalidSource)?;
+                use sha2::{Digest, Sha256};
+                let origin = crate::core::executable_workflow::GenerationOrigin {
+                    execution: self.execution,
+                    attempt: attempt.try_into()?,
+                    invocation_sha256: format!(
+                        "{:x}",
+                        Sha256::digest(self.store.read(format!("{path}/invocation.json"))?)
+                    ),
+                    validator_version: 1,
+                    reason: if implementation {
+                        "Generate implementation workflow for the approved plan"
+                    } else {
+                        "Generate planning workflow for the assigned task"
+                    }
+                    .into(),
+                };
+                let save = || {
+                    StoredDefinition::create_authored(
+                        &self.store,
+                        self.key,
+                        &output.source,
+                        &candidate,
+                        origin,
+                    )
+                };
                 if let Some(accepted) = &approval {
                     let revision = self.store.revision()?;
                     anyhow::ensure!(
@@ -209,16 +234,11 @@ impl Assignment {
                             self.store.revision()? == revision,
                             "planning state changed before saving implementation workflow"
                         );
-                        StoredDefinition::create(
-                            &self.store,
-                            self.key,
-                            &output.source,
-                            &candidate,
-                        )?;
+                        save()?;
                         Ok(())
                     })?;
                 } else {
-                    StoredDefinition::create(&self.store, self.key, &output.source, &candidate)?;
+                    save()?;
                 }
                 Ok(())
             })();
