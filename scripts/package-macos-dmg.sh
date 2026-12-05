@@ -87,8 +87,9 @@ if [[ -n "$bundled_runtime_dir" ]]; then
 fi
 
 artifact="$artifact_root/koolade-${version}-macos-${architecture}.dmg"
-hdiutil create -quiet -volname "Kool.ad/e" -srcfolder "$app_root" -format UDZO "$artifact"
-hdiutil verify "$artifact" > "$artifact_root/package-inspection.txt"
+hdiutil create -volname "Kool.ad/e" -srcfolder "$app_root" -format UDZO "$artifact" 2>&1 \
+    | tee "$artifact_root/package-creation.log"
+hdiutil verify "$artifact" 2>&1 | tee "$artifact_root/package-inspection.txt"
 if [[ -n "$bundled_runtime_verify_log" ]]; then
     { printf '\nbundled runtime manifest application trust verification:\n'
 cat "$bundled_runtime_verify_log"; } >> "$artifact_root/package-inspection.txt"
