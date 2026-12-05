@@ -39,6 +39,8 @@ impl AiHarness for Author {
                 .send(crate::harness::LiveProgress {
                     model_calls: vec![crate::harness::ModelCallUsage {
                         call_id: "workflow-author-fixture".into(),
+                        provider: Some("fixture-provider".into()),
+                        model: Some("fixture-model".into()),
                         input_tokens: Some(8),
                         output_tokens: Some(5),
                         reasoning_tokens: Some(2),

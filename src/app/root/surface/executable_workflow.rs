@@ -83,6 +83,22 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|e| e.to_string())
         }
 
+        fn workflow_child_usage(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+        ) -> Result<crate::core::executable_workflow::usage::children::History, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::usage::children::load(
+                &project.state.planning_store,
+                key,
+                execution,
+            )
+            .map_err(|error| error.to_string())
+        }
+
         fn workflow_provider_usage(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

@@ -18,12 +18,15 @@ pub(super) fn start_from_button(app: &mut KooladeApp) {
             let completed_subtasks =
                 crate::app::root::implementation_controller::completed_subtask_uids(project);
             let ticket =
-                crate::core::implementation_queue::next_ready_ticket_with_lifecycle_subtasks(
+                crate::core::implementation_queue::next_ready_ticket_with_reviewed_dependencies(
                     &project.task_documents,
                     &project.implementation_states,
                     &active,
                     &active,
                     &completed_subtasks,
+                    &crate::app::root::implementation_controller::reviewed_group_dependencies(
+                        project,
+                    ),
                 )
                 .ok()
                 .flatten();
@@ -117,12 +120,13 @@ pub(super) fn start(app: &mut KooladeApp, target: Option<String>, resume: bool) 
             _ => Err("More than one task needs resuming. Open the task you want and use its Resume action.".into()),
         }
     } else {
-        crate::core::implementation_queue::next_ready_ticket_with_lifecycle_subtasks(
+        crate::core::implementation_queue::next_ready_ticket_with_reviewed_dependencies(
             &project.task_documents,
             &project.implementation_states,
             &active,
             &active,
             &crate::app::root::implementation_controller::completed_subtask_uids(project),
+            &crate::app::root::implementation_controller::reviewed_group_dependencies(project),
         )
         .map_err(|reason| format!("No task can start yet: {reason}"))
         .and_then(|ticket| {
@@ -212,11 +216,12 @@ pub(super) fn start(app: &mut KooladeApp, target: Option<String>, resume: bool) 
             return;
         }
         if let Err(reason) =
-            crate::core::implementation_queue::ticket_readiness_with_lifecycle_subtasks(
+            crate::core::implementation_queue::ticket_readiness_with_reviewed_dependencies(
                 &project.task_documents,
                 &project.implementation_states,
                 &ticket,
                 &crate::app::root::implementation_controller::completed_subtask_uids(project),
+                &crate::app::root::implementation_controller::reviewed_group_dependencies(project),
             )
         {
             action_feedback(

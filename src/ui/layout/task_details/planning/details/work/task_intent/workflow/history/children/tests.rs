@@ -15,6 +15,7 @@ fn members(count: usize) -> BTreeMap<String, GroupMember> {
             (
                 uid.clone(),
                 GroupMember {
+                    planning_uid: id(count + i),
                     title: uid,
                     parent: None,
                     dependencies,

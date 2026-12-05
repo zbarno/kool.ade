@@ -80,7 +80,7 @@ pub(crate) fn run_generated_child(
 #[cfg(target_os = "linux")]
 pub(crate) fn workflow_reviewer_fixture() -> Box<dyn AiHarness> {
     Box::new(Fixture {
-        mode: "workflow_child",
+        mode: "workflow_review",
         calls: Arc::new(AtomicUsize::new(0)),
     })
 }

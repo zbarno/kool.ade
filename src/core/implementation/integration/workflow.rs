@@ -12,7 +12,7 @@ pub(crate) fn integrate_workflow_heads(
     intent: &GitIntentV1,
     heads: &BTreeMap<String, String>,
     cancel: Arc<AtomicBool>,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<(std::path::PathBuf, String)> {
     anyhow::ensure!(
         !heads.is_empty(),
         "implementation group contains no reviewed children"
@@ -55,7 +55,6 @@ pub(crate) fn integrate_workflow_heads(
                 && state.source_ref.as_deref() == Some(&intent.source_ref)
                 && state.destination_branch.as_deref() == Some(&intent.destination_ref)
                 && state.source_commit.as_deref() == Some(&intent.source_sha)
-                && state.base_commit == intent.source_sha
                 && state.task_repository_kind == TaskRepositoryKind::Clone,
             "child execution no longer identifies its reviewed revision and approved Git assignment"
         );
@@ -91,9 +90,59 @@ pub(crate) fn integrate_workflow_heads(
             &workspace,
             &["merge-base", "--is-ancestor", &intent.source_sha, head],
         )?;
+        let required_base = reviewed_child_base(
+            &workspace,
+            &intent.source_sha,
+            head,
+            &records,
+            &task,
+            &runner,
+        )?;
+        anyhow::ensure!(
+            state.base_commit == required_base,
+            "child checkout started from a different prerequisite revision"
+        );
+        runner.git(
+            &workspace,
+            &["merge-base", "--is-ancestor", &required_base, head],
+        )?;
         integrated = merge_reviewed(&workspace, &integrated, head, &runner)?;
     }
-    Ok(integrated)
+    Ok((workspace, integrated))
+}
+
+pub(in crate::core::implementation) fn reviewed_child_base(
+    workspace: &Path,
+    source: &str,
+    head: &str,
+    records: &LifecycleStore<'_>,
+    task: &crate::core::lifecycle::TaskRecord,
+    runner: &Runner,
+) -> anyhow::Result<String> {
+    let mut required_base = source.to_owned();
+    let mut dependencies = task.dependency_task_uids.clone();
+    dependencies.sort();
+    for dependency in dependencies {
+        let prior = records.load_task(&dependency)?;
+        let prior_head = prior
+            .reviewed_code_head_sha
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("child prerequisite has no reviewed head"))?;
+        anyhow::ensure!(
+            prior.feature_uid == task.feature_uid
+                && prior.approved_plan_sha256 == task.approved_plan_sha256
+                && prior.code_review.as_ref().is_some_and(
+                    |review| review.decision == crate::core::lifecycle::GateDecision::Approved
+                ),
+            "child prerequisite has no matching plan and review"
+        );
+        runner.git(
+            workspace,
+            &["merge-base", "--is-ancestor", prior_head, head],
+        )?;
+        required_base = merge_reviewed(workspace, &required_base, prior_head, runner)?;
+    }
+    Ok(required_base)
 }
 
 fn merge_reviewed(

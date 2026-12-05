@@ -18,6 +18,8 @@ impl Case {
                 "- Identify each project phase.",
                 "- Identify each project phase.\n- Index the combined chapter files.",
             )
+        } else if self == Self::Hold {
+            NATIVE_PLAN.replace("- Identify each project phase.", "- Identify each project phase.\n- List the milestones of each phase.\n- Link each phase to its owner.\n- Build an ordered index of phases and milestones.\n- Link the ordered index to the ownership directory.")
         } else {
             NATIVE_PLAN.into()
         }

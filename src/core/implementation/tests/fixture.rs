@@ -49,6 +49,19 @@ impl AiHarness for Fixture {
                     stderr_tail: String::new(),
                 });
             }
+            if self.mode == "workflow_review" {
+                assert!(req.review_identity.is_some());
+                req.progress_tx
+                    .send(crate::harness::LiveProgress {
+                        model_calls: vec![crate::harness::ModelCallUsage {
+                            call_id: "synthetic-integrated-review".into(),
+                            total_tokens: Some(17),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                    .unwrap();
+            }
             let typed = req
                 .prompt_body
                 .split("TYPED TASK REQUEST (JSON DATA)\n")
@@ -121,6 +134,30 @@ impl AiHarness for Fixture {
                 envelope: None,
                 stderr_tail: String::new(),
             });
+        }
+        if self.mode == "workflow_child"
+            && req.mode == crate::harness::ExecutionMode::Implementation
+        {
+            let marker = uuid::Uuid::new_v5(
+                &uuid::Uuid::NAMESPACE_URL,
+                req.repo_root.as_os_str().as_encoded_bytes(),
+            );
+            fs::write(
+                req.repo_root.join(format!("child-marker-{marker}")),
+                "reviewed child\n",
+            )
+            .unwrap();
+            req.progress_tx
+                .send(crate::harness::LiveProgress {
+                    model_calls: vec![crate::harness::ModelCallUsage {
+                        call_id: "synthetic-child-call".into(),
+                        total_tokens: Some(11),
+                        estimated_cost_usd_micros: Some(7),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+                .unwrap();
         }
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
         assert_eq!(req.mode, crate::harness::ExecutionMode::Implementation);
