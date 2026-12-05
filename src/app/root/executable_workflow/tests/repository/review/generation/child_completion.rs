@@ -49,7 +49,7 @@ pub(super) fn finish(app: &mut KooladeApp, plan: &PlanSnapshotV1) {
             crate::app::root::spec_reconciliation::SpecReconciliation::start(
                 project, &task, harness,
             )
-            .unwrap_or_else(|error| panic!("child {}: {error}", task.task_uid)),
+            .unwrap_or_else(|_| panic!("could not start child reconciliation")),
         );
         let limit = Instant::now() + Duration::from_secs(10);
         while project.activity.spec_reconciliation.is_some() {
@@ -65,11 +65,6 @@ pub(super) fn finish(app: &mut KooladeApp, plan: &PlanSnapshotV1) {
         }
         assert_eq!(prompts.lock().unwrap().len(), 1);
         let finished = lifecycle.load_task(&task.task_uid).unwrap();
-        assert_eq!(
-            finished.phase,
-            TaskPhase::Done,
-            "{:?}",
-            project.activity.pending
-        );
+        assert_eq!(finished.phase, TaskPhase::Done);
     }
 }

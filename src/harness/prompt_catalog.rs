@@ -1,10 +1,13 @@
 //! Versioned, provider-neutral instructions and typed contracts for agent roles.
+pub(crate) const MAX_EVIDENCE_ITEMS: usize = 128;
+
 mod render;
 mod schemas;
 #[cfg(test)]
 mod tests;
 mod types;
 
+pub(crate) use render::render_assigned_planner;
 pub use render::{PromptManifest, RenderedPrompt, render, validate_prompt_manifest};
 pub use schemas::*;
 pub(crate) use types::validate_payload;

@@ -154,12 +154,10 @@ pub fn read_presentation(
             .ok_or_else(|| {
                 anyhow::anyhow!("implementation output is not recorded for this node")
             })?;
-        let validation_number = (output == "validation_result")
-            .then(|| validation_attempt::number(&events, node, Some(digest)))
-            .transpose()?;
-        let file = if let Some(number) = validation_number {
-            format!("attempt-{number}/result.json")
-        } else if output == "review_result" {
+        if output == "validation_result" {
+            return validation::history(store, key, execution, node, digest, &events);
+        }
+        let file = if output == "review_result" {
             "attempt-1/result.json".to_owned()
         } else if output == "qa_assignment_ref" {
             "assignment.json".to_owned()
@@ -256,9 +254,6 @@ pub fn read_presentation(
                 }
             }
             return Ok(lines.join("\n"));
-        }
-        if let Some(number) = validation_number {
-            return validation::presentation(store, &path, number, &body);
         }
         if output == "merged_work_ref" {
             return Ok(format!(

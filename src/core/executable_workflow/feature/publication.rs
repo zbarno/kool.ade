@@ -136,11 +136,13 @@ pub(crate) fn prepare(
             previously_prepared: view.nodes[&node.node_id] == NodeStatus::Waiting,
             branch: &branch,
             repository: checkout.path(),
-            directory: format!(
-                "{}/results/{execution}/{}/pr-preparer",
-                key.directory(),
-                node.node_id
-            ),
+            attempt: super::super::usage::ProviderAttempt {
+                definition: key,
+                execution,
+                operation: super::super::usage::ProviderOperation::PreparePullRequest {
+                    node: node.node_id.clone(),
+                },
+            },
             diff,
             commits,
             files,
