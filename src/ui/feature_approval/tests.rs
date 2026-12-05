@@ -97,9 +97,15 @@ fn review_unable_verdict() -> crate::harness::prompt_catalog::ReviewVerdictV1 {
         unexamined_areas: vec!["One review area".into()],
         pass: false,
         outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable),
-        coverage: vec![],
+        coverage: ["REQ-001", "REQ-002"]
+            .map(|id| crate::harness::prompt_catalog::CoverageV1 {
+                requirement: id.into(),
+                status: crate::harness::prompt_catalog::CoverageStatus::Untested,
+                evidence: vec![],
+            })
+            .into(),
         findings: vec![],
-        untested: vec!["REQ-001".into()],
+        untested: vec!["The reviewer did not return a verdict.".into()],
     }
 }
 
@@ -138,6 +144,12 @@ fn unable_review_copy_says_the_plan_is_unchanged() {
             .any(|text| text == "Independent review could not finish")
     );
     assert!(labels.iter().any(|text| text.contains("left unchecked")));
+    assert!(
+        labels
+            .iter()
+            .any(|text| text == "Requirements not checked (2)")
+    );
+    assert!(labels.iter().any(|text| text == "Review limitations (1)"));
     assert!(
         !labels
             .iter()

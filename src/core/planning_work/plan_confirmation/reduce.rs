@@ -105,6 +105,11 @@ pub(super) fn reconcile_feature(
     let review_unable = review_verdict.as_ref().is_some_and(|verdict| {
         verdict.outcome == Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable)
     });
+    let incomplete_review_retry = snapshot
+        .as_ref()
+        .filter(|_| review_unable)
+        .map(|snapshot| plan_snapshot::review_retry_available(&state.planning_store, snapshot))
+        .transpose()?;
     let approved =
         crate::core::workflow::feature_approved(&state.planning_store, &state.workflow, feature_id);
 
@@ -176,7 +181,7 @@ pub(super) fn reconcile_feature(
         blockers,
         confirmed,
         review_failed,
-        review_unable,
+        incomplete_review_retry,
         approved,
         &hash,
         &spec_revision,
