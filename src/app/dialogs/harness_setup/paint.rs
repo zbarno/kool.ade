@@ -1,6 +1,7 @@
 use super::{DlgHarnessSetup, HarnessSettingsSection};
 use crate::ui::theme;
 use egui::RichText;
+mod pricing;
 
 pub fn paint_harness_setup_card(ui: &mut egui::Ui, dialog: &mut DlgHarnessSetup) -> (bool, bool) {
     dialog.reload_newer_discovery();
@@ -113,6 +114,7 @@ pub(super) fn paint_work_routes(ui: &mut egui::Ui, dialog: &mut DlgHarnessSetup)
     );
     ui.label(RichText::new("Choose the coding tool and model for each kind of work. Settings are saved on this device. Unchanged categories use your default tool.").size(11.0).weak());
     ui.label(RichText::new("Repository commands run through Kool.ad/e's application-owned Docker ExecutionSession. Supported provider CLIs keep their model connection; their native repository tools are disabled.").size(10.5).weak());
+    pricing::paint(ui);
     let categories = [
         (
             crate::persistence::harness_settings::PLANNING,

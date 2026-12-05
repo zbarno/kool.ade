@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 
 #[derive(serde::Deserialize)]
 pub struct GroupMember {
+    pub planning_uid: String,
     pub title: String,
     pub parent: Option<String>,
     pub dependencies: Vec<String>,
@@ -23,7 +24,19 @@ pub fn members(
         view.expanded_groups.get(id).map(String::as_str) == Some(digest),
         "group expansion is not recorded"
     );
-    let source = graph
+    read_members(store, key, execution, id, digest, &definition)
+}
+
+fn read_members(
+    store: &PlanningStore,
+    key: DefinitionKey,
+    execution: Uuid,
+    id: &str,
+    digest: &str,
+    definition: &StoredDefinition,
+) -> anyhow::Result<BTreeMap<String, GroupMember>> {
+    let source = definition
+        .graph
         .nodes()
         .iter()
         .find(|n| n.node_id == id && n.node_type == NodeType::TaskGroup)
@@ -43,6 +56,42 @@ pub fn members(
         tasks: BTreeMap<String, GroupMember>,
     }
     Ok(serde_json::from_slice::<Batch>(&bytes)?.tasks)
+}
+
+/// Only dependency edges from the running execution's pinned expansion can
+/// release a sibling before aggregate publication. Dispatch rechecks the head.
+pub(crate) fn reviewed_dependencies(
+    store: &PlanningStore,
+    root: Uuid,
+    execution: Uuid,
+) -> anyhow::Result<std::collections::BTreeSet<(String, String)>> {
+    let key = DefinitionKey {
+        task_intent: root,
+        phase: SourceFile::Implementation,
+        version: std::num::NonZeroU32::MIN,
+    };
+    let definition = StoredDefinition::load(store, key)?;
+    let events = WorkflowJournal::open(store, key, execution)?.read()?;
+    let view =
+        ExecutionView::replay(&definition.graph, execution, &events).map_err(anyhow::Error::msg)?;
+    let mut ready = std::collections::BTreeSet::new();
+    for (node, digest) in &view.expanded_groups {
+        if view.nodes[node] != NodeStatus::Running {
+            continue;
+        }
+        let roster = read_members(store, key, execution, node, digest, &definition)?;
+        for task in roster.values() {
+            for uid in &task.dependencies {
+                let dependency = roster
+                    .get(uid)
+                    .ok_or_else(|| anyhow::anyhow!("prerequisite is outside the expanded group"))?;
+                if super::slot::verified_head(&view, node, Uuid::parse_str(uid)?).is_some() {
+                    ready.insert((task.planning_uid.clone(), dependency.planning_uid.clone()));
+                }
+            }
+        }
+    }
+    Ok(ready)
 }
 
 #[cfg(target_os = "linux")]

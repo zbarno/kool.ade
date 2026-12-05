@@ -216,3 +216,39 @@ fn runnable_ticket_collection_returns_all_eligible_work() {
         ]
     );
 }
+
+#[test]
+fn reviewed_group_edges_release_only_their_dependent_child() {
+    let docs = vec![
+        doc(1, "None."),
+        doc(2, "None."),
+        doc(3, "None."),
+        doc(4, "[A](001-task.md) and [B](002-task.md)"),
+        doc(5, "[C](003-task.md) and [D](004-task.md)"),
+        doc(6, "[A](001-task.md)"),
+    ];
+    let uid = |index: usize| docs[index].metadata.as_ref().unwrap().uid.clone();
+    let mut edges = std::collections::BTreeSet::new();
+    let ready = |index: usize, edges: &_| {
+        ticket_readiness_with_reviewed_dependencies(
+            &docs,
+            &BTreeMap::new(),
+            &docs[index].path,
+            &Default::default(),
+            edges,
+        )
+        .is_ok()
+    };
+    for index in 0..3 {
+        assert!(ready(index, &edges));
+    }
+    edges.insert((uid(3), uid(0)));
+    assert!(!ready(3, &edges));
+    edges.insert((uid(3), uid(1)));
+    assert!(ready(3, &edges));
+    edges.insert((uid(4), uid(2)));
+    assert!(!ready(4, &edges));
+    edges.insert((uid(4), uid(3)));
+    assert!(ready(4, &edges));
+    assert!(!ready(5, &edges));
+}

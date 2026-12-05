@@ -42,7 +42,7 @@ pub(crate) fn integrate(
         };
         heads.insert(uid.clone(), head.clone());
     }
-    let commit = crate::core::implementation::integrate_workflow_heads(
+    let (_, commit) = crate::core::implementation::integrate_workflow_heads(
         store,
         code,
         execution,
