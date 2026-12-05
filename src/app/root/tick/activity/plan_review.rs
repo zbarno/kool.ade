@@ -226,7 +226,7 @@ pub(super) fn advance_plan_review(project: &mut crate::app::session::Project) {
                     } else if review_unable {
                         (
                             crate::core::planning_work::WorkStatus::NeedsAttention,
-                            "The independent review could not finish checking this plan. A retry is available; task creation remains paused.".into(),
+                            "Task creation is paused. Open the plan review card for the recorded limitations and available actions.".into(),
                         )
                     } else {
                         (
@@ -282,16 +282,12 @@ pub(super) fn advance_plan_review(project: &mut crate::app::session::Project) {
                             "Plan review was approved, but Manager repair verification failed: {error}. Task generation remains blocked."
                         )
                     } else if review_unable {
-                        let limits = if review_error {
-                            "the reviewer failed before returning a valid result".to_owned()
-                        } else {
-                            outcome.verdict.untested.join("; ")
-                        };
+                        let limits = outcome.verdict.untested.join("; ");
                         project.activity.pending.push(format!(
                             "Independent PlanReviewer could not complete a defensible review of {}: {}. Retry is bounded; no task generation is authorized.",
                             outcome.feature_id, limits
                         ));
-                        "The independent review could not finish checking this plan. You can retry the review; task creation remains paused.".into()
+                        "The independent review could not finish. Open the plan review card to see the recorded limitations and available actions.".into()
                     } else {
                         let findings = outcome
                             .verdict

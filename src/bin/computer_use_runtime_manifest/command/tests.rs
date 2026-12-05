@@ -122,7 +122,7 @@ fn verify_pinned_refuses_absence_garbage_and_external_signatures() {
     let mut digest_acc = Sha256::new();
     digest_acc.update(qemu);
     let digest_hex = lowercase_hex(digest_acc.finalize().as_slice());
-    let now_ms = chrono::Utc::now().timestamp().max(0) as u64 * 1000 + 1;
+    let now_ms = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap();
     let mut manifest: RuntimeManifestV1 = serde_json::from_value(serde_json::json!({
         "schemaVersion": 1,
         "releaseVersion": "test-packaging-0.1.0",

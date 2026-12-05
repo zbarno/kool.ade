@@ -71,11 +71,11 @@ pub(super) fn generate(
         payload: RolePayloadV1::WorkflowDraft {
             operation: input.operation.clone(),
             input_sha256: input.input_sha256.clone(),
-            document_format: (input.operation=="planning.generate").then(||"Return the complete feature proposal as Markdown, beginning with ## Intent and no H1. Use these H2 sections exactly in order: Intent, Current Behavior, Desired Behavior, Scope, Affected Product Areas, Requirements, Decisions and Assumptions, Acceptance Criteria. Identify the affected product modules by their recorded product identifiers. Include the actionable implementation and verification plan in Decisions and Assumptions. Use bullet lists for requirements and acceptance criteria. Preserve the original goal and unresolved issues. Omit hidden metadata and approval or selection claims.".into()),
+            document_format: (input.operation=="planning.generate").then(||"Return the complete feature proposal as Markdown, beginning with ## Intent and no H1. Use these H2 sections exactly in order: Intent, Current Behavior, Desired Behavior, Scope, Affected Product Areas, Requirements, Decisions and Assumptions, Acceptance Criteria. Identify the affected product modules by their recorded product identifiers. Include the actionable implementation and verification plan in Decisions and Assumptions. Use the feature requirement format: - REQ-nnn: requirement text. Rationale: why this behavior matters. ACs: AC-nnn, AC-nnn. End each requirement with only the IDs of its matching acceptance criteria. Write each acceptance criterion as a bullet beginning with its unique plain-text ID and a colon, for example AC-001: followed by the observable result. Preserve the original goal and unresolved issues. Omit hidden metadata and approval or selection claims.".into()),
         },
     })
     .map_err(anyhow::Error::msg)?;
-    let path = &input.attempt_path;
+    let path = input.attempt.directory();
     let marker = serde_json::to_vec(
         &serde_json::json!({"schema_version":1,"definition":assignment.key,"project":assignment.store.project_id,"execution":assignment.execution,"git_intent":assignment.intent.approval_revision,"operation":input.operation,"input_sha256":input.input_sha256,"manifest":rendered.manifest,"prompt_sha256":format!("{:x}",<sha2::Sha256 as sha2::Digest>::digest(rendered.user.as_bytes()))}),
     )?;
@@ -99,7 +99,7 @@ pub(super) fn generate(
                 },
                 harness,
                 &rendered,
-                path,
+                &input.attempt,
                 &input.operation,
             )?
         }

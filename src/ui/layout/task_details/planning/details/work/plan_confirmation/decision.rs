@@ -1,7 +1,7 @@
 use crate::core::planning_work::{PlanConfirmationV1, Work};
 use crate::ui::{Surface, feature_approval, theme};
 
-pub(super) fn paint_review_unable(
+pub(super) fn paint_review_attention(
     ui: &mut egui::Ui,
     surface: &mut dyn Surface,
     work: &Work,
@@ -10,11 +10,30 @@ pub(super) fn paint_review_unable(
     let Some(action) = matching_action(surface, work, payload) else {
         return false;
     };
-    let Some(verdict) = action.review_verdict.as_ref().filter(|verdict| {
-        verdict.outcome == Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable)
-    }) else {
+    let Some(verdict) = action
+        .review_verdict
+        .as_ref()
+        .filter(|verdict| verdict.subject_hash == payload.snapshot_content_hash)
+    else {
         return false;
     };
+    if action.user_confirmed && blocking_findings(&action) {
+        feature_approval::paint_review(ui, verdict);
+        if !surface.conversation_busy()
+            && let Some(feature_approval::ApprovalIntent::RequestChanges(id, candidate_hash)) =
+                feature_approval::paint_request_changes(ui, &action)
+        {
+            surface.dispatch(crate::ui::ApplicationCommand::RequestFeatureChanges {
+                id,
+                candidate_hash,
+            });
+            close_details(ui);
+        }
+        return true;
+    }
+    if verdict.outcome != Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable) {
+        return false;
+    }
 
     feature_approval::paint_review(ui, verdict);
     ui.label(theme::helper_text(
@@ -174,7 +193,7 @@ pub(super) fn paint_decide_area(
             ui.horizontal_wrapped(|ui| {
                 if !action.user_confirmed {
                     let approve = egui::Button::new(
-                        egui::RichText::new("Approve plan & continue").strong(),
+                        egui::RichText::new(if action.compare_plans { "Compare plans" } else { "Approve plan & continue" }).strong(),
                     )
                     .fill(theme::ACTION);
                     let response = ui.add_enabled(
@@ -217,7 +236,7 @@ pub(super) fn paint_decide_area(
                 }
             });
             ui.label(theme::metadata_text(
-                "Approval authorizes an independent review of this exact plan version. Work continues only after that review passes.",
+                if action.compare_plans { "Compare two approaches before choosing a plan for review." } else { "Approval authorizes an independent review of this exact plan version. Work continues only after that review passes." },
             ));
         }
     });

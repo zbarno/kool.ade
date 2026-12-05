@@ -11,6 +11,8 @@ use crate::domain::{Authority, CurrentUser, DecisionBrief, ItemKind, OpenItem, P
 use crate::harness::TurnEnvelope;
 
 mod dependency_graph;
+mod specification_proposal;
+pub(crate) use specification_proposal::validate_specification_proposal;
 mod plan_remediation;
 
 /// Field-wise patch for an existing item: `Some` = set, `None` = untouched.
@@ -131,6 +133,27 @@ pub fn validate_for_turn_with_resolutions(
 }
 
 pub fn validate_for_turn_with_user_message(
+    envelope: &TurnEnvelope,
+    state: &PlannerState,
+    user: &CurrentUser,
+    purpose: crate::core::workflow::TurnPurpose,
+    user_replied_item_ids: &[String],
+    user_message: &str,
+) -> Result<NormalizedTurn, Vec<String>> {
+    let mut normalized = normalize_turn(
+        envelope,
+        state,
+        user,
+        purpose,
+        user_replied_item_ids,
+        user_message,
+    )?;
+    crate::core::workflow::prepare(state, envelope, &mut normalized, purpose)?;
+    readiness::align_change_status(state, &mut normalized);
+    Ok(normalized)
+}
+
+fn normalize_turn(
     envelope: &TurnEnvelope,
     state: &PlannerState,
     user: &CurrentUser,
@@ -684,7 +707,7 @@ pub fn validate_for_turn_with_user_message(
     if !fatals.is_empty() {
         return Err(fatals);
     }
-    let mut normalized = NormalizedTurn {
+    Ok(NormalizedTurn {
         assistant_message: envelope.assistant().trim().to_string(),
         change_summary,
         document_updates,
@@ -702,10 +725,7 @@ pub fn validate_for_turn_with_user_message(
         workflow: None,
         task_batch: None,
         plan_comparison,
-    };
-    crate::core::workflow::prepare(state, envelope, &mut normalized, purpose)?;
-    readiness::align_change_status(state, &mut normalized);
-    Ok(normalized)
+    })
 }
 
 fn valid_feature_reference(state: &PlannerState, envelope: &TurnEnvelope, id: &str) -> bool {

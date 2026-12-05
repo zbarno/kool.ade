@@ -20,7 +20,7 @@ pub(super) fn invoke(
     call: ProviderCall<'_>,
     harness: &dyn AiHarness,
     rendered: &RenderedPrompt,
-    path: &str,
+    attempt: &crate::core::executable_workflow::usage::ProviderAttempt,
     phase: &str,
 ) -> anyhow::Result<String> {
     let (progress_tx, _) = mpsc::channel::<LiveProgress>();
@@ -44,7 +44,7 @@ pub(super) fn invoke(
         review_identity: None,
         computer_use: None,
     };
-    invoke_prepared(call.store, harness, request, path)
+    invoke_prepared(call.store, harness, request, attempt)
 }
 
 pub(in crate::app::root) use crate::harness::workflow_response::invoke_prepared;

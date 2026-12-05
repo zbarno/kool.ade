@@ -157,8 +157,7 @@ fn verify_plan_binding(
             && feature.decision_refs.first() == Some(&user_receipt.receipt_uid)
             && review_receipt.actor == crate::core::lifecycle::GateActor::IndependentReviewer
             && review_receipt.decision == crate::core::lifecycle::GateDecision::Approved
-            && review_receipt.prompt_role()
-                == Some(crate::harness::prompt_catalog::PromptRole::PlanReviewer),
+            && review_receipt.has_plan_reviewer_manifest(),
         "Lifecycle feature, task, and persisted self-improvement approval do not match"
     );
     Ok(())

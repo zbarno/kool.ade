@@ -1,16 +1,28 @@
 //! Record a workflow provider response and its observed usage in private application storage.
 use super::{AiHarness, LiveProgress, PlanningRequest};
 use crate::artifacts::planning_store::PlanningStore;
-use std::sync::mpsc;
+use crate::core::executable_workflow::usage::{
+    InvocationOutcome, InvocationUsage, ProviderAttempt,
+};
+use std::{
+    sync::{atomic::Ordering, mpsc},
+    time::Instant,
+};
 
 pub(crate) fn invoke_prepared(
     store: &PlanningStore,
     harness: &dyn AiHarness,
     mut request: PlanningRequest,
-    path: &str,
+    attempt: &ProviderAttempt,
 ) -> anyhow::Result<String> {
+    let path = attempt.directory();
+    let harness_name = super::safe_activity_text(&harness.label());
+    let route = harness.route_provenance(&request);
+    let cancel = request.cancel.clone();
     let (progress, updates) = mpsc::channel();
     request.progress_tx = progress;
+    let started_at = chrono::Utc::now();
+    let start = Instant::now();
     let (output, calls) = std::thread::scope(|scope| {
         let observer = scope.spawn(move || {
             let mut progress = LiveProgress::default();
@@ -24,7 +36,30 @@ pub(crate) fn invoke_prepared(
         (result, observer.join())
     });
     let calls = calls.map_err(|_| anyhow::anyhow!("workflow usage observer stopped"))?;
-    store.atomic_create(format!("{path}/usage.json"), &serde_json::to_vec(&calls)?)?;
+    let metering = InvocationUsage {
+        schema_version: 1,
+        project: store.project_id,
+        attempt: attempt.clone(),
+        harness: harness_name,
+        provider: route.as_ref().map(|r| r.provider_id.clone()),
+        requested_model: route.as_ref().and_then(|r| r.requested_model.clone()),
+        selected_model: route.and_then(|r| r.selected_model),
+        started_at,
+        ended_at: chrono::Utc::now(),
+        duration_ms: start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+        outcome: if output.is_ok() {
+            InvocationOutcome::Succeeded
+        } else if cancel.load(Ordering::Acquire) {
+            InvocationOutcome::Cancelled
+        } else {
+            InvocationOutcome::Failed
+        },
+        calls,
+    };
+    store.atomic_create(
+        format!("{path}/usage.json"),
+        &serde_json::to_vec(&metering)?,
+    )?;
     let response = output
         .map_err(|error| anyhow::anyhow!(error.detail()))?
         .final_text;
