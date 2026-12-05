@@ -4,11 +4,16 @@ use super::*;
 pub(super) enum Case {
     Hold,
     Publish,
+    LostResponse,
     Repair,
     LiveRepair,
 }
 
 impl Case {
+    pub(super) fn publishes(self) -> bool {
+        matches!(self, Self::Publish | Self::LostResponse)
+    }
+
     pub(super) fn repairs(self) -> bool {
         matches!(self, Self::Repair | Self::LiveRepair)
     }

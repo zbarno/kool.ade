@@ -92,13 +92,43 @@ pub(super) fn verify_delivery(
             .unwrap()
             .1
     );
+    // Exercise the crash window after the remote accepts the write, before
+    // the native scheduler can record any response from its worker.
+    let fixture = std::path::PathBuf::from(std::env::var_os("KOOLADE_HOME").unwrap());
+    let journal = WorkflowJournal::open(store, key, execution).unwrap();
+    if fixture.join("lose-create-response").is_file() {
+        assert!(
+            feature::publication::deliver(store, repo, key, execution, subject, Default::default())
+                .is_err()
+        );
+        assert!(fixture.join("fixture-pr.json").is_file());
+
+        assert!(
+            !journal
+                .read()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e.transition, super::Transition::PullRequestOpened { .. }))
+        );
+        fs::write(fixture.join("delay-list"), b"").unwrap();
+        restart(app);
+        until(
+            app,
+            |s| matches!(s, PlanningStage::PublicationPending { reason, .. } if reason.contains("outcome is unknown")),
+        );
+        fs::remove_file(fixture.join("delay-list")).unwrap();
+        restart(app);
+    }
     until(app, |s| {
         if let PlanningStage::PublicationPending { reason, .. } = s {
-            panic!("publication pending: {reason}");
+            assert!(
+                fixture.join("lose-create-response").is_file()
+                    && reason.contains("outcome is unknown"),
+                "unexpected pending publication: {reason}"
+            );
         }
         matches!(s, PlanningStage::PullRequestOpened { .. })
     });
-    let journal = WorkflowJournal::open(store, key, execution).unwrap();
     let history = journal.read().unwrap();
     let view = crate::core::executable_workflow::ExecutionView::replay(
         &crate::core::executable_workflow::StoredDefinition::load(store, key)
@@ -131,4 +161,17 @@ pub(super) fn verify_delivery(
         PlanningStage::PullRequestOpened { url: url.into() }
     );
     assert_eq!(journal.read().unwrap().len(), history.len());
+    assert_eq!(
+        fs::read_to_string(fixture.join("create-calls")).unwrap(),
+        "create\n"
+    );
+}
+
+fn restart(app: &mut super::KooladeApp) {
+    *app = super::board_tests::restart_fixture(std::mem::take(app));
+    let super::Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    project.planning_work =
+        crate::core::planning_work::load(&project.state.planning_store).unwrap();
 }

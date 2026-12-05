@@ -389,7 +389,7 @@ pub(super) fn verify_batch(
         input,
     );
     child_completion::wait(app, &store, &snapshot.feature_uid);
-    if case == Case::Publish {
+    if case.publishes() {
         child_completion::finish(app, snapshot);
         runtime_qa::reconciliation::verify(app, &assignment, &request);
     }
