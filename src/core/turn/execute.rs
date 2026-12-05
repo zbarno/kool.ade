@@ -255,7 +255,7 @@ pub(super) fn run_turn_mode(
                 super::controller::user_replied_human_item_ids(&inputs.state, task);
             match validation::validate_for_turn_with_user_message(
                 &env,
-                &inputs.state,
+                prepared.comparison_state.as_ref().unwrap_or(&inputs.state),
                 &user,
                 inputs.purpose,
                 &user_replied_item_ids,
@@ -276,15 +276,8 @@ pub(super) fn run_turn_mode(
                             started.elapsed(),
                         );
                     }
-                    normalized.task_intent_context = task
-                        .and_then(|key| crate::core::planning_work::find(&inputs.state, key))
-                        .and_then(|work| {
-                            Some(crate::core::validation::TaskIntentWorkContext {
-                                parent_work_uid: work.uid.clone(),
-                                root_uid: work.task_intent_root_uid()?.to_owned(),
-                                cycle_uid: work.task_intent_cycle_uid.clone(),
-                            })
-                        });
+                    normalized.task_intent_context =
+                        task.and_then(|key| feature_target::task_intent_context(&inputs.state, key));
                     if let Err(problem) =
                         feature_target::validate_updates(
                             &inputs.state,
