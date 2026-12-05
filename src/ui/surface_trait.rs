@@ -394,6 +394,32 @@ pub trait Surface {
         Err("Workflow control is unavailable.".into())
     }
 
+    fn request_workflow_revision(
+        &mut self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _reason: &str,
+    ) -> Result<(), String> {
+        Err("Workflow revision generation is unavailable.".into())
+    }
+
+    fn workflow_revision_preview(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+    ) -> Result<Option<crate::core::executable_workflow::revisions::RevisionPreview>, String> {
+        Ok(None)
+    }
+
+    fn approve_workflow_revision(
+        &mut self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _subject: &str,
+    ) -> Result<(), String> {
+        Err("Workflow revision approval is unavailable.".into())
+    }
+
     fn workflow_history(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,

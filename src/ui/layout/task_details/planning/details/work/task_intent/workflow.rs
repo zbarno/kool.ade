@@ -88,16 +88,15 @@ fn paint_phase(
         .id_salt(id)
         .show(ui, |ui| {
             type Loaded = Result<Option<Arc<StoredDefinition>>, String>;
-            let key = DefinitionKey {
+            let run = work
+                .planning_workflow
+                .as_ref()
+                .map(|binding| binding.phase_run(task_intent, phase));
+            let key = run.map(|(key, _)| key).unwrap_or(DefinitionKey {
                 task_intent,
                 phase,
-                version: work
-                    .planning_workflow
-                    .as_ref()
-                    .filter(|_| phase == SourceFile::Planning)
-                    .map(|binding| binding.planning_run().version)
-                    .unwrap_or(std::num::NonZeroU32::MIN),
-            };
+                version: std::num::NonZeroU32::MIN,
+            });
             let history_open = revisions::paint(ui, surface, key, id);
             let cache_id = id.with(("definition", format!("{:?}", work.planning_workflow)));
             let cached = ui.data_mut(|data| data.get_temp::<Loaded>(cache_id));
@@ -120,8 +119,8 @@ fn paint_phase(
                     }
                 }
                 missing => {
-                    if let Some(binding) = &work.planning_workflow {
-                        history::usage::paint(ui, surface, key, binding.execution, id);
+                    if let Some((_, execution)) = run {
+                        history::usage::paint(ui, surface, key, execution, id);
                     }
                     match missing {
                         Err(error) => {

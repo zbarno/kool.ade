@@ -1,11 +1,11 @@
 //! Observe a complete native batch. Status on a board card is only a wakeup.
+mod reuse;
+pub(in crate::core::executable_workflow) use reuse::qualify_reuse;
+
 use super::*;
 use crate::{
     artifacts::{planning_store::StoreError, task_docs},
-    core::{
-        lifecycle::{FeaturePhase, LifecycleStore},
-        state::PlannerState,
-    },
+    core::state::PlannerState,
 };
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -51,9 +51,7 @@ pub fn observe(state: &PlannerState, key: DefinitionKey, execution: Uuid) -> any
     let lifecycle = LifecycleStore::new(store);
     let goal = lifecycle.load_feature(&snapshot.feature_uid)?;
     anyhow::ensure!(
-        goal.phase == FeaturePhase::Executing
-            && goal.approved_plan_sha256.as_ref() == Some(&snapshot.content_hash)
-            && goal.plan_snapshot_uid.as_ref() == Some(&snapshot.uid),
+        accepts_task_batch(&goal, snapshot),
         "native lifecycle has not accepted this task graph"
     );
     let workflow = crate::artifacts::task_docs::load_workflow(store)?;
@@ -151,17 +149,32 @@ pub fn observe(state: &PlannerState, key: DefinitionKey, execution: Uuid) -> any
             "requirements":task.approved_requirement_ids, "git_intent":expected_intent.approval_revision
         }));
     }
-    let bytes = serde_json::to_vec(&serde_json::json!({
+    let mut receipt = serde_json::json!({
         "schema_version":1, "project":store.project_id, "key":key, "execution":execution,
         "graph":graph.digest(), "snapshot":snapshot.uid, "plan":snapshot.content_hash, "batch":batch_uid,
         "published":publication.pin, "published_sha256":publication.content_sha256, "tasks":tasks
-    }))?;
+    });
+    let legacy = serde_json::to_vec(&receipt)?;
+    let approved_input = reuse::approved_input_sha256(store, key, &input)?;
+    let repository = reuse::sha256(&serde_json::to_vec(&(&input.git_intent, &publication.pin))?);
+    receipt["input_sha256"] = serde_json::json!(approved_input);
+    receipt["repository_sha256"] = serde_json::json!(repository);
+    receipt["policy_sha256"] = serde_json::json!(reuse::policy_sha256());
+    if let Some(mapping) = reuse::prior_result(store, key, &definition, &node.node_id, &receipt)? {
+        receipt["reused_from"] = mapping;
+    }
+    let mut bytes = serde_json::to_vec(&receipt)?;
     match store.atomic_create(&path, &bytes) {
         Ok(()) => {}
         Err(StoreError::Io { source, .. })
             if source.kind() == std::io::ErrorKind::AlreadyExists =>
         {
-            anyhow::ensure!(store.read(path)? == bytes, "task graph evidence changed")
+            let existing = store.read(path)?;
+            anyhow::ensure!(
+                existing == bytes || (receipt["reused_from"].is_null() && existing == legacy),
+                "task graph evidence changed"
+            );
+            bytes = existing;
         }
         Err(err) => return Err(err.into()),
     }

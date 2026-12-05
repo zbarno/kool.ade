@@ -4,6 +4,7 @@ use repair_case::Case;
 mod hosted;
 mod pause;
 mod review;
+mod revision;
 use super::*;
 use crate::core::executable_workflow::{Transition, WorkflowJournal};
 use review::confirm_reviewed_plan;
@@ -305,6 +306,10 @@ fn feature_from_planning_to_publication(case: Case) {
         &draft_calls,
         case,
     );
+    if case == Case::Revise {
+        revision::verify_after_restart(app, &assignment);
+        return;
+    }
     if case.publishes() {
         until(&mut app, |s| {
             matches!(s, PlanningStage::PullRequestOpened { .. })

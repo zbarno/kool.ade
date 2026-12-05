@@ -23,7 +23,7 @@ pub(in crate::app::root) fn reconcile(project: &mut Project) -> anyhow::Result<(
         if let Some(worker) = worker {
             worker.cancel.store(true, Ordering::Release);
         }
-        match record(&project.state.planning_store, work, binding.execution) {
+        match record(&project.state.planning_store, work) {
             Ok(()) if worker.is_none() => {
                 controller.recorded_cancellations.insert(binding.execution);
             }
@@ -39,14 +39,14 @@ pub(in crate::app::root) fn reconcile(project: &mut Project) -> anyhow::Result<(
     }
 }
 
-fn record(store: &PlanningStore, work: &Work, execution: Uuid) -> anyhow::Result<()> {
+fn record(store: &PlanningStore, work: &Work) -> anyhow::Result<()> {
     let task_intent = Uuid::parse_str(&work.uid)?;
+    let binding = work
+        .planning_workflow
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("Workflow unavailable"))?;
     for phase in [SourceFile::Planning, SourceFile::Implementation] {
-        let key = DefinitionKey {
-            task_intent,
-            phase,
-            version: std::num::NonZeroU32::MIN,
-        };
+        let (key, execution) = binding.phase_run(task_intent, phase);
         let journal = match WorkflowJournal::open(store, key, execution) {
             Ok(journal) => journal,
             Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
@@ -61,7 +61,9 @@ fn record(store: &PlanningStore, work: &Work, execution: Uuid) -> anyhow::Result
         if events.iter().any(|e| {
             matches!(
                 e.transition,
-                Transition::Completed | Transition::Cancelled { .. }
+                Transition::Completed
+                    | Transition::Cancelled { .. }
+                    | Transition::Superseded { .. }
             )
         }) {
             continue;

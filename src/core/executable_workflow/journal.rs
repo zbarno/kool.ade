@@ -74,6 +74,9 @@ impl<'a> WorkflowJournal<'a> {
             }
             let event = serde_json::from_slice(&bytes)
                 .map_err(|e| StoreError::MalformedState(e.to_string()))?;
+            let _ = super::revisions::migration::verify_supersession(
+                self.store, self.key, &event, false,
+            )?;
             events.push(event);
         }
         ExecutionView::replay(&self.definition.graph, self.execution, &events)
@@ -85,6 +88,8 @@ impl<'a> WorkflowJournal<'a> {
     /// it. Historical receipt references cannot authorize new effects.
     pub fn append(&self, event: ObservedEvent) -> Result<(), StoreError> {
         let mut events = self.read()?;
+        let _ =
+            super::revisions::migration::verify_supersession(self.store, self.key, &event, true)?;
         let seq = event.sequence;
         if events.len() >= MAX_EVENTS || seq != events.len() as u64 + 1 {
             return Err(StoreError::MalformedState(

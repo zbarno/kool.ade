@@ -213,6 +213,8 @@ fn render_feature_workflow_recorded_plan() {
     let stage=run.run(&std::sync::atomic::AtomicBool::new(false),|input|Ok(if input.operation=="specification.generate" {"Help new teams complete onboarding."}else{"Add an invitation step to onboarding. Verify that invited teammates can join the workspace."}.into())).unwrap();
     work.planning_workflow = Some(PlanningBinding {
         approved_planning_run: None,
+        implementation_migration: None,
+        pending_implementation_migration: None,
         execution,
         stage,
         template: PlanningTemplate::Feature,

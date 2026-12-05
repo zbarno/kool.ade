@@ -132,6 +132,56 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|e| e.to_string())
         }
 
+        fn request_workflow_revision(
+            &mut self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            reason: &str,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &mut self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            super::executable_workflow::revision_author::request(
+                project,
+                &mut self.task_harness,
+                key,
+                execution,
+                reason,
+            )
+            .map_err(|error| error.to_string())
+        }
+
+        fn workflow_revision_preview(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+        ) -> Result<Option<crate::core::executable_workflow::revisions::RevisionPreview>, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::revisions::preview(
+                &project.state.planning_store,
+                key,
+                execution,
+            )
+            .map_err(|error| error.to_string())
+        }
+
+        fn approve_workflow_revision(
+            &mut self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            subject: &str,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &mut self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            // A paused journal can still accept a previously dispatched effect.
+            // Wait for its local worker to settle before approving replacement.
+            super::executable_workflow::approve_revision(project, key, execution, subject)
+                .map_err(|error| error.to_string())
+        }
+
         fn workflow_history(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

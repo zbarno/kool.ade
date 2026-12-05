@@ -34,6 +34,17 @@ impl Assignment {
         harness: Box<dyn AiHarness>,
         cancelled: Arc<AtomicBool>,
     ) -> anyhow::Result<()> {
+        self.run_author(harness, cancelled, None)
+    }
+
+    pub(super) fn run_author(
+        self,
+        harness: Box<dyn AiHarness>,
+        cancelled: Arc<AtomicBool>,
+        predecessor: Option<
+            &crate::core::executable_workflow::revisions::generation::RevisionCheckpoint,
+        >,
+    ) -> anyhow::Result<()> {
         let implementation = self.key.phase == SourceFile::Implementation;
         let template_id = if implementation {
             "feature-implementation-v1"
@@ -46,12 +57,16 @@ impl Assignment {
             "planning.py"
         };
         let directory = self.key.directory();
-        let approval = if implementation {
-            let input = crate::core::executable_workflow::feature::implementation_input(
+        let current_input = || match predecessor {
+            Some(checkpoint) => checkpoint.current_inputs(&self.store),
+            None => crate::core::executable_workflow::feature::implementation_input(
                 &self.store,
                 self.key,
                 self.execution,
-            )?;
+            ),
+        };
+        let approval = if implementation {
+            let input = current_input()?;
             anyhow::ensure!(
                 input.git_intent.source_sha == self.workspace.source_sha,
                 "implementation workspace changed"
@@ -136,22 +151,26 @@ impl Assignment {
                     repair_diagnostics: repair_diagnostics.clone(),
                 },
             };
-            let invocation = crate::core::executable_workflow::usage::ProviderAttempt {
+            use crate::core::executable_workflow::usage::{ProviderAttempt, ProviderOperation};
+            let attempt_number = u32::from(attempt);
+            let invocation = ProviderAttempt {
                 definition: self.key,
                 execution: self.execution,
-                operation: crate::core::executable_workflow::usage::ProviderOperation::Generate {
-                    attempt: u32::from(attempt),
+                operation: if predecessor.is_some() {
+                    ProviderOperation::Revise {
+                        attempt: attempt_number,
+                    }
+                } else {
+                    ProviderOperation::Generate {
+                        attempt: attempt_number,
+                    }
                 },
             };
             let path = invocation.directory();
             let rendered = syntax::render_attempt(&self.store, &path, input)?;
             if let Some(accepted) = &approval {
                 anyhow::ensure!(
-                    &crate::core::executable_workflow::feature::implementation_input(
-                        &self.store,
-                        self.key,
-                        self.execution
-                    )? == accepted,
+                    &current_input()? == accepted,
                     "authorization changed before implementation workflow generation"
                 );
             }
@@ -203,12 +222,13 @@ impl Assignment {
                         Sha256::digest(self.store.read(format!("{path}/invocation.json"))?)
                     ),
                     validator_version: 1,
-                    reason: if implementation {
-                        "Generate implementation workflow for the approved plan"
-                    } else {
-                        "Generate planning workflow for the assigned task"
-                    }
-                    .into(),
+                    reason: match predecessor {
+                        Some(checkpoint) => checkpoint.reason.clone(),
+                        None if implementation => {
+                            "Generate implementation workflow for the approved plan".into()
+                        }
+                        None => "Generate planning workflow for the assigned task".into(),
+                    },
                 };
                 let save = || {
                     StoredDefinition::create_authored(
@@ -222,11 +242,7 @@ impl Assignment {
                 if let Some(accepted) = &approval {
                     let revision = self.store.revision()?;
                     anyhow::ensure!(
-                        &crate::core::executable_workflow::feature::implementation_input(
-                            &self.store,
-                            self.key,
-                            self.execution
-                        )? == accepted,
+                        &current_input()? == accepted,
                         "authorization changed during implementation workflow generation"
                     );
                     self.store.with_consistent_read(|| -> anyhow::Result<()> {

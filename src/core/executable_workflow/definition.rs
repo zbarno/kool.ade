@@ -29,7 +29,7 @@ impl DefinitionKey {
     }
 }
 
-/// Identifies the exact successful Man.ager invocation under generation/<execution>/<attempt>.
+/// Identifies the exact successful Man.ager invocation for the definition.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenerationOrigin {

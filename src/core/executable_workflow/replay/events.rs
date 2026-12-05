@@ -32,6 +32,11 @@ pub enum Transition {
     Activated,
     Paused,
     Resumed,
+    Superseded {
+        replacement_version: std::num::NonZeroU32,
+        replacement_execution: Uuid,
+        migration_digest: String,
+    },
     Cancelled {
         generation: u64,
     },

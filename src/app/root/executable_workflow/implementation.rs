@@ -48,12 +48,20 @@ pub(super) fn advance(
         return Ok(Some(PlanningStage::TasksGenerated));
     }
     if binding.stage == PlanningStage::WorkspacePrepared {
-        let feature = feature::decomposition::start(store, key, binding.execution)?;
+        let (feature, accepted) = feature::decomposition::start(store, key, binding.execution)?;
+        let (status, detail) = if accepted {
+            (WorkStatus::Done, "The approved task batch is recorded.")
+        } else {
+            (
+                WorkStatus::Todo,
+                "Task generation can begin once the approved specification is published.",
+            )
+        };
         crate::app::root::feature_approval::board::reconcile_task_generation_work(
             project,
             &feature,
-            WorkStatus::Todo,
-            "Task generation can begin once the approved specification is published.".into(),
+            status,
+            detail.into(),
         )
         .map_err(anyhow::Error::msg)?;
         return Ok(Some(PlanningStage::Decomposing));

@@ -39,15 +39,20 @@ pub fn load(
 ) -> anyhow::Result<Vec<AttemptUsage>> {
     let mut results = Vec::new();
     for attempt in 1..=3 {
-        read_attempt(
-            store,
-            ProviderAttempt {
-                definition: key,
-                execution,
-                operation: ProviderOperation::Generate { attempt },
-            },
-            &mut results,
-        )?;
+        for operation in [
+            ProviderOperation::Generate { attempt },
+            ProviderOperation::Revise { attempt },
+        ] {
+            read_attempt(
+                store,
+                ProviderAttempt {
+                    definition: key,
+                    execution,
+                    operation,
+                },
+                &mut results,
+            )?;
+        }
     }
     let definition = match StoredDefinition::load(store, key) {
         Ok(definition) => definition,
@@ -120,7 +125,9 @@ fn read_attempt(
 ) -> anyhow::Result<()> {
     let directory = attempt.directory();
     let claim = match attempt.operation {
-        ProviderOperation::Generate { .. } | ProviderOperation::Draft { .. } => "invocation.json",
+        ProviderOperation::Generate { .. }
+        | ProviderOperation::Revise { .. }
+        | ProviderOperation::Draft { .. } => "invocation.json",
         ProviderOperation::AggregateReview { .. } => "intent.json",
         ProviderOperation::ValidationRepair { .. } => "repair-dispatch.json",
         _ => "claim.json",
@@ -213,6 +220,24 @@ mod tests {
         assert_eq!(calls[0].total_tokens, None);
         assert!(matches!(records[1].evidence, UsageEvidence::ClaimOnly));
         assert!(load(&store, key, Uuid::new_v4()).unwrap().is_empty());
+
+        let candidate = DefinitionKey {
+            phase: SourceFile::Implementation,
+            version: std::num::NonZeroU32::new(2).unwrap(),
+            ..key
+        };
+        let revision = ProviderAttempt {
+            definition: candidate,
+            execution,
+            operation: ProviderOperation::Revise { attempt: 1 },
+        };
+        store
+            .atomic_create(format!("{}/invocation.json", revision.directory()), b"{}")
+            .unwrap();
+        let attempts = load(&store, candidate, execution).unwrap();
+        assert_eq!(attempts.len(), 1);
+        assert_eq!(attempts[0].attempt, revision);
+        assert!(matches!(attempts[0].evidence, UsageEvidence::ClaimOnly));
 
         let recorded = InvocationUsage {
             schema_version: 1,

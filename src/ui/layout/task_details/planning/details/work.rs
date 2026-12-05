@@ -1,6 +1,7 @@
 use super::*;
 mod approval;
 use approval::paint_approval;
+mod cancellation;
 mod git_intents;
 mod plan_confirmation;
 mod related_task;
@@ -204,7 +205,8 @@ fn paint_controls(
         && work.task_intent_root_uid() == Some(work.uid.as_str());
     let archived = work.task_intent_archived_at_ms.is_some() || board.is_archived(&work.key);
     ui.horizontal(|ui| {
-        if work.status != crate::core::planning_work::WorkStatus::Done
+        if (work.status != crate::core::planning_work::WorkStatus::Done
+            || (is_intent_root && !archived && cancellation::unfinished_implementation(work, board)))
             && ui.button("Cancel").clicked()
         {
             ui.ctx().data_mut(|data| {

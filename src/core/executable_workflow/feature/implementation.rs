@@ -35,13 +35,9 @@ pub fn implementation_input(
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("implementation assignment is unavailable"))?;
     anyhow::ensure!(
-        binding.execution == execution
+        binding.phase_run(key.task_intent, SourceFile::Implementation) == (key, execution)
             && binding.git_intent_revision.as_ref() == Some(&intent.approval_revision),
         "implementation assignment changed"
-    );
-    anyhow::ensure!(
-        key.version == std::num::NonZeroU32::MIN,
-        "implementation version has no active migration"
     );
     let run = binding.planning_run();
     let planning = DefinitionKey {
@@ -93,6 +89,16 @@ pub fn implementation_input(
         "operator authorization changed"
     );
     let approved_contract = super::approval::current_contract(store, &snapshot)?;
+    if let Some(migration) = &binding.implementation_migration {
+        super::super::revisions::migration::verify_active_implementation(
+            store,
+            key,
+            execution,
+            migration,
+            &snapshot.content_hash,
+            &intent.approval_revision,
+        )?;
+    }
     Ok(ImplementationInput {
         task_intent: key.task_intent,
         planning_execution: run.execution,

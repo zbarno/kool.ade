@@ -90,6 +90,7 @@ impl ExecutionView {
         if self.completed || !self.active && !matches!(transition, Activated) {
             return Err("transition outside active workflow".into());
         }
+        self.check_supersession(execution, transition)?;
         if self.control.apply(transition)? {
             return Ok(());
         }
@@ -324,7 +325,7 @@ fn is_approval(graph: &PlannedGraph, id: &str) -> bool {
         .any(|node| node.node_id == id && node.node_type == NodeType::Approval)
 }
 
-fn digest(value: &str) -> bool {
+pub(super) fn digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()

@@ -27,6 +27,7 @@ mod projection;
 pub(in crate::app::root) mod provider;
 #[cfg(target_os = "linux")]
 mod publication;
+pub(in crate::app::root) mod revision_author;
 #[cfg(target_os = "linux")]
 mod runtime_qa;
 mod scheduling;
@@ -59,6 +60,40 @@ pub(crate) struct Controller {
     group_checks: std::collections::HashMap<Uuid, Instant>,
 }
 
+pub(super) fn approve_revision(
+    project: &mut Project,
+    key: DefinitionKey,
+    execution: Uuid,
+    subject: &str,
+) -> anyhow::Result<()> {
+    let controller = &mut project.activity.planning_workflow;
+    anyhow::ensure!(
+        controller
+            .worker
+            .as_ref()
+            .is_none_or(|worker| worker.binding.execution != execution),
+        "Wait for the in-flight workflow operation to settle."
+    );
+    let saved = crate::core::executable_workflow::revisions::approve(
+        &project.state.planning_store,
+        &project.state.repo_root,
+        key,
+        execution,
+        subject,
+    )?;
+    if let Some(work) = project
+        .planning_work
+        .iter_mut()
+        .find(|work| work.uid == saved.uid)
+    {
+        *work = saved;
+    } else {
+        project.planning_work.push(saved);
+    }
+    controller.next_tick = None;
+    Ok(())
+}
+
 pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarness>>) {
     let Some(work) = scheduling::next(project) else {
         return;
@@ -66,26 +101,14 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
     let binding = work.planning_workflow.unwrap();
     let result = (|| -> anyhow::Result<Option<PlanningStage>> {
         let task_intent = Uuid::parse_str(&work.uid)?;
-        let key = DefinitionKey {
-            task_intent,
-            phase: SourceFile::Planning,
-            version: std::num::NonZeroU32::MIN,
-        };
+        let (key, planning_execution) = binding.phase_run(task_intent, SourceFile::Planning);
+        let (implementation_key, _) = binding.phase_run(task_intent, SourceFile::Implementation);
         let store = &project.state.planning_store;
         #[cfg(target_os = "linux")]
         if let PlanningStage::AwaitingPublication { subject }
         | PlanningStage::PublicationPending { subject, .. } = &binding.stage
         {
-            return publication::start(
-                project,
-                &work.uid,
-                &binding,
-                DefinitionKey {
-                    phase: SourceFile::Implementation,
-                    ..key
-                },
-                subject,
-            );
+            return publication::start(project, &work.uid, &binding, implementation_key, subject);
         }
         #[cfg(target_os = "linux")]
         if binding.stage.reconciling_specification()
@@ -95,10 +118,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 project,
                 &work.uid,
                 &binding,
-                DefinitionKey {
-                    phase: SourceFile::Implementation,
-                    ..key
-                },
+                implementation_key,
                 harness,
             );
         }
@@ -108,15 +128,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
         }
         #[cfg(target_os = "linux")]
         if binding.stage.configuring_runtime_qa() {
-            return runtime_qa::start(
-                project,
-                &work.uid,
-                &binding,
-                DefinitionKey {
-                    phase: SourceFile::Implementation,
-                    ..key
-                },
-            );
+            return runtime_qa::start(project, &work.uid, &binding, implementation_key);
         }
         if matches!(
             binding.stage,
@@ -136,10 +148,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 &work.uid,
                 &work.routing_overrides,
                 &binding,
-                DefinitionKey {
-                    phase: SourceFile::Implementation,
-                    ..key
-                },
+                implementation_key,
                 harness,
             );
         }
@@ -155,7 +164,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
         {
             use crate::core::executable_workflow::{Transition, WorkflowJournal};
             StoredDefinition::load_for_execution(store, key)?;
-            let events = WorkflowJournal::open(store, key, binding.execution)?.read()?;
+            let events = WorkflowJournal::open(store, key, planning_execution)?.read()?;
             // The receipt is durable before the board projection. A restart in
             // between those writes must never request the same approval again.
             let recorded = events.iter().any(|e| {
@@ -176,7 +185,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             _ => None,
         } {
             let implementation = phase == SourceFile::Implementation;
-            let key = DefinitionKey { phase, ..key };
+            let (key, execution) = binding.phase_run(task_intent, phase);
             if !implementation {
                 match StoredDefinition::load_for_execution(store, key) {
                     Ok(_) => return Ok(Some(PlanningStage::Running)),
@@ -214,7 +223,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 workspace,
                 template: binding.template,
                 key,
-                execution: binding.execution,
+                execution,
                 goal: work.original_goal.unwrap_or(work.request),
             };
             let harness = super::configured_harness_for_project_task(
@@ -269,7 +278,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             let assignment = feature::Assignment {
                 store: store.clone(),
                 key,
-                execution: binding.execution,
+                execution: planning_execution,
                 repo: project.state.repo_root.clone(),
                 repositories: project.state.repositories.clone(),
                 intent: intent.clone(),
@@ -304,7 +313,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             });
             Ok(None)
         } else {
-            Ok(match discovery::advance(store, key, binding.execution)? {
+            Ok(match discovery::advance(store, key, planning_execution)? {
                 discovery::DiscoveryProgress::Advanced => None,
                 discovery::DiscoveryProgress::AwaitingReview { subject } => {
                     Some(PlanningStage::Review { subject })

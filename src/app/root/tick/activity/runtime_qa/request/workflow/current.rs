@@ -25,11 +25,7 @@ pub(in crate::app::root::tick::activity::runtime_qa) fn recorded(
                 .contains(&crate::persistence::cancelled_work::planning_id(&root.uid)),
         "workflow is not awaiting scenario evidence"
     );
-    let key = DefinitionKey {
-        task_intent: task,
-        phase: SourceFile::Implementation,
-        version: std::num::NonZeroU32::MIN,
-    };
+    let (key, _) = binding.phase_run(task, SourceFile::Implementation);
     let events = WorkflowJournal::open(store, key, binding.execution)?.read()?;
     let (node, digest) = events
         .iter()

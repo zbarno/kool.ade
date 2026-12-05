@@ -9,6 +9,7 @@ use uuid::Uuid;
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum ProviderOperation {
     Generate { attempt: u32 },
+    Revise { attempt: u32 },
     Draft { node: String },
     Reconcile { node: String },
     PreparePullRequest { node: String },
@@ -31,6 +32,9 @@ impl ProviderAttempt {
         match &self.operation {
             ProviderOperation::Generate { attempt } => {
                 format!("{root}/generation/{execution}/{attempt}")
+            }
+            ProviderOperation::Revise { attempt } => {
+                format!("{root}/revision-generation/{execution}/{attempt}")
             }
             ProviderOperation::Draft { node } => format!("{root}/invocations/{execution}/{node}/1"),
             ProviderOperation::Reconcile { node } => {

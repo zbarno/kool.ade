@@ -5,6 +5,7 @@ pub(super) enum Case {
     Hold,
     Publish,
     LostResponse,
+    Revise,
     Repair,
     LiveRepair,
     LiveRepairPaused,
