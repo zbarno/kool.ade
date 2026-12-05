@@ -19,8 +19,8 @@ pub const PRODUCT_DIR: &str = crate::artifacts::layout::store::PRODUCT;
 #[cfg(test)]
 pub const INDEX: &str = crate::artifacts::layout::store::PRODUCT_INDEX;
 pub use active_features::{
-    active_feature, active_feature_for_workflow, active_feature_for_workflow_in, active_features,
-    published_features, validate_change_metadata,
+    PublishedFeatures, active_feature, active_feature_for_workflow, active_feature_for_workflow_in,
+    active_features, published_features, validate_change_metadata,
 };
 #[cfg(test)]
 pub use document_updates::updated_manifest;

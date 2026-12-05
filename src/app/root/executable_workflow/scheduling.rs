@@ -97,7 +97,9 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
                         | PlanningStage::PlanReviewReady { .. }
                 ) || ((matches!(
                     binding.stage,
-                    PlanningStage::ImplementingTasks | PlanningStage::AwaitingRepairRoute { .. }
+                    PlanningStage::ImplementingTasks
+                        | PlanningStage::AwaitingAuthorRoute { .. }
+                        | PlanningStage::AwaitingRepairRoute { .. }
                 ) || (cfg!(target_os = "linux")
                     && (binding.stage.reconciling_specification()
                         || binding.stage.configuring_runtime_qa()

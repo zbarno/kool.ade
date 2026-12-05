@@ -23,7 +23,9 @@ pub(super) fn dispatch_allowed(store: &PlanningStore, work: &Work) -> anyhow::Re
             if source.kind() == std::io::ErrorKind::NotFound
                 && matches!(
                     binding.stage,
-                    PlanningStage::Generating | PlanningStage::PlanApproved
+                    PlanningStage::Generating
+                        | PlanningStage::PlanApproved
+                        | PlanningStage::AwaitingAuthorRoute { .. }
                 ) =>
         {
             let history = format!("{}/executions/{}", key.directory(), binding.execution);

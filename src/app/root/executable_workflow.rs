@@ -169,19 +169,14 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 .insert(binding.execution);
             return Ok(recorded.then_some(PlanningStage::Running));
         }
-        if matches!(
-            binding.stage,
-            PlanningStage::Generating | PlanningStage::PlanApproved
-        ) {
-            let implementation = binding.stage == PlanningStage::PlanApproved;
-            let key = DefinitionKey {
-                phase: if implementation {
-                    SourceFile::Implementation
-                } else {
-                    SourceFile::Planning
-                },
-                ..key
-            };
+        if let Some(phase) = match &binding.stage {
+            PlanningStage::Generating => Some(SourceFile::Planning),
+            PlanningStage::PlanApproved => Some(SourceFile::Implementation),
+            PlanningStage::AwaitingAuthorRoute { phase, .. } => Some(*phase),
+            _ => None,
+        } {
+            let implementation = phase == SourceFile::Implementation;
+            let key = DefinitionKey { phase, ..key };
             if !implementation {
                 match StoredDefinition::load_for_execution(store, key) {
                     Ok(_) => return Ok(Some(PlanningStage::Running)),
@@ -228,6 +223,14 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 &project.state.harness_routes.routes,
                 &work.routing_overrides,
             );
+            if let Some(reason) = harness.route_blocker() {
+                project
+                    .activity
+                    .planning_workflow
+                    .group_checks
+                    .insert(binding.execution, Instant::now() + Duration::from_secs(2));
+                return Ok(Some(PlanningStage::AwaitingAuthorRoute { phase, reason }));
+            }
             let cancel = Arc::new(AtomicBool::new(false));
             let worker_cancel = cancel.clone();
             let handle = std::thread::Builder::new()

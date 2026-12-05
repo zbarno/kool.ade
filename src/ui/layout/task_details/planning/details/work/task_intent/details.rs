@@ -18,7 +18,7 @@ pub(super) fn paint_task_map(
     .show(ui, |ui| {
         if child_count == 0 {
             ui.label(crate::ui::theme::helper_text(
-                "This request is ready for planning. Its root stays visible while work is created.",
+                "Planning tasks, documents, and open questions will appear here as they are created.",
             ));
         }
         egui::ScrollArea::vertical()
