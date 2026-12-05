@@ -143,6 +143,10 @@ fn fake_gh(bin: &Path) -> std::path::PathBuf {
         r#"#!/bin/sh
 if [ "$1" = repo ]; then echo zbarno/spec-test; exit 0; fi
 if [ "$1" = api ]; then printf '987654321\ttest-operator\n'; exit 0; fi
+if [ "$1" = pr ] && [ "$2" = list ]; then
+  if row=$("$0" pr view "$4"); then printf '[%s]' "$row"; else echo '[]'; fi
+  exit 0
+fi
 if [ "$1" = pr ] && [ "$2" = view ]; then
   if [ -f '{}' ] && {{ [ "$3" = "$(cat '{}')" ] || [ "$3" = "$(cat '{}')" ]; }}; then cat '{}'; exit 0; fi
   exit 1
@@ -163,7 +167,7 @@ if [ "$1" = pr ] && [ "$2" = create ]; then
   url="https://github.com/zbarno/spec-test/pull/$n"
   printf '%s\n' "$branch" > '{}'
   printf '%s\n' "$url" > '{}'
-  printf '{{"url":"%s","baseRefName":"%s","baseRefOid":"%s","headRefName":"%s","headRefOid":"%s","headRepository":{{"nameWithOwner":"zbarno/spec-test"}}}}\n' "$url" "$base" "$base_sha" "$branch" "$head_sha" > '{}'
+  printf '{{"state":"OPEN","url":"%s","baseRefName":"%s","baseRefOid":"%s","headRefName":"%s","headRefOid":"%s","headRepository":{{"nameWithOwner":"zbarno/spec-test"}}}}\n' "$url" "$base" "$base_sha" "$branch" "$head_sha" > '{}'
   echo "$url"
   exit 0
 fi
