@@ -107,7 +107,11 @@ pub(super) fn configure(
         return Ok(());
     };
     let server = boundary.mcp_server_name();
-    if boundary.access() == crate::harness::ToolAccess::BoundedImplementation {
+    use crate::harness::ToolAccess;
+    if matches!(
+        boundary.access(),
+        ToolAccess::ReadOnly | ToolAccess::InvestigationBroker | ToolAccess::BoundedImplementation
+    ) {
         argv.extend([
             "--config".into(),
             r#"approvals_reviewer="auto_review""#.into(),
