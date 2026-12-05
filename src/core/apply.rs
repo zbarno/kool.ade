@@ -4,6 +4,7 @@ mod comparison;
 mod identities;
 mod lifecycle_bridge;
 mod product_documents;
+mod remediation_result;
 mod store_transaction;
 mod summary;
 
@@ -216,6 +217,11 @@ pub(crate) fn apply_with_author(
         }));
         record_checks.extend(workflow_checks);
     }
+    changes.extend(remediation_result::changes(
+        &state.planning_store,
+        &nt.additional_planning_artifacts,
+        &document_updates,
+    )?);
     changes.extend(nt.additional_planning_artifacts.iter().cloned());
     let discovered = crate::core::planning_work::append_discovered(
         &nt.planning_tasks,

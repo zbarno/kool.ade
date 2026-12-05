@@ -4,6 +4,7 @@ use crate::core::executable_workflow::{
 use std::{collections::BTreeMap, sync::Arc};
 
 mod history;
+mod review_loop;
 mod revisions;
 mod validation_loop;
 
@@ -256,6 +257,28 @@ fn render(
             {
                 ui.label(format!("{label} {}", parent.display_name));
             }
+        }
+        if node.node_type == NodeType::ReviewLoop {
+            let observed = view.is_some_and(|v| {
+                v.plan_review_attempts
+                    .get(&node.node_id)
+                    .is_some_and(|attempts| {
+                        attempts
+                            .iter()
+                            .any(|attempt| v.plan_remediations.contains_key(&attempt.receipt))
+                    })
+            });
+            let rereviewed = view.is_some_and(|view| {
+                view.plan_review_attempts
+                    .get(&node.node_id)
+                    .is_some_and(|attempts| {
+                        attempts.iter().enumerate().any(|(index, source)| {
+                            view.rereview_receipt(source.receipt, &attempts[index + 1..])
+                                .is_some()
+                        })
+                    })
+            });
+            review_loop::paint(ui, node, observed, rereviewed);
         }
         if let Some(artifacts) = view.and_then(|v| v.artifacts.get(&node.node_id)) {
             for (name, digest) in artifacts {

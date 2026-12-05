@@ -2,6 +2,8 @@
 
 mod feature;
 mod plan_remediation;
+mod plan_repair_result;
+pub use plan_repair_result::PlanRepairResult;
 pub(crate) mod plan_snapshot;
 mod pr_publication_action;
 pub(crate) mod product_spec;

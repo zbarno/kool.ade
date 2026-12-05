@@ -7,6 +7,10 @@ use super::super::PlanSnapshotV1;
 #[path = "review/validation.rs"]
 mod validation;
 use validation::validate_verdict;
+#[path = "review/history.rs"]
+mod history;
+pub use history::PlanReviewObservation;
+pub(crate) use history::observations;
 #[path = "review/arbitration.rs"]
 mod arbitration;
 use arbitration::eligible_evidence_id;
