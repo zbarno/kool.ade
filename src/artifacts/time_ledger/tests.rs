@@ -2,21 +2,14 @@
 //! fault injection (torn final line), crash-window branches, and strict
 //! rejection of malformed rows.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use super::format::decode_line;
 use super::*;
 
-static SCRATCH_SEQ: AtomicUsize = AtomicUsize::new(0);
-
-fn scratch(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "koolade-ledger-{label}-{}-{}",
-        std::process::id(),
-        SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+fn scratch(label: &str) -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix(&format!("koolade-ledger-{label}-"))
+        .tempdir()
+        .unwrap()
 }
 
 /// Mirror the parent-directory creation [`append_row`] gets from atomic writes.
@@ -83,39 +76,39 @@ fn five_sequential_appends_reload_byte_identical_in_stable_order() {
     let root = scratch("five");
     let rows: Vec<IntervalRow> = (0..5).map(|i| sample(i, EndStatus::Ended)).collect();
     for row in &rows {
-        append_row(&root, row).unwrap();
+        append_row(root.path(), row).unwrap();
     }
     let mut expected = String::from(HEADER_LINE);
     expected.push('\n');
     for row in &rows {
         expected.push_str(&serialize_line(row));
     }
-    let raw = std::fs::read_to_string(ledger_path(&root)).unwrap();
+    let raw = std::fs::read_to_string(ledger_path(root.path())).unwrap();
     assert_eq!(raw, expected, "on-disk bytes drifted from canonical");
-    let reloaded = load(&root).unwrap();
+    let reloaded = load(root.path()).unwrap();
     assert_eq!(reloaded, rows, "parsed rows not byte-identical to appended");
 }
 
 #[test]
 fn append_after_missing_file_creates_directories_and_header() {
     let root = scratch("fresh");
-    assert!(!ledger_path(&root).exists());
-    append_row(&root, &sample(0, EndStatus::Ended)).unwrap();
-    append_row(&root, &sample(1, EndStatus::Ended)).unwrap();
-    let raw = std::fs::read_to_string(ledger_path(&root)).unwrap();
+    assert!(!ledger_path(root.path()).exists());
+    append_row(root.path(), &sample(0, EndStatus::Ended)).unwrap();
+    append_row(root.path(), &sample(1, EndStatus::Ended)).unwrap();
+    let raw = std::fs::read_to_string(ledger_path(root.path())).unwrap();
     assert!(
         raw.starts_with(&format!("{HEADER_LINE}\n")),
         "header line restored"
     );
-    assert_eq!(load(&root).unwrap().len(), 2);
-    assert!(ledger_path(&root).parent().unwrap().is_dir());
+    assert_eq!(load(root.path()).unwrap().len(), 2);
+    assert!(ledger_path(root.path()).parent().unwrap().is_dir());
 }
 
 #[test]
 fn missing_file_loads_empty_without_creating_anything() {
     let root = scratch("absent");
-    assert!(load(&root).unwrap().is_empty());
-    assert!(!ledger_path(&root).exists());
+    assert!(load(root.path()).unwrap().is_empty());
+    assert!(!ledger_path(root.path()).exists());
 }
 
 #[test]
@@ -128,19 +121,19 @@ fn torn_final_line_salvages_one_interrupted_discard_per_cut_depth() {
         let root = scratch(label);
         let rows: Vec<IntervalRow> = (0..3).map(|i| sample(i, EndStatus::Ended)).collect();
         for row in &rows {
-            append_row(&root, row).unwrap();
+            append_row(root.path(), row).unwrap();
         }
         // The separately written valid file carries the intact rows only, so its
         // load is equivalent modulo the one synthetic discard.
         let clean_twin = scratch(&format!("{label}-twin"));
         for row in &rows[..2] {
-            append_row(&clean_twin, row).unwrap();
+            append_row(clean_twin.path(), row).unwrap();
         }
-        let raw = std::fs::read(ledger_path(&root)).unwrap();
+        let raw = std::fs::read(ledger_path(root.path())).unwrap();
         let cut_point = raw.len().saturating_sub(cut);
-        std::fs::write(ledger_path(&root), &raw[..cut_point]).unwrap();
+        std::fs::write(ledger_path(root.path()), &raw[..cut_point]).unwrap();
 
-        let torn = load(&root).unwrap();
+        let torn = load(root.path()).unwrap();
         // Three appends with the last row torn: two complete rows plus one discard.
         assert_eq!(
             torn.len(),
@@ -155,7 +148,7 @@ fn torn_final_line_salvages_one_interrupted_discard_per_cut_depth() {
         );
         assert_eq!(torn[2].repo_id, "root", "{label}: prefix salvage lost");
         // Separately written valid file: equivalent vec modulo the synthetic discard.
-        assert_eq!(load(&clean_twin).unwrap(), torn[..2]);
+        assert_eq!(load(clean_twin.path()).unwrap(), torn[..2]);
     }
 }
 
@@ -164,17 +157,17 @@ fn cut_landing_on_line_boundary_leaves_no_salvage_row() {
     let root = scratch("boundary");
     let rows: Vec<IntervalRow> = (0..3).map(|i| sample(i, EndStatus::Ended)).collect();
     for row in &rows {
-        append_row(&root, row).unwrap();
+        append_row(root.path(), row).unwrap();
     }
-    let raw = std::fs::read(ledger_path(&root)).unwrap();
+    let raw = std::fs::read(ledger_path(root.path())).unwrap();
     // Drop the final row outright: the file then ends exactly on its own newline.
     let after_second_row = raw[..raw.len() - 1]
         .iter()
         .rposition(|needle| *needle == b'\n')
         .unwrap()
         + 1;
-    std::fs::write(ledger_path(&root), &raw[..after_second_row]).unwrap();
-    let got = load(&root).unwrap();
+    std::fs::write(ledger_path(root.path()), &raw[..after_second_row]).unwrap();
+    let got = load(root.path()).unwrap();
     assert_eq!(
         got.as_slice(),
         &rows[..2],
@@ -187,10 +180,10 @@ fn crash_window_yields_pre_crash_or_post_crash_never_partial() {
     let root = scratch("crash");
     let pre: Vec<IntervalRow> = (0..2).map(|i| sample(i, EndStatus::Ended)).collect();
     for row in &pre {
-        append_row(&root, row).unwrap();
+        append_row(root.path(), row).unwrap();
     }
-    let file = ledger_path(&root);
-    assert_eq!(load(&root).unwrap(), pre);
+    let file = ledger_path(root.path());
+    assert_eq!(load(root.path()).unwrap(), pre);
 
     // Branch A: killed between write_all and rename — the unreplaced temp twin
     // is ignored and the pre-crash file loads unchanged.
@@ -202,7 +195,7 @@ fn crash_window_yields_pre_crash_or_post_crash_never_partial() {
     let pending = file.with_file_name("time-ledger.log.pending-sim");
     std::fs::write(&pending, post_text).unwrap();
     assert_eq!(
-        load(&root).unwrap(),
+        load(root.path()).unwrap(),
         pre,
         "pending temp must not leak into load"
     );
@@ -211,7 +204,7 @@ fn crash_window_yields_pre_crash_or_post_crash_never_partial() {
     let post: Vec<IntervalRow> = (0..3).map(|i| sample(i, EndStatus::Ended)).collect();
     std::fs::rename(&pending, &file).unwrap();
     assert_eq!(
-        load(&root).unwrap(),
+        load(root.path()).unwrap(),
         post,
         "renamed file must load complete"
     );
@@ -222,20 +215,20 @@ fn append_after_tear_crystallizes_a_stable_strict_discard_row() {
     let root = scratch("solidify");
     let base: Vec<IntervalRow> = (0..2).map(|i| sample(i, EndStatus::Ended)).collect();
     for row in &base {
-        append_row(&root, row).unwrap();
+        append_row(root.path(), row).unwrap();
     }
-    let file = ledger_path(&root);
+    let file = ledger_path(root.path());
     let raw = std::fs::read(&file).unwrap();
     std::fs::write(&file, &raw[..raw.len() - 5]).unwrap();
 
-    let first = load(&root).unwrap();
+    let first = load(root.path()).unwrap();
     // Two appends with the last row torn: one complete row plus one discard.
     assert_eq!(first.len(), 2);
     assert_eq!(first[0], base[0]);
     assert_eq!(first[1].end_status, EndStatus::InterruptedDiscard);
 
-    append_row(&root, &sample(9, EndStatus::Ended)).unwrap();
-    let second = load(&root).unwrap();
+    append_row(root.path(), &sample(9, EndStatus::Ended)).unwrap();
+    let second = load(root.path()).unwrap();
     assert_eq!(second.len(), 3);
     assert_eq!(
         second[1], first[1],
@@ -251,7 +244,7 @@ fn append_after_tear_crystallizes_a_stable_strict_discard_row() {
         "crystallized discard row must re-parse strictly"
     );
     assert_eq!(
-        load(&root).unwrap(),
+        load(root.path()).unwrap(),
         second,
         "reloads must be deterministic"
     );
@@ -323,14 +316,14 @@ fn file_level_corruption_aborts_instead_of_guessing() {
     ];
     for (label, content) in cases {
         let root = scratch(label);
-        ensure_slot(&root);
-        std::fs::write(ledger_path(&root), content).unwrap();
-        assert!(load(&root).is_err(), "{label} must abort the load");
+        ensure_slot(root.path());
+        std::fs::write(ledger_path(root.path()), content).unwrap();
+        assert!(load(root.path()).is_err(), "{label} must abort the load");
     }
     let root = scratch("nonutf8");
-    ensure_slot(&root);
+    ensure_slot(root.path());
     let mut bytes = format!("{HEADER_LINE}\n").into_bytes();
     bytes.push(0xff);
-    std::fs::write(ledger_path(&root), bytes).unwrap();
-    assert!(load(&root).is_err(), "non-UTF-8 must abort the load");
+    std::fs::write(ledger_path(root.path()), bytes).unwrap();
+    assert!(load(root.path()).is_err(), "non-UTF-8 must abort the load");
 }

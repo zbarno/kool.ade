@@ -122,7 +122,7 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         runner.authorization_verifier = Some(slot.fence(runner.authorization_verifier.take()));
         attempt
     });
-    let telemetry_harness = super::telemetry::CaptureHarness::new(
+    let mut telemetry_harness = super::telemetry::CaptureHarness::new(
         harness,
         state_root,
         repo,
@@ -130,6 +130,9 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         metadata.as_ref(),
         task_uid.as_deref(),
     );
+    telemetry_harness.workflow_child = group_attempt
+        .as_ref()
+        .map(|attempt| attempt.telemetry_scope());
     let harness: &dyn AiHarness = &telemetry_harness;
     let accrual = crate::core::time_accrual::span_for_ticket_with_store(
         planning_store,
@@ -149,14 +152,12 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
     lock.try_lock().map_err(|_| {
         anyhow::anyhow!("This ticket is already being implemented in another Kool.ad/e instance")
     })?;
-    let _active_telemetry = super::telemetry::ActiveSpan::new(
-        state_root,
-        &text,
-        metadata.as_ref(),
-        task_uid.as_deref(),
-        &telemetry_harness.session,
-        active_progress,
-    );
+    let _active_telemetry = super::telemetry::ActiveSpan::new(&telemetry_harness, active_progress);
+    let prerequisite = group_attempt
+        .as_ref()
+        .map(|attempt| attempt.prerequisite_base(code_root, runner.cancel.clone()))
+        .transpose()?
+        .flatten();
     let mut state = task_state::load_or_create(task_state::Request {
         planning_store,
         state_root,
@@ -168,6 +169,7 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         metadata: &metadata,
         publication_mode,
         dir: &dir,
+        prerequisite: prerequisite.as_ref(),
         runner: &runner,
     })?;
     if state.task_repository_kind == TaskRepositoryKind::Clone {
@@ -197,6 +199,15 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         .clone()
         .ok_or_else(|| anyhow::anyhow!("Saved repository cache path is missing"))?;
     save(&dir, &state)?;
+    if let Some(start) = &prerequisite {
+        verification::prepare_prerequisite_workspace(
+            &lifecycle_repository,
+            &dir,
+            &mut state,
+            &start.commit,
+            &runner,
+        )?;
+    }
     if let Some(attempt) = &group_attempt {
         attempt.started()?;
     }
@@ -399,6 +410,7 @@ pub(super) fn prepare_task_repository_before_reconciliation(
         task_uid: task_uid.as_deref(),
         metadata: &metadata,
         publication_mode: PublicationMode::HoldForReview,
+        prerequisite: None,
         dir: &dir,
         runner,
     })?;

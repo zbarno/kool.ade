@@ -12,8 +12,25 @@ use std::{
 pub(crate) fn invoke_prepared(
     store: &PlanningStore,
     harness: &dyn AiHarness,
+    request: PlanningRequest,
+    attempt: &ProviderAttempt,
+) -> anyhow::Result<String> {
+    let response = invoke_metered(store, harness, request, attempt, |request| {
+        harness.execute(request)
+    })?;
+    store.atomic_create(
+        format!("{}/response.txt", attempt.directory()),
+        response.as_bytes(),
+    )?;
+    Ok(response)
+}
+
+pub(crate) fn invoke_metered(
+    store: &PlanningStore,
+    harness: &dyn AiHarness,
     mut request: PlanningRequest,
     attempt: &ProviderAttempt,
+    dispatch: impl FnOnce(&PlanningRequest) -> Result<super::HarnessOutcome, crate::error::AppError>,
 ) -> anyhow::Result<String> {
     let path = attempt.directory();
     let harness_name = super::safe_activity_text(&harness.label());
@@ -21,6 +38,7 @@ pub(crate) fn invoke_prepared(
     let cancel = request.cancel.clone();
     let (progress, updates) = mpsc::channel();
     request.progress_tx = progress;
+    let schedule = crate::persistence::telemetry::pricing::CapturedSchedule::load();
     let started_at = chrono::Utc::now();
     let start = Instant::now();
     let (output, calls) = std::thread::scope(|scope| {
@@ -31,11 +49,25 @@ pub(crate) fn invoke_prepared(
             }
             progress.model_calls
         });
-        let result = harness.execute(&request);
+        let result = dispatch(&request);
         drop(request);
         (result, observer.join())
     });
     let calls = calls.map_err(|_| anyhow::anyhow!("workflow usage observer stopped"))?;
+    let harness_id = route
+        .as_ref()
+        .map(|r| r.provider_id.as_str())
+        .unwrap_or_else(|| harness_name.split_whitespace().next().unwrap_or_default());
+    let pinned_model = route.as_ref().and_then(|r| r.selected_model.as_deref());
+    let prices = calls
+        .iter()
+        .filter_map(|call| {
+            Some((
+                call.call_id.clone(),
+                schedule.quote(harness_id, pinned_model, call)?,
+            ))
+        })
+        .collect();
     let metering = InvocationUsage {
         schema_version: 1,
         project: store.project_id,
@@ -54,6 +86,8 @@ pub(crate) fn invoke_prepared(
         } else {
             InvocationOutcome::Failed
         },
+        prices,
+        pricing_diagnostic: schedule.diagnostic,
         calls,
     };
     store.atomic_create(
@@ -67,6 +101,5 @@ pub(crate) fn invoke_prepared(
         response.len() <= 1024 * 1024,
         "workflow provider response exceeds limit"
     );
-    store.atomic_create(format!("{path}/response.txt"), response.as_bytes())?;
     Ok(response)
 }
