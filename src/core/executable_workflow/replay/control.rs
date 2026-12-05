@@ -27,7 +27,9 @@ impl RunControl {
             (_, Paused | Resumed | Cancelled { .. }) => {
                 return Err("invalid workflow control transition".into());
             }
-            (Self::Running, _) => return Ok(false),
+            (Self::Running, _) | (Self::Paused, ValidationRepairApplied { .. }) => {
+                return Ok(false);
+            }
             (
                 _,
                 ArtifactProduced { .. }

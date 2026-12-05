@@ -261,9 +261,9 @@ pub(super) fn verify_batch(
         super::super::repair_case::verify_request(
             &store, &code, key, execution, node, digest, &output,
         );
-        if case == Case::LiveRepair {
+        if case.live_repair() {
             super::super::repair_case::verify_live_repair(
-                app, &store, key, execution, node, &workflow,
+                app, &store, key, execution, node, &workflow, case,
             );
         }
         return;

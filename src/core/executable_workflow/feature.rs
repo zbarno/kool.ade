@@ -28,7 +28,7 @@ mod draft;
 pub(crate) mod group;
 pub use group::{GroupMember, members as group_members};
 mod implementation;
-mod planning_observation;
+mod observation;
 mod workspace;
 pub use workspace::prepare_workspace;
 mod inspection;
@@ -234,7 +234,7 @@ impl Assignment {
             }
         };
         anyhow::ensure!(!cancel.load(Ordering::Acquire), "workflow cancelled");
-        planning_observation::append(
+        observation::append(
             &journal,
             ObservedEvent {
                 schema_version: 1,

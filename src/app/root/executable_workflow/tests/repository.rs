@@ -35,13 +35,16 @@ fn feature_graph_publishes_its_approved_pull_request() {
 fn feature_from_planning_to_publication(case: Case) {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
-    let local_home = match (case, std::env::var_os("KOOLADE_LIVE_FIXTURE_PARENT")) {
-        (Case::LiveRepair, Some(parent)) => tempfile::tempdir_in(parent),
+    let local_home = match (
+        case.live_repair(),
+        std::env::var_os("KOOLADE_LIVE_FIXTURE_PARENT"),
+    ) {
+        (true, Some(parent)) => tempfile::tempdir_in(parent),
         _ => tempfile::tempdir(),
     }
     .unwrap();
     env.set("KOOLADE_HOME", local_home.path());
-    if case == Case::LiveRepair {
+    if case.live_repair() {
         env.set(crate::harness::CODEX_HARNESS_ENV, "codex");
     }
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "feature");

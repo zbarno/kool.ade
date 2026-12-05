@@ -19,6 +19,7 @@ mod workspace;
 pub(super) struct PreparedTurn {
     pub request: PlanningRequest,
     pub base_snapshot: Option<PlannerState>,
+    pub comparison_state: Option<PlannerState>,
     pub user: crate::domain::CurrentUser,
 }
 
@@ -340,6 +341,7 @@ pub(super) fn prepare(
     Ok(PreparedTurn {
         request,
         base_snapshot,
+        comparison_state,
         user,
     })
 }

@@ -21,7 +21,10 @@ pub(super) fn append(
         {
             return Err(error.into());
         }
-        if !matches!(event.transition, Transition::ArtifactProduced { .. }) {
+        if !matches!(
+            event.transition,
+            Transition::ArtifactProduced { .. } | Transition::ValidationRepairApplied { .. }
+        ) {
             // Re-evaluate the scheduler decision against the new control state.
             return Ok(());
         }

@@ -6,11 +6,15 @@ pub(super) enum Case {
     Publish,
     Repair,
     LiveRepair,
+    LiveRepairPaused,
 }
 
 impl Case {
     pub(super) fn repairs(self) -> bool {
-        matches!(self, Self::Repair | Self::LiveRepair)
+        self == Self::Repair || self.live_repair()
+    }
+    pub(super) fn live_repair(self) -> bool {
+        matches!(self, Self::LiveRepair | Self::LiveRepairPaused)
     }
     pub(super) fn plan(self) -> String {
         if self.repairs() {
@@ -173,6 +177,7 @@ pub(super) fn verify_live_repair(
     execution: Uuid,
     node: &str,
     workflow: &std::path::Path,
+    case: Case,
 ) {
     let result_path = format!(
         "{}/results/{execution}/{node}/attempt-1/result.json",
@@ -237,6 +242,9 @@ pub(super) fn verify_live_repair(
         }
     });
     app.task_harness = None;
+    if case == Case::LiveRepairPaused {
+        super::pause::during_repair(app, store, key, execution, node, &claim);
+    }
     until_deadline(
         app,
         crate::core::turn::configured_turn_timeout() + Duration::from_secs(90),
