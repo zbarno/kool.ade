@@ -2,15 +2,60 @@
 //! graph activity is running and the exact approved input is still current.
 mod batch;
 use super::*;
-use crate::core::lifecycle::PlanSnapshotV1;
+use crate::core::{
+    lifecycle::{FeatureGoal, FeaturePhase, LifecycleStore, PlanSnapshotV1},
+    workflow::Workflow,
+};
 pub use batch::observe;
+#[cfg(target_os = "linux")]
+pub(in crate::core::executable_workflow) use batch::qualify_reuse;
 
-pub fn start(store: &PlanningStore, key: DefinitionKey, execution: Uuid) -> anyhow::Result<String> {
-    Ok(super::dispatch::start(store, key, execution, |n| {
+pub fn start(
+    store: &PlanningStore,
+    key: DefinitionKey,
+    execution: Uuid,
+) -> anyhow::Result<(String, bool)> {
+    let input = super::dispatch::start(store, key, execution, |n| {
         n.arguments.get("capability").and_then(|v| v.as_str()) == Some("implementation.decompose")
-    })?
-    .snapshot
-    .feature_id)
+    })?;
+    let goal = LifecycleStore::new(store).load_feature(&input.snapshot.feature_uid)?;
+    let accepted = accepts_task_batch(&goal, &input.snapshot)
+        && completed_batch_reference(&crate::artifacts::task_docs::load_workflow(store)?, &goal);
+    Ok((input.snapshot.feature_id, accepted))
+}
+
+fn accepts_task_batch(goal: &FeatureGoal, snapshot: &PlanSnapshotV1) -> bool {
+    goal.phase == FeaturePhase::Executing
+        && !goal.task_uids.is_empty()
+        && goal.approved_plan_sha256.as_ref() == Some(&snapshot.content_hash)
+        && goal.plan_snapshot_uid.as_ref() == Some(&snapshot.uid)
+}
+
+/// A wakeup only. Observation still checks the exact approved plan and task batch.
+#[cfg(target_os = "linux")]
+pub(crate) fn native_batch_recorded(
+    store: &PlanningStore,
+    workflow: &Workflow,
+    feature: &str,
+) -> bool {
+    LifecycleStore::new(store)
+        .load_feature(feature)
+        .is_ok_and(|goal| {
+            goal.phase == FeaturePhase::Executing && completed_batch_reference(workflow, &goal)
+        })
+}
+
+fn completed_batch_reference(workflow: &Workflow, goal: &FeatureGoal) -> bool {
+    let mut batches = workflow.task_batches.iter().filter(|batch| {
+        batch
+            .identity
+            .as_ref()
+            .and_then(|identity| identity.parent_uid.as_deref())
+            == Some(goal.feature_uid.as_str())
+    });
+    batches.next().is_some_and(|batch| {
+        (1..=256).contains(&batch.count) && batch.count == goal.task_uids.len()
+    }) && batches.next().is_none()
 }
 
 pub(crate) fn authorized(store: &PlanningStore, snapshot: &PlanSnapshotV1) -> bool {
@@ -37,11 +82,7 @@ fn assignment(
         binding.stage == super::super::PlanningStage::Decomposing,
         "graph has not delegated task generation"
     );
-    let key = DefinitionKey {
-        task_intent,
-        phase: SourceFile::Implementation,
-        version: std::num::NonZeroU32::MIN,
-    };
+    let (key, _) = binding.phase_run(task_intent, SourceFile::Implementation);
     let current = implementation_input(store, key, binding.execution)?;
     anyhow::ensure!(
         current.snapshot == *snapshot

@@ -125,6 +125,9 @@ fn browser(
     );
     let key = DefinitionKey { version, ..key };
     let saved = definition(ui, surface, key, id)?;
+    if let Some(origin) = &saved.origin {
+        ui.label(&origin.reason);
+    }
     if versions.len() > 1 {
         let earlier = versions.iter().rev().copied().find(|v| *v < version);
         let base = select_version(

@@ -267,12 +267,22 @@ pub fn read_presentation(
                 .as_object()
                 .ok_or_else(|| anyhow::anyhow!("missing task graph"))?
                 .len();
-            return Ok(format!(
+            let mut summary = format!(
                 "Task batch {}\nTasks {}\nApproved plan {}",
                 field("batch")?,
                 count,
                 field("plan")?
-            ));
+            );
+            if let Some(reused) = body["reused_from"].as_object() {
+                summary.push_str(&format!(
+                    "\nReused from workflow version {}\nExecution {}\nNode {}\nPrior result SHA-256 {}",
+                    reused["definition"]["version"],
+                    reused["execution"].as_str().unwrap_or_default(),
+                    reused["node"].as_str().unwrap_or_default(),
+                    reused["artifact_sha256"].as_str().unwrap_or_default()
+                ));
+            }
+            return Ok(summary);
         }
         return Ok(format!(
             "Workspace {}\nBranch {}\nStarting commit {}\nApproved plan {}",

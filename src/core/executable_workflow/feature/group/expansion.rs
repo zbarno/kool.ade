@@ -65,11 +65,12 @@ pub(crate) fn reviewed_dependencies(
     root: Uuid,
     execution: Uuid,
 ) -> anyhow::Result<std::collections::BTreeSet<(String, String)>> {
-    let key = DefinitionKey {
-        task_intent: root,
-        phase: SourceFile::Implementation,
-        version: std::num::NonZeroU32::MIN,
-    };
+    let work = crate::core::planning_work::load_one(store, root)?;
+    let binding = work
+        .planning_workflow
+        .ok_or_else(|| anyhow::anyhow!("missing parent workflow"))?;
+    let (key, active_execution) = binding.phase_run(root, SourceFile::Implementation);
+    anyhow::ensure!(execution == active_execution, "workflow execution changed");
     let definition = StoredDefinition::load(store, key)?;
     let events = WorkflowJournal::open(store, key, execution)?.read()?;
     let view =

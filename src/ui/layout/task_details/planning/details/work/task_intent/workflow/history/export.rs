@@ -101,6 +101,7 @@ fn snapshot(
 fn provider(item: &AttemptUsage, ids: &BTreeMap<&str, usize>) -> Value {
     let (operation, node, generation_attempt, failed_attempt) = match &item.attempt.operation {
         ProviderOperation::Generate { attempt } => ("generate", None, Some(*attempt), None),
+        ProviderOperation::Revise { attempt } => ("revise", None, Some(*attempt), None),
         ProviderOperation::Draft { node } => ("draft", Some(node), None, None),
         ProviderOperation::Reconcile { node } => ("reconcile", Some(node), None, None),
         ProviderOperation::AggregateReview { node } => ("aggregate_review", Some(node), None, None),

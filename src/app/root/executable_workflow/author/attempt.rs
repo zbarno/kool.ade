@@ -108,7 +108,14 @@ impl Assignment {
                 harness,
                 rendered,
                 attempt,
-                "workflow_generation",
+                if matches!(
+                    attempt.operation,
+                    crate::core::executable_workflow::usage::ProviderOperation::Revise { .. }
+                ) {
+                    "workflow_revision"
+                } else {
+                    "workflow_generation"
+                },
             ),
             Err(StoreError::Io { source, .. })
                 if source.kind() == std::io::ErrorKind::AlreadyExists =>

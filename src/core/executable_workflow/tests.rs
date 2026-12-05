@@ -1,4 +1,5 @@
 mod control;
+mod phase_runs;
 use super::{PlannedGraph, SourceFile, WorkflowSource};
 use serde_json::{Value, json};
 

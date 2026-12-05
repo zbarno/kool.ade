@@ -2,6 +2,7 @@ mod child_usage;
 mod children;
 mod export;
 mod publication;
+mod replacement;
 mod replay_controls;
 pub(super) mod usage;
 use crate::core::executable_workflow::{
@@ -26,11 +27,7 @@ pub(super) fn paint(
     id: egui::Id,
     definition: &StoredDefinition,
 ) {
-    let execution = if key.phase == super::SourceFile::Planning {
-        binding.planning_run().execution
-    } else {
-        binding.execution
-    };
+    let (_, execution) = binding.phase_run(key.task_intent, key.phase);
     let cache_id = id.with(("history", execution, definition.graph.digest()));
     let cached = ui
         .data_mut(|d| d.get_temp::<Cached>(cache_id))
@@ -67,13 +64,33 @@ pub(super) fn paint(
                 RunControl::Cancelled { .. } => {
                     ui.label("Workflow cancelled");
                 }
+                RunControl::Superseded {
+                    replacement_version,
+                } => {
+                    ui.label(format!(
+                        "Superseded by workflow version {replacement_version}"
+                    ));
+                }
                 RunControl::Running => {}
+            }
+            if cfg!(target_os = "linux")
+                && selected.is_none()
+                && key.phase == super::SourceFile::Implementation
+                && key.phase == binding.stage.phase()
+                && view.control == RunControl::Paused
+            {
+                if binding.pending_implementation_migration.is_some() {
+                    ui.label("The approved workflow revision is being activated.");
+                } else {
+                    replacement::paint(ui, surface, key, execution, id);
+                }
             }
             if cfg!(target_os = "linux")
                 && selected.is_none()
                 && view.active
                 && key.phase == binding.stage.phase()
-                && !matches!(view.control, RunControl::Cancelled { .. })
+                && binding.pending_implementation_migration.is_none()
+                && matches!(view.control, RunControl::Running | RunControl::Paused)
                 && let Some(last) = events.last()
             {
                 let pause = view.control == RunControl::Running;

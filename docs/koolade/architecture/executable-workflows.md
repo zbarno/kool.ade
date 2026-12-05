@@ -21,6 +21,12 @@ Open **Version history** in Task Details to compare stored definitions from the 
 
 Expand **Prior evidence to recheck** to inspect results from an earlier run when a step, its execution arguments or its dependencies changed. The list includes affected downstream steps and records the earlier output digest, reviewed child commit or approval subject. An edit to a display name alone leaves the list unchanged.
 
+### Revising an active implementation
+
+Pause the implementation workflow and wait for the active operation to settle. In **Review workflow revision**, describe the change and select **Ask Man.ager for a revision**. Inspect the changes and prior evidence before approving the proposed version. Approval binds the proposed graph and the Man.ager generation record, including the requested change shown in Version history. The replacement opens paused and the previous execution remains available in Version history.
+
+An existing task batch can carry forward when the recorded result, approved input, Git assignment, published specification and task-decomposition policy match. The replacement verifies the batch again after Resume. Its execution must satisfy the applicable QA and publication gates. Keep an existing pull request with its original workflow until the app can reconcile that publication across versions.
+
 ## Pausing and cancelling a run
 
 Open the current workflow in Task Details and select **Live**. **Pause workflow** stops new dispatch. An operation already in flight can still report its result. The graph retains that evidence. **Resume workflow** checks that the displayed execution and event are still current. For implementation it also checks the approved plan and repository assignment. If progress changes while the controls are open, inspect the latest event before trying again.

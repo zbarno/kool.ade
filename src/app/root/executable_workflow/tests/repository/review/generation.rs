@@ -85,6 +85,10 @@ pub(super) fn verify_batch(
     assert!(text.contains(&snapshot.content_hash));
     feature::decomposition::observe(&project.state, key, execution).unwrap();
     assert_eq!(events.len(), journal.read().unwrap().len());
+    if case == Case::Revise {
+        super::super::revision::approve_at_task_batch(app, key, execution, digest);
+        return;
+    }
     let contract = crate::core::contract_snapshot::freeze(&project.state)
         .unwrap()
         .unwrap();

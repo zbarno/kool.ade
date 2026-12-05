@@ -42,7 +42,7 @@ impl Binding {
     pub(super) fn resolve(project: &Project, ticket: &str) -> Result<Self, String> {
         #[cfg(target_os = "linux")]
         if let Some(reference) = ticket.strip_prefix("workflow-qa/") {
-            use crate::core::executable_workflow::{DefinitionKey, SourceFile, feature};
+            use crate::core::executable_workflow::{SourceFile, feature};
             let mut fields = reference.split('/');
             let mut uid = || {
                 fields
@@ -56,12 +56,16 @@ impl Binding {
             if fields.next().is_some() {
                 return Err("Invalid workflow QA reference.".into());
             }
-            let key = DefinitionKey {
-                task_intent: task,
-                phase: SourceFile::Implementation,
-                version: std::num::NonZeroU32::MIN,
-            };
             let store = &project.state.planning_store;
+            let work =
+                crate::core::planning_work::load_one(store, task).map_err(|e| e.to_string())?;
+            let binding = work
+                .planning_workflow
+                .ok_or("Missing workflow QA assignment.")?;
+            let (key, active_execution) = binding.phase_run(task, SourceFile::Implementation);
+            if execution != active_execution {
+                return Err("Workflow QA assignment has been superseded.".into());
+            }
             let assignment =
                 feature::qa::load_current(store, key, execution, sha).map_err(|e| e.to_string())?;
             let intent = feature::implementation_input(store, key, execution)

@@ -284,7 +284,7 @@ pub(super) fn confirm_reviewed_plan(
     ));
     assert_eq!(
         feature::decomposition::start(&assignment.store, implementation, execution).unwrap(),
-        feature_id
+        (feature_id.to_owned(), false)
     );
     assert_eq!(implementation_journal.read().unwrap().len(), started.len());
     let Screen::Connected(project) = &app.screen else {

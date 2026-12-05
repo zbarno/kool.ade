@@ -4,7 +4,17 @@ use crate::artifacts::planning_store::PlanningStore;
 use std::{io, num::NonZeroU32, path::Path};
 use uuid::Uuid;
 
+mod approval;
 pub mod diff;
+#[cfg(target_os = "linux")]
+pub(crate) mod generation;
+pub use approval::RevisionPreview;
+#[cfg(target_os = "linux")]
+pub(crate) use approval::approve;
+pub(crate) use approval::preview;
+pub(super) mod migration;
+#[cfg(target_os = "linux")]
+pub(crate) mod recovery;
 
 pub fn versions(store: &PlanningStore, key: DefinitionKey) -> anyhow::Result<Vec<NonZeroU32>> {
     let directory = key.directory();

@@ -75,6 +75,34 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
         }
         return None;
     }
+    let recovery = project
+        .planning_work
+        .iter()
+        .enumerate()
+        .find_map(|(index, work)| {
+            crate::core::executable_workflow::revisions::recovery::recover(
+                &project.state.planning_store,
+                work,
+            )
+            .transpose()
+            .map(|result| (index, result))
+        });
+    if let Some((index, result)) = recovery {
+        match result {
+            Ok(updated) => {
+                project.planning_work[index] = updated;
+                return None;
+            }
+            Err(error) => {
+                let work = &project.planning_work[index];
+                if work.status != WorkStatus::NeedsAttention || work.detail != error.to_string() {
+                    let uid = work.uid.clone();
+                    transition(project, &uid, Err(error));
+                    return None;
+                }
+            }
+        }
+    }
     let mut failure = None;
     let selected = project
         .planning_work
@@ -114,11 +142,16 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
                         .get(&binding.execution)
                         .is_none_or(|time| Instant::now() >= *time))
                     || (binding.stage == PlanningStage::Decomposing
-                        && work.feature_uid.is_some()
-                        && project.planning_work.iter().any(|card| {
-                            card.kind == crate::core::planning_work::WorkKind::TaskGeneration
-                                && card.feature_uid == work.feature_uid
-                                && card.status == WorkStatus::Done
+                        && work.feature_uid.as_deref().is_some_and(|uid| {
+                            feature::decomposition::native_batch_recorded(
+                                &project.state.planning_store,
+                                &project.state.workflow,
+                                uid,
+                            ) || project.planning_work.iter().any(|card| {
+                                card.kind == crate::core::planning_work::WorkKind::TaskGeneration
+                                    && card.feature_uid.as_deref() == Some(uid)
+                                    && card.status == WorkStatus::Done
+                            })
                         }))
                     || (matches!(binding.stage, PlanningStage::NativePlanReview { .. })
                         && controller.review_revisions.get(&binding.execution)

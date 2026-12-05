@@ -65,11 +65,7 @@ pub(crate) fn claim(
     let binding = root
         .planning_workflow
         .ok_or_else(|| anyhow::anyhow!("missing parent workflow"))?;
-    let key = DefinitionKey {
-        task_intent: owner,
-        phase: SourceFile::Implementation,
-        version: std::num::NonZeroU32::MIN,
-    };
+    let (key, _) = binding.phase_run(owner, SourceFile::Implementation);
     let definition = StoredDefinition::load_for_execution(store, key)?;
     let graph = &definition.graph;
     let events = WorkflowJournal::open(store, key, binding.execution)?.read()?;

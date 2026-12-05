@@ -28,6 +28,23 @@ pub struct PlanningRun {
     pub execution: uuid::Uuid,
 }
 
+/// Links the active implementation to the exact fenced predecessor.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ImplementationMigration {
+    pub version: std::num::NonZeroU32,
+    pub predecessor: PlanningRun,
+    pub proposal_sha256: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PendingImplementationMigration {
+    pub version: std::num::NonZeroU32,
+    pub execution: uuid::Uuid,
+    pub proposal_sha256: String,
+}
+
 /// Persisted only on new pilot roots. Legacy work has no binding.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -36,6 +53,10 @@ pub struct PlanningBinding {
     pub stage: PlanningStage,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved_planning_run: Option<PlanningRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub implementation_migration: Option<ImplementationMigration>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_implementation_migration: Option<PendingImplementationMigration>,
     #[serde(default)]
     pub template: PlanningTemplate,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -43,6 +64,31 @@ pub struct PlanningBinding {
 }
 
 impl PlanningBinding {
+    pub(crate) fn phase_run(
+        &self,
+        task_intent: uuid::Uuid,
+        phase: SourceFile,
+    ) -> (DefinitionKey, uuid::Uuid) {
+        let run = match phase {
+            SourceFile::Planning => self.planning_run(),
+            SourceFile::Implementation => PlanningRun {
+                version: self
+                    .implementation_migration
+                    .as_ref()
+                    .map_or(std::num::NonZeroU32::MIN, |migration| migration.version),
+                execution: self.execution,
+            },
+        };
+        (
+            DefinitionKey {
+                task_intent,
+                phase,
+                version: run.version,
+            },
+            run.execution,
+        )
+    }
+
     pub(crate) fn planning_run(&self) -> PlanningRun {
         // Existing tasks used a single execution for both phases at version 1.
         self.approved_planning_run.unwrap_or(PlanningRun {

@@ -12,12 +12,11 @@ pub(super) fn dispatch_allowed(store: &PlanningStore, work: &Work) -> anyhow::Re
     let Some(binding) = &work.planning_workflow else {
         return Ok(false);
     };
-    let key = DefinitionKey {
-        task_intent: Uuid::parse_str(&work.uid)?,
-        phase: binding.stage.phase(),
-        version: std::num::NonZeroU32::MIN,
-    };
-    let journal = match WorkflowJournal::open(store, key, binding.execution) {
+    if binding.pending_implementation_migration.is_some() {
+        return Ok(false);
+    }
+    let (key, execution) = binding.phase_run(Uuid::parse_str(&work.uid)?, binding.stage.phase());
+    let journal = match WorkflowJournal::open(store, key, execution) {
         Ok(journal) => journal,
         Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
             if source.kind() == std::io::ErrorKind::NotFound
@@ -28,7 +27,7 @@ pub(super) fn dispatch_allowed(store: &PlanningStore, work: &Work) -> anyhow::Re
                         | PlanningStage::AwaitingAuthorRoute { .. }
                 ) =>
         {
-            let history = format!("{}/executions/{}", key.directory(), binding.execution);
+            let history = format!("{}/executions/{execution}", key.directory());
             anyhow::ensure!(
                 store.list_files(history)?.is_empty(),
                 "Recorded execution is missing its workflow definition"
@@ -42,7 +41,9 @@ pub(super) fn dispatch_allowed(store: &PlanningStore, work: &Work) -> anyhow::Re
         .iter()
         .rev()
         .find_map(|e| match e.transition {
-            Transition::Paused | Transition::Cancelled { .. } => Some(false),
+            Transition::Paused | Transition::Cancelled { .. } | Transition::Superseded { .. } => {
+                Some(false)
+            }
             Transition::Resumed => Some(true),
             _ => None,
         })
@@ -63,9 +64,8 @@ pub(in crate::app::root) fn set_paused(
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("Workflow unavailable"))?;
     anyhow::ensure!(
-        key.version == std::num::NonZeroU32::MIN
-            && key.phase == binding.stage.phase()
-            && binding.execution == execution
+        binding.phase_run(key.task_intent, binding.stage.phase()) == (key, execution)
+            && binding.pending_implementation_migration.is_none()
             && work.task_intent_archived_at_ms.is_none()
             && !crate::persistence::cancelled_work::load(store)?
                 .contains(&crate::persistence::cancelled_work::planning_id(&work.uid)),

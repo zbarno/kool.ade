@@ -293,6 +293,8 @@ fn waiting_discovery() -> (KooladeApp, DefinitionKey, Uuid, String) {
     };
     work.planning_workflow = Some(PlanningBinding {
         approved_planning_run: None,
+        implementation_migration: None,
+        pending_implementation_migration: None,
         git_intent_revision: None,
         template: crate::core::executable_workflow::PlanningTemplate::Discovery,
         execution,
