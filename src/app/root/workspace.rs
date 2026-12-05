@@ -121,7 +121,7 @@ impl KooladeApp {
             .iter()
             .find(|work| work.key == key)
             .cloned();
-        let work_guidance = work
+        let mut work_guidance = work
             .as_ref()
             .filter(|work| work.key.starts_with("task:manager-plan-repair:"))
             .map(|_| {
@@ -161,7 +161,17 @@ impl KooladeApp {
             && let Some(feature_id) = comparison_feature
         {
             match super::plan_confirmation_sync::assessed_feature(&state, card, feature_id) {
-                Ok(feature) => state.active_feature = Some(feature),
+                Ok(feature) => {
+                    let heading = feature
+                        .1
+                        .lines()
+                        .find_map(|line| line.strip_prefix("# "))
+                        .unwrap_or(feature_id);
+                    work_guidance.push_str(&format!(
+                        " For this assessed card, copy {heading:?} exactly into interview.featureName, including its feature ID. If the brief is complete, return interview.readyForTasks and a document_updates entry for feature:{feature_id} with its full current content and typed status ready."
+                    ));
+                    state.active_feature = Some(feature);
+                }
                 Err(error) => {
                     self.toasts.warning(error);
                     return;
