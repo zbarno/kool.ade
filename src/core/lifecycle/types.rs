@@ -74,6 +74,14 @@ pub struct GateReceipt {
 }
 
 impl GateReceipt {
+    pub(crate) fn has_plan_reviewer_manifest(&self) -> bool {
+        use crate::harness::prompt_catalog::PromptRole;
+        matches!(
+            self.prompt_role(),
+            Some(PromptRole::PlanReviewer | PromptRole::PlanReviewerV2)
+        )
+    }
+
     pub fn prompt_role(&self) -> Option<crate::harness::prompt_catalog::PromptRole> {
         self.prompt_manifest.as_ref().and_then(|manifest| {
             crate::harness::prompt_catalog::validate_prompt_manifest(manifest).ok()
@@ -119,6 +127,7 @@ impl GateReceipt {
                                 matches!(
                                     role,
                                     crate::harness::prompt_catalog::PromptRole::PlanReviewer
+                                        | crate::harness::prompt_catalog::PromptRole::PlanReviewerV2
                                         | crate::harness::prompt_catalog::PromptRole::CodeReviewer
                                         | crate::harness::prompt_catalog::PromptRole::CodeReviewerV2
                         | crate::harness::prompt_catalog::PromptRole::CodeReviewerV1

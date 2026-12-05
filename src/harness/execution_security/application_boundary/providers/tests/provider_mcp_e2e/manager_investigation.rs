@@ -1,13 +1,13 @@
 use super::*;
 
-/// Production boundary: Manager Pi launch policy plus the real internal MCP
+/// Production boundary: Manager Pi and Codex launch policy plus the real internal MCP
 /// server. Invariant: a Manager provider registers only koolade_investigate
 /// and the server refuses shell calls.
 /// Unit tests cannot prove the selected provider args and server config agree.
 /// Uses a synthetic profile and local process only; no Docker, network, SSH,
 /// or vendor CLI; setup cost is low.
 #[test]
-fn manager_pi_receives_only_the_scoped_investigation_tool() {
+fn manager_providers_receive_only_the_scoped_investigation_tool() {
     let app_binary = current_application_binary();
     let root = std::env::temp_dir().join(format!("k-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&root).unwrap();
@@ -116,12 +116,12 @@ fn manager_pi_receives_only_the_scoped_investigation_tool() {
         test_boundary_for_profile(ToolAccess::InvestigationBroker, ExecutionProfile::Manager);
     boundary.app_binary = Some(app_binary.clone());
     boundary.server_config = Some(config_path.clone());
-    let mut argv = vec!["pi".into()];
-    let mut env = Vec::new();
-    boundary
-        .configure(CliProvider::Pi, &mut argv, &mut env)
-        .unwrap();
-    registration::assert_server_registration(CliProvider::Pi, &boundary, &argv, &env).unwrap();
+    for (provider, executable) in [(CliProvider::Pi, "pi"), (CliProvider::Codex, "codex")] {
+        let mut argv = vec![executable.into()];
+        let mut env = Vec::new();
+        boundary.configure(provider, &mut argv, &mut env).unwrap();
+        registration::assert_server_registration(provider, &boundary, &argv, &env).unwrap();
+    }
     let listed = invoke_internal_mcp(
         &app_binary,
         &config_path,

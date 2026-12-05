@@ -211,8 +211,7 @@ impl FeatureGoal {
             FeatureEvent::PlanReview(receipt)
                 if self.phase == FeaturePhase::PlanReviewPending
                     && receipt.actor == GateActor::IndependentReviewer
-                    && receipt.prompt_role()
-                        == Some(crate::harness::prompt_catalog::PromptRole::PlanReviewer)
+                    && receipt.has_plan_reviewer_manifest()
                     && receipt.subject_uid
                         == self
                             .plan_snapshot_uid

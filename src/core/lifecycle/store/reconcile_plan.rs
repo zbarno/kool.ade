@@ -188,7 +188,7 @@ fn validate_receipts(
         || review.decision != GateDecision::Approved
         || review.subject_uid != plan.uid
         || review.subject_sha256 != plan.content_hash
-        || review.prompt_role() != Some(crate::harness::prompt_catalog::PromptRole::PlanReviewer)
+        || !review.has_plan_reviewer_manifest()
         || evidence_refs.len() > 256
         || evidence_refs
             .iter()
