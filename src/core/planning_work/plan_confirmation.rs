@@ -33,6 +33,8 @@ pub enum PlanNotReadyCause {
     RequirementsOutstanding,
     /// The feature document could not be parsed into a plan snapshot.
     MalformedDocument,
+    OpenFeatureQuestions,
+    InterviewNeeded,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +55,9 @@ pub struct PlanConfirmationV1 {
     /// requested; prevents hot re-prompt loops.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evaluation_prompted_for: Option<String>,
+    /// Selected provider and model for an interview deferred before dispatch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interview_refresh: Option<crate::harness::CapabilityRefreshBindingV1>,
     /// The readiness state the user was last told about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub announced_ready: Option<bool>,
@@ -74,6 +79,12 @@ impl PlanConfirmationV1 {
             uuid::Uuid::parse_str(&self.feature_uid).is_ok(),
             "plan confirmation references an unknown feature identity"
         );
+        if let Some(binding) = &self.interview_refresh {
+            anyhow::ensure!(
+                binding.is_valid() && self.cause == Some(PlanNotReadyCause::InterviewNeeded),
+                "invalid deferred interview route"
+            );
+        }
         if self.ready {
             anyhow::ensure!(
                 self.cause.is_none() && self.blockers.is_empty(),
@@ -104,9 +115,10 @@ pub struct PlanConfirmationAnnouncement {
 /// One readiness-evaluation turn the app layer should try to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadinessEvaluationRequest {
+    pub interview_feature: Option<String>,
     pub work_key: String,
-    pub feature_id: String,
-    pub feature_title: String,
+    pub feature_uid: String,
+    pub spec_revision: String,
 }
 
 #[derive(Debug, Clone, Default)]

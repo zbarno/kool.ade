@@ -212,9 +212,9 @@ pub fn render_product_with_updates<R: PlanningRoot + ?Sized>(
     repo: &R,
     updates: &[(String, String)],
 ) -> anyhow::Result<Option<String>> {
-    let Some(mut documents) = load_documents(repo)? else {
-        return Ok(None);
-    };
+    let loaded = load_documents(repo)?;
+    let had_baseline = loaded.is_some();
+    let mut documents = loaded.unwrap_or_default();
     for (id, content) in updates {
         let Some(module_id) = id.strip_prefix("product:") else {
             continue;
@@ -235,6 +235,9 @@ pub fn render_product_with_updates<R: PlanningRoot + ?Sized>(
                 content: content.clone(),
             });
         }
+    }
+    if !had_baseline && documents.is_empty() {
+        return Ok(None);
     }
     let index = read_product_index(repo)?;
     Ok(Some(render_documents(&index, &documents)))
