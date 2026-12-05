@@ -12,6 +12,11 @@ pub(crate) use deployment_refresh::needs_refresh as deployment_needs_refresh;
 mod execution;
 mod initial_reconciliation;
 mod integration;
+#[cfg(target_os = "linux")]
+pub(crate) use integration::{
+    GateResult, ValidationContext, integrate_workflow_heads, validate_integration,
+    workflow_qa_checkout, workflow_qa_workspace,
+};
 mod lifecycle;
 mod pr_refresh;
 mod publication;
@@ -20,6 +25,7 @@ mod recovery;
 mod repair_context;
 pub(crate) mod report;
 mod repository_cache;
+pub(crate) use repository_cache::prepare_workflow_clone;
 mod runner;
 #[cfg(test)]
 pub(crate) use runner::install_scoped_test_verification_executor;
@@ -292,7 +298,12 @@ struct ExecutionPolicy<'a> {
 #[cfg(test)]
 #[path = "implementation/tests.rs"]
 mod tests;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use tests::{run_generated_child, workflow_reviewer_fixture};
 
 #[cfg(test)]
 #[path = "implementation/activity_persist_trims.rs"]
 mod activity_persist_trims;
+
+#[cfg(target_os = "linux")]
+pub(crate) use code_review::{AggregateContext, AggregateReview, review_aggregate};

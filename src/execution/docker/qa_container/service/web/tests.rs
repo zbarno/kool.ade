@@ -43,6 +43,7 @@ fn fixture() -> (
     let recipe_bytes = serde_json::to_vec(&recipe).unwrap();
     let recipe_sha = format!("{:x}", sha2::Sha256::digest(recipe_bytes));
     let request = QaRunRequestV1 {
+        workflow_subject: None,
         schema_version: 1,
         mode: Default::default(),
         runtime_image_digest: Some(format!("sha256:{}", "a".repeat(64))),

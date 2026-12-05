@@ -6,12 +6,16 @@ bounded repository evidence. Kool.ad/e authors both alternatives in this turn; d
 not request operator-authored plans, perspectives, imports, or other input.
 
 Return schema_version 2 with exactly two plans, IDs A and B, plus one
-recommendation. Each plan must use the same fields: objective, phases (exactly
-three ordered objects, each with a name and one to three concise subtasks), files_touched, state_changes,
-failure_modes, effort_band (one string starting with small, medium, or large and explaining why,
-such as "small: one file and one test"),
-known_risks, and reversibility. Ground claims in the supplied feature and
-repository context. Make the alternatives materially distinct along suitable
+recommendation. Each plan has exactly these fields:
+- id and objective are strings.
+- phases is an array of exactly three ordered objects, each with a name and
+  an array of one to three concise subtasks.
+- files_touched, state_changes, failure_modes, and known_risks are arrays of strings.
+- effort_band is one string starting with the band (small, medium, or large)
+  and explaining why, for example "small - one module and its tests".
+- reversibility is a string.
+
+Ground claims in the supplied feature and repository context. Make the alternatives materially distinct along suitable
 variation axes such as sequencing, boundaries, and rollback behavior; do not
 create cosmetic wording variants.
 

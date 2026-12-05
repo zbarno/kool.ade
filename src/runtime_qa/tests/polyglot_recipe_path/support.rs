@@ -146,6 +146,7 @@ pub(super) fn qa_request(
 ) -> QaRunRequestV1 {
     let uid = || uuid::Uuid::new_v4().hyphenated().to_string();
     QaRunRequestV1 {
+        workflow_subject: None,
         schema_version: 1,
         mode: Default::default(),
         runtime_image_digest: Some(format!("sha256:{}", "a".repeat(64))),

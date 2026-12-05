@@ -6,6 +6,9 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
     let Some(binding) = &mut work.planning_workflow else {
         return;
     };
+    if result.as_ref().is_ok_and(|stage| stage == &binding.stage) {
+        return;
+    }
     let (stage, status, detail) = match result {
         Ok(PlanningStage::Running) => (
             PlanningStage::Running,
@@ -27,6 +30,78 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
             WorkStatus::InReview,
             "Open the Review and approve plan card for readiness and confirmation.".into(),
         ),
+        Ok(stage @ PlanningStage::AwaitingPlanApproval { .. }) => (
+            stage,
+            WorkStatus::InReview,
+            "Review the approved snapshot in Planning workflow and authorize implementation."
+                .into(),
+        ),
+        Ok(PlanningStage::RuntimeQaRecipeAttention {revision,reason}) => (
+            PlanningStage::RuntimeQaRecipeAttention {revision,reason:reason.clone()},WorkStatus::NeedsAttention,reason
+        ),
+        Ok(PlanningStage::RuntimeQaArtifactsReady) => (PlanningStage::RuntimeQaArtifactsReady,WorkStatus::InProgress,
+            "The reviewed runtime artifacts passed their build and startup checks. Runtime QA scenarios are pending.".into()),
+        Ok(PlanningStage::AwaitingRuntimeQa) => (
+            PlanningStage::AwaitingRuntimeQa,
+            WorkStatus::InProgress,
+            "Awaiting Runtime QA on the reviewed integration commit.".into(),
+        ),
+        Ok(PlanningStage::WorkReviewed) => (
+            PlanningStage::WorkReviewed,
+            WorkStatus::InProgress,
+            "Independent review of the integrated changes passed.".into(),
+        ),
+        Ok(PlanningStage::ReviewFindings) => (
+            PlanningStage::ReviewFindings,
+            WorkStatus::NeedsAttention,
+            "The independent reviewer recorded findings on the integrated revision.".into(),
+        ),
+        Ok(PlanningStage::WorkValidated) => (
+            PlanningStage::WorkValidated,
+            WorkStatus::InProgress,
+            "The integrated changes passed the project quality gates.".into(),
+        ),
+        Ok(PlanningStage::ValidationFailed) => (
+            PlanningStage::ValidationFailed,
+            WorkStatus::NeedsAttention,
+            "Integrated verification failed. Inspect the validation result before repair.".into(),
+        ),
+        Ok(PlanningStage::WorkIntegrated) => (
+            PlanningStage::WorkIntegrated,
+            WorkStatus::InProgress,
+            "The reviewed child changes are integrated locally and ready for validation.".into(),
+        ),
+        Ok(PlanningStage::ImplementingTasks) => (
+            PlanningStage::ImplementingTasks,
+            WorkStatus::InProgress,
+            "The task group is active. Follow its implementation tasks on the board.".into(),
+        ),
+        Ok(PlanningStage::TasksGenerated) => (
+            PlanningStage::TasksGenerated,
+            WorkStatus::InProgress,
+            "The approved task batch is recorded in the implementation workflow.".into(),
+        ),
+        Ok(PlanningStage::Decomposing) => (
+            PlanningStage::Decomposing,
+            WorkStatus::InProgress,
+            "Follow the Generate tasks card for specification publication and task generation."
+                .into(),
+        ),
+        Ok(PlanningStage::WorkspacePrepared) => (
+            PlanningStage::WorkspacePrepared,
+            WorkStatus::InProgress,
+            "The implementation workspace is prepared on the assigned revision.".into(),
+        ),
+        Ok(PlanningStage::ImplementationPlanned) => (
+            PlanningStage::ImplementationPlanned,
+            WorkStatus::InProgress,
+            "The implementation workflow is ready to inspect.".into(),
+        ),
+        Ok(PlanningStage::PlanApproved) => (
+            PlanningStage::PlanApproved,
+            WorkStatus::InProgress,
+            "The implementation plan was approved.".into(),
+        ),
         Ok(PlanningStage::Finished) => (
             PlanningStage::Finished,
             WorkStatus::InReview,
@@ -39,6 +114,33 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         ),
         _ => return,
     };
+    if matches!(
+        binding.stage,
+        PlanningStage::Decomposing
+            | PlanningStage::TasksGenerated
+            | PlanningStage::ImplementingTasks
+            | PlanningStage::WorkIntegrated
+            | PlanningStage::WorkValidated
+            | PlanningStage::WorkReviewed
+            | PlanningStage::AwaitingRuntimeQa
+            | PlanningStage::RuntimeQaRecipeAttention { .. }
+    ) {
+        let expected = binding.clone();
+        match save_integration_stage(
+            &project.state.planning_store,
+            uid,
+            &expected,
+            stage,
+            status,
+            detail,
+        ) {
+            Ok(saved) => *work = saved,
+            Err(error) => project.activity.pending.push(format!(
+                "Could not persist the integration workflow transition: {error}"
+            )),
+        }
+        return;
+    }
     let sync = matches!(stage, PlanningStage::NativePlanReview { .. });
     binding.stage = stage;
     work.status = status;
@@ -53,6 +155,40 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         let effects = crate::app::root::plan_confirmation_sync::sync_for_announcement(project);
         project.activity.pending.extend(effects.announcements);
     }
+}
+
+// Child lifecycle workers append to the same root's history. Apply only the
+// observed transition to the latest root, fenced by its binding and revision.
+fn save_integration_stage(
+    store: &crate::artifacts::planning_store::PlanningStore,
+    uid: &str,
+    expected: &crate::core::executable_workflow::PlanningBinding,
+    stage: PlanningStage,
+    status: WorkStatus,
+    detail: String,
+) -> anyhow::Result<crate::core::planning_work::Work> {
+    use crate::core::planning_work::{load_one, record_changes};
+    let id = Uuid::parse_str(uid)?;
+    let _guard = crate::core::writer_gate::acquire();
+    let mut root = load_one(store, id)?;
+    if root.planning_workflow.as_ref() != Some(expected)
+        || root.task_intent_archived_at_ms.is_some()
+        || crate::persistence::cancelled_work::load(store)?
+            .contains(&crate::persistence::cancelled_work::planning_id(uid))
+        || root
+            .git_intents
+            .get("root")
+            .map(|intent| &intent.approval_revision)
+            != expected.git_intent_revision.as_ref()
+    {
+        return Ok(root);
+    }
+    root.planning_workflow.as_mut().unwrap().stage = stage;
+    root.status = status;
+    root.detail = detail;
+    let (changes, checks) = record_changes(store, &[root])?;
+    store.transaction_with_record_revisions(&changes, &checks)?;
+    load_one(store, id)
 }
 
 pub(crate) fn confirm(
@@ -74,5 +210,63 @@ pub(crate) fn confirm(
         "the displayed discovery review is no longer active");
     discovery::approve(&project.state.planning_store, key, execution, subject)?;
     transition(project, &uid, Ok(PlanningStage::Running));
+    Ok(())
+}
+
+pub(crate) fn resume_after_approval(project: &mut Project, key: DefinitionKey) {
+    transition(
+        project,
+        &key.task_intent.to_string(),
+        Ok(PlanningStage::Running),
+    );
+}
+
+pub(super) fn bind_native(
+    project: &mut Project,
+    key: DefinitionKey,
+    uid: &str,
+    binding: &crate::core::executable_workflow::PlanningBinding,
+    node: &str,
+    subject: &str,
+) -> anyhow::Result<()> {
+    let work = project
+        .planning_work
+        .iter()
+        .find(|work| work.uid == uid)
+        .ok_or_else(|| anyhow::anyhow!("task is missing"))?;
+    let store = &project.state.planning_store;
+    anyhow::ensure!(
+        binding.template == PlanningTemplate::Feature,
+        "unexpected plan review assignment"
+    );
+    anyhow::ensure!(
+        work.feature_id.is_none() && work.feature_uid.is_none(),
+        "task already has a native feature; reconcile before binding another plan"
+    );
+    let draft = feature::bind_native_plan(
+        store,
+        key,
+        binding.execution,
+        node,
+        subject,
+        work.original_goal.as_deref().unwrap_or(&work.request),
+        &project.state.baseline_planning_revision,
+    )?;
+    let root = project
+        .planning_work
+        .iter_mut()
+        .find(|w| w.uid == uid)
+        .expect("selected work");
+    root.feature_id = Some(draft.feature_id.clone());
+    root.feature_uid = Some(draft.feature_uid);
+    project
+        .state
+        .active_features
+        .retain(|(id, _)| id != &draft.feature_id);
+    project
+        .state
+        .active_features
+        .push((draft.feature_id, draft.markdown));
+    project.state.baseline_planning_revision = draft.revision;
     Ok(())
 }

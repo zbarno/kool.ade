@@ -1,6 +1,11 @@
 //! Pure projection of observed dependency-graph events. A prefix never dispatches work.
+mod aggregate;
+mod group;
+pub use group::{ChildExecution, ChildState};
+mod plan;
 use super::{NodeType, PlannedGraph};
-use serde::{Deserialize, Serialize};
+mod events;
+pub use events::{ObservedEvent, ReviewedPlan, Transition};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -12,53 +17,11 @@ pub enum NodeStatus {
     Succeeded,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case", tag = "type", deny_unknown_fields)]
-pub enum Transition {
-    Activated,
-    Started {
-        node: String,
-    },
-    PlanReviewRequested {
-        node: String,
-        subject: String,
-    },
-    ApprovalRequested {
-        node: String,
-        subject: String,
-    },
-    ApprovalRecorded {
-        node: String,
-        subject: String,
-        receipt: Uuid,
-    },
-    ArtifactProduced {
-        node: String,
-        output: String,
-        digest: String,
-    },
-    Succeeded {
-        node: String,
-    },
-    Traversed {
-        edge: String,
-    },
-    Completed,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ObservedEvent {
-    pub schema_version: u32,
-    pub execution: Uuid,
-    pub graph_digest: String,
-    pub sequence: u64,
-    pub observed_at: chrono::DateTime<chrono::Utc>,
-    pub transition: Transition,
-}
-
 #[derive(Debug, Eq, PartialEq)]
 pub struct ExecutionView {
+    pub child_attempts: BTreeMap<(String, Uuid), ChildExecution>,
+    pub expanded_groups: BTreeMap<String, String>,
+    pub reviewed_plans: BTreeMap<String, ReviewedPlan>,
     pub artifacts: BTreeMap<String, BTreeMap<String, String>>,
     pub active: bool,
     pub completed: bool,
@@ -74,6 +37,9 @@ impl ExecutionView {
         prefix: &[ObservedEvent],
     ) -> Result<Self, String> {
         let mut view = Self {
+            child_attempts: BTreeMap::new(),
+            expanded_groups: BTreeMap::new(),
+            reviewed_plans: BTreeMap::new(),
             artifacts: BTreeMap::new(),
             active: false,
             completed: false,
@@ -130,21 +96,27 @@ impl ExecutionView {
                 }
             }
             PlanReviewRequested { node, subject } => {
-                let producer = graph
-                    .nodes()
-                    .iter()
-                    .find(|n| n.node_id == *node && n.node_type == NodeType::ReviewLoop)
-                    .and_then(|review| review.arguments["subject"]["node"].as_str());
-                let expected = producer.and_then(|id| self.artifacts.get(id)?.get("artifact_ref"));
-                if graph.template() != "feature-planning-v1" || expected != Some(subject) {
-                    return Err("plan review subject differs from its recorded input".into());
-                }
-                self.advance(node, NodeStatus::Running, NodeStatus::Waiting)?;
-                self.waiting_for.insert(node.clone(), subject.clone());
+                self.request_plan_review(graph, node, subject)?
             }
+            PlanReviewed {
+                node,
+                subject,
+                evidence,
+            } => self.record_plan_review(graph, node, subject, evidence)?,
             ApprovalRequested { node, subject } => {
                 if !is_approval(graph, node) || !digest(subject) {
                     return Err("approval request has invalid node or subject".into());
+                }
+                if graph.template() == "feature-planning-v1" {
+                    let expected = graph
+                        .nodes()
+                        .iter()
+                        .find(|n| n.node_id == *node)
+                        .and_then(|n| n.arguments["subject"]["node"].as_str())
+                        .and_then(|id| self.artifacts.get(id)?.get("approved_artifact_ref"));
+                    if expected != Some(subject) {
+                        return Err("approval requires the independently reviewed snapshot".into());
+                    }
                 }
                 self.advance(node, NodeStatus::Running, NodeStatus::Waiting)?;
                 self.waiting_for.insert(node.clone(), subject.clone());
@@ -154,7 +126,8 @@ impl ExecutionView {
                 subject,
                 receipt,
             } => {
-                if !is_approval(graph, node)
+                if graph.template() == "feature-planning-v1"
+                    || !is_approval(graph, node)
                     || receipt.is_nil()
                     || self.waiting_for.get(node) != Some(subject)
                 {
@@ -162,6 +135,51 @@ impl ExecutionView {
                 }
                 self.advance(node, NodeStatus::Waiting, NodeStatus::Succeeded)?;
                 self.waiting_for.remove(node);
+            }
+            PlanApprovalRecorded {
+                node,
+                subject,
+                receipt,
+            } => self.record_plan_approval(graph, node, subject, receipt)?,
+            IntegrationReviewed { .. }
+            | ValidationChecked { .. }
+            | GroupIntegrated { .. }
+            | RuntimeArtifactsVerified { .. }
+            | RuntimeQaAssigned { .. } => self.aggregate(graph, transition)?,
+            ChildStarted {
+                node,
+                task,
+                attempt,
+            } => self.start_child(node, *task, *attempt)?,
+            ChildFinished {
+                node,
+                task,
+                attempt,
+                verified_head,
+            } => self.finish_child(node, *task, *attempt, verified_head.as_deref())?,
+            TaskGroupExpanded { node, digest } => self.expand_group(graph, node, digest)?,
+            TaskGraphProduced { node, digest: sha } | WorkspacePrepared { node, digest: sha } => {
+                let (capability, output) = if matches!(transition, TaskGraphProduced { .. }) {
+                    ("implementation.decompose", "task_graph_ref")
+                } else {
+                    ("workspace.prepare", "workspace_ref")
+                };
+                if graph.template() != "feature-implementation-v1"
+                    || !digest(sha)
+                    || !graph.nodes().iter().any(|n| {
+                        n.node_id == *node
+                            && n.node_type == NodeType::Activity
+                            && n.arguments.get("capability").and_then(|v| v.as_str())
+                                == Some(capability)
+                    })
+                {
+                    return Err("invalid implementation capability evidence".into());
+                }
+                self.advance(node, NodeStatus::Running, NodeStatus::Succeeded)?;
+                self.artifacts
+                    .entry(node.clone())
+                    .or_default()
+                    .insert(output.into(), sha.clone());
             }
             ArtifactProduced {
                 node,
@@ -201,6 +219,14 @@ impl ExecutionView {
                     .insert(output.clone(), hash.clone());
             }
             Succeeded { node } => {
+                if graph.template().starts_with("feature-")
+                    && !graph
+                        .nodes()
+                        .iter()
+                        .any(|n| n.node_id == *node && n.node_type == NodeType::Complete)
+                {
+                    return Err("Feature node requires its capability evidence".into());
+                }
                 if is_approval(graph, node)
                     || graph
                         .nodes()

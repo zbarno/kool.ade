@@ -56,6 +56,16 @@ impl QaBoundedLimitsV1 {
     }
 }
 
+/// Workflow review provenance bound to the request and its scenario approvals.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QaWorkflowSubjectV1 {
+    pub manifest_revision: u64,
+    pub assignment_sha256: String,
+    pub artifact_evidence_sha256: String,
+    pub authors: std::collections::BTreeSet<(String, String)>,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct QaRunRequestV1 {
@@ -98,6 +108,8 @@ pub struct QaRunRequestV1 {
     /// Captured from the implementation session so a separate reviewer can be proven.
     pub author_run_id: String,
     pub author_session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_subject: Option<Box<QaWorkflowSubjectV1>>,
 }
 
 fn is_production_mode(mode: &QaRunMode) -> bool {
@@ -109,6 +121,16 @@ fn is_image_digest(value: &str) -> bool {
 }
 
 impl QaRunRequestV1 {
+    pub(crate) fn reviewer_is_independent(&self, run: &str, session: &str) -> bool {
+        run != self.author_run_id
+            && session != self.author_session_id
+            && self.workflow_subject.as_ref().is_none_or(|subject| {
+                subject.authors.iter().all(|(author_run, author_session)| {
+                    run != author_run && session != author_session
+                })
+            })
+    }
+
     pub fn require_runnable(&self) -> Result<(), String> {
         if self.mode == QaRunMode::LegacyNonGating {
             return Err(
@@ -187,6 +209,21 @@ impl QaRunRequestV1 {
                 .any(|value| !valid_text(value, 8192))
         {
             return Err("runtime QA request is invalid or exceeds limits".into());
+        }
+        if let Some(subject) = &self.workflow_subject
+            && (!is_sha256(&subject.assignment_sha256)
+                || !is_sha256(&subject.artifact_evidence_sha256)
+                || !subject
+                    .authors
+                    .contains(&(self.author_run_id.clone(), self.author_session_id.clone()))
+                || subject
+                    .authors
+                    .iter()
+                    .any(|(run, session)| !is_uuid(run) || !is_uuid(session)))
+        {
+            return Err(
+                "runtime QA request has invalid aggregate author or artifact provenance".into(),
+            );
         }
         self.desktop_git_bundle_path()?;
         let mut dependency_arches = std::collections::BTreeSet::new();

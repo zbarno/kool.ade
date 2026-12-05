@@ -117,6 +117,46 @@ pub fn freeze(state: &PlannerState) -> anyhow::Result<Option<BatchContract>> {
         !product_modules.is_empty(),
         "Feature {feature_id} does not identify affected product modules"
     );
+    let repository_bases = repository_bases(state, feature)?;
+    Ok(Some(BatchContract {
+        feature_id: feature_id.clone(),
+        feature_specification: feature.clone(),
+        product_modules,
+        repository_bases,
+        configuration: crate::artifacts::config_io::serialize(&state.config),
+    }))
+}
+
+fn repository_bases(
+    state: &PlannerState,
+    feature: &str,
+) -> anyhow::Result<BTreeMap<String, String>> {
+    if let Some(identity) = crate::domain::ArtifactIdentity::from_markdown(feature)?
+        && let Some(task) = crate::core::lifecycle::plan_snapshot::workflow_task_intent(
+            &state.planning_store,
+            &identity.uid,
+        )
+        .map_err(anyhow::Error::msg)?
+    {
+        let work = crate::core::planning_work::load_one(&state.planning_store, task)?;
+        let binding = work
+            .planning_workflow
+            .ok_or_else(|| anyhow::anyhow!("missing workflow assignment"))?;
+        let intent = work
+            .git_intents
+            .get("root")
+            .ok_or_else(|| anyhow::anyhow!("missing approved root Git intent"))?;
+        intent.validate()?;
+        anyhow::ensure!(
+            work.feature_uid.as_ref() == Some(&identity.uid)
+                && binding.git_intent_revision.as_ref() == Some(&intent.approval_revision),
+            "workflow repository assignment changed"
+        );
+        return Ok(BTreeMap::from([(
+            intent.repository_id.clone(),
+            intent.source_sha.clone(),
+        )]));
+    }
     let mut repository_bases = BTreeMap::new();
     for repository in &state.repositories.repositories {
         let checkout =
@@ -137,13 +177,7 @@ pub fn freeze(state: &PlannerState) -> anyhow::Result<Option<BatchContract>> {
             String::from_utf8(output.stdout)?.trim().to_string(),
         );
     }
-    Ok(Some(BatchContract {
-        feature_id: feature_id.clone(),
-        feature_specification: feature.clone(),
-        product_modules,
-        repository_bases,
-        configuration: crate::artifacts::config_io::serialize(&state.config),
-    }))
+    Ok(repository_bases)
 }
 
 #[cfg(test)]
