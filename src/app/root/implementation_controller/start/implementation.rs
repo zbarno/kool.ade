@@ -77,11 +77,12 @@ impl KooladeApp {
             };
             let completed_subtasks = super::completed_subtask_uids(p);
             if let Err(error) =
-                crate::core::implementation_queue::ticket_readiness_with_lifecycle_subtasks(
+                crate::core::implementation_queue::ticket_readiness_with_reviewed_dependencies(
                     &p.task_documents,
                     &p.implementation_states,
                     &ticket,
                     &completed_subtasks,
+                    &super::reviewed_group_dependencies(p),
                 )
             {
                 p.queue.last_error = error;

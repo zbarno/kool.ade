@@ -95,6 +95,9 @@ pub fn load(
             (_, Some("github.publish_pr_if_authorized")) => {
                 ProviderOperation::PreparePullRequest { node: node_id() }
             }
+            _ if node.node_type == super::super::NodeType::ReviewLoop => {
+                ProviderOperation::AggregateReview { node: node_id() }
+            }
             _ => continue,
         };
         read_attempt(
@@ -118,6 +121,7 @@ fn read_attempt(
     let directory = attempt.directory();
     let claim = match attempt.operation {
         ProviderOperation::Generate { .. } | ProviderOperation::Draft { .. } => "invocation.json",
+        ProviderOperation::AggregateReview { .. } => "intent.json",
         ProviderOperation::ValidationRepair { .. } => "repair-dispatch.json",
         _ => "claim.json",
     };
@@ -222,6 +226,8 @@ mod tests {
             ended_at: Utc::now(),
             duration_ms: 4,
             outcome: InvocationOutcome::Failed,
+            prices: Default::default(),
+            pricing_diagnostic: None,
             calls: vec![],
         };
         store

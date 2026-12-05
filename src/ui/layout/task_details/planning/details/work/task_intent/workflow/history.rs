@@ -1,4 +1,6 @@
+mod child_usage;
 mod children;
+mod export;
 mod publication;
 mod replay_controls;
 pub(super) mod usage;
@@ -58,7 +60,18 @@ pub(super) fn paint(
         Ok(view) => {
             super::render(ui, id, definition, Some(&view));
             if selected.is_none() {
+                export::paint(
+                    ui,
+                    surface,
+                    key,
+                    binding.execution,
+                    &definition.graph,
+                    &view,
+                );
                 usage::paint(ui, surface, key, binding.execution, id);
+                if !view.child_attempts.is_empty() {
+                    child_usage::paint(ui, surface, key, binding.execution, id);
+                }
             }
             let selected_node = ui.data_mut(|d| {
                 d.get_temp::<String>(id.with(("selected", definition.graph.digest())))
