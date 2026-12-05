@@ -279,3 +279,4 @@ fn waiting_discovery() -> (KooladeApp, DefinitionKey, Uuid, String) {
 
 mod cancellation;
 mod cancellation_recovery;
+mod compatibility;

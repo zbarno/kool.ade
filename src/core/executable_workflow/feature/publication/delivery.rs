@@ -22,7 +22,7 @@ pub(crate) fn deliver(
     preview: &str,
     cancel: Arc<AtomicBool>,
 ) -> anyhow::Result<PlanningStage> {
-    let def = StoredDefinition::load(store, key)?;
+    let def = StoredDefinition::load_for_execution(store, key)?;
     let graph = &def.graph;
     let journal = WorkflowJournal::open(store, key, execution)?;
     let events = journal.read()?;

@@ -27,7 +27,7 @@ pub(super) fn resolve(
     cancel: Arc<AtomicBool>,
     harness: Option<&dyn AiHarness>,
 ) -> anyhow::Result<AggregateReview> {
-    let definition = StoredDefinition::load(store, key)?;
+    let definition = StoredDefinition::load_for_execution(store, key)?;
     let graph = &definition.graph;
     let node = graph
         .nodes()

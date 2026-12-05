@@ -70,7 +70,7 @@ pub(crate) fn claim(
         phase: SourceFile::Implementation,
         version: std::num::NonZeroU32::MIN,
     };
-    let definition = StoredDefinition::load(store, key)?;
+    let definition = StoredDefinition::load_for_execution(store, key)?;
     let graph = &definition.graph;
     let events = WorkflowJournal::open(store, key, binding.execution)?.read()?;
     let view =

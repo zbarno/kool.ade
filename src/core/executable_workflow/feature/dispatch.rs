@@ -22,7 +22,7 @@ pub(super) fn start(
     select: impl Fn(&Node) -> bool,
 ) -> anyhow::Result<ImplementationInput> {
     let input = checked_input(store, key, execution)?;
-    let definition = StoredDefinition::load(store, key)?;
+    let definition = StoredDefinition::load_for_execution(store, key)?;
     let graph = &definition.graph;
     let mut matching = graph.nodes().iter().filter(|n| select(n));
     let node = matching

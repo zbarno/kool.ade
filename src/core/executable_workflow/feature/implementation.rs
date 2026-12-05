@@ -29,7 +29,7 @@ pub fn implementation_input(
         phase: SourceFile::Planning,
         ..key
     };
-    let definition = StoredDefinition::load(store, planning)?;
+    let definition = StoredDefinition::load_for_execution(store, planning)?;
     let events = WorkflowJournal::open(store, planning, execution)?.read()?;
     anyhow::ensure!(
         matches!(

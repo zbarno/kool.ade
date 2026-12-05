@@ -28,7 +28,7 @@ impl AuthorizationGenerationVerifier for RepairFence {
                 "repair cancelled or superseded"
             );
             dispatch::checked_input(&self.store, self.key, self.execution)?;
-            let def = StoredDefinition::load(&self.store, self.key)?;
+            let def = StoredDefinition::load_for_execution(&self.store, self.key)?;
             let events = WorkflowJournal::open(&self.store, self.key, self.execution)?.read()?;
             let view = ExecutionView::replay(&def.graph, self.execution, &events)
                 .map_err(anyhow::Error::msg)?;
@@ -67,7 +67,7 @@ pub(crate) fn run(
     harness: &dyn AiHarness,
 ) -> anyhow::Result<()> {
     let input = dispatch::checked_input(store, key, execution)?;
-    let def = StoredDefinition::load(store, key)?;
+    let def = StoredDefinition::load_for_execution(store, key)?;
     let node = def
         .graph
         .nodes()

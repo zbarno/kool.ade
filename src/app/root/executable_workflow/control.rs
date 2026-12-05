@@ -12,18 +12,29 @@ pub(super) fn dispatch_allowed(store: &PlanningStore, work: &Work) -> anyhow::Re
     let Some(binding) = &work.planning_workflow else {
         return Ok(false);
     };
-    if matches!(
-        binding.stage,
-        PlanningStage::Generating | PlanningStage::PlanApproved
-    ) {
-        return Ok(true);
-    }
     let key = DefinitionKey {
         task_intent: Uuid::parse_str(&work.uid)?,
         phase: binding.stage.phase(),
         version: std::num::NonZeroU32::MIN,
     };
-    let journal = WorkflowJournal::open(store, key, binding.execution)?;
+    let journal = match WorkflowJournal::open(store, key, binding.execution) {
+        Ok(journal) => journal,
+        Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound
+                && matches!(
+                    binding.stage,
+                    PlanningStage::Generating | PlanningStage::PlanApproved
+                ) =>
+        {
+            let history = format!("{}/executions/{}", key.directory(), binding.execution);
+            anyhow::ensure!(
+                store.list_files(history)?.is_empty(),
+                "Recorded execution is missing its workflow definition"
+            );
+            return Ok(true);
+        }
+        Err(error) => return Err(error.into()),
+    };
     let events = journal.read()?;
     Ok(events
         .iter()
@@ -59,6 +70,7 @@ pub(in crate::app::root) fn set_paused(
         "This workflow is no longer current"
     );
     if !pause {
+        StoredDefinition::load_for_execution(store, key)?;
         if binding.template == PlanningTemplate::Feature {
             let intent = work
                 .git_intents
