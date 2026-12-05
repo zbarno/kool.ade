@@ -65,7 +65,7 @@ impl PlanReview {
                             .as_ref()
                             .expect("review identity set"),
                     )
-                    .map_err(|error| error.detail())
+                    .map_err(verdict::provider_failure)
                     .and_then(|response| {
                         let expected_hash = outcome.snapshot_hash.clone();
                         let mut context = context;
@@ -74,7 +74,9 @@ impl PlanReview {
                             crate::harness::prompt_catalog::PromptRole::PlanReviewer,
                             &response.final_text,
                             &context,
-                        )? {
+                        )
+                        .map_err(verdict::validation_failure)?
+                        {
                             crate::harness::prompt_catalog::RoleOutputV1::Review(verdict) => {
                                 Ok(verdict)
                             }
@@ -91,6 +93,7 @@ impl PlanReview {
                         &outcome.snapshot_hash,
                         &outcome.requirements,
                         &format!("plan:{}", outcome.snapshot_uid),
+                        &error,
                     );
                     outcome.review_error = Some(error);
                 }

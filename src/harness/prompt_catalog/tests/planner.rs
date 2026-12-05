@@ -100,3 +100,43 @@ fn planner_v4_resolves_only_current_questions_with_manifest_evidence() {
             .is_err()
     );
 }
+
+#[test]
+fn assigned_planner_permissions_match_the_manifest_and_leave_context_only_plans_intact() {
+    let mut input = base(
+        PromptRole::Planner,
+        RolePayloadV1::PlannerOpportunity {
+            open_questions: vec![],
+            previous_answers: vec![],
+            research_evidence: vec![],
+            requested_scope: "Assess the plan against its assigned checkout".into(),
+            opportunity_origin: None,
+            existing_support_evidence: vec![],
+            workaround: None,
+            user_value: None,
+            confidentiality_class: EvidenceConfidentiality::WorkspacePrivate,
+            concrete_target_repo: None,
+        },
+    );
+    let ordinary = render(&input).unwrap();
+    let assigned = render_assigned_planner(&input).unwrap();
+    assert!(ordinary.system.contains("Permissions: no_tools;"));
+    assert!(
+        assigned
+            .system
+            .contains("Permissions: read_only_assigned_repository;")
+    );
+    for prompt in [&ordinary, &assigned] {
+        assert_eq!(
+            validate_prompt_manifest(&prompt.manifest).unwrap(),
+            PromptRole::Planner
+        );
+    }
+    assert_ne!(
+        ordinary.manifest.identity_sha256(),
+        assigned.manifest.identity_sha256()
+    );
+
+    input.role = PromptRole::Manager;
+    assert!(render_assigned_planner(&input).is_err());
+}
