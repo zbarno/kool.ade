@@ -52,7 +52,7 @@ pub(crate) fn prepare(
         .truncate(false)
         .open(lock_path)?;
     lock.lock()?;
-    let definition = StoredDefinition::load(store, key)?;
+    let definition = StoredDefinition::load_for_execution(store, key)?;
     let graph = &definition.graph;
     let node = graph
         .nodes()
@@ -237,7 +237,7 @@ pub(crate) fn load_current(
             .is_some_and(|b| b.execution == execution && b.stage.configuring_runtime_qa()),
         "workflow is no longer awaiting this QA assignment"
     );
-    let definition = StoredDefinition::load(store, key)?;
+    let definition = StoredDefinition::load_for_execution(store, key)?;
     let events = WorkflowJournal::open(store, key, execution)?.read()?;
     let view =
         ExecutionView::replay(&definition.graph, execution, &events).map_err(anyhow::Error::msg)?;

@@ -70,14 +70,8 @@ impl Assignment {
                 }
                 Err(error) => return Err(error.into()),
             }
-            match StoredDefinition::load(&self.store, self.key) {
-                Ok(definition) => {
-                    definition
-                        .graph
-                        .validate_phase_contract(self.key.phase)
-                        .map_err(anyhow::Error::msg)?;
-                    return Ok(());
-                }
+            match StoredDefinition::load_for_execution(&self.store, self.key) {
+                Ok(_) => return Ok(()),
                 Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
                     if source.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error.into()),
