@@ -6,6 +6,7 @@ pub(super) enum Case {
     Publish,
     LostResponse,
     Revise,
+    PublishBug,
     Repair,
     LiveRepair,
     LiveRepairPaused,
@@ -13,7 +14,7 @@ pub(super) enum Case {
 
 impl Case {
     pub(super) fn publishes(self) -> bool {
-        matches!(self, Self::Publish | Self::LostResponse)
+        matches!(self, Self::Publish | Self::LostResponse | Self::PublishBug)
     }
 
     pub(super) fn repairs(self) -> bool {

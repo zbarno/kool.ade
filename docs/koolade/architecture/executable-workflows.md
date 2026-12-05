@@ -76,6 +76,8 @@ The isolated compiler and private definition creation both validate new definiti
 
 On Linux, `KOOLADE_EXECUTABLE_WORKFLOW_PILOT=feature` selects the full Feature planning template for new Feature roots. The controller pins the execution to the root repository's approved Git intent. The repository inspection node resolves that branch and checks its approved SHA before reading committed blobs. Its private report includes the immutable source provenance. Opening an unrelated branch in the checkout does not change which tree the scanner reads.
 
+Use `KOOLADE_EXECUTABLE_WORKFLOW_PILOT=bug` to select the generated planning workflow for new top-level Bug requests. The request retains its Bug identity, Git assignment, and native review and approval gates.
+
 The configured Man.ager generates the private specification from the goal and bounded repository evidence, then generates an implementation plan from that specification. Each call records its manifest, input digest, provider usage and raw response. The graph journal identifies each output by digest. Reopening the project reuses recorded outputs. An interrupted call without a recorded response requires reconciliation. Task Details exposes the recorded output for a selected node in Live and Replay modes.
 
 In Task Details, select **Replay** to inspect a recorded execution. Drag the Event slider or step one event at a time. **Play** advances at the selected number of events per second. Playback compresses idle time, while the recorded timestamp and elapsed seconds show when each event actually occurred. Seeking pauses playback. At the last event, **Play** starts again from the beginning. Select **Live** to follow new observations.

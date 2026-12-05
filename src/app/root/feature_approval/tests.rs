@@ -48,13 +48,13 @@ pub(in crate::app::root) fn harness(
 
 #[path = "tests/support.rs"]
 mod support;
-pub(in crate::app::root) use support::decomposer_graph;
 pub(crate) use support::setup;
 pub(crate) use support::{
     approve_test_git_intent, assert_current_test_plan_confirmation, ensure_test_plan_adopted,
     planning_store, private_store_root, record_test_plan_author, record_test_plan_review,
     record_test_plan_review_and_merge, remove_fixture_root,
 };
+pub(in crate::app::root) use support::{decomposer_graph, decomposer_graph_for};
 
 pub(in crate::app::root) fn finish(app: &mut KooladeApp) -> bool {
     let Screen::Connected(p) = &app.screen else {

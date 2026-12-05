@@ -43,6 +43,17 @@ fn feature_graph_recovers_a_lost_pull_request_response() {
     feature_from_planning_to_publication(Case::LostResponse);
 }
 
+/// Native Bug planning, approved implementation, aggregate QA and a separate
+/// publication approval must keep the Bug task and approved Git assignment
+/// through one observed pull request. Only the native scheduler and board
+/// can prove the routing. Uses scripted providers, a disposable Git server
+/// fixture and locked rootless Docker (about two minutes warm).
+#[test]
+#[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
+fn bug_pilot_publishes_after_native_plan_and_publication_approval() {
+    feature_from_planning_to_publication(Case::PublishBug);
+}
+
 fn feature_from_planning_to_publication(case: Case) {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
@@ -62,7 +73,16 @@ fn feature_from_planning_to_publication(case: Case) {
     if case.live_repair() {
         env.set(crate::harness::CODEX_HARNESS_ENV, "codex");
     }
-    env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "feature");
+    let (pilot, kind, goal) = if case == Case::PublishBug {
+        (
+            "bug",
+            WorkKind::Bug,
+            "Improve the project outline by restoring the missing phase headings.",
+        )
+    } else {
+        ("feature", WorkKind::Feature, "Improve the project outline")
+    };
+    env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", pilot);
     let mut app = board_tests::fixture_with_origin(|code| {
         hosted::install(code, local_home.path(), &mut env).unwrap()
     });
@@ -110,7 +130,7 @@ fn feature_from_planning_to_publication(case: Case) {
         );
     }
     hosted::push_source(fixture_repo).unwrap();
-    create_feature_from(&mut app, "work-base");
+    create_work_from(&mut app, "work-base", kind, goal);
     let Screen::Connected(project) = &app.screen else {
         unreachable!()
     };
@@ -119,6 +139,7 @@ fn feature_from_planning_to_publication(case: Case) {
         .iter()
         .find(|w| w.planning_workflow.is_some())
         .unwrap_or_else(|| panic!("workflow creation failed: {:?}", app.toasts.last_message()));
+    assert_eq!(work.kind, kind);
     let sha = work.git_intents["root"].source_sha.clone();
     let key = DefinitionKey {
         task_intent: Uuid::parse_str(&work.uid).unwrap(),
@@ -276,7 +297,7 @@ fn feature_from_planning_to_publication(case: Case) {
         native_snapshot.original_goal_ref,
         format!("task_intent:{}#original_goal", key.task_intent)
     );
-    assert_eq!(native_snapshot.original_goal, "Improve the project outline");
+    assert_eq!(native_snapshot.original_goal, goal);
     assert!(native_snapshot.author_run_id.is_some());
     assert!(
         crate::artifacts::product_docs::current_document(&store, &format!("feature:{feature_id}"))
@@ -314,6 +335,10 @@ fn feature_from_planning_to_publication(case: Case) {
         until(&mut app, |s| {
             matches!(s, PlanningStage::PullRequestOpened { .. })
         });
+        let root =
+            crate::core::planning_work::load_one(&assignment.store, key.task_intent).unwrap();
+        assert_eq!(root.kind, kind);
+        assert_eq!(root.git_intents["root"], assignment.intent);
     }
     let path = format!(
         "workflows/definitions/{}/planning/1/results/{execution}/generate_plan/artifact_ref.json",
