@@ -1,5 +1,6 @@
 //! Bind the reviewed workflow input to a private native Feature draft. The
 //! native readiness, operator confirmation and reviewer records remain its gates.
+pub(super) mod evidence;
 use super::*;
 use crate::artifacts::{planning_store::StoreError, product_docs};
 use crate::domain::{ArtifactIdentity, ChangeMetadata, ChangeStatus};

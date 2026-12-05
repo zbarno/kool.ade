@@ -12,6 +12,7 @@ pub(super) fn completed(feature_uid: &str, work_uid: &str, head: &str) -> TaskRe
     let task_uid = id();
     let review = code_review(feature_uid, &task_uid);
     let request = QaRunRequestV1 {
+        workflow_subject: None,
         schema_version: 1,
         mode: Default::default(),
         runtime_image_digest: Some(format!("sha256:{}", "a".repeat(64))),

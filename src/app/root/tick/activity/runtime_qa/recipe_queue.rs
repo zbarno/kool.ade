@@ -6,11 +6,14 @@ use crate::{
 };
 
 mod candidate;
+#[cfg(target_os = "linux")]
+pub(super) use candidate::latest_receipt;
 use candidate::{ApprovedCandidate as RecipeCandidate, approved_candidate, next_operation};
 mod start;
 pub(crate) use start::{start, start_for_selected_target};
 mod completion;
 pub(crate) mod prerequisites;
+pub(crate) mod progress;
 
 pub(crate) fn ready(project: &Project, task: &TaskRecord) -> Result<bool, String> {
     candidate(project, task, None).map(|candidate| candidate.is_some())
@@ -125,3 +128,6 @@ fn candidate(
     }
     Ok(candidate)
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) mod workflow;

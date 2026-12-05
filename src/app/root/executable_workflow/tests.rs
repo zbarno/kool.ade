@@ -21,7 +21,18 @@ impl AiHarness for Author {
         );
         assert!(request.prompt_body.contains("Improve the project outline"));
         self.0.fetch_add(1, Ordering::SeqCst);
-        let source = if request.prompt_body.contains("feature-planning-v1") {
+        let source = if request.prompt_body.contains("feature-implementation-v1") {
+            assert!(request.prompt_body.contains("approved-plan-1"));
+            assert!(request.prompt_body.contains("## Selected Plan"));
+            assert!(
+                request.prompt_body.contains("acceptanceCriteria")
+                    || request.prompt_body.contains("acceptance_criteria")
+            );
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/executable-workflow/feature-implementation.py"
+            ))
+        } else if request.prompt_body.contains("feature-planning-v1") {
             include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/tests/fixtures/executable-workflow/feature-planning.py"
@@ -67,6 +78,9 @@ fn until(app: &mut KooladeApp, stages: impl Fn(&PlanningStage) -> bool) {
 }
 
 fn create_feature(app: &mut KooladeApp) {
+    create_feature_from(app, "main");
+}
+fn create_feature_from(app: &mut KooladeApp, source: &str) {
     app.create_planning_task(
         WorkKind::Feature,
         "Improve the project outline",
@@ -74,7 +88,7 @@ fn create_feature(app: &mut KooladeApp) {
         [(
             "root".into(),
             GitIntentSelectionV1 {
-                source_ref: "main".into(),
+                source_ref: source.into(),
                 destination_ref: "main".into(),
                 publication_mode: PublicationModeV1::HoldForReview,
             },

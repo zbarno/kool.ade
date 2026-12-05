@@ -331,6 +331,33 @@ pub trait Surface {
         None
     }
 
+    fn workflow_scenario_proposal(
+        &self,
+        _task: uuid::Uuid,
+        _execution: uuid::Uuid,
+    ) -> Option<(String, task_detail::RuntimeQaScenarioProposal)> {
+        None
+    }
+
+    fn workflow_runtime_capability(
+        &self,
+        _reference: &str,
+    ) -> Option<task_detail::RuntimeCapabilityView> {
+        None
+    }
+
+    fn workflow_group_members(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _node: &str,
+        _digest: &str,
+    ) -> Result<
+        std::collections::BTreeMap<String, crate::core::executable_workflow::feature::GroupMember>,
+        String,
+    > {
+        Err("Workflow task group is unavailable.".into())
+    }
     fn workflow_artifact(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,
@@ -347,6 +374,25 @@ pub trait Surface {
         _execution: uuid::Uuid,
     ) -> Result<Vec<crate::core::executable_workflow::ObservedEvent>, String> {
         Ok(vec![])
+    }
+
+    fn reviewed_workflow_plan(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _subject: &str,
+    ) -> Result<String, String> {
+        Err("Reviewed plan is unavailable.".into())
+    }
+
+    fn approve_workflow_plan(
+        &mut self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _node: &str,
+        _subject: &str,
+    ) -> Result<(), String> {
+        Err("Plan approval is unavailable.".into())
     }
 
     fn approve_discovery_report(

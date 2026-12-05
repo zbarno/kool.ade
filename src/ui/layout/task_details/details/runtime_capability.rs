@@ -22,6 +22,15 @@ pub(super) fn paint(
     let Some(runtime) = view.runtime_capability.as_ref() else {
         return;
     };
+    paint_runtime(ui, surface, ticket, runtime);
+}
+
+pub(in crate::ui::layout::task_details) fn paint_runtime(
+    ui: &mut egui::Ui,
+    surface: &mut dyn Surface,
+    ticket: &str,
+    runtime: &task_detail::RuntimeCapabilityView,
+) {
     ui.group(|ui| {
         ui.label(egui::RichText::new("Project runtime").strong());
         if !runtime.languages.is_empty() || !runtime.frameworks.is_empty() {

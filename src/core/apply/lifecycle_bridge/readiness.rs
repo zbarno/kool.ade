@@ -28,6 +28,9 @@ pub(crate) fn readiness_record_check(
         &contract,
     )
     .map_err(anyhow::Error::msg)?;
+    crate::core::executable_workflow::feature::decomposition::published_input(
+        state, &snapshot, markdown,
+    )?;
     let check = crate::core::lifecycle::plan_snapshot::require_current_readiness(
         &state.planning_store,
         &snapshot,

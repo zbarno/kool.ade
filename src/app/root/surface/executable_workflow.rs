@@ -7,6 +7,62 @@ macro_rules! executable_workflow_surface_methods {
             }
         }
 
+        #[cfg(target_os = "linux")]
+        fn workflow_runtime_capability(
+            &self,
+            reference: &str,
+        ) -> Option<crate::ui::task_detail::RuntimeCapabilityView> {
+            let Screen::Connected(project) = &self.screen else {
+                return None;
+            };
+            details::runtime_capability::for_ticket(project, reference)
+        }
+        #[cfg(target_os = "linux")]
+        fn workflow_scenario_proposal(
+            &self,
+            task: uuid::Uuid,
+            execution: uuid::Uuid,
+        ) -> Option<(String, crate::ui::task_detail::RuntimeQaScenarioProposal)> {
+            let Screen::Connected(project) = &self.screen else {
+                return None;
+            };
+            let request = crate::app::root::tick::activity::runtime_qa::recorded_workflow_request(
+                project, task, execution,
+            )
+            .ok()?;
+            let revision = request.workflow_subject.as_ref()?.manifest_revision;
+            Some((
+                format!("workflow-run/{task}/{}", request.qa_run_id),
+                details::runtime_qa_scenario_proposal::for_request(
+                    project, &request, revision, false,
+                )?,
+            ))
+        }
+        fn workflow_group_members(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            node: &str,
+            digest: &str,
+        ) -> Result<
+            std::collections::BTreeMap<
+                String,
+                crate::core::executable_workflow::feature::GroupMember,
+            >,
+            String,
+        > {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::feature::group_members(
+                &project.state.planning_store,
+                key,
+                execution,
+                node,
+                digest,
+            )
+            .map_err(|err| err.to_string())
+        }
         fn workflow_artifact(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,
@@ -42,6 +98,47 @@ macro_rules! executable_workflow_surface_methods {
             )
             .and_then(|journal| journal.read())
             .map_err(|error| error.to_string())
+        }
+
+        fn reviewed_workflow_plan(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            subject: &str,
+        ) -> Result<String, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::feature::reviewed_presentation(
+                &project.state.planning_store,
+                key,
+                execution,
+                subject,
+            )
+            .map_err(|e| e.to_string())
+        }
+
+        #[cfg(target_os = "linux")]
+        fn approve_workflow_plan(
+            &mut self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            node: &str,
+            subject: &str,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &mut self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::feature::approve(
+                &project.state.planning_store,
+                key,
+                execution,
+                node,
+                subject,
+            )
+            .map_err(|e| e.to_string())?;
+            super::executable_workflow::resume_after_approval(project, key);
+            Ok(())
         }
 
         #[cfg(target_os = "linux")]

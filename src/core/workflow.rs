@@ -257,6 +257,7 @@ pub use feature_approval::{
     feature_approved, feature_contract, record_plan_arbitration_if_current,
     record_plan_review_if_current,
 };
+pub(crate) use feature_approval::{native_approved_snapshot, task_generation_approved};
 
 impl Workflow {
     pub fn ready(&self, specification: Option<&str>) -> bool {

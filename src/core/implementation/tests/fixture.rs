@@ -223,6 +223,8 @@ impl AiHarness for Fixture {
         };
         let criterion = if self.mode == "evidence_only" {
             "Repository remains unchanged."
+        } else if self.mode == "workflow_child" {
+            "The approved requirement is observable."
         } else {
             "File contains implemented."
         };

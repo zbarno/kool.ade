@@ -74,5 +74,9 @@ pub(super) fn approved_snapshot(
             snapshot.feature_uid, snapshot.uid, snapshot.content_hash
         )));
     }
+    crate::core::executable_workflow::feature::decomposition::published_input(
+        state, &snapshot, markdown,
+    )
+    .map_err(|err| AppError::Other(err.to_string()))?;
     Ok(Some(snapshot))
 }

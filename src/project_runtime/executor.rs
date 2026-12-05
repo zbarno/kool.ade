@@ -36,7 +36,21 @@ impl<'store, 'planning> ProjectRuntimeExecutor<'store, 'planning> {
         target_id: &str,
         operation: RuntimeOperation,
     ) -> anyhow::Result<Vec<RuntimeReceiptV1>> {
+        self.execute_at_revision(session, target_id, operation, None)
+    }
+
+    pub(crate) fn execute_at_revision(
+        &self,
+        session: &ExecutionSession,
+        target_id: &str,
+        operation: RuntimeOperation,
+        expected_revision: Option<u64>,
+    ) -> anyhow::Result<Vec<RuntimeReceiptV1>> {
         let (manifest, target) = self.validate_candidate(session, target_id, operation)?;
+        anyhow::ensure!(
+            expected_revision.is_none_or(|revision| revision == manifest.revision),
+            "runtime target configuration changed after the recipe was claimed"
+        );
         require_prepared_dependencies(
             &target.required_dependencies,
             &session.prepared_dependency_ids(),
