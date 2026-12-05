@@ -160,7 +160,7 @@ pub(super) fn validate(
                 return Err("CodeReviewer cannot pass with blocking findings".into());
             }
         }
-        if role == PromptRole::PlanReviewer {
+        if matches!(role, PromptRole::PlanReviewer | PromptRole::PlanReviewerV2) {
             match review.outcome {
                 Some(crate::harness::prompt_catalog::ReviewOutcomeV1::Pass)
                     if review.pass && review.findings.is_empty() => {}

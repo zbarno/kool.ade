@@ -2,6 +2,7 @@ use super::{KooladeApp, Screen};
 use crate::domain::chatlog::{ChatMessage, ChatRole};
 
 mod scheduling;
+pub(super) use scheduling::for_snapshot;
 
 pub(super) fn planner_for_changed_active_feature(
     project: &super::session::Project,

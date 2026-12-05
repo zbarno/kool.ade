@@ -8,6 +8,8 @@ const SYNTAX: &str = "WorkflowBuilder name, node ids and Python bindings match [
 
 const LOOP_ARGUMENTS: &str = "Use the exact keyword subject for the reviewed or validated output reference: w.review_loop(subject=..., reviewer_role=..., remediation_role=..., max_attempts=...) and w.repair_loop(subject=..., validation_recipe=..., repair_role=..., max_attempts=...). Pass the assigned roles, recipe and bounded attempt count from the template.";
 
+const COMPLETION: &str = "Use a distinct Python name for each bound node. For an approval, pass kind and subject to w.approval; subject is the preceding node's output reference. Finish the graph in two statements: first call w.complete(id=..., depends_on=[...], outputs={...}) as an unassigned statement, with the final dependencies and outputs required by the template. Then write workflow = w.build() with no arguments. Reserve the name workflow for that last assignment.";
+
 pub(super) fn render_attempt(
     store: &PlanningStore,
     path: &str,
@@ -31,6 +33,7 @@ pub(super) fn render_attempt(
     for guidance in [SYNTAX, LOOP_ARGUMENTS]
         .into_iter()
         .chain(implementation.then_some(activities))
+        .chain([COMPLETION])
     {
         if let Some(claim) = &claim {
             let historical = render(&input).map_err(anyhow::Error::msg)?;

@@ -227,7 +227,21 @@ fn task_gate_requires_a_current_independent_approved_plan_review() {
         PlanningStore::new(uuid::Uuid::new_v4(), &next_root, StoreMode::ManagedLocal);
     persist_snapshot(&approved_store, &snapshot);
     persist_user_confirmation(&approved_store, &snapshot);
-    let approved = plan_receipt(&snapshot, GateDecision::Approved);
+    // Pin the exact manifest and receipt digest written before the v3 prompt.
+    let mut approved = plan_receipt(&snapshot, GateDecision::Approved);
+    approved.prompt_manifest = Some(crate::harness::prompt_catalog::PromptManifest {
+        role_version: "plan_reviewer/v2".into(),
+        system_template_sha256: "d72dfc0ee5938bb7725b8aa0e0ac56bcd9eee2533563f022f6a0023290a222c4"
+            .into(),
+        policy_template_sha256: "7d883b0198159f09d1f87d2f3ca4e3c09683d06617eb6082aa22e5147b4e871a"
+            .into(),
+        user_template_sha256: "528596028f461c30c4f0d8f985f03e03ae62944a55669824bb6b02c36da2b40b"
+            .into(),
+        output_schema_version: "ReviewVerdictV1".into(),
+        privilege_profile: "read_only; isolated_fresh_review_context".into(),
+    });
+    approved.prompt_sha256 =
+        Some("55f5e15050afccb8ca5caf514ef70e2b177bac976503f8e1a26b3ff2fda26a92".into());
     let passing_verdict = crate::harness::prompt_catalog::ReviewVerdictV1 {
         subject_hash: snapshot.content_hash.clone(),
         examined_files: Vec::new(),
@@ -248,7 +262,16 @@ fn task_gate_requires_a_current_independent_approved_plan_review() {
         untested: Vec::new(),
     };
     persist_review(&approved_store, &snapshot, &approved, &passing_verdict);
-    assert!(has_approved_review(&approved_store, &snapshot).unwrap());
+    let reopened = PlanningStore::new(
+        approved_store.project_id,
+        &next_root,
+        StoreMode::ManagedLocal,
+    );
+    assert!(has_approved_review(&reopened, &snapshot).unwrap());
+    assert_eq!(
+        plan_review_receipt(&reopened, &snapshot).unwrap(),
+        Some(approved)
+    );
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(next_root);
 }

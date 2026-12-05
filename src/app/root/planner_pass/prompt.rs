@@ -1,5 +1,7 @@
 use super::repository_evidence;
 
+mod review_answers;
+
 #[cfg(test)]
 #[path = "prompt/tests.rs"]
 mod tests;
@@ -75,9 +77,9 @@ pub(super) fn render(
     };
     let (feature_id, feature_text) = project
         .state
-        .active_feature
-        .as_ref()
-        .filter(|(_, text)| {
+        .active_features
+        .iter()
+        .find(|(_, text)| {
             crate::domain::ArtifactIdentity::from_markdown(text)
                 .ok()
                 .flatten()
@@ -106,11 +108,20 @@ pub(super) fn render(
         .into_iter()
         .filter(|question| question.feature_uid == feature_uid)
         .collect::<Vec<_>>();
-    let open_questions = questions
-        .iter()
-        .filter(|question| question.status == crate::core::planning::QuestionStatus::Open)
+    let current_open = questions.iter().filter(|question| {
+        question.status == crate::core::planning::QuestionStatus::Open
+            && question.plan_revision == plan_revision
+    });
+    let open_questions = current_open
+        .clone()
         .map(|question| format!("{}: {}", question.uid, question.question))
         .collect::<Vec<_>>();
+    let allowed_question_uids = current_open.map(|question| question.uid.clone()).collect();
+    let resolution_guidance = if open_questions.is_empty() {
+        "There are no open questions for this revision. Return an empty resolvedQuestions array and assess the requirements on their evidence."
+    } else {
+        "Use resolvedQuestions only for listed open technical questions whose resolution is supported by supplied evidence."
+    };
     let previous_answers = questions
         .iter()
         .filter(|question| {
@@ -162,6 +173,30 @@ pub(super) fn render(
         feature_evidence_id.clone(),
         repository_evidence_id.clone(),
     ]);
+    for work in &project.planning_work {
+        let Some(card) = &work.plan_confirmation else {
+            continue;
+        };
+        if card.feature_uid != feature_uid || card.snapshot_spec_revision != snapshot.spec_revision
+        {
+            continue;
+        }
+        if let Some(history) = project.task_chats.messages.get(&work.key) {
+            for answer in
+                review_answers::for_revision(history, &snapshot.spec_revision, &workspace_uid)
+            {
+                // Keep room for every persisted clarification below.
+                if evidence_manifest.len() + questions.len()
+                    >= crate::harness::prompt_catalog::MAX_EVIDENCE_ITEMS
+                {
+                    break;
+                }
+                if evidence_ids.insert(answer.id.clone()) {
+                    evidence_manifest.push(answer);
+                }
+            }
+        }
+    }
     for question in &questions {
         let id = format!("clarification:{}", question.uid);
         evidence_ids.insert(id.clone());
@@ -185,12 +220,21 @@ pub(super) fn render(
     }
     let mut research_evidence = evidence_ids.iter().cloned().collect::<Vec<_>>();
     research_evidence.sort();
+    let readiness_axes = serde_json::to_string(&crate::core::planning::MATERIAL_AXES)
+        .map_err(|error| error.to_string())?;
     let input = RoleInputV1 {
         role: PromptRole::Planner,
         workspace_uid: workspace_uid.clone(),
         feature_uid: feature_uid.to_owned(),
         task_uid: None,
-        original_goal: crate::core::context_build::clip_bytes(&contract, 16 * 1024),
+        original_goal: crate::core::context_build::clip_bytes(
+            if snapshot.original_goal_ref.starts_with("task_intent:") {
+                &snapshot.original_goal
+            } else {
+                &contract
+            },
+            16 * 1024,
+        ),
         approved_spec_ref: None,
         approved_spec_hash: None,
         decision_refs: questions
@@ -205,7 +249,7 @@ pub(super) fn render(
             previous_answers,
             research_evidence,
             requested_scope: format!(
-                "Reassess feature plan revision {plan_revision} after the recorded clarification. Inspect the supplied read-only repository overview before asking. Use strong repository precedent to resolve technical choices, cite its evidence ID and rationale, and ask only when a choice changes user intent or exceeds agent authority. Put an evidence-backed resolution for an existing technical question in resolvedQuestions. Only resolve Integration, Api, Performance, Operations, Testing, or Deployment choices; never resolve user intent, scope, UX, security, privacy, data ownership, or failure policy for the user. Do not repeat a resolved question. Preserve explicit optional deferrals with their owner, risk, verification test, and follow-up task; do not treat a deferral as a product decision. Propose only material new questions and traceable readiness evidence.{}",
+                "Assess feature plan revision {plan_revision} using the supplied specification, repository evidence, and any recorded answers. Inspect the supplied read-only repository overview before asking. Use strong repository precedent to resolve technical choices, cite its evidence ID and rationale, and ask only when a choice changes user intent or exceeds agent authority. {resolution_guidance} Only resolve Integration, Api, Performance, Operations, Testing, or Deployment choices; never resolve user intent, scope, UX, security, privacy, data ownership, or failure policy for the user. Do not repeat a resolved question. Preserve explicit optional deferrals with their owner, risk, verification test, and follow-up task; do not treat a deferral as a product decision. Propose only material new questions and traceable readiness evidence. For each proposed question use exactly one priority from Blocking, Important, Optional and one category from Goal, Scope, Ux, Integration, Api, Data, Security, Privacy, Performance, Operations, Testing, FailureMode, Deployment. Return exactly proposedQuestions, resolvedQuestions, draftChanges (an array of strings), and readiness. Inside readiness return only ready (boolean), blockers (array of strings), evidence (array of supplied evidence ID strings), assessedAxes (array of strings), and acceptanceTests (array of objects containing only requirementId and testRef strings). Evaluate these axes: {readiness_axes}. Include only axes actually assessed, cite the current plan requirement IDs, and report any missing evidence as a blocker.{}",
                 capability_plan_guidance
             ),
             opportunity_origin: opportunity_context
@@ -252,14 +296,7 @@ pub(super) fn render(
         rendered,
         crate::harness::prompt_catalog::OutputValidationContext {
             evidence_ids,
-            allowed_question_uids: questions
-                .iter()
-                .filter(|question| {
-                    question.status == crate::core::planning::QuestionStatus::Open
-                        && question.plan_revision == plan_revision
-                })
-                .map(|question| question.uid.clone())
-                .collect(),
+            allowed_question_uids,
             required_requirements: requirements.into_iter().collect(),
             ..Default::default()
         },

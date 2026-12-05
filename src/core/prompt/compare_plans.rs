@@ -11,8 +11,8 @@ recommendation. Each plan has exactly these fields:
 - phases is an array of exactly three ordered objects, each with a name and
   an array of one to three concise subtasks.
 - files_touched, state_changes, failure_modes, and known_risks are arrays of strings.
-- effort_band is one string containing both the band (small, medium, or large)
-  and its justification, for example "small - one module and its tests".
+- effort_band is one string starting with the band (small, medium, or large)
+  and explaining why, for example "small - one module and its tests".
 - reversibility is a string.
 
 Ground claims in the supplied feature and repository context. Make the alternatives materially distinct along suitable

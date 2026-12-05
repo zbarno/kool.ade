@@ -1,4 +1,6 @@
 //! Versioned, provider-neutral instructions and typed contracts for agent roles.
+pub(crate) const MAX_EVIDENCE_ITEMS: usize = 128;
+
 mod render;
 mod schemas;
 #[cfg(test)]

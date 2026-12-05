@@ -86,6 +86,13 @@ impl KooladeApp {
                 crate::core::task_conversation::answer_receipt::context(item),
             );
         }
+        if !read_only
+            && let Some(card) = work
+                .as_ref()
+                .and_then(|item| item.plan_confirmation.as_ref())
+        {
+            user_message.answer_context = Some(card.snapshot_spec_revision.clone());
+        }
         let sent_id = user_message.id.clone();
         let reply_claim = if read_only {
             if let Err(error) =
