@@ -10,6 +10,7 @@ fn payload() -> PlanConfirmationV1 {
         ready: true,
         cause: None,
         blockers: vec![],
+        interview_refresh: None,
         evaluation_prompted_for: None,
         announced_ready: Some(true),
         evaluated_at_unix_ms: 0,

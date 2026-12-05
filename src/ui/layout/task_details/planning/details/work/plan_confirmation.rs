@@ -89,7 +89,24 @@ pub(super) fn paint(
             ));
         }
         WorkStatus::NeedsAttention => {
-            if !decision::paint_review_unable(ui, surface, work, payload) {
+            if payload.cause == Some(crate::core::planning_work::PlanNotReadyCause::InterviewNeeded)
+            {
+                if payload.interview_refresh.is_some() {
+                    ui.label("Waiting for coding tool verification.");
+                } else if payload.evaluation_prompted_for.is_some()
+                    && ui
+                        .add_enabled(
+                            !surface.conversation_busy(),
+                            egui::Button::new("Retry feature brief"),
+                        )
+                        .clicked()
+                {
+                    surface.dispatch(crate::ui::ApplicationCommand::RetryFeatureInterview {
+                        work_key: work.key.clone(),
+                        snapshot_hash: payload.snapshot_content_hash.clone(),
+                    });
+                }
+            } else if !decision::paint_review_unable(ui, surface, work, payload) {
                 for blocker in &payload.blockers {
                     ui.label(blocker);
                 }
@@ -173,6 +190,10 @@ fn technical_lines(payload: &PlanConfirmationV1) -> Vec<String> {
             payload.ready,
             match &payload.cause {
                 None => "assessed".to_owned(),
+                Some(crate::core::planning_work::PlanNotReadyCause::OpenFeatureQuestions) =>
+                    "awaiting feature question resolution".to_owned(),
+                Some(crate::core::planning_work::PlanNotReadyCause::InterviewNeeded) =>
+                    "awaiting feature brief reconciliation".to_owned(),
                 Some(crate::core::planning_work::PlanNotReadyCause::AssessmentNeeded) =>
                     "awaiting a readiness assessment".to_owned(),
                 Some(crate::core::planning_work::PlanNotReadyCause::RequirementsOutstanding) =>

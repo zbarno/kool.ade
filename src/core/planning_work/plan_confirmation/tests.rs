@@ -346,6 +346,7 @@ fn evaluation_stamp_cleared_once_and_excluded_cards_unstamped() {
             } else {
                 vec!["waiting".into()]
             },
+            interview_refresh: None,
             evaluation_prompted_for: stamp.map(str::to_owned),
             announced_ready: None,
             evaluated_at_unix_ms: 1,
@@ -353,6 +354,66 @@ fn evaluation_stamp_cleared_once_and_excluded_cards_unstamped() {
         card
     }
     let empty = std::collections::BTreeSet::new();
+
+    // Only work that can actually dispatch receives a durable prompt stamp.
+    let mut pair = vec![seeded_card(false, None), seeded_card(false, None)];
+    pair[1].key = "plan-confirmation-second".into();
+    for index in 0..2 {
+        let mut pass = super::PlanConfirmationReport::default();
+        super::reduce::manage_evaluation_prompts(&mut pair, &mut pass, &empty);
+        assert_eq!(pass.evaluations_wanted.len(), 1);
+        assert_eq!(pass.evaluations_wanted[0].work_key, pair[index].key);
+        assert_eq!(
+            pair.iter()
+                .filter(|card| card
+                    .plan_confirmation
+                    .as_ref()
+                    .unwrap()
+                    .evaluation_prompted_for
+                    .is_some())
+                .count(),
+            index + 1
+        );
+    }
+
+    // An unfinished unscoped interview gets exactly one feature-bound attempt.
+    let mut legacy = seeded_card(false, Some("interview:rev-1"));
+    legacy.plan_confirmation.as_mut().unwrap().cause = Some(PlanNotReadyCause::InterviewNeeded);
+    for expected in [1, 0] {
+        let mut pass = super::PlanConfirmationReport::default();
+        super::reduce::manage_evaluation_prompts(
+            std::slice::from_mut(&mut legacy),
+            &mut pass,
+            &empty,
+        );
+        assert_eq!(pass.evaluations_wanted.len(), expected);
+    }
+
+    // A completed assessment must not consume the separate scoped interview.
+    let mut card = seeded_card(false, Some("rev-1"));
+    for (cause, expected) in [
+        (PlanNotReadyCause::OpenFeatureQuestions, None),
+        (PlanNotReadyCause::InterviewNeeded, Some("F1")),
+        (PlanNotReadyCause::InterviewNeeded, None),
+    ] {
+        card.plan_confirmation.as_mut().unwrap().cause = Some(cause);
+        let mut pass = super::PlanConfirmationReport::default();
+        super::reduce::manage_evaluation_prompts(
+            std::slice::from_mut(&mut card),
+            &mut pass,
+            &empty,
+        );
+        assert_eq!(
+            pass.evaluations_wanted.len(),
+            usize::from(expected.is_some())
+        );
+        assert_eq!(
+            pass.evaluations_wanted
+                .first()
+                .and_then(|request| request.interview_feature.as_deref()),
+            expected
+        );
+    }
 
     // Ready card with a lingering stamp: clears once, then stays quiet.
     let mut work = vec![seeded_card(true, Some("rev-1"))];
@@ -422,6 +483,7 @@ fn payload_serde_roundtrip_is_closed() {
         ready: true,
         cause: None,
         blockers: Vec::new(),
+        interview_refresh: None,
         evaluation_prompted_for: None,
         announced_ready: None,
         evaluated_at_unix_ms: 1,

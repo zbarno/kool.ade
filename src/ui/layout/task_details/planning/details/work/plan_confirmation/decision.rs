@@ -174,7 +174,7 @@ pub(super) fn paint_decide_area(
             ui.horizontal_wrapped(|ui| {
                 if !action.user_confirmed {
                     let approve = egui::Button::new(
-                        egui::RichText::new("Approve plan & continue").strong(),
+                        egui::RichText::new(if action.compare_plans { "Compare plans" } else { "Approve plan & continue" }).strong(),
                     )
                     .fill(theme::ACTION);
                     let response = ui.add_enabled(
@@ -217,7 +217,7 @@ pub(super) fn paint_decide_area(
                 }
             });
             ui.label(theme::metadata_text(
-                "Approval authorizes an independent review of this exact plan version. Work continues only after that review passes.",
+                if action.compare_plans { "Compare two approaches before choosing a plan for review." } else { "Approval authorizes an independent review of this exact plan version. Work continues only after that review passes." },
             ));
         }
     });

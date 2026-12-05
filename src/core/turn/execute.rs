@@ -253,7 +253,12 @@ pub(super) fn run_turn_mode(
             // Validate against the PRE-mutation snapshot.
             let user_replied_item_ids =
                 super::controller::user_replied_human_item_ids(&inputs.state, task);
-            match validation::validate_for_turn_with_user_message(
+            let validate = if inputs.specification_chat.is_some() {
+                validation::validate_specification_proposal
+            } else {
+                validation::validate_for_turn_with_user_message
+            };
+            match validate(
                 &env,
                 prepared.comparison_state.as_ref().unwrap_or(&inputs.state),
                 &user,

@@ -1,3 +1,6 @@
+#[path = "evidence/answers.rs"]
+mod answers;
+
 use crate::{
     app::session::Project,
     core::{lifecycle::PlanSnapshotV1, planning::QuestionStatus},
@@ -73,6 +76,24 @@ pub(crate) fn collect(
         source: format!("current readiness assessment for {}", snapshot.feature_id),
         content: serde_json::to_string(&readiness).map_err(|error| error.to_string())?,
     });
+    let messages = project
+        .planning_work
+        .iter()
+        .filter(|work| {
+            work.plan_confirmation.as_ref().is_some_and(|card| {
+                card.feature_uid == snapshot.feature_uid
+                    && card.snapshot_spec_revision == snapshot.spec_revision
+                    && card.snapshot_content_hash == snapshot.content_hash
+            })
+        })
+        .filter_map(|work| project.task_chats.messages.get(&work.key))
+        .flatten();
+    items.extend(answers::cited(
+        &readiness.evidence_refs,
+        messages,
+        &snapshot.spec_revision,
+        &workspace_uid,
+    )?);
     let mut decision_refs = decision_refs;
     decision_refs.push(readiness_id);
     let relevant_modules =

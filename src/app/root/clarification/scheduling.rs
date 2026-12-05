@@ -17,12 +17,23 @@ pub(super) fn for_changed_active_feature(
         feature_id,
         markdown,
     )?;
+    for_snapshot(project, &identity.uid, &current_spec_revision, false)
+}
+
+/// Explicit requests reassess a current snapshot after new evidence arrives.
+/// Automatic scheduling only starts when the specification itself changes.
+pub(crate) fn for_snapshot(
+    project: &Project,
+    uid: &str,
+    revision: &str,
+    explicit: bool,
+) -> Result<Option<(String, u64)>, String> {
     if project
         .activity
         .clarification_planner_identity
         .as_ref()
-        .is_some_and(|(uid, _, revision)| {
-            uid == &identity.uid && revision == &current_spec_revision
+        .is_some_and(|(active_uid, _, active_revision)| {
+            active_uid == uid && active_revision == revision
         })
     {
         return Ok(None);
@@ -30,16 +41,16 @@ pub(super) fn for_changed_active_feature(
     let questions = crate::core::planning::QuestionStore::new(&project.state.planning_store);
     let current_questions = questions.list().map_err(|error| error.to_string())?;
     let existing_readiness = questions
-        .load_readiness(&identity.uid)
+        .load_readiness(uid)
         .map_err(|error| error.to_string())?;
-    if existing_readiness.as_ref().is_some_and(|(readiness, _)| {
-        readiness.spec_revision.as_deref() == Some(current_spec_revision.as_str())
-    }) {
-        return Ok(None);
+    if let Some((readiness, _)) = &existing_readiness
+        && readiness.spec_revision.as_deref() == Some(revision)
+    {
+        return Ok(explicit.then(|| (uid.to_owned(), readiness.plan_revision)));
     }
     let latest_plan_revision = current_questions
         .iter()
-        .filter(|question| question.feature_uid == identity.uid)
+        .filter(|question| question.feature_uid == uid)
         .map(|question| question.plan_revision)
         .chain(
             existing_readiness
@@ -53,5 +64,5 @@ pub(super) fn for_changed_active_feature(
             .ok_or_else(|| "clarification planning revision is exhausted".to_owned())?,
         None => 0,
     };
-    Ok(Some((identity.uid, next_revision)))
+    Ok(Some((uid.to_owned(), next_revision)))
 }
