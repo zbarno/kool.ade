@@ -82,11 +82,12 @@ pub(super) fn repair_diagnostic(
 impl Assignment {
     pub(super) fn invoke_attempt(
         &self,
-        path: &str,
+        attempt: &crate::core::executable_workflow::usage::ProviderAttempt,
         harness: &dyn AiHarness,
         rendered: &RenderedPrompt,
         cancelled: &Arc<AtomicBool>,
     ) -> anyhow::Result<String> {
+        let path = attempt.directory();
         let claim = format!("{path}/invocation.json");
         let identity = serde_json::json!({"schema_version":2,"execution":self.execution,"definition":self.key,
             "source_sha":self.workspace.source_sha,"manifest":rendered.manifest,
@@ -106,7 +107,7 @@ impl Assignment {
                 },
                 harness,
                 rendered,
-                path,
+                attempt,
                 "workflow_generation",
             ),
             Err(StoreError::Io { source, .. })

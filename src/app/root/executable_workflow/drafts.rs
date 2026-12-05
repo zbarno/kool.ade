@@ -75,7 +75,7 @@ pub(super) fn generate(
         },
     })
     .map_err(anyhow::Error::msg)?;
-    let path = &input.attempt_path;
+    let path = input.attempt.directory();
     let marker = serde_json::to_vec(
         &serde_json::json!({"schema_version":1,"definition":assignment.key,"project":assignment.store.project_id,"execution":assignment.execution,"git_intent":assignment.intent.approval_revision,"operation":input.operation,"input_sha256":input.input_sha256,"manifest":rendered.manifest,"prompt_sha256":format!("{:x}",<sha2::Sha256 as sha2::Digest>::digest(rendered.user.as_bytes()))}),
     )?;
@@ -99,7 +99,7 @@ pub(super) fn generate(
                 },
                 harness,
                 &rendered,
-                path,
+                &input.attempt,
                 &input.operation,
             )?
         }

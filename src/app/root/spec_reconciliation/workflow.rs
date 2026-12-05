@@ -64,7 +64,14 @@ pub(in crate::app::root) fn run(
         feature.revision,
     ))?;
     let run = Uuid::new_v5(&execution, &scope);
-    let invocation = format!("{dir}/attempt");
+    let attempt = crate::core::executable_workflow::usage::ProviderAttempt {
+        definition: key,
+        execution,
+        operation: crate::core::executable_workflow::usage::ProviderOperation::Reconcile {
+            node: a.node.clone(),
+        },
+    };
+    let invocation = attempt.directory();
     let checkout = crate::core::implementation::workflow_qa_checkout(
         store,
         code,
@@ -131,10 +138,7 @@ pub(in crate::app::root) fn run(
     ))?;
     let response = match store.atomic_create(format!("{invocation}/claim.json"), &claim) {
         Ok(()) => crate::app::root::executable_workflow::provider::invoke_prepared(
-            store,
-            harness,
-            request,
-            &invocation,
+            store, harness, request, &attempt,
         )?,
         Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
             if source.kind() == std::io::ErrorKind::AlreadyExists =>
