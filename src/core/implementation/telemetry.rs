@@ -7,6 +7,7 @@ use crate::{
 };
 
 mod capture_execute;
+pub(crate) use capture_execute::{execute_investigation, execute_plan_review};
 mod outcome;
 use outcome::{invocation_outcome, split_harness};
 
@@ -111,6 +112,10 @@ impl<'a> CaptureHarness<'a> {
             record.feature = self.feature.clone();
             record.batch = self.batch.clone();
             record.task = self.task.clone();
+            record.execution_target = request
+                .execution_workspace
+                .as_ref()
+                .map(|ws| ws.task_id.clone());
             record.phase = Some(phase.clone());
             record.harness_version = version.clone();
             record.thinking_level = Some(request.reasoning_level.clone());
