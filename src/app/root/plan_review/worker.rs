@@ -48,30 +48,31 @@ impl PlanReview {
                 if worker_cancel.load(Ordering::Relaxed) {
                     Err("plan review was cancelled".to_owned())
                 } else {
-                    harness
-                        .execute_review(
-                            &request,
-                            request
-                                .review_identity
-                                .as_ref()
-                                .expect("review identity set"),
-                        )
-                        .map_err(|error| error.detail())
-                        .and_then(|response| {
-                            let expected_hash = outcome.snapshot_hash.clone();
-                            let mut context = context;
-                            context.expected_subject_hash = Some(&expected_hash);
-                            match crate::harness::prompt_catalog::validate_output_with_context(
-                                crate::harness::prompt_catalog::PromptRole::PlanReviewer,
-                                &response.final_text,
-                                &context,
-                            )? {
-                                crate::harness::prompt_catalog::RoleOutputV1::Review(verdict) => {
-                                    Ok(verdict)
-                                }
-                                _ => Err("plan reviewer returned an unexpected schema".into()),
+                    crate::core::implementation::execute_plan_review(
+                        harness.as_ref(),
+                        &request,
+                        &outcome.feature_id,
+                        request
+                            .review_identity
+                            .as_ref()
+                            .expect("review identity set"),
+                    )
+                    .map_err(|error| error.detail())
+                    .and_then(|response| {
+                        let expected_hash = outcome.snapshot_hash.clone();
+                        let mut context = context;
+                        context.expected_subject_hash = Some(&expected_hash);
+                        match crate::harness::prompt_catalog::validate_output_with_context(
+                            crate::harness::prompt_catalog::PromptRole::PlanReviewer,
+                            &response.final_text,
+                            &context,
+                        )? {
+                            crate::harness::prompt_catalog::RoleOutputV1::Review(verdict) => {
+                                Ok(verdict)
                             }
-                        })
+                            _ => Err("plan reviewer returned an unexpected schema".into()),
+                        }
+                    })
                 }
             });
             let mut outcome = outcome;
