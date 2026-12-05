@@ -16,11 +16,8 @@ pub fn prepare_workspace(
         serde_json::to_vec(&current)? == sealed,
         "implementation handoff changed"
     );
-    let definition = StoredDefinition::load(store, key)?;
+    let definition = StoredDefinition::load_for_execution(store, key)?;
     let graph = &definition.graph;
-    graph
-        .validate_phase_contract(key.phase)
-        .map_err(anyhow::Error::msg)?;
     let node = graph
         .nodes()
         .iter()
