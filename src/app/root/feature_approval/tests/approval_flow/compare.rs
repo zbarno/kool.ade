@@ -74,6 +74,9 @@ fn compare_plans_turn_persists_two_options_for_the_ready_feature() {
         readiness::seed_test_readiness(&project.state.planning_store, "CHG-004", &body);
         let store = project.state.planning_store.clone();
         project.state = crate::core::state::PlannerState::load_with_store(&root, &store).unwrap();
+        // A reopened workspace can list the ready feature without selecting it.
+        // The comparison card supplies its own target for the prompt and reply.
+        project.state.active_feature = None;
     }
     let option = |id: &str, path: &str, phase: &str| {
         serde_json::json!({
