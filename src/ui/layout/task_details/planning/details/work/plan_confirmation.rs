@@ -106,7 +106,10 @@ pub(super) fn paint(
                         snapshot_hash: payload.snapshot_content_hash.clone(),
                     });
                 }
-            } else if !decision::paint_review_unable(ui, surface, work, payload) {
+            } else if !decision::paint_review_attention(ui, surface, work, payload) {
+                for blocker in &payload.blockers {
+                    ui.label(blocker);
+                }
                 ui.label(theme::section_heading("What you can do"));
                 ui.label(theme::helper_text(
                     "Answer the questions below or ask Kool.ad/e to refine the plan. Approval is never assumed while anything is outstanding.",

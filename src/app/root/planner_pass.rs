@@ -6,6 +6,7 @@ use std::sync::{
     mpsc,
 };
 
+mod assigned_source;
 mod prompt;
 mod repository_evidence;
 use prompt::render;
@@ -26,17 +27,32 @@ impl ClarificationPlanner {
         let (done_tx, result) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
-        let prepared = render(project, &feature_uid, plan_revision);
+        let prepared = assigned_source::AssignedSource::for_feature(project, &feature_uid)
+            .and_then(|source| {
+                Ok((
+                    render(project, &feature_uid, plan_revision, source.as_ref())?,
+                    source,
+                ))
+            });
+        let store = project.state.planning_store.clone();
         let repo_root = project.state.repo_root.clone();
         std::thread::spawn(move || {
             let outcome = (|| {
-                let (rendered, validation) = prepared?;
+                let ((rendered, validation), source) = prepared?;
+                let (repo_root, workspace, mode) = match source {
+                    Some(source) => {
+                        let (checkout, workspace) =
+                            source.checkout(&store, &repo_root, worker_cancel.clone())?;
+                        (checkout, Some(workspace), ExecutionMode::Planning)
+                    }
+                    None => (repo_root, None, ExecutionMode::ReadOnlyAnalysis),
+                };
                 let request = PlanningRequest {
                     investigation_authorization: None,
-                    mode: ExecutionMode::ReadOnlyAnalysis,
+                    mode,
                     destination_sha: None,
-                    task_id: None,
-                    execution_workspace: None,
+                    task_id: workspace.as_ref().map(|w| w.task_id.clone()),
+                    execution_workspace: workspace,
                     prompt_manifest: Some(rendered.manifest.clone()),
                     reasoning_level: "high".into(),
                     telemetry_phase: None,
