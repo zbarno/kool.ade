@@ -60,6 +60,7 @@ pub(crate) fn validate_payload(payload: &RolePayloadV1) -> Result<(), String> {
             capability_contract,
             required_gates,
             compiler_diagnostics,
+            repair_diagnostics,
             ..
         } => {
             text(template_id, 128)
@@ -67,6 +68,10 @@ pub(crate) fn validate_payload(payload: &RolePayloadV1) -> Result<(), String> {
                 && list(capability_contract, 128, 1024)
                 && list(required_gates, 64, 1024)
                 && list(compiler_diagnostics, 16, 1024)
+                && repair_diagnostics.len() <= 2
+                && repair_diagnostics
+                    .iter()
+                    .all(|d| (1..=2).contains(&d.attempt) && text(&d.message, 1024))
         }
         RolePayloadV1::Manager { .. } => unreachable!("Manager payloads return above"),
         RolePayloadV1::PlannerOpportunity {
