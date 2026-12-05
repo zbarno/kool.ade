@@ -108,7 +108,7 @@ static int in_region(const RegionBox *region, int x, int y) {
 
 static void redraw(Window window, int width, int height, const FixtureState *state,
                    GC graphics) {
-    XClearArea(g_display, window, 0, 0, width, height, True);
+    XClearArea(g_display, window, 0, 0, width, height, False);
     const RegionBox regions[3] = {
         {80, 20, 60, 32},
         {80, 70, 60, 32},
@@ -263,7 +263,7 @@ int main(int argc, char **argv) {
         log_kv("warning", "reason=core_font_unavailable");
     }
     FixtureState state = StateReady;
-    set_title(g_display, window, &state);
+    int first_paint = 1;
     XMapWindow(g_display, window);
     XFlush(g_display);
 
@@ -282,7 +282,7 @@ int main(int argc, char **argv) {
         struct timeval timeout = {0, 50 * 1000};
         const int ready = select(ConnectionNumber(g_display) + 1, &readable, NULL, NULL,
                                  &timeout);
-        if (ready > 0) {
+        if (ready > 0 || XPending(g_display)) {
             while (XPending(g_display)) {
                 XEvent event;
                 XNextEvent(g_display, &event);
@@ -302,6 +302,11 @@ int main(int argc, char **argv) {
                     case Expose:
                         if (graphics != None) {
                             redraw(window, width_observed, height_observed, &state, graphics);
+                            if (first_paint) {
+                                /* Publish Ready after the controls have reached the X server. */
+                                set_title(g_display, window, &state);
+                                first_paint = 0;
+                            }
                         }
                         break;
                     case ConfigureNotify:

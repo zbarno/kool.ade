@@ -251,6 +251,13 @@ impl KooladeApp {
             ApplicationCommand::ApproveFeatureForBoard { id } => {
                 self.approve_feature_from_board(&id)
             }
+            ApplicationCommand::RetryFeatureInterview { work_key, snapshot_hash } => {
+                if let Screen::Connected(project) = &mut self.screen
+                    && let Err(error) = crate::app::root::plan_confirmation_sync::retry_interview(project, &work_key, &snapshot_hash)
+                {
+                    self.toasts.warning(error);
+                }
+            }
             ApplicationCommand::RequestFeatureChanges { id, candidate_hash } => {
                 self.request_feature_changes(&id, &candidate_hash)
             }

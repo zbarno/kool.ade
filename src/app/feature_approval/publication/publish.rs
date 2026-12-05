@@ -2,8 +2,7 @@ use super::*;
 use crate::{app::session::Project, core::published_specs::PublishedSpecReader};
 
 /// Publish only the exact feature snapshot approved by independent review.
-#[cfg(not(test))]
-pub(crate) fn publish(
+pub(crate) fn publish_reviewed(
     project: &mut Project,
     feature_id: &str,
     feature_uid: &str,
@@ -27,6 +26,9 @@ pub(crate) fn publish(
         },
     )
 }
+
+#[cfg(not(test))]
+pub(crate) use publish_reviewed as publish;
 
 /// Unit tests model the protected merge by staging the same consented document
 /// set and validating it through the fixture merge path. The resulting pin is

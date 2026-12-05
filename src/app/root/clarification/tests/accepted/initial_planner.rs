@@ -199,3 +199,21 @@ fn main_chat_spec_update_runs_initial_clarification_planner() {
     }));
     let _ = std::fs::remove_dir_all(chat_root);
 }
+
+#[test]
+fn explicit_review_request_reassesses_the_existing_plan_without_superseding_its_questions() {
+    let (app, question, _) = super::super::setup();
+    let Screen::Connected(project) = &app.screen else {
+        panic!("fixture must be connected")
+    };
+    let uid = &question.feature_uid;
+    let revision = crate::app::root::planner_pass::spec_revision(project, uid).unwrap();
+    assert_eq!(
+        crate::app::root::clarification::for_snapshot(project, uid, &revision, false).unwrap(),
+        None
+    );
+    assert_eq!(
+        crate::app::root::clarification::for_snapshot(project, uid, &revision, true).unwrap(),
+        Some((uid.clone(), question.plan_revision))
+    );
+}

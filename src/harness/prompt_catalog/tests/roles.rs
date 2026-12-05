@@ -13,6 +13,7 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         PromptRole::Planner,
         PromptRole::PlannerConversationV6,
         PromptRole::PlanReviewer,
+        PromptRole::PlanReviewerV2,
         PromptRole::PlanReviewerV1,
         PromptRole::Decomposer,
         PromptRole::Implementer,
@@ -72,6 +73,11 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         ),
         (
             PromptRole::PlanReviewer,
+            "d72dfc0ee5938bb7725b8aa0e0ac56bcd9eee2533563f022f6a0023290a222c4",
+            "1954bf1c4abd1f3e6e50843293a06c9c03603f9dea7dec5d4967022eea854a97",
+        ),
+        (
+            PromptRole::PlanReviewerV2,
             "d72dfc0ee5938bb7725b8aa0e0ac56bcd9eee2533563f022f6a0023290a222c4",
             "528596028f461c30c4f0d8f985f03e03ae62944a55669824bb6b02c36da2b40b",
         ),
@@ -227,6 +233,42 @@ fn runtime_qa_v3_requires_visual_screenshot_inspection() {
     assert!(system.contains("inspect the actual pixels"));
     assert!(user.contains("inspect returned pixels before citing them"));
     assert!(system.contains("You do not launch or control browser or desktop drivers"));
+}
+
+#[test]
+fn current_plan_reviewer_names_wire_statuses_and_preserves_previous_manifest() {
+    let payload = RolePayloadV1::Review {
+        subject_revision: "plan-1".into(),
+        subject_hash: "c".repeat(64),
+        author_run_id: "author-run".into(),
+        reviewer_run_id: "reviewer-run".into(),
+        author_session_id: Some("00000000-0000-4000-8000-000000000001".into()),
+        reviewer_session_id: Some("00000000-0000-4000-8000-000000000002".into()),
+        requirements_matrix: vec!["REQ-1: observed behavior".into()],
+        explicit_exclusions: vec![],
+    };
+    let current = render(&base(PromptRole::PlanReviewer, payload.clone())).unwrap();
+    for status in [
+        CoverageStatus::Pass,
+        CoverageStatus::Fail,
+        CoverageStatus::Untested,
+    ] {
+        assert!(
+            current
+                .user
+                .contains(&serde_json::to_string(&status).unwrap())
+        );
+    }
+    let previous = render(&base(PromptRole::PlanReviewerV2, payload)).unwrap();
+    assert_eq!(previous.manifest.role_version, "plan_reviewer/v2");
+    assert_eq!(current.manifest.role_version, "plan_reviewer/v3");
+    assert_eq!(
+        validate_prompt_manifest(&previous.manifest),
+        Ok(PromptRole::PlanReviewerV2)
+    );
+    let mut mismatched = previous.manifest;
+    mismatched.user_template_sha256 = current.manifest.user_template_sha256;
+    assert!(validate_prompt_manifest(&mismatched).is_err());
 }
 
 #[test]

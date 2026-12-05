@@ -229,6 +229,10 @@ pub enum ApplicationCommand {
     ApproveFeatureForBoard {
         id: String,
     },
+    RetryFeatureInterview {
+        work_key: String,
+        snapshot_hash: String,
+    },
     RequestFeatureChanges {
         id: String,
         candidate_hash: String,

@@ -17,21 +17,36 @@ pub(in crate::core::spec_publication) fn create_pull_request(
     target: PullRequestTarget<'_>,
     body_path: &Path,
 ) -> anyhow::Result<String> {
-    if let Ok(existing) = gh_output(
+    let listing = gh_output(
         gh,
         repository_root,
         &[
             "pr",
-            "view",
+            "list",
+            "--head",
             target.head,
+            "--state",
+            "all",
+            "--limit",
+            "2",
             "--repo",
             repository,
             "--json",
-            "url,baseRefName,baseRefOid,headRefName,headRefOid,headRepository",
+            "state,url,baseRefName,baseRefOid,headRefName,headRefOid,headRepository",
         ],
-    ) {
-        let existing: serde_json::Value = serde_json::from_str(&existing)
-            .context("existing publication pull request response is malformed")?;
+    )
+    .context("cannot determine whether the approved publication already has a pull request")?;
+    let matches: Vec<serde_json::Value> =
+        serde_json::from_str(&listing).context("existing publication lookup is malformed")?;
+    anyhow::ensure!(
+        matches.len() <= 1,
+        "multiple pull requests match the publication branch"
+    );
+    if let Some(existing) = matches.first() {
+        anyhow::ensure!(
+            existing["state"].as_str() == Some("OPEN"),
+            "the publication branch already has a pull request that is no longer open; reconcile its disposition before retrying"
+        );
         let url = existing["url"]
             .as_str()
             .ok_or_else(|| anyhow::anyhow!("existing publication pull request has no URL"))?;
