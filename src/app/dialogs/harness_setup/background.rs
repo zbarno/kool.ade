@@ -67,7 +67,7 @@ fn sweep_should_start(startup_sweep_done: bool, requested: bool) -> bool {
     !startup_sweep_done || requested
 }
 
-#[cfg(debug_assertions)]
+#[cfg(test)]
 thread_local! {
     /// Test-build permission for background sweeps; production runs never
     /// consult it. Dormant by default so dialog unit tests neither spawn
@@ -75,11 +75,11 @@ thread_local! {
     static BACKGROUND_SWEEPS_PERMITTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// RAII permission for a test to exercise background sweep admission. Release
+/// RAII permission for a test to exercise background sweep admission. Application
 /// builds permit sweeps unconditionally; in test builds the scheduler stays
 /// dormant on every thread until a test explicitly opts in.
 #[allow(dead_code)]
-#[cfg(debug_assertions)]
+#[cfg(test)]
 pub(crate) fn with_background_sweeps_permitted<R>(run: impl FnOnce() -> R) -> R {
     let previous = BACKGROUND_SWEEPS_PERMITTED.with(|permit| permit.get());
     BACKGROUND_SWEEPS_PERMITTED.with(|permit| permit.set(true));
@@ -97,11 +97,11 @@ pub(crate) fn with_background_sweeps_permitted<R>(run: impl FnOnce() -> R) -> R 
 }
 
 fn background_sweeps_permitted() -> bool {
-    #[cfg(debug_assertions)]
+    #[cfg(test)]
     {
         BACKGROUND_SWEEPS_PERMITTED.with(|permit| permit.get())
     }
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(test))]
     {
         true
     }

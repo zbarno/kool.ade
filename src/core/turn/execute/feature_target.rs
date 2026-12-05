@@ -1,4 +1,8 @@
-use crate::core::{planning_work, state::PlannerState, validation::NormalizedTurn};
+use crate::core::{
+    planning_work,
+    state::PlannerState,
+    validation::{NormalizedTurn, TaskIntentWorkContext},
+};
 
 const STALE_LINK: &str = "Planning task feature identity mismatch:";
 
@@ -29,6 +33,33 @@ fn task_target(state: &PlannerState, key: &str) -> Option<TaskTarget> {
             feature_id: item.feature_id.clone(),
             feature_uid: item.feature_uid.clone(),
         })
+}
+
+pub(super) fn task_intent_context(
+    state: &PlannerState,
+    key: &str,
+) -> Option<TaskIntentWorkContext> {
+    if let Some(work) = planning_work::find(state, key) {
+        return Some(TaskIntentWorkContext {
+            root_uid: work.task_intent_root_uid()?.to_owned(),
+            parent_work_uid: work.uid,
+            cycle_uid: work.task_intent_cycle_uid,
+        });
+    }
+
+    let item = state
+        .items
+        .iter()
+        .chain(&state.resolved_items)
+        .find(|item| item.conversation_key() == key)?;
+    let root_uid = item.task_intent_uid.as_ref()?;
+    // A board item is not a Work record. Discovered work belongs under its
+    // recorded TaskIntent root, in the cycle that originated the conversation.
+    Some(TaskIntentWorkContext {
+        parent_work_uid: root_uid.clone(),
+        root_uid: root_uid.clone(),
+        cycle_uid: item.task_intent_cycle_uid.clone(),
+    })
 }
 
 pub(super) fn task_feature_uid(state: &PlannerState, task: &str) -> Option<String> {
