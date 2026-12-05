@@ -4,6 +4,55 @@ mod documentation_refresh;
 mod task_reply;
 mod task_retry;
 
+pub(super) fn reply_feature(
+    state: &crate::core::state::PlannerState,
+    work: Option<&crate::core::planning_work::Work>,
+    revision: Option<&str>,
+) -> Result<Option<(String, String)>, String> {
+    let Some(card) =
+        work.filter(|card| card.kind == crate::core::planning_work::WorkKind::PlanConfirmation)
+    else {
+        return Ok(None);
+    };
+    let id = card
+        .feature_id
+        .as_deref()
+        .ok_or("The plan review has no feature.")?;
+    let revision = revision.ok_or("The saved answer has no plan revision.")?;
+    super::plan_confirmation_sync::confirmation_feature(state, card, id, revision).map(Some)
+}
+
+pub(super) fn reply_inputs(
+    state: &crate::core::state::PlannerState,
+    key: &str,
+    work: Option<&crate::core::planning_work::Work>,
+    text: String,
+    recent_chat: Vec<(String, String)>,
+    target: Option<(String, String)>,
+) -> crate::core::turn::TurnInputs {
+    use crate::core::{planning_work::WorkKind, workflow::TurnPurpose};
+    let purpose = if crate::core::task_conversation::is_opportunity_conversation_key(key)
+        || work.is_some_and(|work| work.kind == WorkKind::Question)
+    {
+        TurnPurpose::Question
+    } else {
+        TurnPurpose::Interview
+    };
+    let mut state = state.clone();
+    let comparison_feature = target.as_ref().map(|(id, _)| id.clone());
+    if let Some(feature) = target {
+        state.active_feature = Some(feature);
+    }
+    crate::core::turn::TurnInputs {
+        state,
+        user_message: text,
+        recent_chat,
+        purpose,
+        comparison_feature,
+        specification_chat: None,
+    }
+}
+
 impl KooladeApp {
     fn submit_review_changes(&mut self, key: &str) {
         let Screen::Connected(project) = &mut self.screen else {

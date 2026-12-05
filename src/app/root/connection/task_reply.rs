@@ -93,6 +93,17 @@ impl KooladeApp {
         {
             user_message.answer_context = Some(card.snapshot_spec_revision.clone());
         }
+        let target = match super::reply_feature(
+            &project.state,
+            work.as_ref().filter(|_| !read_only),
+            user_message.answer_context.as_deref(),
+        ) {
+            Ok(target) => target,
+            Err(error) => {
+                self.toasts.warning(error);
+                return;
+            }
+        };
         let sent_id = user_message.id.clone();
         let reply_claim = if read_only {
             if let Err(error) =
@@ -135,23 +146,14 @@ impl KooladeApp {
         if !read_only {
             super::documentation_refresh::record(project, work.as_ref(), &sent_id);
         }
-        let purpose = if crate::core::task_conversation::is_opportunity_conversation_key(key)
-            || work
-                .as_ref()
-                .is_some_and(|work| work.kind == crate::core::planning_work::WorkKind::Question)
-        {
-            crate::core::workflow::TurnPurpose::Question
-        } else {
-            crate::core::workflow::TurnPurpose::Interview
-        };
-        let inputs = crate::core::turn::TurnInputs {
-            state: project.state.clone(),
-            user_message: text,
+        let inputs = super::reply_inputs(
+            &project.state,
+            key,
+            work.as_ref(),
+            text,
             recent_chat,
-            purpose,
-            comparison_feature: None,
-            specification_chat: None,
-        };
+            target,
+        );
         project.task_chats.drafts.remove(key);
         let route_label = harness.label();
         let controller = if read_only {

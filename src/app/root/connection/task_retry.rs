@@ -137,6 +137,22 @@ impl KooladeApp {
                 continue;
             }
             let work = crate::core::planning_work::find_card(&project.state, &key);
+            let revision = project
+                .task_chats
+                .messages
+                .get(&key)
+                .and_then(|messages| messages.iter().find(|message| message.id == user_id))
+                .and_then(|message| message.answer_context.as_deref());
+            let target = match super::reply_feature(&project.state, work.as_ref(), revision) {
+                Ok(target) => target,
+                Err(error) => {
+                    project
+                        .activity
+                        .saved_reply_dispatch_blockers
+                        .insert(key.clone(), error);
+                    continue;
+                }
+            };
             let work_type = work.as_ref().map(|work| work.kind.harness_route_category());
             let task_routes = work
                 .as_ref()
@@ -197,23 +213,14 @@ impl KooladeApp {
             if project.task_chats.has_failed_task_reply(&key) {
                 recent_chat.push(("System".into(), "Recover the original saved answer from its prior pre-application failure. Repair the reported response format, preserve the submitted choice and scope, and return the full validated envelope. Omit open_items_updated for an item you resolve. Do not repeat the question or bypass authorization checks.".into()));
             }
-            let purpose = if crate::core::task_conversation::is_opportunity_conversation_key(&key)
-                || work
-                    .as_ref()
-                    .is_some_and(|work| work.kind == crate::core::planning_work::WorkKind::Question)
-            {
-                crate::core::workflow::TurnPurpose::Question
-            } else {
-                crate::core::workflow::TurnPurpose::Interview
-            };
-            let inputs = crate::core::turn::TurnInputs {
-                state: project.state.clone(),
-                user_message: text,
+            let inputs = super::reply_inputs(
+                &project.state,
+                &key,
+                work.as_ref(),
+                text,
                 recent_chat,
-                purpose,
-                comparison_feature: None,
-                specification_chat: None,
-            };
+                target,
+            );
             let route_label = harness.label();
             project.task_turns.insert(
                 key.clone(),
