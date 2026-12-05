@@ -169,6 +169,12 @@ pub(super) fn update_record(
     if unchanged {
         return Ok(()); // Idempotent steady state; no record churn.
     }
+    if payload.snapshot_spec_revision != spec_revision
+        || payload.snapshot_content_hash != hash
+        || cause != Some(PlanNotReadyCause::InterviewNeeded)
+    {
+        payload.interview_refresh = None;
+    }
     payload.snapshot_content_hash = hash.to_owned();
     payload.snapshot_spec_revision = spec_revision.to_owned();
     payload.pin_is_published = published;
@@ -226,6 +232,7 @@ pub(super) fn new_payload(
         ready,
         cause,
         blockers,
+        interview_refresh: None,
         evaluation_prompted_for: None,
         announced_ready: None,
         evaluated_at_unix_ms: now_ms(),

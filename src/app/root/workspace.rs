@@ -38,6 +38,17 @@ impl KooladeApp {
         comparison_feature: Option<&str>,
         work_key: Option<String>,
     ) {
+        self.start_turn_for_work_using(text, purpose, comparison_feature, work_key, None);
+    }
+
+    pub(super) fn start_turn_for_work_using(
+        &mut self,
+        text: &str,
+        purpose: crate::core::workflow::TurnPurpose,
+        comparison_feature: Option<&str>,
+        work_key: Option<String>,
+        selected: Option<Box<dyn crate::harness::AiHarness>>,
+    ) {
         let Screen::Connected(project) = &mut self.screen else {
             return;
         };
@@ -143,9 +154,23 @@ impl KooladeApp {
             }
             _ => "Building project context…",
         };
+        let mut state = project.state.clone();
+        if purpose == crate::core::workflow::TurnPurpose::Interview
+            && let Some(card) = work.as_ref()
+            && card.kind == crate::core::planning_work::WorkKind::PlanConfirmation
+            && let Some(feature_id) = comparison_feature
+        {
+            match super::plan_confirmation_sync::assessed_feature(&state, card, feature_id) {
+                Ok(feature) => state.active_feature = Some(feature),
+                Err(error) => {
+                    self.toasts.warning(error);
+                    return;
+                }
+            }
+        }
         project.active_planning_work = Some(key.clone());
         let inputs = crate::core::turn::TurnInputs {
-            state: project.state.clone(),
+            state,
             user_message: format!(
                 "Task kind and guidance: {work_guidance}. User request: {text}\n\n{task_context}\n\n[Application project context: active task worker={:?}; auto queue running={}; task count={}; recent task states={:?}. Continue managing the project and engaging this user while the isolated worker handles implementation. Do not claim to steer or stop a worker through prose; task controls manage that. Planning answers may update the specification normally.]",
                 project.active_implementations.keys().collect::<Vec<_>>(),
@@ -173,12 +198,14 @@ impl KooladeApp {
             .as_ref()
             .filter(|work| work.task_intent_root_uid().is_some())
             .map(|_| key.clone());
-        let harness = crate::app::root::configured_harness_for_project_task(
-            &mut self.task_harness,
-            work_type,
-            &project.state.harness_routes.routes,
-            &task_routes,
-        );
+        let harness = selected.unwrap_or_else(|| {
+            crate::app::root::configured_harness_for_project_task(
+                &mut self.task_harness,
+                work_type,
+                &project.state.harness_routes.routes,
+                &task_routes,
+            )
+        });
         let route_label = harness.label();
         let ctrl = TurnController::start_scoped(inputs, harness, scoped_task);
         project.active_turn = Some(std::rc::Rc::new(ctrl));

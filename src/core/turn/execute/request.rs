@@ -160,9 +160,9 @@ pub(super) fn prepare(
         .as_ref()
         .or(specification_state.as_ref())
         .unwrap_or(&inputs.state);
-    let comparison_message = inputs
-        .comparison_feature
-        .as_deref()
+    let comparison_message = comparison_state
+        .as_ref()
+        .and(inputs.comparison_feature.as_deref())
         .map(|feature_id| format!("Compare plans for feature {feature_id}."));
     let specification_message = inputs
         .specification_chat

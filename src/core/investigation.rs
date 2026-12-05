@@ -13,6 +13,8 @@ use std::sync::{
     mpsc,
 };
 
+pub(crate) const REASONING_LEVEL: &str = "low";
+
 fn decode(text: &str) -> anyhow::Result<crate::harness::responses::InvestigationResponse> {
     crate::harness::responses::decode_investigation(text).map_err(anyhow::Error::msg)
 }
@@ -149,7 +151,7 @@ fn run_with_settle_window(
             prompt_manifest: None,
             mode: ExecutionMode::Investigation,
             task_id: Some(task_id.clone()),
-            reasoning_level: "off".into(),
+            reasoning_level: REASONING_LEVEL.into(),
             telemetry_phase: Some("planning_investigation".into()),
             repo_root: state.repo_root.clone(),
             runtime_config_source: None,

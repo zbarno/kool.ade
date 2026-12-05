@@ -1,4 +1,6 @@
 use super::*;
+#[path = "approval_flow/publication_retry.rs"]
+mod publication_retry;
 
 #[path = "approval_flow/concurrent_generation.rs"]
 mod concurrent_generation;

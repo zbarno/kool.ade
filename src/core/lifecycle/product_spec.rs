@@ -9,13 +9,21 @@ pub(crate) fn current_product_hash(store: &PlanningStore) -> Result<String, Stor
     let updates = crate::core::apply::load_current(store)
         .map_err(|error| StoreError::MalformedState(error.to_string()))?
         .map(|draft| {
-            draft
+            let updates = draft
                 .changes
                 .into_iter()
                 .filter(|change| change.document_id.starts_with("product:"))
                 .map(|change| (change.document_id, change.content))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            if !updates.is_empty() && draft.base_published_spec_pin != store.published_spec_pin {
+                return Err(StoreError::MalformedState(
+                    "product proposal must be reconciled with the current published revision"
+                        .into(),
+                ));
+            }
+            Ok(updates)
         })
+        .transpose()?
         .unwrap_or_default();
     let rendered = product_docs::render_product_with_updates(store, &updates)
         .map_err(|error| StoreError::MalformedState(error.to_string()))?

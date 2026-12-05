@@ -236,6 +236,21 @@ impl KooladeApp {
                     return;
                 }
             };
+            let harness = crate::app::root::configured_harness_for_project(
+                &mut self.task_harness,
+                Some(crate::persistence::harness_settings::INVESTIGATION),
+                &project.state.harness_routes.routes,
+            );
+            if let Some(reason) = harness.route_blocker() {
+                let progress = project.activity.tasks.entry(item_id.clone()).or_default();
+                if progress.activity.as_deref() != Some(&reason) {
+                    progress.activity = Some(reason);
+                    project.activity.mark_ticket_dirty(&item_id);
+                }
+                project.investigation_cooldown_until =
+                    Some(Instant::now() + Duration::from_secs(5));
+                return;
+            }
             if !crate::app::manager::operational_recovery::claim_investigation(project, &item_id) {
                 return;
             }
@@ -253,11 +268,6 @@ impl KooladeApp {
                 .or_default()
                 .activity = Some("Investigating repository evidence…".into());
             project.activity.mark_ticket_dirty(&item_id);
-            let harness = crate::app::root::configured_harness_for_project(
-                &mut self.task_harness,
-                Some(crate::persistence::harness_settings::INVESTIGATION),
-                &project.state.harness_routes.routes,
-            );
             let recovery_generation = project
                 .planning_work
                 .iter()

@@ -42,6 +42,24 @@ pub(super) fn reconcile_feature(
     let (snapshot, ready, cause, blockers) = match build_snapshot(state, feature_id, body) {
         Some(snapshot) => {
             match plan_snapshot::current_readiness(&state.planning_store, &snapshot) {
+                Ok(()) if !meta.status.approval_eligible() => {
+                    let (cause, reason) = if state
+                        .items
+                        .iter()
+                        .any(|item| item.feature_id.as_deref() == Some(feature_id))
+                    {
+                        (
+                            PlanNotReadyCause::OpenFeatureQuestions,
+                            "Resolve the remaining feature questions before confirming this plan.",
+                        )
+                    } else {
+                        (
+                            PlanNotReadyCause::InterviewNeeded,
+                            "The assessment passed. Man.ager must reconcile the feature brief before confirmation.",
+                        )
+                    };
+                    (Some(snapshot), false, Some(cause), vec![reason.into()])
+                }
                 Ok(()) => (Some(snapshot), true, None, Vec::new()),
                 Err(message) => (
                     Some(snapshot),
@@ -214,20 +232,37 @@ pub(super) fn manage_evaluation_prompts(
         if excluded_keys.contains(item.key.as_str()) {
             continue; // Owned by an in-flight turn; stamping resumes next pass.
         }
-        let promotable =
-            !payload.ready && payload.cause != Some(PlanNotReadyCause::MalformedDocument);
+        let promotable = !payload.ready
+            && !matches!(
+                payload.cause,
+                Some(
+                    PlanNotReadyCause::MalformedDocument | PlanNotReadyCause::OpenFeatureQuestions
+                )
+            );
+        let interview = payload.cause == Some(PlanNotReadyCause::InterviewNeeded);
+        let stamp = if interview {
+            // A v1 claim may have run against the global planning context.
+            // Give unfinished cards one turn against the assessed feature.
+            format!("interview:v2:{}", payload.snapshot_spec_revision)
+        } else {
+            payload.snapshot_spec_revision.clone()
+        };
+        // The activity launcher can start one main turn per tick. Leave the
+        // other eligible cards unstamped until a later tick claims them.
         if promotable
-            && payload.evaluation_prompted_for.as_deref()
-                != Some(payload.snapshot_spec_revision.as_str())
+            && payload.interview_refresh.is_none()
+            && report.evaluations_wanted.is_empty()
+            && payload.evaluation_prompted_for.as_deref() != Some(stamp.as_str())
         {
-            payload.evaluation_prompted_for = Some(payload.snapshot_spec_revision.clone());
+            payload.evaluation_prompted_for = Some(stamp);
             // A stamp flip is a payload change even when no other field moved;
             // without this the save is skipped and every pass re-prompts.
             report.changed = true;
             report.evaluations_wanted.push(ReadinessEvaluationRequest {
+                interview_feature: item.feature_id.clone().filter(|_| interview),
                 work_key: item.key.clone(),
-                feature_id: item.feature_id.clone().unwrap_or_default(),
-                feature_title: item.title.clone(),
+                feature_uid: payload.feature_uid.clone(),
+                spec_revision: payload.snapshot_spec_revision.clone(),
             });
         } else if !promotable && payload.evaluation_prompted_for.is_some() {
             payload.evaluation_prompted_for = None;
