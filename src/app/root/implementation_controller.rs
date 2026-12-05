@@ -16,6 +16,26 @@ fn lifecycle_parent_contains_planning_child(
         && parent.subtask_uids.contains(&child.task_uid)
 }
 
+pub(super) fn reviewed_group_dependencies(
+    project: &crate::app::session::Project,
+) -> std::collections::BTreeSet<(String, String)> {
+    project
+        .planning_work
+        .iter()
+        .filter_map(|work| {
+            let binding = work.planning_workflow.as_ref()?;
+            let root = uuid::Uuid::parse_str(&work.uid).ok()?;
+            crate::core::executable_workflow::feature::group::reviewed_dependencies(
+                &project.state.planning_store,
+                root,
+                binding.execution,
+            )
+            .ok()
+        })
+        .flatten()
+        .collect()
+}
+
 pub(super) fn completed_subtask_uids(
     project: &crate::app::session::Project,
 ) -> std::collections::BTreeSet<String> {

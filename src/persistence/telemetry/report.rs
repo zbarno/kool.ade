@@ -27,6 +27,7 @@ pub struct MetricBreakdown {
     pub model_calls: Option<u64>,
     pub total_tokens: Option<u64>,
     pub estimated_cost_usd_micros: Option<u64>,
+    pub unpriced_records: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -42,6 +43,7 @@ pub struct ImplementationMetrics {
     pub reasoning_tokens: Option<u64>,
     pub total_tokens: Option<u64>,
     pub estimated_cost_usd_micros: Option<u64>,
+    pub unpriced_records: usize,
     pub by_harness_model: Vec<MetricBreakdown>,
     pub by_phase: Vec<MetricBreakdown>,
 }
@@ -62,7 +64,9 @@ pub fn for_feature(records: &[InvocationRecord], feature: &str) -> Implementatio
     )
 }
 
-fn aggregate<'a>(records: impl Iterator<Item = &'a InvocationRecord>) -> ImplementationMetrics {
+pub(crate) fn aggregate<'a>(
+    records: impl Iterator<Item = &'a InvocationRecord>,
+) -> ImplementationMetrics {
     let records = records.collect::<Vec<_>>();
     let mut result = ImplementationMetrics::default();
     let mut first = None::<DateTime<Utc>>;
@@ -108,15 +112,14 @@ fn aggregate<'a>(records: impl Iterator<Item = &'a InvocationRecord>) -> Impleme
             record.cache_write_tokens,
             record.reasoning_tokens,
             record.total_tokens,
-            record.estimated_cost_usd_micros.or_else(|| {
-                record
-                    .estimated_cost_usd_cents
-                    .map(|c| c.saturating_mul(10_000))
-            }),
+            recorded_cost(record),
         ]) {
             if let Some(value) = value {
                 *slot = Some(slot.unwrap_or_default().saturating_add(value));
             }
+        }
+        if record.model_calls != Some(0) && recorded_cost(record).is_none() {
+            result.unpriced_records += 1;
         }
         let identity = ModelIdentity {
             harness: record.harness.clone(),
@@ -196,99 +199,24 @@ fn add_breakdown(item: &mut MetricBreakdown, record: &InvocationRecord, duration
     if let Some(tokens) = record.total_tokens {
         item.total_tokens = Some(item.total_tokens.unwrap_or_default().saturating_add(tokens));
     }
-    if let Some(cost) = record.estimated_cost_usd_micros.or_else(|| {
-        record
-            .estimated_cost_usd_cents
-            .map(|c| c.saturating_mul(10_000))
-    }) {
+    if let Some(cost) = recorded_cost(record) {
         item.estimated_cost_usd_micros = Some(
             item.estimated_cost_usd_micros
                 .unwrap_or_default()
                 .saturating_add(cost),
         );
+    } else {
+        item.unpriced_records += 1;
     }
+}
+
+fn recorded_cost(record: &InvocationRecord) -> Option<u64> {
+    record.estimated_cost_usd_micros.or_else(|| {
+        record
+            .estimated_cost_usd_cents
+            .map(|value| value.saturating_mul(10_000))
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn row(
-        task: &str,
-        feature: &str,
-        phase: &str,
-        started: i64,
-        duration: u64,
-    ) -> InvocationRecord {
-        let mut record = InvocationRecord::new("project", "pi");
-        record.task = Some(task.into());
-        record.feature = Some(feature.into());
-        record.phase = Some(phase.into());
-        record.started_at = DateTime::from_timestamp_millis(started);
-        record.ended_at = DateTime::from_timestamp_millis(started + duration as i64);
-        record.duration_millis = Some(duration);
-        record.model_calls = Some(1);
-        record.input_tokens = Some(10);
-        record.output_tokens = Some(5);
-        record.total_tokens = Some(15);
-        record.estimated_cost_usd_micros = Some(125);
-        record
-    }
-
-    #[test]
-    fn task_and_feature_rollups_reconcile_and_keep_active_time_separate() {
-        let mut active = row("t1", "F1", "active_implementation", 100, 80);
-        active.model_calls = Some(0);
-        let records = vec![
-            row("t1", "F1", "implementation", 100, 40),
-            active,
-            row("t2", "F1", "repair", 200, 60),
-            row("t3", "F2", "implementation", 100, 999),
-        ];
-        let task = for_task(&records, "t1");
-        let feature = for_feature(&records, "F1");
-        assert_eq!(task.active_implementation_millis, 80);
-        assert_eq!(task.model_calls, Some(1));
-        assert_eq!(task.input_tokens, Some(10));
-        assert_eq!(feature.model_calls, Some(2));
-        assert_eq!(feature.input_tokens, Some(20));
-        assert_eq!(feature.estimated_cost_usd_micros, Some(250));
-    }
-
-    #[test]
-    fn missing_usage_stays_unknown_instead_of_zero() {
-        let mut record = row("t1", "F1", "implementation", 100, 40);
-        record.input_tokens = None;
-        record.output_tokens = None;
-        record.total_tokens = None;
-        record.estimated_cost_usd_micros = None;
-        record.estimated_cost_usd_cents = None;
-        let report = for_task(&[record], "t1");
-        assert_eq!(report.input_tokens, None);
-        assert_eq!(report.total_tokens, None);
-        assert_eq!(report.estimated_cost_usd_micros, None);
-    }
-
-    #[test]
-    fn provider_api_and_model_request_identity_are_kept_separate() {
-        let mut first = row("t1", "F1", "implementation", 100, 40);
-        first.provider = Some("provider-a".into());
-        first.api = Some("messages".into());
-        first.model = Some("same-model".into());
-        first.requested_model = Some("alias-a".into());
-        first.thinking_level = Some("high".into());
-        let mut second = first.clone();
-        second.provider = Some("provider-b".into());
-        second.api = Some("responses".into());
-        second.requested_model = Some("alias-b".into());
-        let report = for_task(&[first, second], "t1");
-        assert_eq!(report.by_harness_model.len(), 2);
-        assert!(report.by_harness_model.iter().any(|item| {
-            item.provider.as_deref() == Some("provider-a")
-                && item.api.as_deref() == Some("messages")
-                && item.model.as_deref() == Some("same-model")
-                && item.requested_model.as_deref() == Some("alias-a")
-                && item.thinking_level.as_deref() == Some("high")
-        }));
-    }
-}
+mod tests;
