@@ -8,14 +8,14 @@ mod replay;
 #[path = "store/task_batch.rs"]
 mod task_batch;
 
-struct Fixture(std::path::PathBuf);
+struct Fixture(std::path::PathBuf, tempfile::TempDir);
 
 impl Fixture {
     fn new() -> Self {
-        let root =
-            std::env::temp_dir().join(format!("koolade-lifecycle-store-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        Self(root)
+        let workspace = tempfile::tempdir().unwrap();
+        let planning = workspace.path().join("planning");
+        std::fs::create_dir(&planning).unwrap();
+        Self(planning, workspace)
     }
 
     fn store(&self) -> PlanningStore {
@@ -27,15 +27,10 @@ impl Fixture {
     }
 
     fn code_repo(&self) -> std::path::PathBuf {
-        let root = self.0.join("code-repository");
+        // Planning-store scans must never traverse a live Git object database.
+        let root = self.1.path().join("code-repository");
         std::fs::create_dir_all(&root).unwrap();
         root
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
