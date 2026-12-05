@@ -58,6 +58,7 @@ pub(crate) fn claim(
         }
         return Ok(None);
     };
+    ensure_parent_current(store, owner)?;
     let task = task.expect("workflow ownership requires a native task");
     let meta = metadata.ok_or_else(|| anyhow::anyhow!("missing workflow task metadata"))?;
     let root = crate::core::planning_work::load_one(store, owner)?;
@@ -74,6 +75,10 @@ pub(crate) fn claim(
     let events = WorkflowJournal::open(store, key, binding.execution)?.read()?;
     let view =
         ExecutionView::replay(graph, binding.execution, &events).map_err(anyhow::Error::msg)?;
+    anyhow::ensure!(
+        view.control.allows_dispatch(),
+        "workflow child dispatch is suspended"
+    );
     let node = graph
         .nodes()
         .iter()
@@ -215,4 +220,14 @@ fn lock_children(
         .open(lock_path)?;
     lock.lock()?;
     Ok(lock)
+}
+
+fn ensure_parent_current(store: &PlanningStore, owner: Uuid) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !crate::persistence::cancelled_work::load(store)?.contains(
+            &crate::persistence::cancelled_work::planning_id(&owner.to_string())
+        ),
+        "parent workflow was cancelled"
+    );
+    Ok(())
 }

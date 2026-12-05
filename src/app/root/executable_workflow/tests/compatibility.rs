@@ -13,7 +13,7 @@ use serde_json::json;
 /// Uses synthetic planning records and temporary app state. No Docker or provider.
 #[test]
 fn recovery_parks_incompatible_workflows_and_preserves_decodable_history() {
-    for newer_ir in [false, true] {
+    for (newer_ir, paused) in [(false, false), (true, false), (false, true)] {
         let mut app = board_tests::fixture();
         let Screen::Connected(project) = &mut app.screen else {
             unreachable!()
@@ -106,6 +106,24 @@ fn recovery_parks_incompatible_workflows_and_preserves_decodable_history() {
         };
         project.planning_work =
             crate::core::planning_work::load(&project.state.planning_store).unwrap();
+        if paused {
+            control::set_paused(project, key, execution, 1, true).unwrap();
+            let work = crate::core::planning_work::load_one(&store, key.task_intent).unwrap();
+            assert!(!control::dispatch_allowed(&store, &work).unwrap());
+            let error = control::set_paused(project, key, execution, 2, false).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("cannot run under the current policy")
+            );
+            let events = WorkflowJournal::open(&store, key, execution)
+                .unwrap()
+                .read()
+                .unwrap();
+            assert_eq!(events.len(), 2);
+            assert!(matches!(events[1].transition, Transition::Paused));
+            continue;
+        }
         advance(project, &mut app.task_harness);
         let saved = crate::core::planning_work::load_one(&store, key.task_intent).unwrap();
         assert_eq!(saved.status, WorkStatus::NeedsAttention);

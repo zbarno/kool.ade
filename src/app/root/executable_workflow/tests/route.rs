@@ -51,6 +51,11 @@ fn missing_route_preserves_the_workflow_and_reply_draft_across_restart() {
         crate::core::planning_work::load(&project.state.planning_store).unwrap();
     let saved = project.planning_work.iter().find(|w| w.uid == uid).unwrap();
     assert_eq!(saved.planning_workflow, binding);
+    assert_eq!(
+        binding.as_ref().unwrap().stage.phase(),
+        SourceFile::Planning
+    );
+    assert!(control::dispatch_allowed(&project.state.planning_store, saved).unwrap());
     let definition = DefinitionKey {
         task_intent: Uuid::parse_str(&uid).unwrap(),
         phase: SourceFile::Planning,

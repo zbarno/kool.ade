@@ -1,5 +1,7 @@
 //! Pure projection of observed dependency-graph events. A prefix never dispatches work.
 mod aggregate;
+mod control;
+pub use control::RunControl;
 mod group;
 pub use group::{ChildExecution, ChildState};
 mod plan;
@@ -30,6 +32,7 @@ pub struct ExecutionView {
         BTreeMap<String, Vec<crate::core::lifecycle::plan_snapshot::PlanReviewObservation>>,
     pub reviewed_plans: BTreeMap<String, ReviewedPlan>,
     pub artifacts: BTreeMap<String, BTreeMap<String, String>>,
+    pub control: RunControl,
     pub active: bool,
     pub completed: bool,
     pub nodes: BTreeMap<String, NodeStatus>,
@@ -53,6 +56,7 @@ impl ExecutionView {
             plan_repair_results: BTreeMap::new(),
             plan_review_attempts: BTreeMap::new(),
             artifacts: BTreeMap::new(),
+            control: RunControl::Running,
             active: false,
             completed: false,
             nodes: graph
@@ -85,6 +89,9 @@ impl ExecutionView {
         use Transition::*;
         if self.completed || !self.active && !matches!(transition, Activated) {
             return Err("transition outside active workflow".into());
+        }
+        if self.control.apply(transition)? {
+            return Ok(());
         }
         match transition {
             Activated if !self.active => self.active = true,

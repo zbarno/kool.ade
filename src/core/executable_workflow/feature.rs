@@ -22,10 +22,13 @@ mod validation_attempt;
 pub use artifacts::read_presentation;
 pub mod decomposition;
 mod dispatch;
+#[cfg(target_os = "linux")]
+pub(crate) use dispatch::checked_input;
 mod draft;
 pub(crate) mod group;
 pub use group::{GroupMember, members as group_members};
 mod implementation;
+mod observation;
 mod workspace;
 pub use workspace::prepare_workspace;
 mod inspection;
@@ -79,6 +82,9 @@ impl Assignment {
         let events = journal.read()?;
         let view =
             ExecutionView::replay(graph, self.execution, &events).map_err(anyhow::Error::msg)?;
+        if !view.control.allows_dispatch() {
+            return Ok(Some(super::PlanningStage::Running));
+        }
         if view.completed {
             return Ok(Some(super::PlanningStage::PlanApproved));
         }
@@ -247,14 +253,17 @@ impl Assignment {
             }
         };
         anyhow::ensure!(!cancel.load(Ordering::Acquire), "workflow cancelled");
-        journal.append(ObservedEvent {
-            schema_version: 1,
-            execution: self.execution,
-            graph_digest: graph.digest().into(),
-            sequence: events.len() as u64 + 1,
-            observed_at: chrono::Utc::now(),
-            transition,
-        })?;
+        observation::append(
+            &journal,
+            ObservedEvent {
+                schema_version: 1,
+                execution: self.execution,
+                graph_digest: graph.digest().into(),
+                sequence: events.len() as u64 + 1,
+                observed_at: chrono::Utc::now(),
+                transition,
+            },
+        )?;
         Ok(None)
     }
 }

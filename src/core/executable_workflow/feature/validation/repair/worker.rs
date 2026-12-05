@@ -229,18 +229,21 @@ pub(crate) fn run(
     immutable(store, &format!("{attempt}/repair-candidate.json"), &receipt)?;
     fence.verify(&generation)?;
     let journal = WorkflowJournal::open(store, key, execution)?;
-    journal.append(ObservedEvent {
-        schema_version: 1,
-        execution,
-        graph_digest: def.graph.digest().to_owned(),
-        sequence: events.len() as u64 + 1,
-        observed_at: chrono::Utc::now(),
-        transition: Transition::ValidationRepairApplied {
-            node: node.node_id.clone(),
-            failed: failed.clone(),
-            candidate: format!("{:x}", Sha256::digest(&receipt)),
-            next_attempt: number + 1,
+    crate::core::executable_workflow::feature::observation::append(
+        &journal,
+        ObservedEvent {
+            schema_version: 1,
+            execution,
+            graph_digest: def.graph.digest().to_owned(),
+            sequence: events.len() as u64 + 1,
+            observed_at: chrono::Utc::now(),
+            transition: Transition::ValidationRepairApplied {
+                node: node.node_id.clone(),
+                failed: failed.clone(),
+                candidate: format!("{:x}", Sha256::digest(&receipt)),
+                next_attempt: number + 1,
+            },
         },
-    })?;
+    )?;
     Ok(())
 }

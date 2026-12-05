@@ -2,6 +2,7 @@ mod drafter;
 mod repair_case;
 use repair_case::Case;
 mod hosted;
+mod pause;
 mod review;
 use super::*;
 use crate::core::executable_workflow::{Transition, WorkflowJournal};
@@ -44,8 +45,11 @@ fn feature_graph_recovers_a_lost_pull_request_response() {
 fn feature_from_planning_to_publication(case: Case) {
     let _lock = crate::test_support::lock_process_environment();
     let mut env = crate::test_support::ProcessEnvironmentGuard::new();
-    let local_home = match (case, std::env::var_os("KOOLADE_LIVE_FIXTURE_PARENT")) {
-        (Case::LiveRepair, Some(parent)) => tempfile::tempdir_in(parent),
+    let local_home = match (
+        case.live_repair(),
+        std::env::var_os("KOOLADE_LIVE_FIXTURE_PARENT"),
+    ) {
+        (true, Some(parent)) => tempfile::tempdir_in(parent),
         _ => tempfile::tempdir(),
     }
     .unwrap();
@@ -54,7 +58,7 @@ fn feature_from_planning_to_publication(case: Case) {
     if case == Case::LostResponse {
         std::fs::write(local_home.path().join("lose-create-response"), b"").unwrap();
     }
-    if case == Case::LiveRepair {
+    if case.live_repair() {
         env.set(crate::harness::CODEX_HARNESS_ENV, "codex");
     }
     env.set("KOOLADE_EXECUTABLE_WORKFLOW_PILOT", "feature");
@@ -145,7 +149,15 @@ fn feature_from_planning_to_publication(case: Case) {
     until(&mut app, |s| *s == PlanningStage::Running);
     let draft_calls = Arc::new(AtomicUsize::new(0));
     let plan = case.plan();
-    app.task_harness = Some(Box::new(Drafter(draft_calls.clone(), plan.clone())));
+    if case == Case::Hold {
+        pause::during_first_draft(&mut app, &store, key, execution, &draft_calls, &plan);
+    } else {
+        app.task_harness = Some(Box::new(Drafter {
+            calls: draft_calls.clone(),
+            plan: plan.clone(),
+            release: None,
+        }));
+    }
     until(&mut app, |s| {
         matches!(s, PlanningStage::PlanReviewReady { .. })
     });

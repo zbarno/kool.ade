@@ -115,6 +115,23 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|error| error.to_string())
         }
 
+        #[cfg(target_os = "linux")]
+        fn set_workflow_paused(
+            &mut self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            observed: u64,
+            pause: bool,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &mut self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            super::executable_workflow::control::set_paused(
+                project, key, execution, observed, pause,
+            )
+            .map_err(|e| e.to_string())
+        }
+
         fn workflow_history(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

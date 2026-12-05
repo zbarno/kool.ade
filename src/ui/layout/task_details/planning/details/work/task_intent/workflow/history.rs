@@ -56,21 +56,58 @@ pub(super) fn paint(
         &events,
     );
     let end = selected.unwrap_or(events.len()).min(events.len());
+    let allow_actions;
     match ExecutionView::replay(&definition.graph, execution, &events[..end]) {
         Ok(view) => {
+            use crate::core::executable_workflow::RunControl;
+            match view.control {
+                RunControl::Paused => {
+                    ui.label("Workflow paused");
+                }
+                RunControl::Cancelled { .. } => {
+                    ui.label("Workflow cancelled");
+                }
+                RunControl::Running => {}
+            }
+            if cfg!(target_os = "linux")
+                && selected.is_none()
+                && view.active
+                && key.phase == binding.stage.phase()
+                && !matches!(view.control, RunControl::Cancelled { .. })
+                && let Some(last) = events.last()
+            {
+                let pause = view.control == RunControl::Running;
+                if ui
+                    .button(if pause {
+                        "Pause workflow"
+                    } else {
+                        "Resume workflow"
+                    })
+                    .clicked()
+                {
+                    let result = surface.set_workflow_paused(key, execution, last.sequence, pause);
+                    ui.data_mut(|d| {
+                        d.remove::<Cached>(cache_id);
+                        d.remove::<String>(id.with("control_error"));
+                        if let Err(error) = result {
+                            d.insert_temp(id.with("control_error"), error);
+                        }
+                    });
+                    ui.ctx().request_repaint();
+                    return;
+                }
+                if let Some(error) = ui.data_mut(|d| d.get_temp::<String>(id.with("control_error")))
+                {
+                    ui.label(error);
+                }
+            }
+            allow_actions = selected.is_none() && view.active && view.control.allows_dispatch();
             super::render(ui, id, definition, Some(&view));
             if selected.is_none() {
-                export::paint(
-                    ui,
-                    surface,
-                    key,
-                    binding.execution,
-                    &definition.graph,
-                    &view,
-                );
-                usage::paint(ui, surface, key, binding.execution, id);
+                export::paint(ui, surface, key, execution, &definition.graph, &view);
+                usage::paint(ui, surface, key, execution, id);
                 if !view.child_attempts.is_empty() {
-                    child_usage::paint(ui, surface, key, binding.execution, id);
+                    child_usage::paint(ui, surface, key, execution, id);
                 }
             }
             let selected_node = ui.data_mut(|d| {
@@ -116,7 +153,7 @@ pub(super) fn paint(
             {
                 children::paint(ui, surface, key, execution, node, digest, &view);
             }
-            if selected.is_none()
+            if allow_actions
                 && binding.stage.configuring_runtime_qa()
                 && let Some(node) = selected_node.as_ref()
                 && let Some(assignment) = view
@@ -148,7 +185,7 @@ pub(super) fn paint(
                     );
                 }
             }
-            if selected.is_none()
+            if allow_actions
                 && binding.stage
                     == crate::core::executable_workflow::PlanningStage::RuntimeQaArtifactsReady
                 && selected_node
@@ -178,7 +215,7 @@ pub(super) fn paint(
                     );
                 }
             }
-            if selected.is_none()
+            if allow_actions
                 && let PlanningStage::AwaitingPublication { subject }
                 | PlanningStage::PublicationPending { subject, .. } = &binding.stage
                 && let Some((node, _)) = view
@@ -252,9 +289,7 @@ pub(super) fn paint(
             return;
         }
     }
-    if selected.is_none()
-        && let PlanningStage::AwaitingPlanApproval { node, subject } = &binding.stage
-    {
+    if allow_actions && let PlanningStage::AwaitingPlanApproval { node, subject } = &binding.stage {
         let cache = id.with(("reviewed-plan", execution, subject));
         let plan = ui.data_mut(|d| d.get_temp::<Arc<String>>(cache));
         let plan = match plan {
@@ -289,9 +324,7 @@ pub(super) fn paint(
             ui.label(error);
         }
     }
-    if selected.is_none()
-        && let PlanningStage::Review { subject } = &binding.stage
-    {
+    if allow_actions && let PlanningStage::Review { subject } = &binding.stage {
         ui.label("Discovery finished using the fixture. No repository commands were requested.");
         ui.monospace(subject);
         if ui.button("Approve discovery report").clicked() {
