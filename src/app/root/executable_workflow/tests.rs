@@ -278,6 +278,7 @@ fn recorded_approval_resumes_after_a_stale_board_projection() {
     until(&mut app, |s| *s == PlanningStage::Finished);
 }
 
+mod compatibility;
 mod repository;
 
 mod route;

@@ -49,7 +49,7 @@ fn assignment(
                 == serde_json::to_vec(&current)?,
         "task decomposition assignment changed"
     );
-    let definition = StoredDefinition::load(store, key)?;
+    let definition = StoredDefinition::load_for_execution(store, key)?;
     let events = WorkflowJournal::open(store, key, binding.execution)?.read()?;
     let view = ExecutionView::replay(&definition.graph, binding.execution, &events)
         .map_err(anyhow::Error::msg)?;

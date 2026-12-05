@@ -22,7 +22,7 @@ pub(crate) fn prepare(
 ) -> anyhow::Result<Assignment> {
     let (qa, request, report, origin) =
         LifecycleStore::new(store).observe_workflow_qa(code, key, execution, cancel)?;
-    let def = StoredDefinition::load(store, key)?;
+    let def = StoredDefinition::load_for_execution(store, key)?;
     let node = def
         .graph
         .nodes()

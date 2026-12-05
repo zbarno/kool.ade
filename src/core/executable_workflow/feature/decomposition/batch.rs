@@ -14,7 +14,7 @@ pub fn observe(state: &PlannerState, key: DefinitionKey, execution: Uuid) -> any
     let store = &state.planning_store;
     let input = implementation_input(store, key, execution)?;
     let snapshot = &input.snapshot;
-    let definition = StoredDefinition::load(store, key)?;
+    let definition = StoredDefinition::load_for_execution(store, key)?;
     let graph = &definition.graph;
     let node = graph
         .nodes()
