@@ -134,10 +134,37 @@ fn malformed_document_blocks_without_evaluating() {
         card.plan_confirmation.as_ref().unwrap().cause,
         Some(PlanNotReadyCause::MalformedDocument)
     );
+    assert!(card.detail.contains("artifact identity"));
     assert!(
         report.evaluations_wanted.is_empty(),
         "malformed documents must not burn evaluation turns"
     );
+}
+
+#[test]
+fn unresolved_criterion_reference_is_visible_on_the_blocked_card() {
+    let uid = feature_uid();
+    let body =
+        draft_body(&uid).replace("restored after restart.", "restored after restart (AC-1).");
+    let fx = fixture();
+    let state = with_feature(&fx, "F1", &body);
+    let mut work = vec![intent_root(&uid)];
+    let report = run(&state, &mut work).unwrap();
+    let card = work
+        .iter()
+        .find(|work| work.kind == WorkKind::PlanConfirmation)
+        .unwrap();
+    let payload = card.plan_confirmation.as_ref().unwrap();
+    assert_eq!(card.status, WorkStatus::NeedsAttention);
+    assert!(!payload.ready);
+    assert!(
+        payload
+            .blockers
+            .iter()
+            .any(|reason| reason.contains("REQ-001")
+                && reason.contains("unknown acceptance criterion AC-1."))
+    );
+    assert!(report.evaluations_wanted.is_empty());
 }
 
 #[test]

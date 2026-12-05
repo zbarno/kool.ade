@@ -283,6 +283,17 @@ fn daemon_or_provider_switch_rejects_the_scan_identity() {
         Some("synthetic-endpoint".into()),
         &docker,
     ));
+    let mut changed_storage = docker.clone();
+    changed_storage.disk_available_bytes = docker.disk_available_bytes.map(|bytes| bytes - 1);
+    assert_eq!(
+        changed_storage.readiness_fingerprint(),
+        docker.readiness_fingerprint()
+    );
+    changed_storage.disk_available_bytes = None;
+    assert_ne!(
+        changed_storage.readiness_fingerprint(),
+        docker.readiness_fingerprint()
+    );
     let mut changed_readiness = docker.clone();
     changed_readiness.cgroups_supported = Some(false);
     assert!(!matches(

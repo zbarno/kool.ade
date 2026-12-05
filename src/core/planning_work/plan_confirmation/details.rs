@@ -44,7 +44,7 @@ pub(super) fn detail(
     confirmed: bool,
     drift: bool,
     review_failed: bool,
-    review_unable: bool,
+    incomplete_review_retry: Option<bool>,
     approved: bool,
 ) -> String {
     let stamp = format!(
@@ -79,7 +79,10 @@ pub(super) fn detail(
         return text;
     }
     if confirmed && approved {
-        return format!("You approved this plan ({stamp}) as the implementation baseline.");
+        return format!(
+            "You approved this plan ({stamp}) as the implementation baseline. \
+             The Generate tasks card tracks task creation.",
+        );
     }
     if confirmed && drift {
         return format!(
@@ -88,18 +91,22 @@ pub(super) fn detail(
              approve it again.",
         );
     }
-    if confirmed && review_unable {
+    if confirmed && let Some(retry_available) = incomplete_review_retry {
+        let next = if retry_available {
+            "Open the review card to retry."
+        } else {
+            "The review attempt limit has been reached. Open the review details to inspect the recorded limitations with Man.ager."
+        };
         return format!(
             "You approved this plan ({stamp}), but the independent review could not finish. \
-             Your plan is unchanged, and task creation remains paused. Retry the review \
-             when the review card offers that option.",
+             Your plan is unchanged, and task creation remains paused. {next}"
         );
     }
     if confirmed && review_failed {
         return format!(
             "You approved this plan ({stamp}), and the independent review requested \
-             changes. Decide the proposed repairs on the plan-review card, or press \
-             “Request changes” here to revise the plan yourself.",
+             changes. Select “Request changes” to have Man.ager address the findings. \
+             You can review and confirm the revised plan when it is ready.",
         );
     }
     if confirmed {
@@ -146,7 +153,7 @@ mod tests {
             confirmed,
             drift,
             review_failed,
-            false,
+            None,
             approved,
         )
     }
@@ -183,7 +190,9 @@ mod tests {
     fn approved_terminal_summary() {
         let detail = args(true, true, false, false, true, vec![]);
         assert!(detail.contains("implementation baseline"));
+        assert!(detail.contains("The Generate tasks card tracks task creation."));
         assert!(!detail.contains("tasks are generated"));
+        assert!(!detail.contains("independent review passed"));
     }
 
     #[test]
@@ -205,9 +214,11 @@ mod tests {
             true,
             false,
             true,
-            true,
+            Some(false),
             false,
         );
+        assert!(detail.contains("attempt limit"));
+        assert!(!detail.contains("to retry"));
         assert!(detail.contains("could not finish"));
         assert!(detail.contains("plan is unchanged"));
         assert!(detail.contains("task creation remains paused"));

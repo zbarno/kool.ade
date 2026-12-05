@@ -31,6 +31,7 @@ fn reviewer_failure_becomes_a_complete_sanitized_review_unable_verdict() {
         &"a".repeat(64),
         &["REQ-001".into(), "REQ-002".into()],
         "plan:snapshot-1",
+        "The reviewer tool is unavailable.",
     );
     assert_eq!(
         verdict.outcome,
@@ -62,7 +63,12 @@ fn reviewer_failure_becomes_a_complete_sanitized_review_unable_verdict() {
 
 #[test]
 fn persisted_finding_text_is_bounded_and_local_paths_are_redacted() {
-    let mut verdict = unable_verdict(&"b".repeat(64), &["REQ-001".into()], "plan:snapshot-2");
+    let mut verdict = unable_verdict(
+        &"b".repeat(64),
+        &["REQ-001".into()],
+        "plan:snapshot-2",
+        "Review incomplete.",
+    );
     verdict
         .findings
         .push(crate::harness::prompt_catalog::ReviewFindingV1 {
@@ -93,4 +99,27 @@ fn persisted_finding_text_is_bounded_and_local_paths_are_redacted() {
         sanitized.findings[0].proposed_correction.chars().count(),
         4096
     );
+}
+
+#[test]
+fn reviewer_diagnostics_distinguish_provider_failure_from_rejected_evidence() {
+    use super::verdict::{provider_failure, validation_failure};
+    let private = "private fixture message";
+    let provider = provider_failure(crate::error::AppError::HarnessFailed {
+        reason: private.into(),
+        stderr_tail: private.into(),
+    });
+    let schema = validation_failure(format!("unknown field {private}"));
+    let evidence = validation_failure(
+        "output cites evidence absent from the application evidence manifest".into(),
+    );
+    assert!(provider.contains("before a verdict"));
+    assert!(schema.contains("schema"));
+    assert!(evidence.contains("evidence manifest"));
+    for reason in [provider, schema, evidence] {
+        let verdict = unable_verdict(&"a".repeat(64), &["REQ-1".into()], "plan:fixture", &reason);
+        assert_eq!(verdict.untested, [reason]);
+        assert!(!verdict.untested[0].contains(private));
+        assert!(!verdict.pass);
+    }
 }

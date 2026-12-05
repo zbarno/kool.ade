@@ -118,9 +118,9 @@ pub(in crate::app::root::board_tests::queue_execution::concurrent_workers::resta
     let lease = crate::persistence::execution_records::try_task_lock(&task_id)
         .expect("worker task lock is readable")
         .expect("surviving worker acquires task execution lease");
-    std::fs::write(
-        ready,
-        crate::persistence::state_root().display().to_string(),
+    crate::artifacts::atomic_write(
+        Path::new(&ready),
+        &crate::persistence::state_root().display().to_string(),
     )
     .expect("signal worker lease readiness");
     let deadline = Instant::now() + Duration::from_secs(120);
