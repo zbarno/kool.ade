@@ -195,6 +195,14 @@ impl AiHarness for Fixture {
         } else if self.mode != "evidence_only" {
             fs::write(req.repo_root.join("implemented.txt"), "implemented\n").unwrap();
         }
+        if self.mode == "workflow_child"
+            && req.repo_root.join("qa-fixture/check-parts.sh").is_file()
+        {
+            let task = uuid::Uuid::parse_str(req.task_id.as_deref().unwrap()).unwrap();
+            let parts = req.repo_root.join("parts");
+            fs::create_dir_all(&parts).unwrap();
+            fs::write(parts.join(format!("part-{task}")), "chapter\n").unwrap();
+        }
         if (self.mode == "harness_retry" && call == 0) || self.mode == "harness_dead" {
             return Err(AppError::HarnessFailed {
                 reason: "pi finished but produced no final assistant message".into(),

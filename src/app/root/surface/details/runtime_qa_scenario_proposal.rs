@@ -44,7 +44,39 @@ pub(in crate::app::root::surface) fn for_request(
     let approved = store
         .load_approved_scenario_proposal(request, revision)
         .ok();
+    let headless_workflow = request.workflow_subject.is_some()
+        && request.relevant_platforms == [crate::runtime_qa::QaPlatform::HeadlessService];
+    let visual_review = if headless_workflow {
+        store
+            .latest_applicability_proposal(
+                &request.parent_task_uid,
+                &request.code_head_sha,
+                &request.approved_spec_hash,
+            )
+            .ok()
+            .flatten()
+            .filter(|p| {
+                p.task_revision == revision
+                    && request.target_id.as_ref() == Some(&p.assessment.target_id)
+                    && p.assessment
+                        .evidence_refs
+                        .contains(&format!("workflow-qa-request:{}", request.qa_run_id))
+            })
+            .and_then(|p| Some((p.proposal_sha256().ok()?, p.assessment.reason)))
+    } else {
+        None
+    };
     Some(RuntimeQaScenarioProposal {
+        headless_workflow,
+        #[cfg(target_os = "linux")]
+        visual_decision_recorded: headless_workflow
+            && crate::app::root::tick::activity::runtime_qa::workflow_applicability::decision(
+                &store, request,
+            )
+            .is_ok_and(|d| d.is_some()),
+        #[cfg(not(target_os = "linux"))]
+        visual_decision_recorded: false,
+        visual_review,
         task_revision: revision,
         proposal_sha256: proposal
             .as_ref()

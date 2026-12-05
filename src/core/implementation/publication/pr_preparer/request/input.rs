@@ -1,5 +1,5 @@
 use super::super::*;
-use super::CHUNK_BYTES;
+use super::chunks;
 use crate::core::lifecycle::{FeatureGoal, TaskRecord};
 use crate::harness::prompt_catalog::{
     EvidenceConfidentiality, EvidenceItem, EvidenceOrigin, PromptRole, RoleInputV1, RolePayloadV1,
@@ -17,12 +17,67 @@ pub(in crate::core::implementation::publication::pr_preparer) fn build_request(
     scope: &ProposalScope,
     runner: &Runner,
 ) -> anyhow::Result<PromptRequest> {
-    let role = PromptRole::PrPreparer;
     let workspace_uid = state
         .workspace_uid
         .clone()
         .or_else(|| state.project_id.clone())
         .unwrap_or_else(|| feature.feature_uid.clone());
+    let reviewed_task_refs = included
+        .iter()
+        .map(|record| {
+            format!(
+                "{}:plan={}:reviewed-head={}:reviewed-subject={}",
+                record.task_uid,
+                record.approved_plan_sha256,
+                record.reviewed_code_head_sha.as_deref().unwrap_or_default(),
+                record
+                    .reviewed_code_subject_sha256
+                    .as_deref()
+                    .unwrap_or_default()
+            )
+        })
+        .collect();
+    let approved_subtasks = included
+        .iter()
+        .filter(|record| record.task_uid != task.task_uid)
+        .map(|record| format!("{}:plan={}", record.task_uid, record.approved_plan_sha256))
+        .collect();
+    render_request(
+        RequestSubject {
+            workspace_uid,
+            feature,
+            task_uid: &task.task_uid,
+            repository: &state.task_repository,
+            reviewed_task_refs,
+            approved_subtasks,
+        },
+        scope,
+        runner,
+    )
+}
+
+pub(in crate::core::implementation::publication::pr_preparer) struct RequestSubject<'a> {
+    pub workspace_uid: String,
+    pub feature: &'a FeatureGoal,
+    pub task_uid: &'a str,
+    pub repository: &'a std::path::Path,
+    pub reviewed_task_refs: Vec<String>,
+    pub approved_subtasks: Vec<String>,
+}
+pub(in crate::core::implementation::publication::pr_preparer) fn render_request(
+    subject: RequestSubject<'_>,
+    scope: &ProposalScope,
+    runner: &Runner,
+) -> anyhow::Result<PromptRequest> {
+    let RequestSubject {
+        workspace_uid,
+        feature,
+        task_uid,
+        repository,
+        reviewed_task_refs,
+        approved_subtasks,
+    } = subject;
+    let role = PromptRole::PrPreparer;
     let mut evidence = Vec::new();
     let mut evidence_bytes = 0usize;
     add_chunks(
@@ -89,31 +144,11 @@ pub(in crate::core::implementation::publication::pr_preparer) fn build_request(
                 .map(String::as_str)),
         "PR Preparer evidence exceeds the supported request size or changed while rendering"
     );
-    let reviewed_task_refs = included
-        .iter()
-        .map(|record| {
-            format!(
-                "{}:plan={}:reviewed-head={}:reviewed-subject={}",
-                record.task_uid,
-                record.approved_plan_sha256,
-                record.reviewed_code_head_sha.as_deref().unwrap_or_default(),
-                record
-                    .reviewed_code_subject_sha256
-                    .as_deref()
-                    .unwrap_or_default()
-            )
-        })
-        .collect();
-    let approved_subtasks = included
-        .iter()
-        .filter(|record| record.task_uid != task.task_uid)
-        .map(|record| format!("{}:plan={}", record.task_uid, record.approved_plan_sha256))
-        .collect();
     let rendered = crate::harness::prompt_catalog::render(&RoleInputV1 {
         role,
         workspace_uid,
         feature_uid: feature.feature_uid.clone(),
-        task_uid: Some(task.task_uid.clone()),
+        task_uid: Some(task_uid.to_owned()),
         original_goal: crate::core::context_build::clip(&feature.original_intent, 4000),
         approved_spec_ref: Some(
             feature
@@ -137,14 +172,14 @@ pub(in crate::core::implementation::publication::pr_preparer) fn build_request(
     let request = PlanningRequest {
         investigation_authorization: None,
         mode: ExecutionMode::ReadOnlyAnalysis,
-        task_id: Some(task.task_uid.clone()),
+        task_id: Some(task_uid.to_owned()),
         execution_workspace: None,
         destination_sha: None,
         authorization_verifier: None,
         prompt_manifest: Some(rendered.manifest.clone()),
         reasoning_level: "high".into(),
         telemetry_phase: Some("pr_preparation".into()),
-        repo_root: state.task_repository.clone(),
+        repo_root: repository.to_owned(),
         runtime_config_source: None,
         prompt_body: rendered.user,
         system_instructions: rendered.system,
@@ -169,23 +204,7 @@ fn add_chunks(
     workspace_uid: &str,
     content: &str,
 ) -> anyhow::Result<()> {
-    let mut offset = 0;
-    let mut index = 0;
-    while offset < content.len().max(1) {
-        let end = if content.is_empty() {
-            0
-        } else {
-            let mut end = (offset + CHUNK_BYTES).min(content.len());
-            while !content.is_char_boundary(end) {
-                end -= 1;
-            }
-            end
-        };
-        let chunk = if content.is_empty() {
-            ""
-        } else {
-            &content[offset..end]
-        };
+    for (index, chunk) in chunks(content).enumerate() {
         *total_bytes = total_bytes.saturating_add(chunk.len());
         anyhow::ensure!(
             *total_bytes <= MAX_EVIDENCE_BYTES,
@@ -199,11 +218,6 @@ fn add_chunks(
             source: source.to_owned(),
             content: chunk.to_owned(),
         });
-        index += 1;
-        offset = end;
-        if content.is_empty() {
-            break;
-        }
     }
     Ok(())
 }

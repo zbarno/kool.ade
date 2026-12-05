@@ -4,6 +4,35 @@ use super::{RuntimeQaStore, create_or_match_json, read_json, safe_uuid};
 use crate::runtime_qa::{QaApplicabilityAssessmentV1, QaApplicabilityProposalV1, QaRunRequestV1};
 
 impl RuntimeQaStore {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn save_workflow_visual_decision(
+        &self,
+        run: &str,
+        decision: &(String, crate::core::lifecycle::GateReceipt),
+    ) -> Result<(), String> {
+        let path = self
+            .root
+            .join(safe_uuid(run)?)
+            .join("workflow-visual-decision.json");
+        create_or_match_json(&self.root, &path, decision)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn workflow_visual_decision(
+        &self,
+        run: &str,
+    ) -> Result<Option<(String, crate::core::lifecycle::GateReceipt)>, String> {
+        let path = self
+            .root
+            .join(safe_uuid(run)?)
+            .join("workflow-visual-decision.json");
+        match fs::symlink_metadata(&path) {
+            Ok(_) => read_json(&self.root, &path).map(Some),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     pub fn load_applicability(
         &self,
         qa_run_id: &str,

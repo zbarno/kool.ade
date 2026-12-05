@@ -52,6 +52,7 @@ fn trigger_for_event(event: &LifecycleEventRecord) -> (SpecSyncTriggerKindV1, Op
             }
             FeatureEvent::UserPlanDecision(_) => (SpecSyncTriggerKindV1::UserDecision, None),
             FeatureEvent::PlanReview(_) => (SpecSyncTriggerKindV1::PlanReview, None),
+            FeatureEvent::WorkflowQaObserved { .. } => (SpecSyncTriggerKindV1::RuntimeQa,None),
             FeatureEvent::TaskGraphCreated { .. } => (SpecSyncTriggerKindV1::TaskGeneration, None),
             FeatureEvent::DraftUpdated { .. }
             | FeatureEvent::ReadinessRecorded { .. }

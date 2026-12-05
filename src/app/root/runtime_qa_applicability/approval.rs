@@ -10,6 +10,16 @@ pub(super) fn record(
     expected_revision: u64,
     expected_proposal_sha256: &str,
 ) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if ticket.starts_with("workflow-run/") {
+        return crate::app::root::tick::activity::runtime_qa::workflow_applicability::approve(
+            project,
+            ticket,
+            expected_revision,
+            expected_proposal_sha256,
+        )
+        .map_err(|e| e.to_string());
+    }
     let document = project
         .task_documents
         .iter()
@@ -86,36 +96,13 @@ pub(super) fn record(
         .implementation_sha256
         .as_deref()
         .ok_or_else(|| "Task implementation hash is missing.".to_owned())?;
-    let assessment_hash =
-        sha256(&serde_json::to_vec(&proposal.assessment).map_err(|e| e.to_string())?);
-    let receipt = GateReceipt {
-        receipt_uid: uuid::Uuid::new_v5(
-            &uuid::Uuid::parse_str(&task.task_uid).map_err(|error| error.to_string())?,
-            format!(
-                "runtime-qa-applicability-manager-signoff:v1:{}:{proposal_hash}",
-                task.revision
-            )
-            .as_bytes(),
-        )
-        .hyphenated()
-        .to_string(),
-        subject_uid: task.task_uid.clone(),
-        subject_sha256: code_sha.to_owned(),
-        actor: GateActor::ApplicationPolicy,
-        decision: GateDecision::NotApplicable,
-        recorded_at_unix_ms: now_ms(),
-        evidence_refs: vec![
-            format!("runtime-qa-applicability:{assessment_hash}"),
-            format!("gate-receipt:{}", proposal.reviewer_receipt.receipt_uid),
-            format!("runtime-qa-applicability-proposal:{proposal_hash}"),
-        ],
-        prompt_sha256: None,
-        prompt_manifest: None,
-        reviewer_run_id: Some(proposal.assessment.approved_by.clone()),
-        author_run_id: None,
-        reviewer_session_id: Some(proposal.assessment.manager_session_id.clone()),
-        author_session_id: None,
-    };
+    let receipt = manager_receipt(
+        &task.task_uid,
+        task.revision,
+        code_sha,
+        &proposal,
+        &proposal_hash,
+    )?;
     let event_uid = uuid::Uuid::new_v5(
         &uuid::Uuid::parse_str(&task.task_uid).map_err(|error| error.to_string())?,
         format!(
@@ -148,4 +135,43 @@ fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis().min(u64::MAX as u128) as u64)
         .unwrap_or(1)
+}
+
+pub(in crate::app::root) fn manager_receipt(
+    task_uid: &str,
+    revision: u64,
+    code_sha: &str,
+    proposal: &crate::runtime_qa::QaApplicabilityProposalV1,
+    proposal_hash: &str,
+) -> Result<GateReceipt, String> {
+    let assessment_hash =
+        sha256(&serde_json::to_vec(&proposal.assessment).map_err(|e| e.to_string())?);
+    Ok(GateReceipt {
+        receipt_uid: uuid::Uuid::new_v5(
+            &uuid::Uuid::parse_str(task_uid).map_err(|error| error.to_string())?,
+            format!(
+                "runtime-qa-applicability-manager-signoff:v1:{}:{proposal_hash}",
+                revision
+            )
+            .as_bytes(),
+        )
+        .hyphenated()
+        .to_string(),
+        subject_uid: task_uid.to_owned(),
+        subject_sha256: code_sha.to_owned(),
+        actor: GateActor::ApplicationPolicy,
+        decision: GateDecision::NotApplicable,
+        recorded_at_unix_ms: now_ms(),
+        evidence_refs: vec![
+            format!("runtime-qa-applicability:{assessment_hash}"),
+            format!("gate-receipt:{}", proposal.reviewer_receipt.receipt_uid),
+            format!("runtime-qa-applicability-proposal:{proposal_hash}"),
+        ],
+        prompt_sha256: None,
+        prompt_manifest: None,
+        reviewer_run_id: Some(proposal.assessment.approved_by.clone()),
+        author_run_id: None,
+        reviewer_session_id: Some(proposal.assessment.manager_session_id.clone()),
+        author_session_id: None,
+    })
 }

@@ -1,6 +1,5 @@
 use crate::core::lifecycle::{
-    GateActor, GateDecision, LifecycleActor, LifecycleEventKind, LifecycleEventRecord,
-    PullRequestPreparation, TaskEvent,
+    LifecycleActor, LifecycleEventKind, LifecycleEventRecord, PullRequestPreparation, TaskEvent,
 };
 
 pub(in crate::core::lifecycle::store::replay::pull_request) fn authorization_matches_historical_scope(
@@ -25,11 +24,7 @@ pub(in crate::core::lifecycle::store::replay::pull_request) fn authorization_mat
                     && *status == crate::core::lifecycle::PullRequestPreparationStatus::Publishing
         )
         || authorization_event.pr_preparation_after.as_ref() != Some(preparation)
-        || authorization.actor != GateActor::User
-        || authorization.decision != GateDecision::Approved
-        || authorization.subject_uid != work_item_uid
-        || authorization.subject_sha256 != scope.reviewed_diff_hash
-        || authorization.evidence_refs != [format!("user-action:create-pr:{work_item_uid}")]
+        || !authorization.approves_pull_request(work_item_uid, Some(&scope.reviewed_diff_hash))
         || scope.validate(&preparation.included_task_uids).is_err()
     {
         return false;

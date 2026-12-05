@@ -5,7 +5,9 @@ pub mod feature;
 mod graph;
 mod journal;
 mod replay;
+pub mod revisions;
 mod source;
+pub mod usage;
 
 pub use definition::{DefinitionKey, StoredDefinition};
 pub use graph::{Edge, EdgeType, Node, NodeType, PlannedGraph};
@@ -33,10 +35,21 @@ pub struct PlanningBinding {
 pub enum PlanningStage {
     Generating,
     Running,
-    Review { subject: String },
-    PlanReviewReady { node: String, subject: String },
-    NativePlanReview { node: String, subject: String },
-    AwaitingPlanApproval { node: String, subject: String },
+    Review {
+        subject: String,
+    },
+    PlanReviewReady {
+        node: String,
+        subject: String,
+    },
+    NativePlanReview {
+        node: String,
+        subject: String,
+    },
+    AwaitingPlanApproval {
+        node: String,
+        subject: String,
+    },
     PlanApproved,
     ImplementationPlanned,
     WorkspacePrepared,
@@ -47,15 +60,52 @@ pub enum PlanningStage {
     WorkValidated,
     WorkReviewed,
     AwaitingRuntimeQa,
-    RuntimeQaRecipeAttention { revision: u64, reason: String },
+    RuntimeQaRecipeAttention {
+        revision: u64,
+        reason: String,
+    },
     RuntimeQaArtifactsReady,
+    RuntimeQaReported {
+        outcome: crate::runtime_qa::QaOutcome,
+    },
+    AwaitingChildCompletion {
+        remaining: usize,
+    },
+    SpecificationReconciled,
+    AwaitingPublication {
+        subject: String,
+    },
+    PublicationPending {
+        subject: String,
+        reason: String,
+    },
+    PullRequestOpened {
+        url: String,
+    },
+    SpecificationFindings {
+        sequence: u64,
+    },
     ReviewFindings,
+    ValidationRepairPending,
+    AwaitingRepairRoute {
+        reason: String,
+    },
     ValidationFailed,
     NeedsAttention,
     Finished,
 }
 
 impl PlanningStage {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn reconciling_specification(&self) -> bool {
+        matches!(
+            self,
+            Self::RuntimeQaReported {
+                outcome: crate::runtime_qa::QaOutcome::Pass
+            } | Self::AwaitingChildCompletion { .. }
+                | Self::SpecificationFindings { .. }
+        )
+    }
     pub(crate) fn configuring_runtime_qa(&self) -> bool {
         matches!(
             self,

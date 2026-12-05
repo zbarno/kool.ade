@@ -1,4 +1,8 @@
+#[path = "tests/qa_evidence.rs"]
+mod qa_evidence;
 use super::*;
+#[cfg(target_os = "linux")]
+pub(crate) use qa_evidence::complete_generated_child_qa;
 
 #[path = "tests/spec_reconciliation.rs"]
 mod spec_reconciliation;

@@ -51,47 +51,51 @@ impl PrPublicationScopeV1 {
                 .task_evidence
                 .iter()
                 .zip(work_item_tasks)
-                .any(|(evidence, task_uid)| {
-                    evidence.task_uid != *task_uid
-                        || evidence.task_revision == 0
-                        || !crate::core::lifecycle::types::is_git_oid(&evidence.reviewed_head_sha)
-                        || !crate::core::lifecycle::types::is_sha256(&evidence.reviewed_diff_hash)
-                        || !valid_receipt(
-                            &evidence.code_review_receipt,
-                            task_uid,
-                            &evidence.reviewed_diff_hash,
-                            GateActor::IndependentReviewer,
-                            GateDecision::Approved,
-                        )
-                        || !matches!(
-                            evidence.qa_receipt.actor,
-                            GateActor::IndependentReviewer | GateActor::ApplicationPolicy
-                        )
-                        || (evidence.qa_receipt.decision == GateDecision::NotApplicable
-                            && evidence.qa_receipt.actor != GateActor::ApplicationPolicy)
-                        || !valid_receipt(
-                            &evidence.qa_receipt,
-                            task_uid,
-                            &evidence.reviewed_diff_hash,
-                            evidence.qa_receipt.actor,
-                            evidence.qa_receipt.decision,
-                        )
-                        || !matches!(
-                            evidence.qa_receipt.decision,
-                            GateDecision::Approved | GateDecision::NotApplicable
-                        )
-                        || !valid_receipt(
-                            &evidence.spec_sync_receipt,
-                            task_uid,
-                            &evidence.reviewed_diff_hash,
-                            GateActor::ApplicationPolicy,
-                            GateDecision::Approved,
-                        )
-                })
+                .any(|(evidence, task_uid)| !evidence.valid_for(task_uid))
         {
             return Err("PR publication scope is invalid or differs from its task gates".into());
         }
         Ok(())
+    }
+}
+
+impl PrPublicationTaskEvidenceV1 {
+    pub(crate) fn valid_for(&self, task_uid: &str) -> bool {
+        !(self.task_uid != task_uid
+            || self.task_revision == 0
+            || !crate::core::lifecycle::types::is_git_oid(&self.reviewed_head_sha)
+            || !crate::core::lifecycle::types::is_sha256(&self.reviewed_diff_hash)
+            || !valid_receipt(
+                &self.code_review_receipt,
+                task_uid,
+                &self.reviewed_diff_hash,
+                GateActor::IndependentReviewer,
+                GateDecision::Approved,
+            )
+            || !matches!(
+                self.qa_receipt.actor,
+                GateActor::IndependentReviewer | GateActor::ApplicationPolicy
+            )
+            || (self.qa_receipt.decision == GateDecision::NotApplicable
+                && self.qa_receipt.actor != GateActor::ApplicationPolicy)
+            || !valid_receipt(
+                &self.qa_receipt,
+                task_uid,
+                &self.reviewed_diff_hash,
+                self.qa_receipt.actor,
+                self.qa_receipt.decision,
+            )
+            || !matches!(
+                self.qa_receipt.decision,
+                GateDecision::Approved | GateDecision::NotApplicable
+            )
+            || !valid_receipt(
+                &self.spec_sync_receipt,
+                task_uid,
+                &self.reviewed_diff_hash,
+                GateActor::ApplicationPolicy,
+                GateDecision::Approved,
+            ))
     }
 }
 

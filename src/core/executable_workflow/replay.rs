@@ -3,6 +3,7 @@ mod aggregate;
 mod group;
 pub use group::{ChildExecution, ChildState};
 mod plan;
+mod publication;
 use super::{NodeType, PlannedGraph};
 mod events;
 pub use events::{ObservedEvent, ReviewedPlan, Transition};
@@ -19,8 +20,10 @@ pub enum NodeStatus {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct ExecutionView {
+    pub validation_retries: BTreeMap<String, usize>,
     pub child_attempts: BTreeMap<(String, Uuid), ChildExecution>,
     pub expanded_groups: BTreeMap<String, String>,
+    reconciliation_sequences: BTreeMap<String, u64>,
     pub reviewed_plans: BTreeMap<String, ReviewedPlan>,
     pub artifacts: BTreeMap<String, BTreeMap<String, String>>,
     pub active: bool,
@@ -37,8 +40,10 @@ impl ExecutionView {
         prefix: &[ObservedEvent],
     ) -> Result<Self, String> {
         let mut view = Self {
+            validation_retries: BTreeMap::new(),
             child_attempts: BTreeMap::new(),
             expanded_groups: BTreeMap::new(),
+            reconciliation_sequences: BTreeMap::new(),
             reviewed_plans: BTreeMap::new(),
             artifacts: BTreeMap::new(),
             active: false,
@@ -59,12 +64,17 @@ impl ExecutionView {
             {
                 return Err("workflow event identity or sequence mismatch".into());
             }
-            view.apply(graph, &event.transition)?;
+            view.apply(graph, execution, &event.transition)?;
         }
         Ok(view)
     }
 
-    fn apply(&mut self, graph: &PlannedGraph, transition: &Transition) -> Result<(), String> {
+    fn apply(
+        &mut self,
+        graph: &PlannedGraph,
+        execution: Uuid,
+        transition: &Transition,
+    ) -> Result<(), String> {
         use Transition::*;
         if self.completed || !self.active && !matches!(transition, Activated) {
             return Err("transition outside active workflow".into());
@@ -141,9 +151,16 @@ impl ExecutionView {
                 subject,
                 receipt,
             } => self.record_plan_approval(graph, node, subject, receipt)?,
+            PullRequestOpened { .. }
+            | PublicationAuthorized { .. }
+            | PublicationPrepared { .. } => self.publication(graph, execution, transition)?,
             IntegrationReviewed { .. }
+            | ValidationRepairApplied { .. }
+            | ValidationOutcomeUnknown { .. }
             | ValidationChecked { .. }
             | GroupIntegrated { .. }
+            | SpecificationReconciled { .. }
+            | RuntimeQaReported { .. }
             | RuntimeArtifactsVerified { .. }
             | RuntimeQaAssigned { .. } => self.aggregate(graph, transition)?,
             ChildStarted {

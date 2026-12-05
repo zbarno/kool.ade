@@ -4,6 +4,8 @@ use crate::core::executable_workflow::{
 use std::{collections::BTreeMap, sync::Arc};
 
 mod history;
+mod revisions;
+mod validation_loop;
 
 pub(super) fn paint(
     ui: &mut egui::Ui,
@@ -24,7 +26,7 @@ pub(super) fn paint(
         task_intent,
         SourceFile::Planning,
     );
-    if work.planning_workflow.as_ref().is_some_and(|b| {
+    let show_implementation = work.planning_workflow.as_ref().is_some_and(|b| {
         matches!(
             b.stage,
             crate::core::executable_workflow::PlanningStage::ImplementationPlanned
@@ -36,12 +38,26 @@ pub(super) fn paint(
                 | crate::core::executable_workflow::PlanningStage::WorkValidated
                 | crate::core::executable_workflow::PlanningStage::WorkReviewed
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaRecipeAttention { .. }
+                | crate::core::executable_workflow::PlanningStage::PullRequestOpened { .. }
+                | crate::core::executable_workflow::PlanningStage::PublicationPending { .. }
+                | crate::core::executable_workflow::PlanningStage::AwaitingPublication { .. }
+                | crate::core::executable_workflow::PlanningStage::SpecificationReconciled
+                | crate::core::executable_workflow::PlanningStage::AwaitingChildCompletion { .. }
+                | crate::core::executable_workflow::PlanningStage::SpecificationFindings { .. }
+                | crate::core::executable_workflow::PlanningStage::RuntimeQaReported { .. }
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaArtifactsReady
                 | crate::core::executable_workflow::PlanningStage::AwaitingRuntimeQa
                 | crate::core::executable_workflow::PlanningStage::ReviewFindings
+                | crate::core::executable_workflow::PlanningStage::AwaitingRepairRoute { .. }
+                | crate::core::executable_workflow::PlanningStage::ValidationRepairPending
                 | crate::core::executable_workflow::PlanningStage::ValidationFailed
         )
-    }) {
+    });
+    let parked = work.planning_workflow.as_ref().is_some_and(|binding| {
+        binding.stage == crate::core::executable_workflow::PlanningStage::NeedsAttention
+    });
+    let has_history = parked && revisions::has_implementation(ui, surface, project, task_intent);
+    if show_implementation || has_history {
         paint_phase(
             ui,
             surface,
@@ -76,6 +92,7 @@ fn paint_phase(
                 phase,
                 version: std::num::NonZeroU32::MIN,
             };
+            revisions::paint(ui, surface, key, id);
             let cache_id = id.with(("definition", format!("{:?}", work.planning_workflow)));
             let cached = ui.data_mut(|data| data.get_temp::<Loaded>(cache_id));
             let loaded = cached.unwrap_or_else(|| {
@@ -94,6 +111,9 @@ fn paint_phase(
                     }
                 }
                 missing => {
+                    if let Some(binding) = &work.planning_workflow {
+                        history::usage::paint(ui, surface, key, binding.execution, id);
+                    }
                     match missing {
                         Err(error) => {
                             ui.label(format!("Could not load the workflow: {error}"));
@@ -134,7 +154,11 @@ fn render(
 ) {
     let graph = &definition.graph;
     let positions = placement(graph);
-    let pitch = egui::vec2(185., 68.);
+    let has_repair = graph
+        .nodes()
+        .iter()
+        .any(|node| node.node_type == NodeType::RepairLoop);
+    let pitch = egui::vec2(185., if has_repair { 102. } else { 68. });
     let size = egui::vec2(152., 50.);
     let columns = positions
         .values()
@@ -174,6 +198,15 @@ fn render(
                 );
             }
             for node in graph.nodes() {
+                if node.node_type == NodeType::RepairLoop {
+                    validation_loop::paint(
+                        ui,
+                        id.with((&node.node_id, graph.digest())),
+                        rect(&node.node_id),
+                        node,
+                        view,
+                    );
+                }
                 let kind = match node.node_type {
                     NodeType::Activity => "Activity",
                     NodeType::Agent => "Agent",

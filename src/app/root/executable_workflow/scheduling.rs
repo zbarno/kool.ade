@@ -49,6 +49,7 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
         let uid = worker.task.clone();
         let cancelled = worker.cancel.load(Ordering::Acquire);
         if worker.binding.stage == PlanningStage::ImplementingTasks
+            || worker.binding.stage.reconciling_specification()
             || worker.binding.stage.configuring_runtime_qa()
         {
             controller.group_checks.insert(
@@ -71,15 +72,27 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
                     PlanningStage::Generating
                         | PlanningStage::PlanApproved
                         | PlanningStage::ImplementationPlanned
+                        | PlanningStage::SpecificationReconciled
                         | PlanningStage::WorkspacePrepared
                         | PlanningStage::WorkValidated
                         | PlanningStage::WorkReviewed
+                        | PlanningStage::ValidationRepairPending
                         | PlanningStage::WorkIntegrated
                         | PlanningStage::TasksGenerated
                         | PlanningStage::Running
                         | PlanningStage::PlanReviewReady { .. }
-                ) || ((binding.stage == PlanningStage::ImplementingTasks
-                    || (cfg!(target_os = "linux") && binding.stage.configuring_runtime_qa()))
+                ) || ((matches!(
+                    binding.stage,
+                    PlanningStage::ImplementingTasks | PlanningStage::AwaitingRepairRoute { .. }
+                ) || (cfg!(target_os = "linux")
+                    && (binding.stage.reconciling_specification()
+                        || binding.stage.configuring_runtime_qa()
+                        || matches!(
+                            binding.stage,
+                            PlanningStage::AwaitingPublication { .. }
+                                | PlanningStage::PublicationPending { .. }
+                        )
+                        || binding.stage == PlanningStage::RuntimeQaArtifactsReady)))
                     && controller
                         .group_checks
                         .get(&binding.execution)

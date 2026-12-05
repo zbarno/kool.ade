@@ -1,8 +1,9 @@
+use super::request::{RequestInputs, build_request};
 use super::{evidence_item, spec_binding_hash};
-use crate::harness::{ExecutionMode, LiveProgress, PlanningRequest};
+use crate::harness::PlanningRequest;
 use crate::{app::session::Project, core::lifecycle::TaskRecord};
 use sha2::Digest as _;
-use std::sync::{Arc, atomic::AtomicBool, mpsc};
+use std::sync::{Arc, atomic::AtomicBool};
 
 pub(super) fn prepare(
     project: &Project,
@@ -15,7 +16,6 @@ pub(super) fn prepare(
     ),
     String,
 > {
-    use crate::harness::prompt_catalog::{PromptRole, RoleInputV1, RolePayloadV1};
     let post_completion_pr_refresh =
         task.phase == crate::core::lifecycle::TaskPhase::Done && task.pr_work_item_uid.is_some();
     if (task.phase != crate::core::lifecycle::TaskPhase::AwaitingSpecReconciliation
@@ -208,66 +208,15 @@ pub(super) fn prepare(
             &pr_record,
         )?);
     }
-    let evidence_ids = evidence_manifest
-        .iter()
-        .map(|item| item.id.clone())
-        .collect();
-    let requirement_ids = snapshot
-        .requirements
-        .iter()
-        .map(|requirement| requirement.stable_id.clone())
-        .collect::<Vec<_>>();
-    let rendered = crate::harness::prompt_catalog::render(&RoleInputV1 {
-        role: PromptRole::SpecReconciler,
+    build_request(RequestInputs {
+        task: &task.task_uid,
         workspace_uid,
-        feature_uid: task.feature_uid.clone(),
-        task_uid: Some(task.task_uid.clone()),
-        original_goal: snapshot.intent.clone(),
-        approved_spec_ref: Some(snapshot.uid.clone()),
-        approved_spec_hash: Some(snapshot.content_hash.clone()),
+        snapshot: &snapshot,
         decision_refs: vec![review.receipt_uid.clone(), qa.qa_run_id.clone()],
+        verified_refs: vec![review_ref, qa_ref, spec_ref],
         evidence_manifest,
-        execution_policy_ref: "spec-reconciliation/application-gated/v1".into(),
-        output_schema_version: PromptRole::SpecReconciler.output_schema_version().into(),
-        payload: RolePayloadV1::SpecSync {
-            approved_requirements: snapshot
-                .requirements
-                .iter()
-                .map(|requirement| format!("{}: {}", requirement.stable_id, requirement.text))
-                .collect(),
-            verified_implementation_refs: vec![review_ref, qa_ref, spec_ref],
-        },
-    })
-    .map_err(|error| error.to_string())?;
-    let context = crate::harness::prompt_catalog::OutputValidationContext {
-        expected_subject_hash: None,
-        evidence_ids,
-        required_requirements: requirement_ids,
-        ..Default::default()
-    };
-    let (progress_tx, _progress_rx) = mpsc::channel::<LiveProgress>();
-    Ok((
-        PlanningRequest {
-            investigation_authorization: None,
-            mode: ExecutionMode::Reconciliation,
-            task_id: Some(task.task_uid.clone()),
-            execution_workspace: None,
-            destination_sha: None,
-            authorization_verifier: None,
-            prompt_manifest: Some(rendered.manifest),
-            reasoning_level: "high".into(),
-            telemetry_phase: Some("spec_reconciliation".into()),
-            repo_root: project.state.repo_root.clone(),
-            runtime_config_source: None,
-            prompt_body: rendered.user,
-            system_instructions: rendered.system,
-            timeout: crate::core::turn::configured_turn_timeout(),
-            progress_tx,
-            cancel: Arc::new(AtomicBool::new(false)),
-            review_identity: None,
-            computer_use: None,
-        },
-        context,
+        repository: project.state.repo_root.clone(),
+        cancel: Arc::new(AtomicBool::new(false)),
         spec_sha256,
-    ))
+    })
 }

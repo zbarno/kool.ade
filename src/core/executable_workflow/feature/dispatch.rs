@@ -1,11 +1,10 @@
 //! Start an implementation node only after all of its graph dependencies succeed.
 use super::*;
 
-pub(super) fn start(
+pub(super) fn checked_input(
     store: &PlanningStore,
     key: DefinitionKey,
     execution: Uuid,
-    select: impl Fn(&Node) -> bool,
 ) -> anyhow::Result<ImplementationInput> {
     let input = implementation_input(store, key, execution)?;
     anyhow::ensure!(
@@ -13,6 +12,16 @@ pub(super) fn start(
             == serde_json::to_vec(&input)?,
         "approved implementation input changed"
     );
+    Ok(input)
+}
+
+pub(super) fn start(
+    store: &PlanningStore,
+    key: DefinitionKey,
+    execution: Uuid,
+    select: impl Fn(&Node) -> bool,
+) -> anyhow::Result<ImplementationInput> {
+    let input = checked_input(store, key, execution)?;
     let definition = StoredDefinition::load(store, key)?;
     let graph = &definition.graph;
     let mut matching = graph.nodes().iter().filter(|n| select(n));

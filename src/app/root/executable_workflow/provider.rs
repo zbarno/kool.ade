@@ -20,10 +20,10 @@ pub(super) fn invoke(
     call: ProviderCall<'_>,
     harness: &dyn AiHarness,
     rendered: &RenderedPrompt,
-    path: &str,
+    attempt: &crate::core::executable_workflow::usage::ProviderAttempt,
     phase: &str,
 ) -> anyhow::Result<String> {
-    let (progress_tx, updates) = mpsc::channel::<LiveProgress>();
+    let (progress_tx, _) = mpsc::channel::<LiveProgress>();
     let request = PlanningRequest {
         mode: ExecutionMode::Manager,
         task_id: Some(call.workspace.task_id.clone()),
@@ -44,29 +44,7 @@ pub(super) fn invoke(
         review_identity: None,
         computer_use: None,
     };
-    let (output, calls) = std::thread::scope(|scope| {
-        let observer = scope.spawn(move || {
-            let mut progress = LiveProgress::default();
-            for update in updates {
-                progress.update(update);
-            }
-            progress.model_calls
-        });
-        let result = harness.execute(&request);
-        drop(request);
-        (result, observer.join())
-    });
-    let calls = calls.map_err(|_| anyhow::anyhow!("workflow usage observer stopped"))?;
-    call.store
-        .atomic_create(format!("{path}/usage.json"), &serde_json::to_vec(&calls)?)?;
-    let response = output
-        .map_err(|error| anyhow::anyhow!(error.detail()))?
-        .final_text;
-    anyhow::ensure!(
-        response.len() <= 1024 * 1024,
-        "workflow provider response exceeds limit"
-    );
-    call.store
-        .atomic_create(format!("{path}/response.txt"), response.as_bytes())?;
-    Ok(response)
+    invoke_prepared(call.store, harness, request, attempt)
 }
+
+pub(in crate::app::root) use crate::harness::workflow_response::invoke_prepared;

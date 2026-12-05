@@ -26,7 +26,9 @@ impl DockerEnvironmentStatus {
             self.pids_limit,
             self.cgroups_supported,
             available_images,
-            self.disk_available_bytes,
+            // Readiness already reflects the storage threshold. Free bytes may
+            // fluctuate between probes while the setup decision stays valid.
+            self.disk_available_bytes.is_some(),
             &self.daemon_identity_fingerprint,
         );
         let encoded = serde_json::to_vec(&binding).expect("Docker readiness facts serialize");

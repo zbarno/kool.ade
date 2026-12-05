@@ -10,6 +10,7 @@ pub use bootstrap_conversation::{
 };
 pub use context::{
     EvidenceConfidentiality, EvidenceItem, EvidenceOrigin, RoleInputV1, RolePayloadV1,
+    WorkflowDiagnosticCode, WorkflowRepairDiagnostic,
 };
 mod payload;
 pub(crate) use payload::validate_payload;

@@ -281,6 +281,7 @@ fn executable_workflow_author_binds_manifest_and_keeps_source_advisory() {
             capability_contract: vec!["fixture.discover".into()],
             required_gates: vec!["fixture_review".into()],
             compiler_diagnostics: Vec::new(),
+            repair_diagnostics: Vec::new(),
         },
     );
     let rendered = render(&input).unwrap();

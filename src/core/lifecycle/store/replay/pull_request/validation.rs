@@ -215,12 +215,7 @@ pub(super) fn authorization_matches_task(
     });
     task.phase == crate::core::lifecycle::TaskPhase::Done
         && current_scope
-        && receipt.validate().is_ok()
-        && receipt.actor == crate::core::lifecycle::GateActor::User
-        && receipt.decision == crate::core::lifecycle::GateDecision::Approved
-        && receipt.subject_uid == work_item_uid
-        && Some(receipt.subject_sha256.as_str()) == task.implementation_sha256.as_deref()
-        && receipt.evidence_refs == [format!("user-action:create-pr:{work_item_uid}")]
+        && receipt.approves_pull_request(work_item_uid, task.implementation_sha256.as_deref())
 }
 
 fn pr_scope_matches_task(

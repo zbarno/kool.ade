@@ -1,4 +1,6 @@
 mod children;
+mod publication;
+pub(super) mod usage;
 use crate::core::executable_workflow::{
     DefinitionKey, ExecutionView, ObservedEvent, PlanningBinding, PlanningStage, StoredDefinition,
 };
@@ -66,6 +68,9 @@ pub(super) fn paint(
     match ExecutionView::replay(&definition.graph, binding.execution, &events[..end]) {
         Ok(view) => {
             super::render(ui, id, definition, Some(&view));
+            if selected.is_none() {
+                usage::paint(ui, surface, key, binding.execution, id);
+            }
             let selected_node = ui.data_mut(|d| {
                 d.get_temp::<String>(id.with(("selected", definition.graph.digest())))
             });
@@ -138,10 +143,43 @@ pub(super) fn paint(
                     );
                 }
             }
+            if selected.is_none()
+                && let PlanningStage::AwaitingPublication { subject }
+                | PlanningStage::PublicationPending { subject, .. } = &binding.stage
+                && let Some((node, _)) = view
+                    .waiting_for
+                    .iter()
+                    .find(|(_, waiting)| *waiting == subject)
+            {
+                publication::paint(ui, surface, id, key, binding.execution, node, subject);
+            }
+            if selected.is_none() {
+                match &binding.stage {
+                    PlanningStage::PullRequestOpened { url }
+                        if key.phase
+                            == crate::core::executable_workflow::SourceFile::Implementation =>
+                    {
+                        ui.hyperlink_to("Open pull request", url);
+                    }
+                    PlanningStage::PublicationPending { reason, .. }
+                        if key.phase
+                            == crate::core::executable_workflow::SourceFile::Implementation =>
+                    {
+                        ui.label(reason);
+                    }
+                    _ => {}
+                }
+            }
             if let Some(node) = selected_node
                 && let Some(digest) = view.artifacts.get(&node).and_then(|fields| {
                     fields
-                        .get("artifact_ref")
+                        .get("pull_request_ref")
+                        .or_else(|| fields.get("publication_input"))
+                        .or_else(|| fields.get("result_ref"))
+                        .or_else(|| fields.get("spec_findings_ref"))
+                        .or_else(|| fields.get("artifact_ref"))
+                        .or_else(|| fields.get("evidence_ref"))
+                        .or_else(|| fields.get("qa_findings_ref"))
                         .or_else(|| fields.get("runtime_artifacts_ref"))
                         .or_else(|| fields.get("qa_assignment_ref"))
                         .or_else(|| fields.get("workspace_ref"))
@@ -149,7 +187,7 @@ pub(super) fn paint(
                         .or_else(|| fields.get("merged_work_ref"))
                         .or_else(|| fields.get("validated_work_ref"))
                         .or_else(|| fields.get("failed_validation_ref"))
-                        .or_else(|| fields.get("evidence_ref"))
+                        .or_else(|| fields.get("unknown_validation_ref"))
                         .or_else(|| fields.get("review_findings_ref"))
                 })
             {

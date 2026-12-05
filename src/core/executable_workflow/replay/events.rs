@@ -41,6 +41,36 @@ pub enum Transition {
         subject: String,
         receipt: Box<crate::core::lifecycle::GateReceipt>,
     },
+    PullRequestOpened {
+        node: String,
+        receipt: String,
+        preview: String,
+        result: String,
+    },
+    PublicationAuthorized {
+        node: String,
+        preview: String,
+        scope: String,
+        receipt: Box<crate::core::lifecycle::GateReceipt>,
+    },
+    PublicationPrepared {
+        node: String,
+        subject: String,
+        reconciliation: String,
+    },
+    SpecificationReconciled {
+        node: String,
+        qa: String,
+        digest: String,
+        sequence: u64,
+        synchronized: bool,
+    },
+    RuntimeQaReported {
+        node: String,
+        request: String,
+        digest: String,
+        outcome: crate::runtime_qa::QaOutcome,
+    },
     RuntimeArtifactsVerified {
         request: String,
         node: String,
@@ -57,6 +87,17 @@ pub enum Transition {
         subject: String,
         digest: String,
         approved: bool,
+    },
+    ValidationRepairApplied {
+        node: String,
+        failed: String,
+        candidate: String,
+        next_attempt: usize,
+    },
+    ValidationOutcomeUnknown {
+        node: String,
+        subject: String,
+        digest: String,
     },
     ValidationChecked {
         node: String,

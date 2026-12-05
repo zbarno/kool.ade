@@ -180,7 +180,46 @@ pub(super) fn start(
         expected_revision,
         &request,
     )?;
-    let claimed_task_revision = claimed_task.revision;
+    start_claimed(ClaimedDispatch {
+        prepared,
+        scenarios,
+        execution_target,
+        approval_task_revision,
+        claimed_task_revision: claimed_task.revision,
+        harness,
+        store_root,
+        lock,
+        computer_use,
+    })
+}
+
+pub(super) struct ClaimedDispatch {
+    pub prepared: PreparedRequest,
+    pub scenarios: Vec<QaScenarioV1>,
+    pub execution_target: crate::runtime_qa::QaExecutionTargetV1,
+    pub approval_task_revision: u64,
+    pub claimed_task_revision: u64,
+    pub harness: Box<dyn crate::harness::AiHarness>,
+    pub store_root: std::path::PathBuf,
+    pub lock: std::fs::File,
+    pub computer_use: Option<super::ComputerQaRuntimeContextV1>,
+}
+
+pub(super) fn start_claimed(
+    dispatch: ClaimedDispatch,
+) -> Result<crate::runtime_qa::QaWorkerHandle, StartError> {
+    let ClaimedDispatch {
+        prepared,
+        scenarios,
+        execution_target,
+        approval_task_revision,
+        claimed_task_revision,
+        harness,
+        store_root,
+        lock,
+        computer_use,
+    } = dispatch;
+    let request = prepared.request.clone();
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = Arc::clone(&cancel);
     let (cancel_sender, cancel_receiver) = tokio::sync::watch::channel(false);

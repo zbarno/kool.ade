@@ -19,6 +19,33 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
     proposal: &task_detail::RuntimeQaScenarioProposal,
     can_revise: bool,
 ) {
+    if proposal.headless_workflow {
+        ui.group(|ui| {
+            ui.label(crate::ui::theme::section_heading(
+                "Headless visual QA applicability",
+            ));
+            if proposal.visual_decision_recorded {
+                ui.label("Visual exemption recorded. The approved API scenarios still require a driver run.");
+            } else if let Some((hash, reason)) = &proposal.visual_review {
+                ui.label(reason);
+                if ui.button("Record reviewed visual exemption").clicked() {
+                    surface.dispatch(
+                        crate::ui::ApplicationCommand::ApproveRuntimeQaApplicability {
+                            ticket: ticket.into(),
+                            expected_task_revision: proposal.task_revision,
+                            proposal_sha256: hash.clone(),
+                        },
+                    );
+                }
+            } else if ui.button("Review visual QA applicability").clicked() {
+                surface.dispatch(
+                    crate::ui::ApplicationCommand::ReviewRuntimeQaApplicability {
+                        ticket: ticket.into(),
+                    },
+                );
+            }
+        });
+    }
     ui.group(|ui| {
         ui.label(crate::ui::theme::section_heading("Runtime QA scenarios"));
         if proposal.scenarios.is_empty() {

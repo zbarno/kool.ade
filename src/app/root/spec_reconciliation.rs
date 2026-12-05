@@ -1,6 +1,10 @@
 //! Bounded, read-only SpecReconciler passes over exact reviewed task or feature state.
+mod deltas;
 mod feature_decision;
+pub(in crate::app::root) use deltas::map_deltas;
 mod initial_publication;
+#[cfg(target_os = "linux")]
+pub(in crate::app::root) mod workflow;
 use crate::app::session::Project;
 use crate::core::lifecycle::TaskRecord;
 use crate::harness::AiHarness;
@@ -197,6 +201,7 @@ impl Drop for FeatureSpecReconciliation {
 mod approve;
 mod feature;
 mod prepare;
+mod request;
 use prepare::prepare;
 
 pub(crate) use approve::apply_approved_delta;

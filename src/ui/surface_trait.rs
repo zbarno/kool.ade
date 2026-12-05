@@ -368,6 +368,14 @@ pub trait Surface {
         Err("Workflow output is unavailable.".into())
     }
 
+    fn workflow_provider_usage(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+    ) -> Result<Vec<crate::core::executable_workflow::usage::AttemptUsage>, String> {
+        Ok(Vec::new())
+    }
+
     fn workflow_history(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,
@@ -376,6 +384,23 @@ pub trait Surface {
         Ok(vec![])
     }
 
+    fn workflow_publication_readiness(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _subject: &str,
+    ) -> Result<(String, bool), String> {
+        Err("Workflow publication is unavailable.".into())
+    }
+    fn authorize_workflow_publication(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _subject: &str,
+        _scope: &str,
+    ) -> Result<(), String> {
+        Err("Workflow publication is unavailable.".into())
+    }
     fn reviewed_workflow_plan(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,
@@ -404,6 +429,18 @@ pub trait Surface {
         Err("Workflow approval is unavailable.".into())
     }
 
+    fn workflow_versions(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+    ) -> Result<Vec<std::num::NonZeroU32>, String> {
+        Ok(Vec::new())
+    }
+    fn workflow_executions(
+        &self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+    ) -> Result<Vec<uuid::Uuid>, String> {
+        Ok(Vec::new())
+    }
     fn planned_workflow(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,

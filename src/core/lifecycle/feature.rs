@@ -238,6 +238,23 @@ impl FeatureGoal {
             {
                 self.phase = FeaturePhase::Executing;
             }
+            FeatureEvent::WorkflowQaObserved {
+                task,
+                execution,
+                plan,
+                head,
+                review,
+                report,
+                run,
+            } if self.phase == FeaturePhase::Executing
+                && self.approved_plan_sha256.as_ref() == Some(&plan)
+                && is_uuid(&task)
+                && is_uuid(&execution)
+                && is_uuid(&run)
+                && is_sha256(&review)
+                && is_sha256(&report)
+                && matches!(head.len(), 40 | 64)
+                && head.bytes().all(|b| b.is_ascii_hexdigit()) => {}
             FeatureEvent::TasksCompleted if self.phase == FeaturePhase::Executing => {
                 self.phase = FeaturePhase::Complete;
             }
@@ -290,6 +307,15 @@ pub enum FeatureEvent {
     PlanReview(GateReceipt),
     TaskGraphCreated {
         plan_sha256: String,
+    },
+    WorkflowQaObserved {
+        task: String,
+        execution: String,
+        plan: String,
+        head: String,
+        review: String,
+        report: String,
+        run: String,
     },
     TasksCompleted,
     Cancel,

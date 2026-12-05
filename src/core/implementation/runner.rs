@@ -44,6 +44,21 @@ impl std::fmt::Display for VerificationOutcomeUnknown {
 
 impl std::error::Error for VerificationOutcomeUnknown {}
 
+/// A completed verification process returned a nonzero exit status.
+#[derive(Debug)]
+pub(super) struct VerificationCommandFailed {
+    // Only the Linux workflow controller records the exit code as structured evidence.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(super) code: i32,
+    pub(super) detail: String,
+}
+
+impl std::fmt::Display for VerificationCommandFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
 impl Runner {
     pub(super) fn remaining(&self) -> anyhow::Result<Duration> {
         anyhow::ensure!(

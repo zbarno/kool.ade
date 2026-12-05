@@ -83,6 +83,22 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|e| e.to_string())
         }
 
+        fn workflow_provider_usage(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+        ) -> Result<Vec<crate::core::executable_workflow::usage::AttemptUsage>, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::executable_workflow::usage::load(
+                &project.state.planning_store,
+                key,
+                execution,
+            )
+            .map_err(|error| error.to_string())
+        }
+
         fn workflow_history(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,
@@ -100,6 +116,35 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|error| error.to_string())
         }
 
+        #[cfg(target_os = "linux")]
+        fn workflow_publication_readiness(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            subject: &str,
+        ) -> Result<(String, bool), String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
+                .workflow_pr_readiness(key, execution, subject)
+                .map_err(|error| error.to_string())
+        }
+        #[cfg(target_os = "linux")]
+        fn authorize_workflow_publication(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            subject: &str,
+            scope: &str,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
+                .authorize_workflow_pr(key, execution, subject, scope)
+                .map_err(|error| error.to_string())
+        }
         fn reviewed_workflow_plan(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,
@@ -155,6 +200,32 @@ macro_rules! executable_workflow_surface_methods {
                 .map_err(|error| error.to_string())
         }
 
+        fn workflow_versions(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+        ) -> Result<Vec<std::num::NonZeroU32>, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Ok(Vec::new());
+            };
+            crate::core::executable_workflow::revisions::versions(
+                &project.state.planning_store,
+                key,
+            )
+            .map_err(|error| error.to_string())
+        }
+        fn workflow_executions(
+            &self,
+            key: crate::core::executable_workflow::DefinitionKey,
+        ) -> Result<Vec<uuid::Uuid>, String> {
+            let Screen::Connected(project) = &self.screen else {
+                return Ok(Vec::new());
+            };
+            crate::core::executable_workflow::revisions::executions(
+                &project.state.planning_store,
+                key,
+            )
+            .map_err(|error| error.to_string())
+        }
         fn planned_workflow(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

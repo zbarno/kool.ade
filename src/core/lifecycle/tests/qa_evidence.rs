@@ -17,6 +17,42 @@ pub(super) fn record_completed_qa(
     task: &TaskRecord,
     request: &QaRunRequestV1,
 ) -> TaskRecord {
+    let temp = tempfile::tempdir().unwrap();
+    let qa_store = RuntimeQaStore::new(temp.path().join("qa"));
+    record_completed_qa_in(lifecycle, task, request, &qa_store)
+}
+
+// The native Feature fixture drives the same report verification against the
+// generated child and stores its synthetic evidence where SpecReconciler reads it.
+#[cfg(target_os = "linux")]
+pub(crate) fn complete_generated_child_qa(
+    store: &crate::artifacts::planning_store::PlanningStore,
+    task: &TaskRecord,
+    plan: &crate::core::lifecycle::PlanSnapshotV1,
+) -> TaskRecord {
+    let lifecycle = LifecycleStore::new(store);
+    assert_eq!(task.approved_plan_sha256, plan.content_hash);
+    let mut request = super::qa_request(task);
+    request.planning_item_uid = task.planning_item_uid.clone();
+    request
+        .requirement_ids
+        .clone_from(&task.approved_requirement_ids);
+    request
+        .acceptance_criteria
+        .clone_from(&plan.acceptance_criteria);
+    let queued = lifecycle
+        .queue_runtime_qa(&task.task_uid, task.revision, &id(), request.clone())
+        .unwrap();
+    let root = RuntimeQaStore::local_root_for_workspace(store.project_id).unwrap();
+    record_completed_qa_in(&lifecycle, &queued, &request, &RuntimeQaStore::new(root))
+}
+
+fn record_completed_qa_in(
+    lifecycle: &LifecycleStore<'_>,
+    task: &TaskRecord,
+    request: &QaRunRequestV1,
+    qa_store: &RuntimeQaStore,
+) -> TaskRecord {
     let scenario = QaScenarioV1 {
         schema_version: 1,
         id: id(),
@@ -154,8 +190,6 @@ pub(super) fn record_completed_qa(
         started_at_unix_ms: 1,
         completed_at_unix_ms: 3,
     };
-    let temp = tempfile::tempdir().unwrap();
-    let qa_store = RuntimeQaStore::new(temp.path().join("qa"));
     qa_store
         .save_run_with_screenshots(
             request,
@@ -168,12 +202,12 @@ pub(super) fn record_completed_qa(
             }],
         )
         .unwrap();
-    let mut receipt = super::super::super::super::receipt(
+    let mut receipt = super::receipt(
         GateActor::IndependentReviewer,
         GateDecision::Approved,
         &task.task_uid,
     );
-    super::super::super::super::set_prompt_role(
+    super::set_prompt_role(
         &mut receipt,
         crate::harness::prompt_catalog::PromptRole::RuntimeQaReviewerV3,
     );
@@ -192,7 +226,7 @@ pub(super) fn record_completed_qa(
     ];
     qa_store.save_gate_receipt(&receipt).unwrap();
     lifecycle
-        .record_runtime_qa_report(&task.task_uid, task.revision, &id(), &qa_store)
+        .record_runtime_qa_report(&task.task_uid, task.revision, &id(), qa_store)
         .unwrap()
 }
 

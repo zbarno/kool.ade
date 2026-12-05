@@ -1,6 +1,6 @@
 use super::{KooladeApp, Screen};
 
-mod approval;
+pub(in crate::app::root) mod approval;
 mod review;
 
 impl KooladeApp {
@@ -34,6 +34,18 @@ pub(crate) fn persist_review(
     proposal: &crate::runtime_qa::QaApplicabilityProposalV1,
 ) -> Result<(), String> {
     proposal.validate()?;
+    #[cfg(target_os = "linux")]
+    if proposal
+        .assessment
+        .evidence_refs
+        .iter()
+        .any(|r| r.starts_with("workflow-qa-request:"))
+    {
+        return crate::app::root::tick::activity::runtime_qa::workflow_applicability::save_review(
+            project, proposal,
+        )
+        .map_err(|e| e.to_string());
+    }
     let lifecycle = crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store);
     let task = lifecycle
         .load_task(&proposal.assessment.task_uid)

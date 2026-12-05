@@ -151,3 +151,55 @@ fn ensure_blocking_questions_resolved(
         )))
     }
 }
+
+/// Bind the workflow journal and the accepted native QA report to a real feature lifecycle event.
+#[cfg(target_os = "linux")]
+impl super::LifecycleStore<'_> {
+    pub(crate) fn observe_workflow_qa(
+        &self,
+        code: &std::path::Path,
+        key: crate::core::executable_workflow::DefinitionKey,
+        execution: uuid::Uuid,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> anyhow::Result<(
+        crate::core::executable_workflow::feature::qa::Assignment,
+        crate::runtime_qa::QaRunRequestV1,
+        String,
+        String,
+    )> {
+        let (assignment, request, report) = crate::core::executable_workflow::feature::qa::passed(
+            self.store, code, key, execution, cancel,
+        )?;
+        let feature = self.load_feature(&assignment.feature)?;
+        let uid = uuid::Uuid::new_v5(&execution, format!("aggregate-qa-v1:{report}").as_bytes())
+            .to_string();
+        let observation = FeatureEvent::WorkflowQaObserved {
+            task: key.task_intent.to_string(),
+            execution: execution.to_string(),
+            plan: assignment.plan.clone(),
+            head: assignment.head.clone(),
+            review: assignment.review_evidence.clone(),
+            report: report.clone(),
+            run: request.qa_run_id.clone(),
+        };
+        if let Some(event) = self
+            .events_for_feature(&assignment.feature)?
+            .into_iter()
+            .find(|e| e.uid == uid)
+        {
+            anyhow::ensure!(
+                matches!(event.event,super::LifecycleEventKind::Feature(ref value) if value==&observation),
+                "workflow QA lifecycle event changed"
+            );
+        } else {
+            apply(
+                self.store,
+                &assignment.feature,
+                feature.revision,
+                &uid,
+                observation,
+            )?;
+        }
+        Ok((assignment, request, report, uid))
+    }
+}

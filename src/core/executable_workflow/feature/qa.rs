@@ -1,10 +1,13 @@
 //! Bind Runtime QA to the independently reviewed combined revision and the approved plan.
 use super::*;
 pub(crate) mod recipes;
+pub(crate) mod report;
+mod verified;
 use crate::core::lifecycle::plan_snapshot::PlanRequirementV1;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::Path, sync::Arc};
+pub(crate) use verified::passed;
 
 #[derive(Serialize, Deserialize, Eq, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
@@ -78,9 +81,23 @@ pub(crate) fn prepare(
         review.approved() && !cancel.load(Ordering::Acquire),
         "aggregate QA requires current reviewed work"
     );
-    let input = dispatch::start(store, key, execution, |candidate| {
-        candidate.node_id == node.node_id
-    })?;
+    let input = if matches!(
+        view.nodes[&node.node_id],
+        NodeStatus::Succeeded | NodeStatus::Waiting
+    ) {
+        anyhow::ensure!(
+            view.artifacts
+                .get(&node.node_id)
+                .is_some_and(|fields| fields.contains_key("evidence_ref")
+                    || fields.contains_key("qa_findings_ref")),
+            "Runtime QA has no recorded result"
+        );
+        dispatch::checked_input(store, key, execution)?
+    } else {
+        dispatch::start(store, key, execution, |candidate| {
+            candidate.node_id == node.node_id
+        })?
+    };
     let operation = Uuid::new_v5(
         &execution,
         &serde_json::to_vec(&(

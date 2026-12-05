@@ -18,6 +18,7 @@ mod approval;
 pub(crate) use approval::operator_approved;
 pub use approval::{approve, presentation as reviewed_presentation};
 mod artifacts;
+mod validation_attempt;
 pub use artifacts::read_presentation;
 pub mod decomposition;
 mod dispatch;
@@ -247,3 +248,8 @@ pub(crate) mod review;
 
 #[cfg(target_os = "linux")]
 pub(crate) mod qa;
+
+#[cfg(target_os = "linux")]
+pub(crate) mod publication;
+#[cfg(target_os = "linux")]
+pub(crate) mod reconciliation;

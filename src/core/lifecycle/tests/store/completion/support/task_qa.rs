@@ -1,5 +1,5 @@
 use super::super::super::Fixture;
-use super::runtime_qa::record_completed_qa;
+use crate::core::lifecycle::tests::qa_evidence::record_completed_qa;
 use crate::core::lifecycle::{GateActor, GateDecision, LifecycleStore, TaskEvent, TaskRecord};
 use crate::runtime_qa::QaRunRequestV1;
 

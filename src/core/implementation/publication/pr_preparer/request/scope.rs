@@ -1,13 +1,9 @@
 use super::super::*;
-use super::CHUNK_BYTES;
+use super::chunks;
 use crate::core::lifecycle::{FeatureGoal, TaskPhase, TaskRecord};
 use sha2::{Digest, Sha256};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::Path};
 
-const MAX_DIFF_BYTES: u64 = 48 * 1024;
 pub(in crate::core::implementation::publication::pr_preparer) fn collect_scope(
     state: &Implementation,
     dir: &Path,
@@ -35,53 +31,17 @@ pub(in crate::core::implementation::publication::pr_preparer) fn collect_scope(
         ],
     )?;
     anyhow::ensure!(base == state.base_commit, "PR base commit is not canonical");
-    let commits = runner
-        .git(
-            &state.task_repository,
-            &["rev-list", "--reverse", &format!("{base}..{head}")],
-        )?
-        .lines()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    anyhow::ensure!(!commits.is_empty(), "PR scope has no commits");
-    let paths_file = dir.join("pr-preparer-paths.tmp");
-    let paths = capture_git(
-        runner,
+    let crate::core::implementation::publication::git_scope::GitChanges {
+        commits,
+        files,
+        diff,
+    } = crate::core::implementation::publication::git_scope::collect(
         &state.task_repository,
-        &[
-            "diff",
-            "--name-only",
-            "-z",
-            &format!("{base}...{head}"),
-            "--",
-        ],
-        &paths_file,
-        None,
-    )?;
-    let files = paths
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-        .map(|path| {
-            String::from_utf8(path.to_vec())
-                .map_err(|_| anyhow::anyhow!("PR file path is not valid UTF-8"))
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    anyhow::ensure!(!files.is_empty(), "PR scope has no changed files");
-    let diff = capture_git(
+        dir,
+        &base,
+        &head,
         runner,
-        &state.task_repository,
-        &[
-            "diff",
-            "--no-ext-diff",
-            "--no-color",
-            &format!("{base}...{head}"),
-            "--",
-        ],
-        &dir.join("pr-preparer-diff.tmp"),
-        Some(MAX_DIFF_BYTES),
     )?;
-    let diff = String::from_utf8(diff)
-        .map_err(|_| anyhow::anyhow!("PR Preparer requires a UTF-8 integrated diff"))?;
     let feature_plan = format!(
         "Intent:\n{}\n\nApproved draft:\n{}",
         feature.original_intent, feature.draft
@@ -119,26 +79,65 @@ pub(in crate::core::implementation::publication::pr_preparer) fn collect_scope(
 
     let base_ref = format!("refs/heads/{}", state.base);
     let head_ref = format!("refs/heads/{}", state.branch);
+    bind_scope(ScopeInputs {
+        task_uid: task.task_uid.clone(),
+        base_ref,
+        head_ref,
+        base,
+        head,
+        commits,
+        files,
+        feature_plan,
+        task_spec,
+        gate_evidence,
+        verified_report,
+        diff,
+    })
+}
+
+pub(in crate::core::implementation::publication::pr_preparer) struct ScopeInputs {
+    pub task_uid: String,
+    pub base_ref: String,
+    pub head_ref: String,
+    pub base: String,
+    pub head: String,
+    pub commits: Vec<String>,
+    pub files: Vec<String>,
+    pub feature_plan: String,
+    pub task_spec: String,
+    pub gate_evidence: String,
+    pub verified_report: String,
+    pub diff: String,
+}
+pub(in crate::core::implementation::publication::pr_preparer) fn bind_scope(
+    inputs: ScopeInputs,
+) -> anyhow::Result<ProposalScope> {
+    let ScopeInputs {
+        task_uid,
+        base_ref,
+        head_ref,
+        base,
+        head,
+        commits,
+        files,
+        feature_plan,
+        task_spec,
+        gate_evidence,
+        verified_report,
+        diff,
+    } = inputs;
     let mut evidence_ids = Vec::new();
-    extend_chunk_ids(
-        &mut evidence_ids,
-        "approved-feature-plan",
-        feature_plan.len(),
-    );
-    extend_chunk_ids(&mut evidence_ids, "approved-task-spec", task_spec.len());
-    extend_chunk_ids(&mut evidence_ids, "lifecycle-gates", gate_evidence.len());
-    extend_chunk_ids(
-        &mut evidence_ids,
-        "verified-test-report",
-        verified_report.len(),
-    );
-    extend_chunk_ids(&mut evidence_ids, "integrated-diff", diff.len());
+    extend_chunk_ids(&mut evidence_ids, "approved-feature-plan", &feature_plan);
+    extend_chunk_ids(&mut evidence_ids, "approved-task-spec", &task_spec);
+    extend_chunk_ids(&mut evidence_ids, "lifecycle-gates", &gate_evidence);
+    extend_chunk_ids(&mut evidence_ids, "verified-test-report", &verified_report);
+    extend_chunk_ids(&mut evidence_ids, "integrated-diff", &diff);
     let mut manifest_chunks = 1usize;
     let (scope_sha256, scope_manifest) = loop {
         let mut ids = evidence_ids.clone();
         ids.extend((0..manifest_chunks).map(|index| format!("pr-scope-manifest-{index}")));
         let expected = ExpectedProposal {
-            task_uid: task.task_uid.clone(),
+            task_uid: task_uid.clone(),
             base_ref: base_ref.clone(),
             head_ref: head_ref.clone(),
             commits: commits.clone(),
@@ -166,7 +165,7 @@ pub(in crate::core::implementation::publication::pr_preparer) fn collect_scope(
             "scope_sha256": scope_sha256,
         })
         .to_string();
-        let actual_chunks = chunk_count(manifest.len());
+        let actual_chunks = chunks(&manifest).count();
         if actual_chunks == manifest_chunks {
             break (scope_sha256, manifest);
         }
@@ -175,7 +174,7 @@ pub(in crate::core::implementation::publication::pr_preparer) fn collect_scope(
     evidence_ids.extend((0..manifest_chunks).map(|index| format!("pr-scope-manifest-{index}")));
     Ok(ProposalScope {
         expected: ExpectedProposal {
-            task_uid: task.task_uid.clone(),
+            task_uid: task_uid.clone(),
             base_ref,
             head_ref,
             commits,
@@ -215,34 +214,10 @@ pub(in crate::core::implementation::publication::pr_preparer) fn validate_includ
     Ok(())
 }
 
-fn capture_git(
-    runner: &Runner,
-    repo: &Path,
-    args: &[&str],
-    path: &Path,
-    max_bytes: Option<u64>,
-) -> anyhow::Result<Vec<u8>> {
-    let _cleanup = TemporaryCapture(path.to_owned());
-    if let Some(limit) = max_bytes {
-        runner.git_to_file_bounded(repo, args, path, limit)?;
-    } else {
-        runner.git_to_file(repo, args, path)?;
-    }
-    Ok(fs::read(path)?)
-}
-
-struct TemporaryCapture(PathBuf);
-
-impl Drop for TemporaryCapture {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
-fn extend_chunk_ids(ids: &mut Vec<String>, prefix: &str, bytes: usize) {
-    ids.extend((0..chunk_count(bytes)).map(|index| format!("{prefix}-{index}")));
-}
-
-fn chunk_count(bytes: usize) -> usize {
-    bytes.max(1).div_ceil(CHUNK_BYTES)
+fn extend_chunk_ids(ids: &mut Vec<String>, prefix: &str, content: &str) {
+    ids.extend(
+        chunks(content)
+            .enumerate()
+            .map(|(index, _)| format!("{prefix}-{index}")),
+    );
 }

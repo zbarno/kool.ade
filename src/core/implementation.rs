@@ -14,12 +14,16 @@ mod initial_reconciliation;
 mod integration;
 #[cfg(target_os = "linux")]
 pub(crate) use integration::{
-    GateResult, ValidationContext, integrate_workflow_heads, validate_integration,
-    workflow_qa_checkout, workflow_qa_workspace,
+    GateResult, RepairAllocation, ValidationContext, integrate_workflow_heads,
+    validate_integration, workflow_qa_checkout, workflow_qa_workspace,
 };
 mod lifecycle;
 mod pr_refresh;
 mod publication;
+#[cfg(target_os = "linux")]
+pub(crate) use publication::{
+    PublishedWorkflowPr, completed_task_evidence, publish_workflow_pr, workflow_publication_changes,
+};
 mod queries;
 mod recovery;
 mod repair_context;
@@ -307,3 +311,6 @@ mod activity_persist_trims;
 
 #[cfg(target_os = "linux")]
 pub(crate) use code_review::{AggregateContext, AggregateReview, review_aggregate};
+
+#[cfg(target_os = "linux")]
+pub(crate) use publication::{WorkflowProposalInput, prepare_workflow_proposal};

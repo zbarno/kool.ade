@@ -49,9 +49,18 @@ pub(crate) fn operator_approved(
                 | crate::core::executable_workflow::PlanningStage::WorkValidated
                 | crate::core::executable_workflow::PlanningStage::WorkReviewed
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaRecipeAttention { .. }
+                | crate::core::executable_workflow::PlanningStage::AwaitingPublication { .. }
+                | crate::core::executable_workflow::PlanningStage::PublicationPending { .. }
+                | crate::core::executable_workflow::PlanningStage::PullRequestOpened { .. }
+                | crate::core::executable_workflow::PlanningStage::SpecificationReconciled
+                | crate::core::executable_workflow::PlanningStage::AwaitingChildCompletion { .. }
+                | crate::core::executable_workflow::PlanningStage::SpecificationFindings { .. }
+                | crate::core::executable_workflow::PlanningStage::RuntimeQaReported { .. }
                 | crate::core::executable_workflow::PlanningStage::RuntimeQaArtifactsReady
                 | crate::core::executable_workflow::PlanningStage::AwaitingRuntimeQa
                 | crate::core::executable_workflow::PlanningStage::ReviewFindings
+                | crate::core::executable_workflow::PlanningStage::AwaitingRepairRoute { .. }
+                | crate::core::executable_workflow::PlanningStage::ValidationRepairPending
                 | crate::core::executable_workflow::PlanningStage::ValidationFailed
         )
         || root.feature_uid.as_ref() != Some(&snapshot.feature_uid)

@@ -1,12 +1,21 @@
 use super::*;
+mod git_scope;
+#[cfg(target_os = "linux")]
+mod workflow;
+#[cfg(target_os = "linux")]
+pub(crate) use workflow::{PublishedWorkflowPr, publish_workflow_pr};
 #[cfg(not(test))]
 mod lifecycle;
 #[cfg(test)]
 pub(in crate::core::implementation) mod lifecycle;
+#[cfg(target_os = "linux")]
+pub(crate) use git_scope::workflow_publication_changes;
 mod payload;
 mod pr_preparer;
 mod snapshot;
 pub(super) use snapshot::build_publication_scope;
+#[cfg(target_os = "linux")]
+pub(crate) use snapshot::completed_task_evidence;
 mod pull_request;
 pub(super) use lifecycle::{
     LifecyclePublicationGate, finish_lifecycle_publication, implementation_is_done,
@@ -115,3 +124,6 @@ pub(super) fn finish_auto_publish(
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) use pr_preparer::{WorkflowProposalInput, prepare_workflow_proposal};

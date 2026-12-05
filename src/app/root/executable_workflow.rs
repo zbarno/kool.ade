@@ -23,7 +23,9 @@ mod author;
 mod drafts;
 mod implementation;
 mod projection;
-mod provider;
+pub(in crate::app::root) mod provider;
+#[cfg(target_os = "linux")]
+mod publication;
 #[cfg(target_os = "linux")]
 mod runtime_qa;
 mod scheduling;
@@ -68,6 +70,40 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
         };
         let store = &project.state.planning_store;
         #[cfg(target_os = "linux")]
+        if let PlanningStage::AwaitingPublication { subject }
+        | PlanningStage::PublicationPending { subject, .. } = &binding.stage
+        {
+            return publication::start(
+                project,
+                &work.uid,
+                &binding,
+                DefinitionKey {
+                    phase: SourceFile::Implementation,
+                    ..key
+                },
+                subject,
+            );
+        }
+        #[cfg(target_os = "linux")]
+        if binding.stage.reconciling_specification()
+            || binding.stage == PlanningStage::SpecificationReconciled
+        {
+            return implementation::start_after_qa(
+                project,
+                &work.uid,
+                &binding,
+                DefinitionKey {
+                    phase: SourceFile::Implementation,
+                    ..key
+                },
+                harness,
+            );
+        }
+        #[cfg(target_os = "linux")]
+        if binding.stage == PlanningStage::RuntimeQaArtifactsReady {
+            return runtime_qa::dispatch(project, &work.uid, &binding, harness);
+        }
+        #[cfg(target_os = "linux")]
         if binding.stage.configuring_runtime_qa() {
             return runtime_qa::start(
                 project,
@@ -79,25 +115,6 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 },
             );
         }
-        if binding.stage == PlanningStage::WorkValidated {
-            let reviewer = super::configured_harness_for_project_task(
-                harness,
-                Some(crate::persistence::harness_settings::IMPLEMENTATION),
-                &project.state.harness_routes.routes,
-                &work.routing_overrides,
-            );
-            implementation::start_review(
-                project,
-                &work.uid,
-                &binding,
-                DefinitionKey {
-                    phase: SourceFile::Implementation,
-                    ..key
-                },
-                reviewer,
-            )?;
-            return Ok(None);
-        }
         if matches!(
             binding.stage,
             PlanningStage::WorkspacePrepared
@@ -106,16 +123,21 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 | PlanningStage::TasksGenerated
                 | PlanningStage::ImplementingTasks
                 | PlanningStage::WorkReviewed
+                | PlanningStage::WorkValidated
                 | PlanningStage::WorkIntegrated
+                | PlanningStage::ValidationRepairPending
+                | PlanningStage::AwaitingRepairRoute { .. }
         ) {
             return implementation::advance(
                 project,
                 &work.uid,
+                &work.routing_overrides,
                 &binding,
                 DefinitionKey {
                     phase: SourceFile::Implementation,
                     ..key
                 },
+                harness,
             );
         }
         if let PlanningStage::PlanReviewReady { node, subject } = &binding.stage {
