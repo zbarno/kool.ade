@@ -19,7 +19,7 @@ pub(super) fn paint(
         .cancelled
         .contains(&crate::persistence::cancelled_work::planning_id(&work.uid))
     {
-        task_intent::paint(ui, None, board, work);
+        task_intent::paint(ui, Some(surface), board, work);
         ui.heading(&work.title);
         ui.label("Cancelled · This work will not resume automatically.");
         ui.label(&work.detail);

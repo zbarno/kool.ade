@@ -94,9 +94,10 @@ pub(super) fn refreshed_interview(
         .filter_map(|card| {
             if project.task_turns.contains_key(&card.key)
                 || project.active_planning_work.as_ref() == Some(&card.key)
-                || project
-                    .cancelled_work
-                    .contains(&crate::persistence::cancelled_work::planning_id(&card.uid))
+                || crate::persistence::cancelled_work::planning_work_is_cancelled(
+                    &project.cancelled_work,
+                    card,
+                )
             {
                 return None;
             }

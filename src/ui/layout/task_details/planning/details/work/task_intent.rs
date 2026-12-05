@@ -26,9 +26,9 @@ pub(super) fn paint(
         return;
     };
     if let Some(reader) = surface.as_mut() {
-        workflow::paint(ui, *reader, work);
+        workflow::paint(ui, *reader, work, cancelled);
     }
-    cycles::paint(ui, surface, board, work);
+    cycles::paint(ui, surface.filter(|_| !cancelled), board, work);
     let planning_children = board
         .planning_work
         .iter()

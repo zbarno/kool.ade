@@ -127,6 +127,55 @@ fn task_generation_waits_for_a_selected_provider_route() {
     let _ = std::fs::remove_file(settings_path);
 }
 
+#[test]
+fn task_generation_does_not_dispatch_for_a_cancelled_task_intent() {
+    use crate::{
+        app::root::feature_approval_test_support as fixture,
+        persistence::cancelled_work::planning_id,
+    };
+
+    let (mut app, fixture_root, _) = fixture::setup();
+    fixture::record_test_plan_review_and_merge(
+        &mut app,
+        "CHG-004",
+        crate::core::lifecycle::GateDecision::Approved,
+    );
+    app.approve_feature_from_board("CHG-004");
+    let crate::app::root::Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    let generation_key = project
+        .planning_work
+        .iter()
+        .find(|work| work.kind == WorkKind::TaskGeneration)
+        .map(|work| work.key.clone())
+        .expect("approval creates task-generation work");
+    fixture::approve_test_git_intent(&mut app, &generation_key, "CHG-004");
+
+    let crate::app::root::Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    let root = uuid::Uuid::new_v4().to_string();
+    project
+        .planning_work
+        .iter_mut()
+        .find(|work| work.key == generation_key)
+        .expect("approved generation card")
+        .task_intent_uid = Some(root.clone());
+    project
+        .cancelled_work
+        .insert(planning_id(&uuid::Uuid::new_v4().to_string()));
+    assert_eq!(
+        next_approved(project, true),
+        Some((generation_key, "CHG-004".into()))
+    );
+    project.cancelled_work.insert(planning_id(&root));
+    assert!(next_approved(project, true).is_none());
+
+    drop(app);
+    fixture::remove_fixture_root(&fixture_root);
+}
+
 fn approved_task_generation_work(
     project: &crate::app::session::Project,
 ) -> crate::core::planning_work::Work {

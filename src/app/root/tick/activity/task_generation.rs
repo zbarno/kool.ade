@@ -18,9 +18,10 @@ pub(super) fn next_approved(
     project.planning_work.iter().find_map(|work| {
         if work.kind != WorkKind::TaskGeneration
             || work.status != WorkStatus::Todo
-            || project
-                .cancelled_work
-                .contains(&crate::persistence::cancelled_work::planning_id(&work.uid))
+            || crate::persistence::cancelled_work::planning_work_is_cancelled(
+                &project.cancelled_work,
+                work,
+            )
         {
             return None;
         }
