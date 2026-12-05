@@ -6,12 +6,29 @@ mod store;
 pub(crate) use store::{planning_store, private_store_root};
 
 pub(in crate::app::root) fn decomposer_graph(app: &KooladeApp) -> String {
+    let Screen::Connected(project) = &app.screen else {
+        panic!("project remains connected")
+    };
+    let (feature_id, _) = project
+        .state
+        .active_feature
+        .as_ref()
+        .expect("active feature");
+    decomposer_graph_for(app, feature_id)
+}
+
+pub(in crate::app::root) fn decomposer_graph_for(app: &KooladeApp, feature_id: &str) -> String {
     use crate::harness::prompt_catalog::{TaskDraftV1, TaskGraphV1};
     let Screen::Connected(project) = &app.screen else {
         panic!("project remains connected")
     };
     let state = &project.state;
-    let (feature_id, markdown) = state.active_feature.as_ref().expect("active feature");
+    let markdown = &state
+        .active_features
+        .iter()
+        .find(|(id, _)| id == feature_id)
+        .expect("active feature for task generation")
+        .1;
     let identity = crate::domain::ArtifactIdentity::from_markdown(markdown)
         .unwrap()
         .unwrap();

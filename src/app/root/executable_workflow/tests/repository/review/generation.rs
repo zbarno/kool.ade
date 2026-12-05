@@ -55,14 +55,29 @@ pub(super) fn verify_batch(
     .unwrap();
     reply["updated_specification"] = serde_json::Value::Null;
     reply["document_updates"] = serde_json::Value::Null;
-    reply["interview"]["feature_name"] =
-        format!("{feature_id}: Improve the project outline").into();
+    reply["interview"]["feature_name"] = markdown
+        .lines()
+        .find_map(|line| line.strip_prefix("# "))
+        .expect("the reviewed plan has a title")
+        .into();
     let (harness, _) = native::harness(vec![reply.to_string()]);
     app.task_harness = Some(harness);
     app.start_task_generation(card, feature_id);
     assert!(native::finish(app));
+    let Screen::Connected(project) = &app.screen else {
+        unreachable!()
+    };
+    assert_eq!(
+        project
+            .state
+            .active_feature
+            .as_ref()
+            .map(|(id, _)| id.as_str()),
+        Some(feature_id),
+        "the fixture must retain the reviewed plan as its task-generation focus"
+    );
     let (harness, generated) = native::harness(vec![if case != Case::Hold {
-        native::decomposer_graph(app)
+        native::decomposer_graph_for(app, feature_id)
     } else {
         dependencies::five_children(app)
     }]);

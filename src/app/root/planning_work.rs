@@ -198,10 +198,16 @@ impl KooladeApp {
                     work.kind = kind;
                     use crate::core::executable_workflow::PlanningTemplate;
                     let pilot = std::env::var("KOOLADE_EXECUTABLE_WORKFLOW_PILOT");
+                    let template = match (pilot.as_deref(), kind) {
+                        (Ok("1"), WorkKind::Feature) => Some(PlanningTemplate::Discovery),
+                        (Ok("feature"), WorkKind::Feature) | (Ok("bug"), WorkKind::Bug) => {
+                            Some(PlanningTemplate::Feature)
+                        }
+                        _ => None,
+                    };
                     if cfg!(target_os = "linux")
-                        && matches!(pilot.as_deref(), Ok("1" | "feature"))
                         && parent_uid.is_none()
-                        && kind == WorkKind::Feature
+                        && let Some(template) = template
                     {
                         work.planning_workflow =
                             Some(crate::core::executable_workflow::PlanningBinding {
@@ -211,11 +217,7 @@ impl KooladeApp {
                                 git_intent_revision: approved_git_intent
                                     .as_ref()
                                     .map(|intent| intent.approval_revision.clone()),
-                                template: if pilot.as_deref() == Ok("feature") {
-                                    PlanningTemplate::Feature
-                                } else {
-                                    PlanningTemplate::Discovery
-                                },
+                                template,
                                 execution: uuid::Uuid::new_v4(),
                                 stage: crate::core::executable_workflow::PlanningStage::Generating,
                             });

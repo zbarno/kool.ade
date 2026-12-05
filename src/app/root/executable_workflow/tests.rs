@@ -129,9 +129,18 @@ fn create_feature(app: &mut KooladeApp) {
     create_feature_from(app, "main");
 }
 fn create_feature_from(app: &mut KooladeApp, source: &str) {
-    app.create_planning_task(
+    create_work_from(
+        app,
+        source,
         WorkKind::Feature,
         "Improve the project outline",
+    );
+}
+
+fn create_work_from(app: &mut KooladeApp, source: &str, kind: WorkKind, goal: &str) {
+    app.create_planning_task(
+        kind,
+        goal,
         None,
         [(
             "root".into(),
