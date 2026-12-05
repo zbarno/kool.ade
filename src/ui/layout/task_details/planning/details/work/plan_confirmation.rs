@@ -106,7 +106,7 @@ pub(super) fn paint(
                         snapshot_hash: payload.snapshot_content_hash.clone(),
                     });
                 }
-            } else if !decision::paint_review_unable(ui, surface, work, payload) {
+            } else if !decision::paint_review_attention(ui, surface, work, payload) {
                 for blocker in &payload.blockers {
                     ui.label(blocker);
                 }

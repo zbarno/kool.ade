@@ -21,15 +21,17 @@ pub(super) fn paint(ui: &mut egui::Ui, action: &Action, title: &str) {
     list(ui, "Out of scope", &snapshot.non_goals);
     ui.collapsing("Requirements", |ui| {
         for requirement in &snapshot.requirements {
-            ui.label(format!("{}: {}", requirement.stable_id, requirement.text));
-            field(ui, "Rationale", &requirement.rationale);
-            if !requirement.acceptance_criteria_ids.is_empty() {
-                field(
-                    ui,
-                    "Acceptance criteria links",
-                    &requirement.acceptance_criteria_ids.join(", "),
-                );
-            }
+            ui.push_id(&requirement.stable_id, |ui| {
+                ui.label(format!("{}: {}", requirement.stable_id, requirement.text));
+                field(ui, "Rationale", &requirement.rationale);
+                if !requirement.acceptance_criteria_ids.is_empty() {
+                    field(
+                        ui,
+                        "Acceptance criteria links",
+                        &requirement.acceptance_criteria_ids.join(", "),
+                    );
+                }
+            });
         }
     });
     list(ui, "How success is measured", &snapshot.acceptance_criteria);
@@ -75,7 +77,14 @@ pub(super) fn paint_review(
     });
     if review_unable {
         ui.label("The reviewer stopped before finishing its checks. The items below show what was left unchecked.");
-        list(ui, "Requirements not checked", &verdict.untested);
+        let unchecked = verdict
+            .coverage
+            .iter()
+            .filter(|row| row.status == crate::harness::prompt_catalog::CoverageStatus::Untested)
+            .map(|row| row.requirement.clone())
+            .collect::<Vec<_>>();
+        list(ui, "Requirements not checked", &unchecked);
+        list(ui, "Review limitations", &verdict.untested);
         list(ui, "Areas not checked", &verdict.unexamined_areas);
         return;
     }
