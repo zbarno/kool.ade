@@ -5,6 +5,12 @@ pub(super) fn paint(ui: &mut egui::Ui, s: &mut dyn Surface, settings_open: &mut 
     ui.label(theme::metadata_text("WORKSPACE"));
     action(ui, s, "Open workspace…", HeaderAction::OpenWorkspace);
     action(ui, s, "Refresh repository", HeaderAction::Refresh);
+    action(
+        ui,
+        s,
+        "Refresh published specification",
+        HeaderAction::RefreshPublishedSpec,
+    );
     ui.separator();
     ui.label(theme::metadata_text("PROJECT RESOURCES"));
     action(ui, s, "Import references…", HeaderAction::Import);

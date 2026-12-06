@@ -36,6 +36,7 @@ pub(crate) fn setup_task_title(task: &crate::persistence::setup_tasks::LocalTask
 
 pub enum HeaderAction {
     Refresh,
+    RefreshPublishedSpec,
     Import,
     McpServers,
     CopySpec,
