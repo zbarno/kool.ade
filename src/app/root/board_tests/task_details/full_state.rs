@@ -81,3 +81,42 @@ fn task_details_show_full_state_and_inline_reply() {
         "the complete failure text must be rendered, not shortened to a summary"
     );
 }
+
+/// Render the production Task Details modal while task generation is blocked.
+/// The model alone cannot prove the modal does not suggest an unrelated Git
+/// approval. This uses headless frames and the local board fixture.
+#[test]
+fn blocked_task_generation_shows_its_recorded_next_action() {
+    use crate::core::planning_work::{Work, WorkKind, WorkStatus};
+
+    let mut app = fixture();
+    let Screen::Connected(project) = &mut app.screen else {
+        panic!("connected fixture");
+    };
+    let detail = "Merge the feature documentation pull request before generating tasks.";
+    let mut work = Work::new(
+        "task-generation:fixture".into(),
+        "Generate implementation tasks".into(),
+        "Generate tasks after publication".into(),
+        detail.into(),
+    );
+    work.kind = WorkKind::TaskGeneration;
+    work.status = WorkStatus::NeedsAttention;
+    work.feature_id = Some("F1".into());
+    let key = work.key.clone();
+    project.planning_work.push(work);
+    let context = egui::Context::default();
+    context.data_mut(|data| data.insert_temp(egui::Id::new("koolade_selected_task"), key));
+    for _ in 0..3 {
+        frame(&mut app, &context, vec![]);
+    }
+    let output = frame(&mut app, &context, vec![]);
+    assert!(text_contains(&output, detail));
+    assert!(
+        text_position(
+            &output,
+            "Approve repository Git intent before generating tasks."
+        )
+        .is_none()
+    );
+}
