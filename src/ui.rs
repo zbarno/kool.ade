@@ -128,6 +128,7 @@ pub enum ApplicationCommand {
         kind: crate::core::planning_work::WorkKind,
         description: String,
         parent_uid: Option<String>,
+        issue_source: Option<Box<crate::core::implementation::issue_source::GitHubIssueSource>>,
         git_intents:
             std::collections::BTreeMap<String, crate::core::git_intent::GitIntentSelectionV1>,
         routing_overrides:
@@ -277,3 +278,6 @@ pub enum ComputerUseTaskActionV1 {
     VerifySensitiveActionCompleted(String),
     MarkSensitiveActionOutcomeUnknown(String),
 }
+pub type IssueFetch = std::sync::mpsc::Receiver<
+    Result<crate::core::implementation::issue_source::GitHubIssueSource, String>,
+>;

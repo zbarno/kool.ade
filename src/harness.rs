@@ -101,19 +101,36 @@ pub(crate) fn validate_review_invocation(
         }
     });
     let screenshot_review = identity.runtime_qa_screenshot_review.is_some();
-    let expected_mode = if screenshot_review {
-        api::ExecutionMode::RuntimeQaVisualReview
-    } else {
-        api::ExecutionMode::ReadOnlyAnalysis
-    };
-    let valid = request.mode == expected_mode
-        && request.execution_workspace.is_none()
+    let valid_boundary = request.prompt_manifest.as_ref().is_some_and(|manifest| {
+        if manifest.privilege_profile == prompt_catalog::ASSIGNED_PLAN_REVIEW_PRIVILEGES {
+            return !screenshot_review
+                && request.mode == api::ExecutionMode::Investigation
+                && prompt_catalog::validate_prompt_manifest(manifest)
+                    == Ok(prompt_catalog::PromptRole::PlanReviewer)
+                && request
+                    .execution_workspace
+                    .as_ref()
+                    .is_some_and(|workspace| {
+                        request.task_id.as_deref() == Some(workspace.task_id.as_str())
+                            && workspace.validate().is_ok()
+                            && request.prompt_body.contains(&workspace.project_id)
+                            && request.prompt_body.contains(&workspace.task_id)
+                            && request.prompt_body.contains(&workspace.source_sha)
+                    });
+        }
+        let expected_mode = if screenshot_review {
+            api::ExecutionMode::RuntimeQaVisualReview
+        } else {
+            api::ExecutionMode::ReadOnlyAnalysis
+        };
+        request.mode == expected_mode
+            && request.execution_workspace.is_none()
+            && manifest.privilege_profile == "read_only; isolated_fresh_review_context"
+            && (!screenshot_review || manifest.role_version == "runtime_qa/v3")
+    });
+    let valid = valid_boundary
         && role_phase.is_some()
         && request.telemetry_phase.as_deref() == role_phase
-        && request.prompt_manifest.as_ref().is_some_and(|manifest| {
-            manifest.privilege_profile == "read_only; isolated_fresh_review_context"
-                && (!screenshot_review || manifest.role_version == "runtime_qa/v3")
-        })
         && valid_uuid(&identity.execution_id)
         && valid_uuid(&identity.session_id)
         && identity.execution_id != identity.session_id;

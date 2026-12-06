@@ -10,6 +10,7 @@ pub(super) fn generate(
     assignment: &Assignment,
     input: DraftInput,
     goal: &str,
+    issue: Option<&crate::core::implementation::issue_source::GitHubIssueSource>,
     cancel: &Arc<AtomicBool>,
     harness: &dyn AiHarness,
 ) -> anyhow::Result<String> {
@@ -39,6 +40,9 @@ pub(super) fn generate(
             content: part.into(),
         });
         remaining = rest;
+    }
+    if let Some(issue) = issue {
+        evidence_manifest.extend(issue.evidence(&workspace.project_id)?);
     }
     if input.operation == "planning.generate" {
         let documents =

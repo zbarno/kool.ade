@@ -168,6 +168,7 @@ fn create_work_from(app: &mut KooladeApp, source: &str, kind: WorkKind, goal: &s
         kind,
         goal,
         None,
+        None,
         [(
             "root".into(),
             GitIntentSelectionV1 {

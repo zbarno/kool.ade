@@ -46,7 +46,10 @@ impl PlanReview {
         harness: Box<dyn AiHarness>,
         arbitration: Option<ArbitrationContext>,
     ) -> Result<Self, String> {
-        let (mut request, context, outcome) = prepare::prepare(project, feature_id, arbitration)?;
+        let (mut request, context, outcome, source) =
+            prepare::prepare(project, feature_id, arbitration)?;
+        let store = project.state.planning_store.clone();
+        let project_root = project.state.repo_root.clone();
         let (done, result) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
@@ -56,9 +59,18 @@ impl PlanReview {
                 if worker_cancel.load(Ordering::Relaxed) {
                     Err("plan review was cancelled".to_owned())
                 } else {
+                    if let Some(source) = source {
+                        let (checkout, workspace) =
+                            source.checkout(&store, &project_root, worker_cancel.clone())?;
+                        request.mode = ExecutionMode::Investigation;
+                        request.repo_root = checkout;
+                        request.task_id = Some(workspace.task_id.clone());
+                        request.execution_workspace = Some(workspace);
+                    }
                     crate::core::implementation::execute_plan_review(
                         harness.as_ref(),
                         &request,
+                        &project_root,
                         &outcome.feature_id,
                         request
                             .review_identity

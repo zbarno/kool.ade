@@ -6,6 +6,7 @@ use egui::{RichText, Ui};
 use routing::routing_editor;
 
 pub(super) mod git;
+mod issue;
 mod routing;
 
 #[derive(Clone, Default)]
@@ -13,6 +14,7 @@ struct Draft {
     open: bool,
     kind: WorkKind,
     description: String,
+    issue: issue::IssueDraft,
     repository_git: std::collections::BTreeMap<String, git::RepositoryDraft>,
     routing_overrides:
         std::collections::BTreeMap<String, crate::persistence::harness_settings::WorkRoute>,
@@ -54,6 +56,7 @@ pub(super) fn paint(ui: &mut Ui, surface: &mut dyn Surface) {
     }
     let harness_settings = surface.harness_settings();
     if open {
+        draft.issue.poll(ui.ctx());
         let requires_git_intent = matches!(
             draft.kind,
             WorkKind::Feature
@@ -76,6 +79,7 @@ pub(super) fn paint(ui: &mut Ui, surface: &mut dyn Surface) {
                         .contains(&selection.destination_branch))
         });
         let valid = !draft.description.trim().is_empty()
+            && draft.issue.ready()
             && selections_valid
             && (!requires_git_intent || repositories.is_empty() || has_selected_repository);
         let closed = crate::ui::overlays::show_medium_modal(
@@ -142,6 +146,19 @@ pub(super) fn paint(ui: &mut Ui, surface: &mut dyn Surface) {
                         &Default::default(),
                     );
                 }
+                if matches!(draft.kind, WorkKind::Feature | WorkKind::Bug)
+                    && repositories
+                        .iter()
+                        .any(|repo| repo.id == "root" && repo.unavailable_reason.is_none())
+                    && draft
+                        .repository_git
+                        .get("root")
+                        .is_some_and(|repo| repo.enabled)
+                {
+                    draft.issue.paint(ui, surface);
+                } else {
+                    draft.issue = Default::default();
+                }
                 routing_editor(ui, &harness_settings, &mut draft.routing_overrides);
             },
             |ui| {
@@ -160,28 +177,32 @@ pub(super) fn paint(ui: &mut Ui, surface: &mut dyn Surface) {
         );
         dismissed |= closed;
     }
-    if submit {
+    if submit && draft.issue.ready() {
         let git_intents = git::selected_intents(&draft.repository_git);
         created = Some((
             draft.kind,
             draft.description.trim().to_owned(),
             git_intents,
             draft.routing_overrides.clone(),
+            draft.issue.source().cloned().map(Box::new),
         ));
     }
-    if let Some((kind, description, git_intents, routing_overrides)) = created {
+    if let Some((kind, description, git_intents, routing_overrides, issue_source)) = created {
         surface.dispatch(ApplicationCommand::CreatePlanningTask {
             kind,
             description,
             parent_uid: None,
+            issue_source,
             git_intents,
             routing_overrides,
         });
         draft.description.clear();
+        draft.issue = Default::default();
         draft.routing_overrides.clear();
         open = false;
     }
     if dismissed {
+        draft.issue = Default::default();
         open = false;
     }
     draft.open = open;

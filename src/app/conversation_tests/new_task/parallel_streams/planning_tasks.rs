@@ -55,6 +55,7 @@ fn multiple_new_planning_tasks_keep_their_own_streams_while_main_chat_runs() {
             },
             description,
             None,
+            None,
             std::collections::BTreeMap::from([(
                 "root".into(),
                 crate::core::git_intent::GitIntentSelectionV1 {

@@ -64,7 +64,7 @@ pub(super) fn render(
     project: &super::super::session::Project,
     feature_uid: &str,
     plan_revision: u64,
-    source: Option<&super::assigned_source::AssignedSource>,
+    source: Option<&crate::core::source_workspace::AssignedSource>,
 ) -> Result<
     (
         crate::harness::prompt_catalog::RenderedPrompt,
@@ -196,6 +196,16 @@ pub(super) fn render(
         feature_evidence_id.clone(),
         repository_evidence_id.clone(),
     ]);
+    if let Some(evidence) = super::super::adopted_plan_evidence::for_feature(
+        project,
+        feature_id,
+        feature_uid,
+        feature_text,
+        &workspace_uid,
+    ) {
+        evidence_ids.insert(evidence.id.clone());
+        evidence_manifest.push(evidence);
+    }
     for work in &project.planning_work {
         let Some(card) = &work.plan_confirmation else {
             continue;

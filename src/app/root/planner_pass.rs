@@ -6,7 +6,6 @@ use std::sync::{
     mpsc,
 };
 
-mod assigned_source;
 mod prompt;
 mod repository_evidence;
 use prompt::render;
@@ -27,13 +26,17 @@ impl ClarificationPlanner {
         let (done_tx, result) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
-        let prepared = assigned_source::AssignedSource::for_feature(project, &feature_uid)
-            .and_then(|source| {
-                Ok((
-                    render(project, &feature_uid, plan_revision, source.as_ref())?,
-                    source,
-                ))
-            });
+        let prepared = crate::core::source_workspace::AssignedSource::for_feature(
+            &project.state.planning_store,
+            &project.planning_work,
+            &feature_uid,
+        )
+        .and_then(|source| {
+            Ok((
+                render(project, &feature_uid, plan_revision, source.as_ref())?,
+                source,
+            ))
+        });
         let store = project.state.planning_store.clone();
         let repo_root = project.state.repo_root.clone();
         std::thread::spawn(move || {

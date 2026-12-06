@@ -239,6 +239,13 @@ impl Surface for KooladeApp {
             .unwrap_or_else(|| "Primary code repository".into())
     }
 
+    fn fetch_github_issue(&self, reference: String) -> Result<crate::ui::IssueFetch, String> {
+        let Screen::Connected(project) = &self.screen else {
+            return Err("Open a project before fetching an issue".into());
+        };
+        super::issue_intake::fetch(project, reference)
+    }
+
     fn repository_git_options(&self) -> Vec<crate::ui::RepositoryGitOptions> {
         let Screen::Connected(project) = &self.screen else {
             return Vec::new();
