@@ -94,11 +94,19 @@ fn evidence_is_linked_to_cycle(
             .find(|candidate| candidate.uid == cycle.work_uid)
             .is_some_and(|candidate| {
                 candidate.task_intent_root_uid() == Some(root.uid.as_str())
-                    && candidate.feature_uid.as_deref() == Some(feature_uid.as_str())
+                    && matches_feature_history(candidate, feature_uid)
             });
     }
     work.iter().any(|candidate| {
         candidate.task_intent_root_uid() == Some(root.uid.as_str())
-            && candidate.feature_uid.as_deref() == Some(feature_uid.as_str())
+            && matches_feature_history(candidate, feature_uid)
     })
+}
+
+fn matches_feature_history(work: &Work, feature_uid: &str) -> bool {
+    work.feature_uid.as_deref() == Some(feature_uid)
+        || work
+            .planning_workflow
+            .as_ref()
+            .is_some_and(|binding| binding.prior_feature_uids.contains(feature_uid))
 }

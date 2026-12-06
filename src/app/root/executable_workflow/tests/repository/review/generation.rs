@@ -104,6 +104,12 @@ pub(super) fn verify_batch(
         super::super::revision::approve_at_task_batch(app, key, execution, digest);
         return;
     }
+    if case == Case::Hold {
+        super::planning_link::check_legacy_replacement(app, key, execution, input);
+    }
+    let Screen::Connected(project) = &app.screen else {
+        unreachable!()
+    };
     let contract = crate::core::contract_snapshot::freeze(&project.state)
         .unwrap()
         .unwrap();

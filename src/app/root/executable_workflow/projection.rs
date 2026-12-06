@@ -174,8 +174,9 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
         return;
     }
     let sync = matches!(stage, PlanningStage::NativePlanReview { .. });
-    if stage == PlanningStage::PlanApproved {
+    if stage == PlanningStage::PlanApproved && binding.approved_planning_run.is_none() {
         binding.approved_planning_run = Some(binding.planning_run());
+        binding.pending_planning_run = None;
     }
     binding.stage = stage;
     work.status = status;
@@ -278,10 +279,12 @@ pub(super) fn bind_native(
         work.feature_id.is_none() && work.feature_uid.is_none(),
         "task already has a native feature; reconcile before binding another plan"
     );
+    let (assigned, execution) = binding.phase_run(key.task_intent, SourceFile::Planning);
+    anyhow::ensure!(assigned == key, "The assigned planning run changed.");
     let draft = feature::bind_native_plan(
         store,
         key,
-        binding.execution,
+        execution,
         node,
         subject,
         work.original_goal.as_deref().unwrap_or(&work.request),

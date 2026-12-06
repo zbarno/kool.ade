@@ -2,6 +2,7 @@
 use super::*;
 use crate::core::{executable_workflow::ReviewedPlan, lifecycle::plan_snapshot};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -14,6 +15,18 @@ pub struct ImplementationInput {
     pub git_intent: GitIntentV1,
     pub snapshot: plan_snapshot::PlanSnapshotV1,
     pub approved_contract: String,
+}
+
+impl ImplementationInput {
+    pub(in crate::core::executable_workflow) fn sha256(
+        &self,
+    ) -> Result<String, crate::artifacts::planning_store::StoreError> {
+        serde_json::to_vec(self)
+            .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
+            .map_err(|error| {
+                crate::artifacts::planning_store::StoreError::MalformedState(error.to_string())
+            })
+    }
 }
 
 pub fn implementation_input(
@@ -39,11 +52,40 @@ pub fn implementation_input(
             && binding.git_intent_revision.as_ref() == Some(&intent.approval_revision),
         "implementation assignment changed"
     );
-    let run = binding.planning_run();
+    let input = planning_input(
+        store,
+        key.task_intent,
+        &root,
+        binding,
+        binding.approved_plan_run(),
+        intent,
+    )?;
+    if let Some(migration) = &binding.implementation_migration {
+        super::super::revisions::migration::verify_active_implementation(
+            store,
+            key,
+            execution,
+            migration,
+            &input.snapshot.content_hash,
+            &input.git_intent.approval_revision,
+            &input.sha256()?,
+        )?;
+    }
+    Ok(input)
+}
+
+pub(in crate::core::executable_workflow) fn planning_input(
+    store: &PlanningStore,
+    task_intent: Uuid,
+    root: &crate::core::planning_work::Work,
+    binding: &crate::core::executable_workflow::PlanningBinding,
+    run: crate::core::executable_workflow::PlanningRun,
+    intent: &GitIntentV1,
+) -> anyhow::Result<ImplementationInput> {
     let planning = DefinitionKey {
         phase: SourceFile::Planning,
         version: run.version,
-        ..key
+        task_intent,
     };
     let definition = StoredDefinition::load_for_execution(store, planning)?;
     let events = WorkflowJournal::open(store, planning, run.execution)?.read()?;
@@ -65,19 +107,6 @@ pub fn implementation_input(
             _ => None,
         })
         .ok_or_else(|| anyhow::anyhow!("missing reviewed plan"))?;
-    let operator_receipt = events
-        .iter()
-        .find_map(|e| match &e.transition {
-            Transition::PlanApprovalRecorded {
-                subject, receipt, ..
-            } if subject == &reviewed_plan.sha256
-                && receipt.subject_uid == reviewed_plan.snapshot.to_string() =>
-            {
-                Some((**receipt).clone())
-            }
-            _ => None,
-        })
-        .ok_or_else(|| anyhow::anyhow!("implementation requires exact plan approval"))?;
     anyhow::ensure!(
         matches!(native::evidence::current(store, planning, run.execution, review_node, proposal)?, native::evidence::Evidence::Approved(e) if &e == reviewed_plan),
         "native authorization has changed"
@@ -85,22 +114,17 @@ pub fn implementation_input(
     let snapshot = plan_snapshot::load_persisted(store, &reviewed_plan.snapshot.to_string())?
         .ok_or_else(|| anyhow::anyhow!("approved snapshot is unavailable"))?;
     anyhow::ensure!(
-        snapshot.content_hash == reviewed_plan.sha256 && operator_approved(store, &snapshot)?,
+        snapshot.content_hash == reviewed_plan.sha256
+            && super::approval::current_selection(store, root, binding, &snapshot)?,
         "operator authorization changed"
     );
+    let operator_receipt =
+        super::approval::exact_operator_receipt(store, planning, &snapshot, &events)?
+            .ok_or_else(|| anyhow::anyhow!("implementation requires exact plan approval"))?
+            .clone();
     let approved_contract = super::approval::current_contract(store, &snapshot)?;
-    if let Some(migration) = &binding.implementation_migration {
-        super::super::revisions::migration::verify_active_implementation(
-            store,
-            key,
-            execution,
-            migration,
-            &snapshot.content_hash,
-            &intent.approval_revision,
-        )?;
-    }
     Ok(ImplementationInput {
-        task_intent: key.task_intent,
+        task_intent,
         planning_execution: run.execution,
         planning_graph: definition.graph.digest().into(),
         reviewed_plan: reviewed_plan.clone(),

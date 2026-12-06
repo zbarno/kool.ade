@@ -8,6 +8,8 @@ mod approval;
 pub mod diff;
 #[cfg(target_os = "linux")]
 pub(crate) mod generation;
+#[cfg(target_os = "linux")]
+pub(crate) mod replan;
 pub use approval::RevisionPreview;
 #[cfg(target_os = "linux")]
 pub(crate) use approval::approve;

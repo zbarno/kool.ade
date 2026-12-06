@@ -20,7 +20,7 @@ pub use source::{SourceFile, SourceLocation, SourceSpan, WorkflowSource};
 #[cfg(test)]
 mod tests;
 
-/// Journal that completed planning and recorded the operator's approval.
+/// Identity of a particular planning execution.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PlanningRun {
@@ -53,6 +53,11 @@ pub struct PlanningBinding {
     pub stage: PlanningStage,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved_planning_run: Option<PlanningRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_planning_run: Option<PlanningRun>,
+    /// Feature identities retained for historical TaskIntent evidence only.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub prior_feature_uids: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub implementation_migration: Option<ImplementationMigration>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,6 +95,11 @@ impl PlanningBinding {
     }
 
     pub(crate) fn planning_run(&self) -> PlanningRun {
+        self.pending_planning_run
+            .unwrap_or_else(|| self.approved_plan_run())
+    }
+
+    pub(crate) fn approved_plan_run(&self) -> PlanningRun {
         // Existing tasks used a single execution for both phases at version 1.
         self.approved_planning_run.unwrap_or(PlanningRun {
             version: std::num::NonZeroU32::MIN,

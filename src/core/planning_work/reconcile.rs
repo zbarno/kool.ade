@@ -257,6 +257,8 @@ mod tests {
         );
         generated.planning_workflow = Some(crate::core::executable_workflow::PlanningBinding {
             approved_planning_run: None,
+            pending_planning_run: None,
+            prior_feature_uids: Default::default(),
             implementation_migration: None,
             pending_implementation_migration: None,
             execution: uuid::Uuid::new_v4(),

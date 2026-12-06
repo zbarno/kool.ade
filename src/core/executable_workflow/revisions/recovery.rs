@@ -1,7 +1,7 @@
 //! Finish an approved revision after the predecessor records its durable fence.
 use super::super::{
     DefinitionKey, ImplementationMigration, ObservedEvent, PlanningRun, PlanningStage, SourceFile,
-    StoredDefinition, Transition, WorkflowJournal, feature,
+    StoredDefinition, Transition, WorkflowJournal,
 };
 use crate::{
     artifacts::planning_store::{PlanningStore, StoreError},
@@ -50,12 +50,14 @@ pub(crate) fn recover(store: &PlanningStore, observed: &Work) -> anyhow::Result<
                 && proposal.replacement_definition.version == pending.version,
             "The approved replacement changed before activation."
         );
-        let inputs = feature::implementation_input(store, before, old_execution)?;
-        anyhow::ensure!(
-            proposal.plan_sha256 == inputs.snapshot.content_hash
-                && proposal.git_intent_revision == inputs.git_intent.approval_revision,
-            "The approved revision scope changed before activation."
-        );
+        let inputs =
+            super::replan::inputs(store, before, old_execution, proposal.settled_sequence)?;
+        proposal.verify_inputs(store, inputs.predecessor())?;
+        proposal.verify_replacement_scope(
+            &inputs.replacement.snapshot.content_hash,
+            &inputs.replacement.git_intent.approval_revision,
+            &inputs.replacement.sha256()?,
+        )?;
         journal.append(super::approval::fence(&proposal, &pending.proposal_sha256)?)?;
         events = journal.read()?;
     }
@@ -91,7 +93,11 @@ pub(crate) fn recover(store: &PlanningStore, observed: &Work) -> anyhow::Result<
 
     // Recheck live authorization before writing a new binding. The old
     // execution remains fenced if the plan, assignment or policy has changed.
-    let input = feature::implementation_input(store, before, old_execution)?;
+    let proposal = super::migration::verify_supersession(store, before, event, true)?
+        .ok_or_else(|| anyhow::anyhow!("The approved replacement is unavailable."))?;
+    let inputs = super::replan::inputs(store, before, old_execution, proposal.settled_sequence)?;
+    proposal.verify_inputs(store, inputs.predecessor())?;
+    let input = inputs.replacement;
     super::migration::verify_active_implementation(
         store,
         candidate,
@@ -99,6 +105,7 @@ pub(crate) fn recover(store: &PlanningStore, observed: &Work) -> anyhow::Result<
         &migration,
         &input.snapshot.content_hash,
         &input.git_intent.approval_revision,
+        &input.sha256()?,
     )?;
     let definition = StoredDefinition::load_for_execution(store, candidate)?;
     let journal = WorkflowJournal::open(store, candidate, pending.execution)?;
@@ -109,7 +116,12 @@ pub(crate) fn recover(store: &PlanningStore, observed: &Work) -> anyhow::Result<
         .planning_workflow
         .as_mut()
         .expect("verified unchanged workflow binding");
-    binding.approved_planning_run = Some(binding.planning_run());
+    binding.approved_planning_run = Some(
+        binding
+            .pending_planning_run
+            .take()
+            .unwrap_or_else(|| binding.approved_plan_run()),
+    );
     binding.execution = pending.execution;
     binding.implementation_migration = Some(migration);
     binding.pending_implementation_migration = None;

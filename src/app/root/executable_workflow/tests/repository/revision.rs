@@ -1,3 +1,4 @@
+mod material;
 use super::*;
 use crate::core::planning_work::load_one;
 use crate::ui::Surface;
@@ -74,6 +75,29 @@ pub(super) fn approve_at_task_batch(
             .is_err()
     );
     store.atomic_write(&path, &original).unwrap();
+
+    let input_path = format!("{}/approved-input.json", revised_key.directory());
+    let approved_input = store.read(&input_path).unwrap();
+    let mut modified_input = approved_input.clone();
+    modified_input.push(b'\n');
+    store.atomic_write(&input_path, &modified_input).unwrap();
+    let rejected = app
+        .approve_workflow_revision(key, execution, &preview.subject)
+        .unwrap_err();
+    assert!(
+        rejected
+            .to_string()
+            .contains("Approved workflow revision inputs changed.")
+    );
+    assert!(
+        load_one(&store, key.task_intent)
+            .unwrap()
+            .planning_workflow
+            .unwrap()
+            .pending_implementation_migration
+            .is_none()
+    );
+    store.atomic_write(&input_path, &approved_input).unwrap();
     let records = app
         .workflow_provider_usage(revised_key, preview.execution)
         .unwrap();
@@ -115,18 +139,11 @@ pub(super) fn approve_at_task_batch(
 }
 
 pub(super) fn verify_after_restart(app: KooladeApp, assignment: &feature::Assignment) {
-    let old_key = DefinitionKey {
-        phase: SourceFile::Implementation,
-        ..assignment.key
-    };
-    let old_execution = assignment.execution;
     let store = &assignment.store;
-    let snapshot = load_one(store, old_key.task_intent).unwrap();
-    let pending = snapshot
-        .planning_workflow
-        .unwrap()
-        .pending_implementation_migration
-        .unwrap();
+    let task = assignment.key.task_intent;
+    let binding = load_one(store, task).unwrap().planning_workflow.unwrap();
+    let (old_key, old_execution) = binding.phase_run(task, SourceFile::Implementation);
+    let pending = binding.pending_implementation_migration.unwrap();
     let replacement = DefinitionKey {
         version: pending.version,
         ..old_key
@@ -157,7 +174,8 @@ pub(super) fn verify_after_restart(app: KooladeApp, assignment: &feature::Assign
     assert!(scheduling::next(project).is_none());
     let current = load_one(store, old_key.task_intent).unwrap();
     let binding = current.planning_workflow.as_ref().unwrap();
-    assert_eq!(binding.planning_run().execution, old_execution);
+    assert_eq!(binding.planning_run().execution, assignment.execution);
+    assert_eq!(binding.planning_run().version, assignment.key.version);
     assert_eq!(
         binding.phase_run(old_key.task_intent, old_key.phase),
         (replacement, pending.execution)
@@ -215,6 +233,71 @@ pub(super) fn verify_after_restart(app: KooladeApp, assignment: &feature::Assign
             .len(),
         original_batch
     );
+
+    let sequence = new_history.last().unwrap().sequence;
+    app.set_workflow_paused(replacement, pending.execution, sequence, true)
+        .unwrap();
+    let paused = app
+        .workflow_history(replacement, pending.execution)
+        .unwrap();
+    let prior = load_one(store, old_key.task_intent).unwrap();
+    let reason = "Include the missing heading check in the revised plan.";
+    app.request_workflow_replan(replacement, pending.execution, reason)
+        .unwrap();
+    let next = load_one(store, old_key.task_intent).unwrap();
+    assert_eq!(next.git_intents, prior.git_intents);
+    assert_eq!(next.original_goal, prior.original_goal);
+    assert!(next.feature_uid.is_none());
+    let binding = next.planning_workflow.as_ref().unwrap();
+    assert!(
+        binding
+            .prior_feature_uids
+            .contains(prior.feature_uid.as_ref().unwrap())
+    );
+    assert_eq!(
+        serde_json::to_vec(&next.task_intent_history).unwrap(),
+        serde_json::to_vec(&prior.task_intent_history).unwrap()
+    );
+    let run = binding.pending_planning_run.unwrap();
+    assert!(run.version > assignment.key.version && run.execution != assignment.execution);
+    assert_eq!(binding.approved_plan_run().execution, assignment.execution);
+    assert_eq!(
+        binding.phase_run(old_key.task_intent, SourceFile::Implementation),
+        (replacement, pending.execution)
+    );
+    assert!(
+        crate::core::executable_workflow::revisions::replan::planning_goal(
+            store,
+            old_key.task_intent,
+            binding,
+            next.original_goal.clone().unwrap(),
+        )
+        .unwrap()
+        .contains(reason)
+    );
+    assert_eq!(
+        serde_json::to_vec(
+            &app.workflow_history(replacement, pending.execution)
+                .unwrap()
+        )
+        .unwrap(),
+        serde_json::to_vec(&paused).unwrap()
+    );
+    assert!(
+        app.set_workflow_paused(replacement, pending.execution, sequence + 1, false)
+            .is_err()
+    );
+    app.task_harness = Some(Box::new(Author(Arc::new(AtomicUsize::new(0)))));
+    until(&mut app, |stage| *stage == PlanningStage::Running);
+    let (plan, _) = binding.phase_run(old_key.task_intent, SourceFile::Planning);
+    assert_eq!(
+        StoredDefinition::load_for_execution(store, plan)
+            .unwrap()
+            .graph
+            .template(),
+        "feature-planning-v1"
+    );
+    material::activate(app, replacement, pending.execution, run, &paused);
 }
 
 struct RevisionAuthor(Author);

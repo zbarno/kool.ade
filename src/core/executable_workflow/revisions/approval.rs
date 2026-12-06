@@ -27,6 +27,8 @@ pub struct RevisionPreview {
     pub execution: Uuid,
     pub subject: String,
     pub revision_reason: Option<String>,
+    pub plan_changed: bool,
+    pub git_assignment_changed: bool,
     pub changes: diff::Changes,
     pub task_graph_reuse: Option<(String, String)>,
 }
@@ -74,6 +76,23 @@ pub(crate) fn preview(
         "The revision source has changed."
     );
     proposal.verify_replacement(&replacement)?;
+    let scope = proposal
+        .inputs
+        .as_ref()
+        .and_then(|inputs| inputs.replacement_scope.as_ref());
+    let plan_changed = scope.is_some_and(|scope| scope.plan_sha256 != proposal.plan_sha256);
+    let git_assignment_changed =
+        scope.is_some_and(|scope| scope.git_intent_revision != proposal.git_intent_revision);
+    let inputs_changed = proposal
+        .inputs
+        .as_ref()
+        .is_some_and(|inputs| inputs.predecessor_sha256 != inputs.replacement_sha256);
+    let mut changes = diff::compare(&old, &replacement);
+    if inputs_changed {
+        changes
+            .affected_prior_nodes
+            .extend(old.graph.nodes().iter().map(|node| node.node_id.clone()));
+    }
     Ok(Some(RevisionPreview {
         version: proposal.replacement_definition.version,
         execution: proposal.replacement_execution,
@@ -82,7 +101,9 @@ pub(crate) fn preview(
             .origin
             .as_ref()
             .map(|origin| origin.reason.clone()),
-        changes: diff::compare(&old, &replacement),
+        plan_changed,
+        git_assignment_changed,
+        changes,
         task_graph_reuse: proposal
             .task_graph_reuse
             .map(|mapping| (mapping.node, mapping.artifact_sha256)),
@@ -120,12 +141,13 @@ pub(crate) fn approve(
         proposal.subject()? == subject,
         "Review the updated revision before approving."
     );
-    let inputs = feature::implementation_input(store, key, execution)?;
-    anyhow::ensure!(
-        proposal.plan_sha256 == inputs.snapshot.content_hash
-            && proposal.git_intent_revision == inputs.git_intent.approval_revision,
-        "The revision plan or repository assignment changed."
-    );
+    let inputs = super::replan::inputs(store, key, execution, proposal.settled_sequence)?;
+    proposal.verify_inputs(store, inputs.predecessor())?;
+    proposal.verify_replacement_scope(
+        &inputs.replacement.snapshot.content_hash,
+        &inputs.replacement.git_intent.approval_revision,
+        &inputs.replacement.sha256()?,
+    )?;
     let before = StoredDefinition::load(store, key)?;
     let after = StoredDefinition::load_for_execution(store, proposal.replacement_definition)?;
     anyhow::ensure!(
@@ -134,13 +156,17 @@ pub(crate) fn approve(
     );
     proposal.verify_replacement(&after)?;
     if proposal.task_graph_reuse.is_some() {
+        anyhow::ensure!(
+            inputs.predecessor() == &inputs.replacement,
+            "The prior task graph cannot be reused after the approved input changes."
+        );
         let current_mapping = feature::decomposition::qualify_reuse(
             store,
             repo,
             (key, execution),
             &before,
             &after,
-            &inputs,
+            inputs.predecessor(),
         )?;
         anyhow::ensure!(
             current_mapping == proposal.task_graph_reuse,

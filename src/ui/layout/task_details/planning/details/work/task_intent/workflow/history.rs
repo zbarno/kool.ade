@@ -88,6 +88,8 @@ pub(super) fn paint(
             if cfg!(target_os = "linux")
                 && selected.is_none()
                 && view.active
+                && (key.phase != super::SourceFile::Implementation
+                    || binding.pending_planning_run.is_none())
                 && key.phase == binding.stage.phase()
                 && binding.pending_implementation_migration.is_none()
                 && matches!(view.control, RunControl::Running | RunControl::Paused)

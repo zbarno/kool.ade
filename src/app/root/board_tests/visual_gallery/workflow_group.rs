@@ -147,6 +147,8 @@ fn render_implementation_workflow_group() {
     }
     work.planning_workflow = Some(PlanningBinding {
         approved_planning_run: None,
+        pending_planning_run: None,
+        prior_feature_uids: Default::default(),
         implementation_migration: None,
         pending_implementation_migration: None,
         execution,

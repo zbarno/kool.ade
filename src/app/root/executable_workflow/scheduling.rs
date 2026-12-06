@@ -154,12 +154,16 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
                             })
                         }))
                     || (matches!(binding.stage, PlanningStage::NativePlanReview { .. })
-                        && controller.review_revisions.get(&binding.execution)
+                        && controller
+                            .review_revisions
+                            .get(&binding.planning_run().execution)
                             != Some(&project.state.baseline_planning_revision))
                     || (matches!(
                         binding.stage,
                         PlanningStage::Review { .. } | PlanningStage::AwaitingPlanApproval { .. }
-                    ) && !controller.checked_reviews.contains(&binding.execution))
+                    ) && !controller
+                        .checked_reviews
+                        .contains(&binding.planning_run().execution))
             }) && work.task_intent_archived_at_ms.is_none()
                 && !project
                     .cancelled_work
