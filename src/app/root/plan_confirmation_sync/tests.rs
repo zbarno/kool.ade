@@ -208,6 +208,7 @@ fn announcement_only_sync_leaves_readiness_prompt_unclaimed_for_the_idle_sweep()
     assert_eq!(payload.evaluation_prompted_for, None);
 
     let mut reloaded = project_from(&repo.root);
+    reloaded.state.active_features = project.state.active_features;
     reloaded.planning_work = crate::core::planning_work::load(&reloaded.state.planning_store)
         .expect("announcement-only state reloads");
     let idle = sync(&mut reloaded);
@@ -228,6 +229,36 @@ fn announcement_only_sync_leaves_readiness_prompt_unclaimed_for_the_idle_sweep()
                 .snapshot_spec_revision
                 .as_str()
         )
+    );
+    assert!(sync(&mut reloaded).evaluations_wanted.is_empty());
+
+    // Reload the claim from private storage without running its assessment.
+    reloaded.planning_work = crate::core::planning_work::load(&reloaded.state.planning_store)
+        .expect("claimed readiness state reloads");
+    let card = the_card(&reloaded);
+    let key = card.key.clone();
+    let hash = card
+        .plan_confirmation
+        .as_ref()
+        .unwrap()
+        .snapshot_content_hash
+        .clone();
+    assert!(super::retry_readiness(&mut reloaded, &key, "obsolete").is_err());
+    assert!(sync(&mut reloaded).evaluations_wanted.is_empty());
+    super::retry_readiness(&mut reloaded, &key, &hash).unwrap();
+    let retry = sync(&mut reloaded).evaluations_wanted;
+    assert_eq!(retry.len(), 1);
+    assert_eq!(
+        retry[0].spec_revision,
+        idle.evaluations_wanted[0].spec_revision
+    );
+    assert!(retry[0].interview_feature.is_none());
+    assert!(
+        !the_card(&reloaded)
+            .plan_confirmation
+            .as_ref()
+            .unwrap()
+            .ready
     );
     assert!(sync(&mut reloaded).evaluations_wanted.is_empty());
     remove_planning_store_for(&repo.root);

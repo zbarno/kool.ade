@@ -398,7 +398,10 @@ fn normalize_turn(
     let mut resolved: Vec<String> = Vec::new();
     for rid in envelope.resolved() {
         let Some(item) = state.items.iter().find(|item| item.id == *rid) else {
-            fatals.push(format!("open_items_resolved references unknown id “{rid}”"));
+            // A retry can repeat a resolution already applied by the prior turn.
+            if !state.resolved_items.iter().any(|item| item.id == *rid) {
+                fatals.push(format!("open_items_resolved references unknown id “{rid}”"));
+            }
             continue;
         };
         if let Some(problem) =
@@ -913,6 +916,20 @@ mod tests {
                 .iter()
                 .any(|error| error.contains("not a Human question"))
         );
+    }
+
+    #[test]
+    fn repeated_terminal_resolution_is_ignored_without_changing_the_item() {
+        let user = CurrentUser::new("Riley");
+        let mut state = base_state(Vec::new());
+        let mut resolved = item("CLR-001", ItemKind::Question, "Product", "");
+        resolved.status = crate::domain::item::ItemStatus::Resolved;
+        state.resolved_items.push(resolved);
+        let mut envelope = env(None);
+        envelope.open_items_resolved = Some(vec!["CLR-001".into()]);
+
+        let normalized = validate(&envelope, &state, &user).unwrap();
+        assert!(normalized.resolved.is_empty());
     }
 
     #[test]

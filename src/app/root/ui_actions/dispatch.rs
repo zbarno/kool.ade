@@ -253,9 +253,9 @@ impl KooladeApp {
             ApplicationCommand::ApproveFeatureForBoard { id } => {
                 self.approve_feature_from_board(&id)
             }
-            ApplicationCommand::RetryFeatureInterview { work_key, snapshot_hash } => {
+            ApplicationCommand::RetryPlanReadiness { work_key, snapshot_hash } => {
                 if let Screen::Connected(project) = &mut self.screen
-                    && let Err(error) = crate::app::root::plan_confirmation_sync::retry_interview(project, &work_key, &snapshot_hash)
+                    && let Err(error) = crate::app::root::plan_confirmation_sync::retry_readiness(project, &work_key, &snapshot_hash)
                 {
                     self.toasts.warning(error);
                 }

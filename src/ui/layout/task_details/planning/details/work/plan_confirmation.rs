@@ -109,7 +109,7 @@ pub(super) fn paint(
                         )
                         .clicked()
                 {
-                    surface.dispatch(crate::ui::ApplicationCommand::RetryFeatureInterview {
+                    surface.dispatch(crate::ui::ApplicationCommand::RetryPlanReadiness {
                         work_key: work.key.clone(),
                         snapshot_hash: payload.snapshot_content_hash.clone(),
                     });
@@ -117,6 +117,21 @@ pub(super) fn paint(
             } else if !decision::paint_review_attention(ui, surface, work, payload) {
                 for blocker in &payload.blockers {
                     ui.label(blocker);
+                }
+                if payload.cause
+                    == Some(crate::core::planning_work::PlanNotReadyCause::AssessmentNeeded)
+                    && payload.evaluation_prompted_for.is_some()
+                    && ui
+                        .add_enabled(
+                            !surface.conversation_busy(),
+                            egui::Button::new("Retry readiness check"),
+                        )
+                        .clicked()
+                {
+                    surface.dispatch(crate::ui::ApplicationCommand::RetryPlanReadiness {
+                        work_key: work.key.clone(),
+                        snapshot_hash: payload.snapshot_content_hash.clone(),
+                    });
                 }
                 ui.label(theme::section_heading("What you can do"));
                 ui.label(theme::helper_text(
