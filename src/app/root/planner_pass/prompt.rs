@@ -256,7 +256,7 @@ pub(super) fn render(
     let readiness_axes = serde_json::to_string(&crate::core::planning::MATERIAL_AXES)
         .map_err(|error| error.to_string())?;
     let input = RoleInputV1 {
-        role: PromptRole::Planner,
+        role: PromptRole::PlannerV7,
         workspace_uid: workspace_uid.clone(),
         feature_uid: feature_uid.to_owned(),
         task_uid: None,
@@ -276,7 +276,7 @@ pub(super) fn render(
             .collect(),
         evidence_manifest,
         execution_policy_ref: "planner-policy/application-persistence-only/v1".into(),
-        output_schema_version: PromptRole::Planner.output_schema_version().into(),
+        output_schema_version: PromptRole::PlannerV7.output_schema_version().into(),
         payload: RolePayloadV1::PlannerOpportunity {
             open_questions,
             previous_answers,

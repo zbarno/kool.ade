@@ -13,6 +13,7 @@ use crate::{
     harness::PlanningRequest,
 };
 
+mod assigned_access;
 #[cfg(test)]
 #[path = "construction/tests.rs"]
 mod tests;
@@ -31,7 +32,8 @@ pub(super) fn new(request: &PlanningRequest) -> anyhow::Result<ApplicationBounda
             None
         };
     let scratch = super::PrivateDirectory::create("koolade-cli-session")?;
-    let requested_access = request.mode.tool_access();
+    let projects_root = crate::persistence::state_root().join("projects");
+    let requested_access = assigned_access::requested_access(request, &projects_root)?;
     if let Some(computer_use) = request.computer_use.as_ref() {
         validate_computer_use_invocation(
             computer_use,

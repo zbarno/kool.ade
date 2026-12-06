@@ -81,6 +81,56 @@ fn pi_implementation_accepts_only_registered_computer_use_tools() {
 }
 
 #[test]
+fn assigned_planning_uses_the_bounded_developer_tool_profile() {
+    let provider = CliProvider::Pi;
+    let scratch = tempfile::tempdir().unwrap();
+    let extension = scratch.path().join("pi-koolade-mcp.ts");
+    std::fs::write(&extension, include_bytes!("../../../pi_mcp_extension.ts")).unwrap();
+    let tools = ["koolade_bash", "koolade_resource", "koolade_dependency"];
+    let mut argv = vec!["/bin/true".into()];
+    argv.extend(
+        provider
+            .profile_requirements()
+            .launch_tokens()
+            .iter()
+            .map(|token| {
+                if token.ends_with('=') {
+                    format!("{token}read")
+                } else {
+                    (*token).to_owned()
+                }
+            }),
+    );
+    argv.extend([
+        "--tools".into(),
+        tools.join(","),
+        "--extension".into(),
+        extension.to_string_lossy().into_owned(),
+    ]);
+    let mut env = provider
+        .profile_requirements()
+        .environment_keys()
+        .iter()
+        .map(|key| ((*key).into(), "/tmp/profile".into()))
+        .collect::<Vec<_>>();
+    env.push((
+        "KOOLADE_MCP_TOOLS".into(),
+        serde_json::to_string(&tools).unwrap(),
+    ));
+
+    ValidatedProviderLaunch::bind_for_workspace_with_access(
+        complete_evidence(provider, "0.30.1"),
+        crate::harness::ExecutionMode::Planning,
+        crate::harness::ToolAccess::BoundedImplementation,
+        argv,
+        scratch.path(),
+        env,
+        scratch.path(),
+    )
+    .expect("assigned planning may use the app-brokered developer tool profile");
+}
+
+#[test]
 fn strict_manager_launch_is_verified_only_for_pi_profile_controls() {
     let provider = CliProvider::Pi;
     let scratch = tempfile::tempdir().unwrap();

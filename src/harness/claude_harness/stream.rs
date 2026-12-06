@@ -2,9 +2,18 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::harness::{ExecutionMode, PlanningRequest, ToolAccess};
+use crate::harness::{PlanningRequest, ToolAccess};
 
+#[cfg(test)]
 pub(crate) fn command(binary: &Path, request: &PlanningRequest) -> Vec<String> {
+    command_with_access(binary, request, request.mode.tool_access())
+}
+
+pub(crate) fn command_with_access(
+    binary: &Path,
+    _request: &PlanningRequest,
+    access: ToolAccess,
+) -> Vec<String> {
     let mut args = vec![
         binary.to_string_lossy().into_owned(),
         "-p".into(),
@@ -19,11 +28,10 @@ pub(crate) fn command(binary: &Path, request: &PlanningRequest) -> Vec<String> {
         "none".into(),
         "--tools".into(),
     ];
-    let tools = if request.mode == ExecutionMode::Implementation {
+    let developer_tools = access == ToolAccess::BoundedImplementation;
+    let tools = if developer_tools {
         "Read,Glob,Grep,Edit,Write"
-    } else if request.mode.tool_access() == ToolAccess::None
-        || request.mode == ExecutionMode::RuntimeQaVisualReview
-    {
+    } else if access == ToolAccess::None || access == ToolAccess::RuntimeQaScreenshots {
         ""
     } else {
         "Read,Glob,Grep"
@@ -31,7 +39,7 @@ pub(crate) fn command(binary: &Path, request: &PlanningRequest) -> Vec<String> {
     args.push(tools.into());
     args.extend([
         "--permission-mode".into(),
-        if request.mode == ExecutionMode::Implementation {
+        if developer_tools {
             "acceptEdits".into()
         } else {
             "plan".into()

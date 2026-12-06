@@ -20,7 +20,7 @@ impl AssignedSource {
         work: &[Work],
         feature_uid: &str,
     ) -> Result<Option<Self>, String> {
-        // The read-only workspace bridge is Linux-only. Native clients on
+        // The app-managed workspace bridge is Linux-only. Native clients on
         // other platforms retain their evidence-only planning and review.
         if !cfg!(target_os = "linux") {
             return Ok(None);

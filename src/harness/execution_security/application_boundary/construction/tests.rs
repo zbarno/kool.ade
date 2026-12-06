@@ -1,3 +1,4 @@
+use super::assigned_access::requested_access;
 use super::*;
 use crate::{
     computer_use::{
@@ -73,4 +74,105 @@ fn computer_use_grants_are_bound_to_an_eligible_mode_and_exact_role_manifest() {
         .is_err()
     );
     assert!(access("manager/v9").is_err());
+}
+
+fn assigned_planning_request(
+    mode: ExecutionMode,
+    repo_root: std::path::PathBuf,
+    task_id: Option<String>,
+    execution_workspace: Option<crate::execution::contract::WorkspaceRef>,
+) -> PlanningRequest {
+    let (progress_tx, _progress_rx) = std::sync::mpsc::channel();
+    PlanningRequest {
+        investigation_authorization: None,
+        mode,
+        task_id,
+        execution_workspace,
+        destination_sha: None,
+        authorization_verifier: None,
+        prompt_manifest: None,
+        reasoning_level: "off".into(),
+        telemetry_phase: None,
+        repo_root,
+        runtime_config_source: None,
+        prompt_body: "synthetic assigned task".into(),
+        system_instructions: String::new(),
+        timeout: std::time::Duration::from_secs(1),
+        progress_tx,
+        cancel: std::sync::Arc::new(AtomicBool::new(false)),
+        review_identity: None,
+        computer_use: None,
+    }
+}
+
+fn assigned_workspace() -> crate::execution::contract::WorkspaceRef {
+    crate::execution::contract::WorkspaceRef {
+        project_id: "00000000-0000-4000-8000-000000000001".into(),
+        task_id: "00000000-0000-4000-8000-000000000002".into(),
+        source_sha: "a".repeat(40),
+    }
+}
+
+// Production boundary: request classification chooses whether planning can
+// use full app-mediated tools. The Docker session still validates and mounts
+// the exact owned clone; this unit test verifies only policy selection and
+// task/workspace binding. It needs no Docker or SSH and uses a temporary tree.
+#[test]
+fn assigned_planning_in_an_app_task_clone_gets_developer_tools() {
+    let root = std::env::temp_dir().join(format!(
+        "koolade-assigned-planning-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let projects = root.join("projects");
+    let workspace_root = projects
+        .join("sample-project-1234567890abcdef")
+        .join("task-repositories")
+        .join("root")
+        .join("task-1234567890abcdef");
+    std::fs::create_dir_all(workspace_root.join(".git")).unwrap();
+    let workspace = assigned_workspace();
+    let request = assigned_planning_request(
+        ExecutionMode::Planning,
+        workspace_root.clone(),
+        Some(workspace.task_id.clone()),
+        Some(workspace),
+    );
+
+    assert_eq!(
+        requested_access(&request, &projects).unwrap(),
+        ToolAccess::BoundedImplementation
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn planning_on_a_user_checkout_stays_read_only_and_mismatched_bindings_fail() {
+    let root = std::env::temp_dir().join(format!(
+        "koolade-assigned-planning-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let projects = root.join("projects");
+    let checkout = root.join("user-checkout");
+    std::fs::create_dir_all(checkout.join(".git")).unwrap();
+    std::fs::create_dir_all(&projects).unwrap();
+    let workspace = assigned_workspace();
+    let request = assigned_planning_request(
+        ExecutionMode::Planning,
+        checkout.clone(),
+        Some(workspace.task_id.clone()),
+        Some(workspace.clone()),
+    );
+    assert_eq!(
+        requested_access(&request, &projects).unwrap(),
+        ToolAccess::ReadOnly
+    );
+
+    let mismatched = assigned_planning_request(
+        ExecutionMode::Planning,
+        checkout,
+        Some("00000000-0000-4000-8000-000000000099".into()),
+        Some(workspace),
+    );
+    assert!(requested_access(&mismatched, &projects).is_err());
+    std::fs::remove_dir_all(root).unwrap();
 }

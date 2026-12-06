@@ -37,7 +37,7 @@ pub(super) fn planner_conversation(
         }
     };
     prompt_catalog::render(&RoleInputV1 {
-        role: PromptRole::PlannerConversationV6,
+        role: PromptRole::PlannerConversationV7,
         workspace_uid,
         feature_uid,
         task_uid: None,
@@ -47,7 +47,7 @@ pub(super) fn planner_conversation(
         decision_refs: vec![],
         evidence_manifest,
         execution_policy_ref: "planning-turn/application-validation-only/v1".into(),
-        output_schema_version: PromptRole::PlannerConversationV6
+        output_schema_version: PromptRole::PlannerConversationV7
             .output_schema_version()
             .into(),
         payload: RolePayloadV1::PlannerTurn {

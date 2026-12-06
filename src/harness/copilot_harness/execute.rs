@@ -8,7 +8,9 @@ use crate::harness::{AiHarness, HarnessOutcome, LiveProgress, ModelCallUsage, Pl
 mod input;
 mod output;
 mod usage;
+#[cfg(test)]
 pub(crate) use input::command;
+pub(crate) use input::command_with_access;
 pub(in crate::harness) use input::prompt_input;
 pub(super) use output::{needs_attention, normalize_output, stderr_tail};
 pub(super) use usage::UsageFile;
@@ -66,9 +68,10 @@ impl AiHarness for CopilotHarness {
             .map_err(|error| {
                 AppError::Other(format!("Cannot prepare Copilot usage output: {error:#}"))
             })?;
-        let mut argv = command(
+        let mut argv = command_with_access(
             &binary,
             request,
+            boundary.access(),
             model.as_deref(),
             usage_file.as_ref().map(|file| file.path.as_path()),
         );
@@ -90,9 +93,10 @@ impl AiHarness for CopilotHarness {
         )
         .map_err(AppError::from_provider_profile_error)?;
         let launch =
-            crate::harness::execution_security::ValidatedProviderLaunch::bind_for_workspace(
+            crate::harness::execution_security::ValidatedProviderLaunch::bind_for_workspace_with_access(
                 evidence,
                 request.mode,
+                boundary.access(),
                 argv,
                 boundary.working_directory(),
                 child_env,

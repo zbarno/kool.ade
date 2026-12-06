@@ -3,15 +3,22 @@ use super::*;
 #[test]
 fn all_role_templates_are_versioned_and_hashes_are_stable() {
     assert_eq!(PromptRole::Planner.id(), "planner/v6");
+    assert_eq!(PromptRole::PlannerV7.id(), "planner/v7");
     assert_eq!(
         PromptRole::PlannerConversationV6.id(),
         "planner_conversation/v6"
+    );
+    assert_eq!(
+        PromptRole::PlannerConversationV7.id(),
+        "planner_conversation/v7"
     );
     let roles = [
         PromptRole::Manager,
         PromptRole::WorkflowAuthor,
         PromptRole::Planner,
+        PromptRole::PlannerV7,
         PromptRole::PlannerConversationV6,
+        PromptRole::PlannerConversationV7,
         PromptRole::PlanReviewer,
         PromptRole::PlanReviewerV2,
         PromptRole::PlanReviewerV1,
@@ -50,6 +57,11 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
             .system()
             .contains("require an explicit user decision receipt")
     );
+    assert!(
+        PromptRole::PlannerV7
+            .system()
+            .contains("inspect relevant repository documentation and source directly")
+    );
     let pinned = [
         (
             PromptRole::WorkflowAuthor,
@@ -69,6 +81,16 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         (
             PromptRole::PlannerConversationV6,
             "700d7c1662da977329dffebca1c1e3d29f08af6938f5194ca47a76d659cfa338",
+            "98e0693846529ebc50343e77dccccd2b8aca76421272101f657c954dfe453df8",
+        ),
+        (
+            PromptRole::PlannerV7,
+            "6a3a4b3865456e444d9d87f3f91de3de5d5b14040476143ba94a0aa7377d8410",
+            "a314b43f01133cc3f580d68776795502e14e6a099992c4c1a38abab2a14f584d",
+        ),
+        (
+            PromptRole::PlannerConversationV7,
+            "cefbce63856a9e7c386102dd6afc8c319f723b1e97d809d9ef34852451b461dd",
             "98e0693846529ebc50343e77dccccd2b8aca76421272101f657c954dfe453df8",
         ),
         (
@@ -171,9 +193,15 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         "aed16e82f1d61b2a05be2f80b59cd60fd6aa31bd3ad0cae3f7f8991a196fc4a8",
         "planner conversation policy changed without a version bump"
     );
+    assert_eq!(
+        template_hash(PromptRole::PlannerConversationV7.policy()),
+        "92e91da7fd357fd6a29ddebccd47cc2701ef96645b77bbabeb66af249863ad1e",
+        "planner conversation v7 policy changed without a version bump"
+    );
     let generic_policy_hash = "7d883b0198159f09d1f87d2f3ca4e3c09683d06617eb6082aa22e5147b4e871a";
     for role in [
         PromptRole::Planner,
+        PromptRole::PlannerV7,
         PromptRole::PlanReviewer,
         PromptRole::Decomposer,
         PromptRole::Implementer,

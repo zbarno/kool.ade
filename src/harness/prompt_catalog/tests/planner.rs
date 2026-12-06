@@ -104,7 +104,7 @@ fn planner_v4_resolves_only_current_questions_with_manifest_evidence() {
 #[test]
 fn assigned_planner_permissions_match_the_manifest_and_leave_context_only_plans_intact() {
     let mut input = base(
-        PromptRole::Planner,
+        PromptRole::PlannerV7,
         RolePayloadV1::PlannerOpportunity {
             open_questions: vec![],
             previous_answers: vec![],
@@ -124,12 +124,12 @@ fn assigned_planner_permissions_match_the_manifest_and_leave_context_only_plans_
     assert!(
         assigned
             .system
-            .contains("Permissions: read_only_assigned_repository;")
+            .contains("Permissions: assigned_task_workspace; bounded_repository_tools;")
     );
     for prompt in [&ordinary, &assigned] {
         assert_eq!(
             validate_prompt_manifest(&prompt.manifest).unwrap(),
-            PromptRole::Planner
+            PromptRole::PlannerV7
         );
     }
     assert_ne!(
@@ -139,4 +139,19 @@ fn assigned_planner_permissions_match_the_manifest_and_leave_context_only_plans_
 
     input.role = PromptRole::Manager;
     assert!(render_assigned_planner(&input).is_err());
+}
+
+#[test]
+fn planner_v7_uses_the_same_typed_readiness_contract() {
+    let output = validate_output_with_context(
+        PromptRole::PlannerV7,
+        &planner_v4_output(),
+        &OutputValidationContext {
+            evidence_ids: ["e1".to_owned()].into(),
+            required_requirements: vec!["REQ-1".into()],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(matches!(output, RoleOutputV1::PlannerV3(_)));
 }

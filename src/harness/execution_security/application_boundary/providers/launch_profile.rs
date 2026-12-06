@@ -108,6 +108,7 @@ impl ProfileProbeEvidence {
 pub(crate) struct ValidatedProviderLaunch {
     evidence: ProfileProbeEvidence,
     mode: crate::harness::ExecutionMode,
+    access: crate::harness::ToolAccess,
     profile: crate::harness::ExecutionProfile,
     argv: Vec<String>,
     cwd: PathBuf,
@@ -143,9 +144,30 @@ impl ValidatedProviderLaunch {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn bind_for_workspace(
         evidence: ProfileProbeEvidence,
         mode: crate::harness::ExecutionMode,
+        argv: Vec<String>,
+        cwd: &Path,
+        explicit_env: Vec<(String, String)>,
+        workspace_root: &Path,
+    ) -> anyhow::Result<Self> {
+        Self::bind_for_workspace_with_access(
+            evidence,
+            mode,
+            mode.tool_access(),
+            argv,
+            cwd,
+            explicit_env,
+            workspace_root,
+        )
+    }
+
+    pub(crate) fn bind_for_workspace_with_access(
+        evidence: ProfileProbeEvidence,
+        mode: crate::harness::ExecutionMode,
+        access: crate::harness::ToolAccess,
         argv: Vec<String>,
         cwd: &Path,
         explicit_env: Vec<(String, String)>,
@@ -160,6 +182,7 @@ impl ValidatedProviderLaunch {
         let launch = Self {
             evidence,
             mode,
+            access,
             profile: mode.profile(),
             argv,
             cwd: cwd.to_path_buf(),

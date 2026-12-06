@@ -23,7 +23,7 @@ pub(super) fn validate_pi_tool_controls(launch: &ValidatedProviderLaunch) -> any
         .windows(2)
         .filter(|pair| pair[0] == "--extension")
         .collect::<Vec<_>>();
-    let approved_tools: &[&str] = match launch.mode.tool_access() {
+    let approved_tools: &[&str] = match launch.access {
         crate::harness::ToolAccess::None => &[],
         crate::harness::ToolAccess::ReadOnly => &["koolade_bash"],
         crate::harness::ToolAccess::InvestigationBroker => &["koolade_investigate"],

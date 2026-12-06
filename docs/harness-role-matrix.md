@@ -52,16 +52,19 @@ permissions, approve work, or alter task scope.
 
 ## Roles and authority
 
-`ExecutionMode` fixes the app tool boundary for an operation. The selected
-provider and role profile cannot change it.
+The operation and its application-assigned task/workspace binding determine the
+app tool boundary. A provider and role cannot widen it. Planning, readiness
+assessment, and task generation get bounded developer tools only when bound to
+the matching app-owned task clone; other planning workspaces stay read-only or
+context-only according to their application assignment.
 
 | User-facing role or phase | Execution mode | App-supplied tool access | Expected result |
 | --- | --- | --- | --- |
 | Man.ager planning and dispatch | `Manager` | Read-only | Structured proposals; dispatch and state transitions remain application actions |
 | Man.ager explanation of a decision | `DecisionExplanation` | None | Structured explanation from supplied context; no repository tools |
-| Specification and feature planning | `Planning` | Read-only | Specification proposal through the application response schema |
+| Specification and feature planning | `Planning` | Read-only by default; bounded developer tools for a matching app-owned task clone | Specification proposal through the application response schema |
 | Context-only analysis | `ReadOnlyAnalysis` | None | Analysis from supplied context; Docker readiness is not required |
-| Task generation | `TaskGeneration` | Read-only | Task drafts parsed through the application schema |
+| Task generation | `TaskGeneration` | Read-only by default; bounded developer tools for a matching app-owned task clone | Task drafts parsed through the application schema |
 | Investigation | `Investigation` | Read-only | Findings tied to app-mediated repository reads |
 | Coding and documentation changes | `Implementation` | Bounded implementation | Proposed file changes in the assigned application-owned task clone |
 | Independent QA inspection | `ReadOnlyAnalysis` | None | Findings from provided evidence, without repository access |
