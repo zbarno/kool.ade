@@ -214,6 +214,13 @@ impl ExecutionView {
                 attempt,
                 verified_head,
             } => self.finish_child(node, *task, *attempt, verified_head.as_deref())?,
+            ChildRemoteRecoveryObserved {
+                node,
+                task,
+                attempt,
+                remote_execution,
+                state,
+            } => self.observe_child_recovery(node, *task, *attempt, *remote_execution, *state)?,
             TaskGroupExpanded { node, digest } => self.expand_group(graph, node, digest)?,
             TaskGraphProduced { node, digest: sha } | WorkspacePrepared { node, digest: sha } => {
                 let (capability, output) = if matches!(transition, TaskGraphProduced { .. }) {

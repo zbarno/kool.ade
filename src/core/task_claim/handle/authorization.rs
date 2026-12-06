@@ -41,10 +41,11 @@ impl AuthorizationGenerationVerifier for ClaimLeaseHandle {
     fn begin_remote_attempt(
         &self,
         attempt_id: &str,
-        _worker_id: &str,
+        worker_id: &str,
     ) -> Result<String, ExecutionError> {
         let attempt = ClaimExecutionAttempt {
             attempt_id: attempt_id.to_owned(),
+            worker_id: worker_id.to_owned(),
             started_at_utc: chrono::Utc::now().timestamp(),
             status: ClaimExecutionAttemptStatus::Prepared,
         };
@@ -67,8 +68,21 @@ impl AuthorizationGenerationVerifier for ClaimLeaseHandle {
         Ok(generation)
     }
 
-    fn mark_remote_attempt_started(&self) -> Result<(), ExecutionError> {
-        self.set_attempt_status(ClaimExecutionAttemptStatus::Running)
+    fn mark_remote_attempt_started(
+        &self,
+        dispatch: &crate::execution::backend::ExecutionHandleV1,
+    ) -> Result<(), ExecutionError> {
+        let attempt_id = self
+            .execution_attempt
+            .lock()
+            .map_err(|_| policy_denied("Local execution attempt fence is unavailable"))?
+            .clone()
+            .ok_or_else(|| policy_denied("Missing remote execution attempt"))?;
+        self.lease
+            .lock()
+            .map_err(|_| policy_denied("Local task fence lock is unavailable"))?
+            .record_execution_dispatch(&attempt_id, dispatch)
+            .map_err(|error| policy_denied(&error.to_string()))
     }
 
     fn finish_remote_attempt(&self) -> Result<(), ExecutionError> {

@@ -29,6 +29,8 @@ For a material plan change, select **Request a replacement plan**. To use differ
 
 An existing task batch can carry forward when the recorded result, approved input, Git assignment, published specification and task-decomposition policy match. The replacement verifies the batch again after Resume. Its execution must satisfy the applicable QA and publication gates. Keep an existing pull request with its original workflow until the app can reconcile that publication across versions.
 
+If a remote child disconnects with an unconfirmed outcome, its recorded worker and operation retain the claim. The child inspector shows the last verified worker state when recovery can read it. The worker state alone cannot satisfy the child review or authorize publication.
+
 ## Pausing and cancelling a run
 
 Open the current workflow in Task Details and select **Live**. **Pause workflow** stops new dispatch. An operation already in flight can still report its result. The graph retains that evidence. **Resume workflow** checks that the displayed execution and event are still current. For implementation it also checks the approved plan and repository assignment. If progress changes while the controls are open, inspect the latest event before trying again.

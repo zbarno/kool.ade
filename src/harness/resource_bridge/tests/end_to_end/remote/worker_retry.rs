@@ -153,9 +153,11 @@ fn ssh_worker_loss_fences_attempt_and_retries_on_a_different_trusted_worker() {
     .expect("the retry E2E must acquire a private local task fence");
     let claim = Arc::new(ClaimLeaseHandle::new(lease));
     let observed_statuses = Arc::new(Mutex::new(Vec::new()));
+    let first_dispatch = Arc::new(std::sync::OnceLock::new());
     let authorization = Arc::new(ObservedAuthorization {
         claim: claim.clone(),
         statuses: observed_statuses.clone(),
+        first_dispatch: first_dispatch.clone(),
     });
     let workspace = WorkspaceRef {
         project_id,
@@ -241,6 +243,16 @@ fn ssh_worker_loss_fences_attempt_and_retries_on_a_different_trusted_worker() {
         &first_sshd_log,
     );
     report_stage("selected worker emitted command output");
+    // Read the running operation over a separate authenticated SSH connection.
+    // The native recovery observer must address the original worker and handle.
+    let original = first_dispatch.get().expect("durable original dispatch");
+    assert_eq!(original.target.target_id, first_worker_id);
+    let observed = crate::core::implementation::original_worker_state(original)
+        .expect("the originally claimed worker should answer a recovery subscription");
+    assert_eq!(
+        observed,
+        Some(crate::execution::contract::ExecutionLifecycleV1::Running)
+    );
     let first_sshd = if first_worker_id == worker_a_id {
         &sshd_a
     } else {

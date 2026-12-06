@@ -79,6 +79,9 @@ fn draw<'a>(
                                     format!("Verified · {}", member.title)
                                 }
                                 Some(ChildState::Stopped) => format!("Stopped · {}", member.title),
+                                Some(ChildState::RemoteRecovery { .. }) => {
+                                    format!("Recovery needed · {}", member.title)
+                                }
                                 None => member.title.clone(),
                             })
                             .truncate()
@@ -96,6 +99,18 @@ fn draw<'a>(
         ui.label(&child.title);
         if let Some(ChildState::Verified(head)) = state(&uid) {
             ui.monospace(head);
+        }
+        if let Some(ChildState::RemoteRecovery {
+            execution,
+            observed,
+        }) = state(&uid)
+        {
+            if let Some(state) = observed {
+                ui.label(format!("Last observed worker state: {state:?}"));
+            } else {
+                ui.label("The original worker outcome is unknown.");
+            }
+            ui.monospace(execution.to_string());
         }
         for dep in &child.dependencies {
             if let Some(task) = diagram.members.get(dep) {

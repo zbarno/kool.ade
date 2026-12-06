@@ -8,6 +8,8 @@ pub(crate) use expansion::reviewed_dependencies;
 pub use expansion::{GroupMember, members};
 #[cfg(target_os = "linux")]
 pub(crate) use integration::integrate;
+mod recovery;
+pub(crate) use recovery::observe_remote_recovery;
 mod slot;
 use super::*;
 use crate::artifacts::task_docs::TaskMetadata;

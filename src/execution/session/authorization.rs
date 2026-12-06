@@ -15,7 +15,10 @@ pub trait AuthorizationGenerationVerifier: Send + Sync + std::fmt::Debug {
         Ok(self.generation())
     }
 
-    fn mark_remote_attempt_started(&self) -> Result<(), ExecutionError> {
+    fn mark_remote_attempt_started(
+        &self,
+        _dispatch: &crate::execution::backend::ExecutionHandleV1,
+    ) -> Result<(), ExecutionError> {
         Ok(())
     }
 

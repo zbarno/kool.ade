@@ -27,7 +27,7 @@ pub enum ExecutionLifecycleV1 {
 }
 
 impl ExecutionLifecycleV1 {
-    fn terminal(self) -> bool {
+    pub(crate) fn terminal(self) -> bool {
         matches!(
             self,
             Self::Succeeded | Self::Failed | Self::Cancelled | Self::Interrupted

@@ -11,6 +11,7 @@ pub enum ClaimExecutionAttemptStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaimExecutionAttempt {
     pub attempt_id: String,
+    pub worker_id: String,
     pub started_at_utc: i64,
     pub status: ClaimExecutionAttemptStatus,
 }
@@ -21,6 +22,7 @@ pub struct ClaimLease {
     pub(super) lock_path: PathBuf,
     pub(super) token: String,
     pub(super) execution_attempt: Option<ClaimExecutionAttempt>,
+    pub(super) workflow_child: Option<crate::persistence::telemetry::record::WorkflowChild>,
 }
 
 #[derive(Debug)]
@@ -33,6 +35,11 @@ pub struct ClaimRequest {
 #[derive(Debug, Clone)]
 pub enum ClaimError {
     AlreadyClaimed,
+    UnresolvedRemote {
+        handle: Box<crate::execution::backend::ExecutionHandleV1>,
+        observation: Option<&'static str>,
+        workflow_child: Option<Box<crate::persistence::telemetry::record::WorkflowChild>>,
+    },
     CoordinationRejected(String),
     LocalStorage(String),
 }
@@ -44,6 +51,21 @@ impl std::fmt::Display for ClaimError {
                 f,
                 "This task is already running in another Kool.ad/e process on this installation"
             ),
+            Self::UnresolvedRemote {
+                handle,
+                observation,
+                ..
+            } => {
+                write!(
+                    f,
+                    "Remote execution {} on worker {} has an unresolved outcome.",
+                    handle.execution_id, handle.target.target_id
+                )?;
+                if let Some(state) = observation {
+                    write!(f, " {state}")?;
+                }
+                Ok(())
+            }
             Self::CoordinationRejected(detail) => write!(
                 f,
                 "Local task fencing rejected the operation: {}",

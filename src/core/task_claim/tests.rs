@@ -114,6 +114,95 @@ mod local_fence {
         fs::remove_dir_all(root).expect("remove temporary state");
     }
 
+    fn remote_dispatch() -> crate::execution::backend::ExecutionHandleV1 {
+        crate::execution::backend::ExecutionHandleV1 {
+            execution_id: uuid::Uuid::new_v4().to_string(),
+            task_id: uuid::Uuid::new_v4().to_string(),
+            target: crate::execution::contract::ExecutionTarget::remote(
+                uuid::Uuid::new_v4().to_string(),
+            ),
+            request_sequence: 1,
+        }
+    }
+
+    /// A dropped process fence cannot authorize duplicate remote work on restart.
+    /// Uses two claims in a temporary directory and no configured remote worker.
+    #[test]
+    fn unresolved_remote_dispatch_survives_claim_reopen() {
+        let root = temp_state_root("unresolved-remote");
+        let project = uuid::Uuid::new_v4();
+        let task = "task-remote";
+        let handle = ClaimLeaseHandle::new(request(&root, project, task).acquire().unwrap());
+        let attempt = uuid::Uuid::new_v4().to_string();
+        let dispatch = remote_dispatch();
+        let scope = crate::persistence::telemetry::record::WorkflowChild {
+            project,
+            definition: crate::core::executable_workflow::DefinitionKey {
+                task_intent: uuid::Uuid::new_v4(),
+                phase: crate::core::executable_workflow::SourceFile::Implementation,
+                version: std::num::NonZeroU32::MIN,
+            },
+            execution: uuid::Uuid::new_v4(),
+            group: "implement_children".into(),
+            child: uuid::Uuid::new_v4(),
+            attempt: uuid::Uuid::new_v4(),
+        };
+        handle.bind_workflow_child(scope.clone()).unwrap();
+        assert_eq!(handle.unresolved_workflow_execution(&scope).unwrap(), None);
+        handle
+            .begin_remote_attempt(&attempt, &dispatch.target.target_id)
+            .unwrap();
+        handle.mark_remote_attempt_started(&dispatch).unwrap();
+        handle.finish_remote_attempt().unwrap();
+        handle.mark_remote_attempt_started(&dispatch).unwrap();
+        assert!(
+            handle
+                .mark_remote_attempt_started(&remote_dispatch())
+                .is_err()
+        );
+        let file = fs::read_dir(root.join("task-fences"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .unwrap();
+        let marker: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        assert_eq!(marker["attempt_id"], attempt);
+        assert_eq!(marker["handle"], serde_json::to_value(&dispatch).unwrap());
+        assert_eq!(
+            handle.unresolved_workflow_execution(&scope).unwrap(),
+            Some(uuid::Uuid::parse_str(&dispatch.execution_id).unwrap()),
+        );
+        let mut wrong_scope = scope.clone();
+        wrong_scope.attempt = uuid::Uuid::new_v4();
+        assert!(handle.unresolved_workflow_execution(&wrong_scope).is_err());
+        drop(handle);
+        let error = request(&root, project, task).acquire().unwrap_err();
+        assert!(error.to_string().contains("unresolved outcome"));
+        assert!(error.to_string().contains(&dispatch.execution_id));
+        fs::remove_dir_all(root).expect("remove temporary state");
+    }
+
+    #[test]
+    fn settled_remote_dispatch_releases_the_claim_on_reopen() {
+        let root = temp_state_root("settled-remote");
+        let project = uuid::Uuid::new_v4();
+        let task = "task-remote";
+        let handle = ClaimLeaseHandle::new(request(&root, project, task).acquire().unwrap());
+        let attempt = uuid::Uuid::new_v4().to_string();
+        let dispatch = remote_dispatch();
+        handle
+            .begin_remote_attempt(&attempt, &dispatch.target.target_id)
+            .unwrap();
+        handle.mark_remote_attempt_started(&dispatch).unwrap();
+        handle.finish_remote_attempt().unwrap();
+        drop(handle);
+        drop(request(&root, project, task).acquire().unwrap());
+        fs::remove_dir_all(root).expect("remove temporary state");
+    }
+
     #[test]
     fn execution_authorization_generation_is_bound_to_the_local_fence() {
         let root = temp_state_root("authorization");
@@ -124,21 +213,42 @@ mod local_fence {
         );
         let initial = handle.generation();
         let attempt_id = uuid::Uuid::new_v4().hyphenated().to_string();
+        let dispatch = remote_dispatch();
         let generation = handle
-            .begin_remote_attempt(&attempt_id, "worker-test")
+            .begin_remote_attempt(&attempt_id, &dispatch.target.target_id)
             .expect("start execution attempt");
         assert_ne!(generation, initial);
         AuthorizationGenerationVerifier::verify(&handle, &generation)
             .expect("verify active attempt");
-        handle.mark_remote_attempt_started().expect("mark started");
+        handle
+            .mark_remote_attempt_started(&dispatch)
+            .expect("mark started");
         assert_eq!(
             handle.execution_attempt_for_test().unwrap().status,
             ClaimExecutionAttemptStatus::Running
         );
+        let replacement_id = uuid::Uuid::new_v4().hyphenated().to_string();
+        let rejected = handle
+            .begin_remote_attempt(&replacement_id, "replacement-worker")
+            .expect_err("reject replacement while the original attempt is running");
+        assert!(rejected.message.contains("must be reconciled"));
+        let original = handle.execution_attempt_for_test().unwrap();
+        assert_eq!(original.attempt_id, attempt_id);
+        assert_eq!(original.status, ClaimExecutionAttemptStatus::Running);
+        AuthorizationGenerationVerifier::verify(&handle, &generation)
+            .expect("the rejected replacement must preserve the original fence");
         handle
             .confirm_remote_attempt_lost()
             .expect("revoke lost attempt");
         assert!(AuthorizationGenerationVerifier::verify(&handle, &generation).is_err());
+        let replacement = handle
+            .begin_remote_attempt(&replacement_id, "replacement-worker")
+            .expect("start a replacement after confirmed loss");
+        assert_ne!(replacement, generation);
+        assert_eq!(
+            handle.execution_attempt_for_test().unwrap().attempt_id,
+            replacement_id
+        );
         drop(handle);
         fs::remove_dir_all(root).expect("remove temporary state");
     }

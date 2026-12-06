@@ -10,7 +10,6 @@ use crate::{
         self, RemoteWorkerCapacityLease, RemoteWorkerRegistration, reserve_capacity,
     },
 };
-use std::path::PathBuf;
 
 mod resource_availability;
 use resource_availability::verify_resource_availability;
@@ -250,33 +249,5 @@ fn require_rootless_docker(
 pub(super) fn worker_config(
     registration: &RemoteWorkerRegistration,
 ) -> anyhow::Result<SshWorkerConfig> {
-    registration.validate()?;
-    let state_root = crate::persistence::state_root();
-    let known_hosts_path = state_root.join("remote-workers").join("known_hosts");
-    let metadata = std::fs::symlink_metadata(&known_hosts_path)?;
-    anyhow::ensure!(
-        metadata.is_file() && !metadata.file_type().is_symlink(),
-        "approved worker known_hosts file is unsafe"
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        anyhow::ensure!(
-            metadata.uid() == unsafe { geteuid() } && metadata.permissions().mode() & 0o077 == 0,
-            "approved worker known_hosts file must be private to the current user"
-        );
-    }
-    Ok(SshWorkerConfig {
-        stable_id: registration.worker_id.clone(),
-        host_alias: registration.ssh_host_alias.clone(),
-        ssh_principal: registration.ssh_principal.clone(),
-        verified_host_key_fingerprint: registration.host_key_fingerprint.clone(),
-        known_hosts_path,
-        ssh_binary: PathBuf::from("ssh"),
-    })
-}
-
-#[cfg(unix)]
-unsafe extern "C" {
-    fn geteuid() -> u32;
+    SshWorkerConfig::from_registration(registration)
 }

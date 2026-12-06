@@ -1,6 +1,10 @@
 use super::*;
 use crate::artifacts::planning_store::PlanningStore;
 
+mod remote_recovery;
+#[cfg(test)]
+pub(crate) use remote_recovery::original_worker_state;
+
 pub(crate) struct ProjectStartRequest {
     pub(crate) planning_store: PlanningStore,
     pub(crate) state_root: PathBuf,
@@ -99,7 +103,10 @@ impl Controller {
             }
             let claim_lease = match claim_request.acquire() {
                 Ok(lease) => Some(crate::core::task_claim::ClaimLeaseHandle::new(lease)),
-                Err(error) => {
+                Err(mut error) => {
+                    if !worker_cancel.load(Ordering::SeqCst) {
+                        remote_recovery::observe(&planning_store, &mut error);
+                    }
                     let _ = tx.send(Event::ClaimBlocked(Box::new(error)));
                     return;
                 }
