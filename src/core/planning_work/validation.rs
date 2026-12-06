@@ -16,6 +16,15 @@ pub(super) fn validate(work: &[Work]) -> anyhow::Result<()> {
             uids.insert(item.uid.as_str()),
             "Duplicate planning work UID"
         );
+        if let Some(binding) = &item.planning_workflow {
+            anyhow::ensure!(
+                binding
+                    .prior_feature_uids
+                    .iter()
+                    .all(|uid| uuid::Uuid::parse_str(uid).is_ok()),
+                "Planning work has an invalid historical feature identity"
+            );
+        }
         if let Some(recovery) = &item.operational_recovery {
             super::operational_recovery::validate(item, recovery)?;
         }

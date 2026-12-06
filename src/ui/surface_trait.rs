@@ -403,6 +403,23 @@ pub trait Surface {
         Err("Workflow revision generation is unavailable.".into())
     }
 
+    fn request_workflow_replan(
+        &mut self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _reason: &str,
+    ) -> Result<(), String> {
+        Err("Replacement planning is unavailable.".into())
+    }
+
+    fn discard_workflow_replan(
+        &mut self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+    ) -> Result<(), String> {
+        Err("Replacement planning is unavailable.".into())
+    }
+
     fn workflow_revision_preview(
         &self,
         _key: crate::core::executable_workflow::DefinitionKey,

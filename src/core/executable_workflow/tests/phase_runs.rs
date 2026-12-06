@@ -26,7 +26,7 @@ fn phase_runs_use_the_approved_planning_identity_and_the_current_implementation(
         (plan_key, implementation)
     );
     data["approved_planning_run"] = serde_json::json!({ "version": 3, "execution": planning });
-    let revised: PlanningBinding = serde_json::from_value(data).unwrap();
+    let revised: PlanningBinding = serde_json::from_value(data.clone()).unwrap();
     assert_eq!(
         revised.phase_run(task, SourceFile::Planning),
         (
@@ -64,5 +64,27 @@ fn phase_runs_use_the_approved_planning_identity_and_the_current_implementation(
             },
             replacement
         )
+    );
+
+    let pending = Uuid::new_v4();
+    data["pending_planning_run"] = serde_json::json!({ "version": 4, "execution": pending });
+    let planning_replacement: PlanningBinding = serde_json::from_value(data).unwrap();
+    assert_eq!(
+        planning_replacement.approved_plan_run(),
+        revised.approved_plan_run()
+    );
+    assert_eq!(
+        planning_replacement.phase_run(task, SourceFile::Planning),
+        (
+            DefinitionKey {
+                version: 4.try_into().unwrap(),
+                ..plan_key
+            },
+            pending
+        )
+    );
+    assert_eq!(
+        planning_replacement.phase_run(task, SourceFile::Implementation),
+        (implementation_key, implementation)
     );
 }

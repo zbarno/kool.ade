@@ -128,6 +128,33 @@ pub(super) fn confirm_reviewed_plan(
         .is_err()
     );
     use crate::ui::Surface;
+    if key.version != std::num::NonZeroU32::MIN {
+        let stale = DefinitionKey {
+            version: std::num::NonZeroU32::MIN,
+            ..key
+        };
+        assert!(
+            app.approve_workflow_plan(stale, execution, "approve_plan", &approved.sha256)
+                .is_err_and(|error| error.contains("no longer waiting"))
+        );
+        let current = crate::core::planning_work::load_one(&assignment.store, key.task_intent)
+            .unwrap()
+            .planning_workflow
+            .unwrap();
+        assert!(current.execution != execution);
+        assert!(
+            app.approve_workflow_plan(key, current.execution, "approve_plan", &approved.sha256)
+                .is_err_and(|error| error.contains("no longer waiting"))
+        );
+        assert_eq!(
+            WorkflowJournal::open(&assignment.store, key, execution)
+                .unwrap()
+                .read()
+                .unwrap()
+                .len(),
+            history.len()
+        );
+    }
     app.approve_workflow_plan(key, execution, "approve_plan", &approved.sha256)
         .unwrap();
     until(app, |s| matches!(s, PlanningStage::PlanApproved));
@@ -154,10 +181,12 @@ pub(super) fn confirm_reviewed_plan(
         1
     );
     let authored = Arc::new(AtomicUsize::new(0));
-    let implementation = DefinitionKey {
-        phase: SourceFile::Implementation,
-        ..key
-    };
+    let (implementation, execution) =
+        crate::core::planning_work::load_one(&assignment.store, key.task_intent)
+            .unwrap()
+            .planning_workflow
+            .unwrap()
+            .phase_run(key.task_intent, SourceFile::Implementation);
     let omit_qa_once = case == Case::Hold;
     let expected_calls = if omit_qa_once { 2 } else { 1 };
     app.task_harness = Some(if omit_qa_once {
@@ -181,7 +210,12 @@ pub(super) fn confirm_reviewed_plan(
         feature::implementation_input(&assignment.store, implementation, execution).unwrap();
     assert_eq!(handoff.reviewed_plan.sha256, approved.sha256);
     assert_eq!(handoff.git_intent, assignment.intent);
-    planning_link::check(&assignment.store, implementation, execution, &handoff);
+    if key.version == std::num::NonZeroU32::MIN {
+        planning_link::check(&assignment.store, implementation, execution, &handoff);
+    } else {
+        assert_eq!(handoff.planning_execution, assignment.execution);
+        assert_ne!(handoff.planning_execution, execution);
+    }
     // The fixture temporarily changed the persisted binding to exercise stale workers.
     // Refresh its board revision before resuming the live controller.
     let Screen::Connected(project) = &mut app.screen else {

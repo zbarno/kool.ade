@@ -212,6 +212,8 @@ impl KooladeApp {
                         work.planning_workflow =
                             Some(crate::core::executable_workflow::PlanningBinding {
                                 approved_planning_run: None,
+                                pending_planning_run: None,
+                                prior_feature_uids: Default::default(),
                                 implementation_migration: None,
                                 pending_implementation_migration: None,
                                 git_intent_revision: approved_git_intent

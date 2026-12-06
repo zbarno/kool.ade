@@ -1,4 +1,6 @@
 //! Immutable proposal and operator decision referenced by historical supersession.
+#[cfg(target_os = "linux")]
+use super::super::feature::ImplementationInput;
 use super::super::{
     DefinitionKey, GenerationOrigin, ImplementationMigration, ObservedEvent, StoredDefinition,
     Transition, WorkflowJournal,
@@ -11,6 +13,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{io::Read, path::Path};
 use uuid::Uuid;
+mod inputs;
+#[cfg(test)]
+pub(in crate::core::executable_workflow) use inputs::ReplacementScope;
+pub(in crate::core::executable_workflow) use inputs::RevisionInputs;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,6 +34,8 @@ pub(in crate::core::executable_workflow) struct Proposal {
     pub git_intent_revision: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_graph_reuse: Option<TaskGraphReuse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs: Option<RevisionInputs>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +62,62 @@ pub(super) fn origin_digest(origin: &GenerationOrigin) -> Result<String, StoreEr
 }
 
 impl Proposal {
+    #[cfg(target_os = "linux")]
+    pub(super) fn verify_inputs(
+        &self,
+        store: &PlanningStore,
+        predecessor: &ImplementationInput,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.plan_sha256 == predecessor.snapshot.content_hash
+                && self.git_intent_revision == predecessor.git_intent.approval_revision,
+            "The revision plan or repository assignment changed."
+        );
+        if let Some(inputs) = &self.inputs {
+            let observed = RevisionInputs::read(store, self.replacement_definition, predecessor)?;
+            anyhow::ensure!(
+                observed.predecessor_sha256 == inputs.predecessor_sha256
+                    && observed.replacement_sha256 == inputs.replacement_sha256
+                    && inputs
+                        .replacement_scope
+                        .as_ref()
+                        .is_none_or(|scope| { observed.replacement_scope.as_ref() == Some(scope) }),
+                "Approved workflow revision inputs changed. Review a new proposal."
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn verify_replacement_scope(
+        &self,
+        plan_sha256: &str,
+        git_intent_revision: &str,
+        input_sha256: &str,
+    ) -> Result<(), StoreError> {
+        let (expected_plan, expected_intent) = self
+            .inputs
+            .as_ref()
+            .and_then(|inputs| inputs.replacement_scope.as_ref())
+            .map_or(
+                (self.plan_sha256.as_str(), self.git_intent_revision.as_str()),
+                |scope| {
+                    (
+                        scope.plan_sha256.as_str(),
+                        scope.git_intent_revision.as_str(),
+                    )
+                },
+            );
+        if plan_sha256 != expected_plan || git_intent_revision != expected_intent {
+            return Err(malformed("workflow migration approval scope changed"));
+        }
+        if let Some(inputs) = &self.inputs
+            && input_sha256 != inputs.replacement_sha256
+        {
+            return Err(malformed("workflow migration approved input changed"));
+        }
+        Ok(())
+    }
+
     pub(super) fn verify_replacement(
         &self,
         definition: &StoredDefinition,
@@ -139,6 +203,14 @@ pub(in crate::core::executable_workflow) fn verify_supersession(
         || !super::super::replay::digest(&proposal.replacement_graph_sha256)
         || !super::super::replay::digest(&proposal.plan_sha256)
         || proposal.git_intent_revision.is_empty()
+        || proposal.inputs.as_ref().is_some_and(|inputs| {
+            !super::super::replay::digest(&inputs.predecessor_sha256)
+                || !super::super::replay::digest(&inputs.replacement_sha256)
+                || inputs.replacement_scope.as_ref().is_some_and(|scope| {
+                    !super::super::replay::digest(&scope.plan_sha256)
+                        || scope.git_intent_revision.is_empty()
+                })
+        })
         || proposal.subject()? != *migration_digest
     {
         return Err(malformed("workflow migration does not match the journal"));
@@ -170,6 +242,7 @@ pub(in crate::core::executable_workflow) fn verify_active_implementation(
     migration: &ImplementationMigration,
     plan_sha256: &str,
     git_intent_revision: &str,
+    input_sha256: &str,
 ) -> Result<(), StoreError> {
     let predecessor = DefinitionKey {
         version: migration.predecessor.version,
@@ -197,10 +270,7 @@ pub(in crate::core::executable_workflow) fn verify_active_implementation(
     }
     let proposal = verify_supersession(store, predecessor, event, true)?
         .ok_or_else(|| malformed("workflow migration lacks its approved proposal"))?;
-    if proposal.plan_sha256 != plan_sha256 || proposal.git_intent_revision != git_intent_revision {
-        return Err(malformed("workflow migration approval scope changed"));
-    }
-    Ok(())
+    proposal.verify_replacement_scope(plan_sha256, git_intent_revision, input_sha256)
 }
 
 fn malformed(reason: impl Into<String>) -> StoreError {

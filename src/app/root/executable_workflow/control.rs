@@ -12,7 +12,10 @@ pub(super) fn dispatch_allowed(store: &PlanningStore, work: &Work) -> anyhow::Re
     let Some(binding) = &work.planning_workflow else {
         return Ok(false);
     };
-    if binding.pending_implementation_migration.is_some() {
+    if binding.pending_implementation_migration.is_some()
+        || (binding.pending_planning_run.is_some()
+            && binding.stage.phase() == SourceFile::Implementation)
+    {
         return Ok(false);
     }
     let (key, execution) = binding.phase_run(Uuid::parse_str(&work.uid)?, binding.stage.phase());
@@ -72,6 +75,10 @@ pub(in crate::app::root) fn set_paused(
         "This workflow is no longer current"
     );
     if !pause {
+        anyhow::ensure!(
+            key.phase != SourceFile::Implementation || binding.pending_planning_run.is_none(),
+            "The replacement plan must be resolved before implementation can resume."
+        );
         StoredDefinition::load_for_execution(store, key)?;
         if binding.template == PlanningTemplate::Feature {
             let intent = work

@@ -26,6 +26,12 @@ pub(super) fn paint(
             ui.strong("Requested change");
             ui.label(reason);
         }
+        if proposal.plan_changed {
+            ui.label("This revision uses a newly approved plan.");
+        }
+        if proposal.git_assignment_changed {
+            ui.label("This revision changes the approved Git assignment.");
+        }
         for (heading, changes) in [
             ("Added", &proposal.changes.added),
             ("Removed", &proposal.changes.removed),
@@ -113,6 +119,22 @@ fn paint_request(
             Ok(()) => {
                 reason.clear();
                 "Man.ager is preparing the revision.".into()
+            }
+            Err(error) => error,
+        };
+        ui.data_mut(|data| data.insert_temp(feedback, message));
+    }
+    if ui
+        .add_enabled(
+            !reason.trim().is_empty(),
+            egui::Button::new("Request a replacement plan"),
+        )
+        .clicked()
+    {
+        let message = match surface.request_workflow_replan(key, execution, &reason) {
+            Ok(()) => {
+                reason.clear();
+                "Replacement planning started. Implementation remains paused.".into()
             }
             Err(error) => error,
         };

@@ -29,8 +29,33 @@ pub(super) fn paint(
         SourceFile::Planning,
         cancelled,
     );
-    let show_implementation = work.planning_workflow.as_ref().is_some_and(|b| {
-        matches!(
+    let replanning = work.planning_workflow.as_ref().filter(|binding| {
+        binding.pending_planning_run.is_some() && binding.approved_planning_run.is_some()
+    });
+    if !cancelled
+        && cfg!(target_os = "linux")
+        && let Some(binding) = replanning
+        && binding.pending_implementation_migration.is_none()
+    {
+        let id = ui.id().with(("discard-replacement-plan", task_intent));
+        if ui.button("Discard replacement plan").clicked() {
+            let (key, execution) = binding.phase_run(task_intent, SourceFile::Implementation);
+            let result = surface.discard_workflow_replan(key, execution);
+            ui.data_mut(|data| {
+                data.remove::<String>(id);
+                if let Err(error) = result {
+                    data.insert_temp(id, error);
+                }
+            });
+        }
+        if let Some(error) = ui.data_mut(|data| data.get_temp::<String>(id)) {
+            ui.label(error);
+        }
+    }
+    let show_implementation =
+        replanning.is_some()
+            || work.planning_workflow.as_ref().is_some_and(|b| {
+                matches!(
             b.stage,
             crate::core::executable_workflow::PlanningStage::ImplementationPlanned
                 | crate::core::executable_workflow::PlanningStage::WorkspacePrepared
@@ -55,7 +80,7 @@ pub(super) fn paint(
                 | crate::core::executable_workflow::PlanningStage::ValidationRepairPending
                 | crate::core::executable_workflow::PlanningStage::ValidationFailed
         )
-    });
+            });
     let parked = work.planning_workflow.as_ref().is_some_and(|binding| {
         binding.stage == crate::core::executable_workflow::PlanningStage::NeedsAttention
     });

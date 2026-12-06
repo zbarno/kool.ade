@@ -28,6 +28,8 @@ mod draft;
 pub(crate) mod group;
 pub use group::{GroupMember, members as group_members};
 mod implementation;
+#[cfg(target_os = "linux")]
+pub(in crate::core::executable_workflow) use implementation::planning_input;
 mod observation;
 mod workspace;
 pub use workspace::prepare_workspace;

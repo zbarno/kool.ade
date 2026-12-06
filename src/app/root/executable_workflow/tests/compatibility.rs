@@ -91,6 +91,8 @@ fn recovery_parks_incompatible_workflows_and_preserves_decodable_history() {
         }
         work.planning_workflow = Some(PlanningBinding {
             approved_planning_run: None,
+            pending_planning_run: None,
+            prior_feature_uids: Default::default(),
             implementation_migration: None,
             pending_implementation_migration: None,
             execution,

@@ -152,6 +152,33 @@ macro_rules! executable_workflow_surface_methods {
             .map_err(|error| error.to_string())
         }
 
+        #[cfg(target_os = "linux")]
+        fn request_workflow_replan(
+            &mut self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            reason: &str,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &mut self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            super::executable_workflow::request_replan(project, key, execution, reason)
+                .map_err(|error| error.to_string())
+        }
+
+        #[cfg(target_os = "linux")]
+        fn discard_workflow_replan(
+            &mut self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &mut self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            super::executable_workflow::discard_replan(project, key, execution)
+                .map_err(|error| error.to_string())
+        }
+
         fn workflow_revision_preview(
             &self,
             key: crate::core::executable_workflow::DefinitionKey,

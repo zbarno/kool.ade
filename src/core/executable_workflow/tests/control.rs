@@ -132,7 +132,7 @@ fn supersession_fences_a_settled_historical_execution_after_reopen() {
         version: next_version,
         ..key
     };
-    let proposal = Proposal {
+    let mut proposal = Proposal {
         old_definition: key,
         old_execution: execution,
         settled_sequence: 4,
@@ -144,7 +144,27 @@ fn supersession_fences_a_settled_historical_execution_after_reopen() {
         task_graph_reuse: None,
         plan_sha256: "b".repeat(64),
         git_intent_revision: "scope-v1".into(),
+        inputs: None,
     };
+    let old_bytes = serde_json::to_vec(&proposal).unwrap();
+    assert!(
+        !serde_json::from_slice::<serde_json::Value>(&old_bytes)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("inputs")
+    );
+    let saved: Proposal = serde_json::from_slice(&old_bytes).unwrap();
+    assert_eq!(saved.subject().unwrap(), proposal.subject().unwrap());
+    proposal.inputs = Some(migration::RevisionInputs {
+        predecessor_sha256: "c".repeat(64),
+        replacement_sha256: "d".repeat(64),
+        replacement_scope: Some(migration::ReplacementScope {
+            plan_sha256: "e".repeat(64),
+            git_intent_revision: "scope-v2".into(),
+        }),
+    });
+    assert_ne!(saved.subject().unwrap(), proposal.subject().unwrap());
     let subject = proposal.subject().unwrap();
     let valid = supersede(next_version, replacement, &subject);
     let mut approved = ApprovedMigration {
@@ -245,8 +265,9 @@ fn supersession_fences_a_settled_historical_execution_after_reopen() {
             target,
             replacement,
             &active,
-            &"b".repeat(64),
-            "scope-v1"
+            &"e".repeat(64),
+            "scope-v2",
+            &"d".repeat(64),
         )
         .is_ok()
     );
@@ -257,7 +278,20 @@ fn supersession_fences_a_settled_historical_execution_after_reopen() {
             replacement,
             &active,
             &"b".repeat(64),
-            "scope-v2"
+            "scope-v1",
+            &"d".repeat(64),
+        )
+        .is_err()
+    );
+    assert!(
+        migration::verify_active_implementation(
+            &store,
+            target,
+            replacement,
+            &active,
+            &"e".repeat(64),
+            "scope-v2",
+            &"c".repeat(64),
         )
         .is_err()
     );

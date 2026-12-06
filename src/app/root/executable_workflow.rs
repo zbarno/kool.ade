@@ -94,6 +94,54 @@ pub(super) fn approve_revision(
     Ok(())
 }
 
+pub(super) fn request_replan(
+    project: &mut Project,
+    key: DefinitionKey,
+    execution: Uuid,
+    reason: &str,
+) -> anyhow::Result<()> {
+    change_replan(project, |store| {
+        crate::core::executable_workflow::revisions::replan::start(store, key, execution, reason)
+    })
+}
+
+pub(super) fn discard_replan(
+    project: &mut Project,
+    key: DefinitionKey,
+    execution: Uuid,
+) -> anyhow::Result<()> {
+    change_replan(project, |store| {
+        crate::core::executable_workflow::revisions::replan::discard(store, key, execution)
+    })
+}
+
+fn change_replan(
+    project: &mut Project,
+    change: impl FnOnce(
+        &crate::artifacts::planning_store::PlanningStore,
+    ) -> anyhow::Result<crate::core::planning_work::Work>,
+) -> anyhow::Result<()> {
+    let controller = &mut project.activity.planning_workflow;
+    anyhow::ensure!(
+        controller.worker.is_none(),
+        "Wait for the current workflow operation to settle."
+    );
+    let store = &project.state.planning_store;
+    let work = change(store)?;
+    if let Some(current) = project
+        .planning_work
+        .iter_mut()
+        .find(|item| item.uid == work.uid)
+    {
+        *current = work;
+    } else {
+        project.planning_work.push(work);
+    }
+    project.state.baseline_planning_revision = store.revision()?;
+    controller.next_tick = None;
+    Ok(())
+}
+
 pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarness>>) {
     let Some(work) = scheduling::next(project) else {
         return;
@@ -175,7 +223,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 .activity
                 .planning_workflow
                 .checked_reviews
-                .insert(binding.execution);
+                .insert(planning_execution);
             return Ok(recorded.then_some(PlanningStage::Running));
         }
         if let Some(phase) = match &binding.stage {
@@ -224,7 +272,16 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 template: binding.template,
                 key,
                 execution,
-                goal: work.original_goal.unwrap_or(work.request),
+                goal: if implementation {
+                    work.original_goal.unwrap_or(work.request)
+                } else {
+                    crate::core::executable_workflow::revisions::replan::planning_goal(
+                        store,
+                        task_intent,
+                        &binding,
+                        work.original_goal.unwrap_or(work.request),
+                    )?
+                },
             };
             let harness = super::configured_harness_for_project_task(
                 harness,
@@ -263,7 +320,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
         } else if binding.template == PlanningTemplate::Feature {
             if matches!(binding.stage, PlanningStage::NativePlanReview { .. }) {
                 project.activity.planning_workflow.review_revisions.insert(
-                    binding.execution,
+                    planning_execution,
                     project.state.baseline_planning_revision.clone(),
                 );
             }
@@ -285,7 +342,12 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             };
             let cancel = Arc::new(AtomicBool::new(false));
             let worker_cancel = cancel.clone();
-            let goal = work.original_goal.unwrap_or(work.request);
+            let goal = crate::core::executable_workflow::revisions::replan::planning_goal(
+                store,
+                task_intent,
+                &binding,
+                work.original_goal.unwrap_or(work.request),
+            )?;
             let harness = super::configured_harness_for_project_task(
                 harness,
                 Some(crate::persistence::harness_settings::MANAGER),

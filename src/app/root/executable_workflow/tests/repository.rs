@@ -131,6 +131,21 @@ fn feature_from_planning_to_publication(case: Case) {
     }
     hosted::push_source(fixture_repo).unwrap();
     create_work_from(&mut app, "work-base", kind, goal);
+    if case == Case::Revise {
+        let Screen::Connected(project) = &mut app.screen else {
+            unreachable!()
+        };
+        let binding = project
+            .planning_work
+            .iter_mut()
+            .find_map(|work| work.planning_workflow.as_mut())
+            .expect("the revision fixture has a planning assignment");
+        binding.pending_planning_run = Some(crate::core::executable_workflow::PlanningRun {
+            version: 2.try_into().unwrap(),
+            execution: Uuid::new_v4(),
+        });
+        project.save_planning_work().unwrap();
+    }
     let Screen::Connected(project) = &app.screen else {
         unreachable!()
     };
@@ -141,12 +156,11 @@ fn feature_from_planning_to_publication(case: Case) {
         .unwrap_or_else(|| panic!("workflow creation failed: {:?}", app.toasts.last_message()));
     assert_eq!(work.kind, kind);
     let sha = work.git_intents["root"].source_sha.clone();
-    let key = DefinitionKey {
-        task_intent: Uuid::parse_str(&work.uid).unwrap(),
-        phase: SourceFile::Planning,
-        version: std::num::NonZeroU32::MIN,
-    };
-    let execution = work.planning_workflow.as_ref().unwrap().execution;
+    let (key, execution) = work
+        .planning_workflow
+        .as_ref()
+        .unwrap()
+        .phase_run(Uuid::parse_str(&work.uid).unwrap(), SourceFile::Planning);
     let store = project.state.planning_store.clone();
     let root = &project.state.repo_root;
     let git = |args: &[&str]| {
@@ -198,7 +212,12 @@ fn feature_from_planning_to_publication(case: Case) {
         .collect();
     assert_eq!(outputs.len(), 3);
     let digest = &outputs["discover_context"];
-    let bytes=store.read(format!("workflows/definitions/{}/planning/1/results/{execution}/discover_context/artifact_ref.json",key.task_intent)).unwrap();
+    let bytes = store
+        .read(format!(
+            "{}/results/{execution}/discover_context/artifact_ref.json",
+            key.directory()
+        ))
+        .unwrap();
     assert_eq!(format!("{:x}", Sha256::digest(&bytes)), *digest);
     let record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(record["profile"]["key"]["commit_sha"], sha);
@@ -341,8 +360,8 @@ fn feature_from_planning_to_publication(case: Case) {
         assert_eq!(root.git_intents["root"], assignment.intent);
     }
     let path = format!(
-        "workflows/definitions/{}/planning/1/results/{execution}/generate_plan/artifact_ref.json",
-        key.task_intent
+        "{}/results/{execution}/generate_plan/artifact_ref.json",
+        key.directory()
     );
     assignment.store.atomic_write(&path, b"altered").unwrap();
     assert!(

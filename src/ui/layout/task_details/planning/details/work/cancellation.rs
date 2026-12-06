@@ -35,6 +35,8 @@ mod tests {
         work.task_intent_uid = Some(work.uid.clone());
         let mut binding = PlanningBinding {
             approved_planning_run: None,
+            pending_planning_run: None,
+            prior_feature_uids: Default::default(),
             implementation_migration: None,
             pending_implementation_migration: None,
             git_intent_revision: None,

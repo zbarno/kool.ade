@@ -1,7 +1,13 @@
 //! The final plan gate is an operator action after independent review.
 use super::native::evidence::{self, Evidence};
 use super::*;
-use crate::core::executable_workflow::ReviewedPlan;
+use crate::core::{
+    executable_workflow::{PlanningBinding, PlanningStage, PlanningTemplate, ReviewedPlan},
+    lifecycle::PlanSnapshotV1,
+    planning_work::Work,
+};
+mod journal;
+pub(super) use journal::exact_operator_receipt;
 
 fn reviewed<'a>(
     events: &'a [ObservedEvent],
@@ -33,69 +39,63 @@ pub(crate) fn operator_approved(
             .ok_or_else(|| anyhow::anyhow!("invalid task intent reference"))?,
     )?;
     let root = crate::core::planning_work::load_one(store, task)?;
-    let Some(binding) = root.planning_workflow else {
+    let Some(binding) = root.planning_workflow.as_ref() else {
         return Ok(false);
     };
-    if binding.template != crate::core::executable_workflow::PlanningTemplate::Feature
-        || !matches!(
-            binding.stage,
-            crate::core::executable_workflow::PlanningStage::PlanApproved
-                | crate::core::executable_workflow::PlanningStage::ImplementationPlanned
-                | crate::core::executable_workflow::PlanningStage::WorkspacePrepared
-                | crate::core::executable_workflow::PlanningStage::Decomposing
-                | crate::core::executable_workflow::PlanningStage::TasksGenerated
-                | crate::core::executable_workflow::PlanningStage::ImplementingTasks
-                | crate::core::executable_workflow::PlanningStage::WorkIntegrated
-                | crate::core::executable_workflow::PlanningStage::WorkValidated
-                | crate::core::executable_workflow::PlanningStage::WorkReviewed
-                | crate::core::executable_workflow::PlanningStage::RuntimeQaRecipeAttention { .. }
-                | crate::core::executable_workflow::PlanningStage::AwaitingPublication { .. }
-                | crate::core::executable_workflow::PlanningStage::PublicationPending { .. }
-                | crate::core::executable_workflow::PlanningStage::PullRequestOpened { .. }
-                | crate::core::executable_workflow::PlanningStage::SpecificationReconciled
-                | crate::core::executable_workflow::PlanningStage::AwaitingChildCompletion { .. }
-                | crate::core::executable_workflow::PlanningStage::SpecificationFindings { .. }
-                | crate::core::executable_workflow::PlanningStage::RuntimeQaReported { .. }
-                | crate::core::executable_workflow::PlanningStage::RuntimeQaArtifactsReady
-                | crate::core::executable_workflow::PlanningStage::AwaitingRuntimeQa
-                | crate::core::executable_workflow::PlanningStage::ReviewFindings
-                | crate::core::executable_workflow::PlanningStage::AwaitingRepairRoute { .. }
-                | crate::core::executable_workflow::PlanningStage::ValidationRepairPending
-                | crate::core::executable_workflow::PlanningStage::ValidationFailed
-        )
-        || root.feature_uid.as_ref() != Some(&snapshot.feature_uid)
-        || root.task_intent_archived_at_ms.is_some()
-        || crate::persistence::cancelled_work::load(store)?
-            .contains(&crate::persistence::cancelled_work::planning_id(&root.uid))
-        || !root.git_intents.get("root").is_some_and(|i| {
-            i.validate().is_ok()
-                && Some(&i.approval_revision) == binding.git_intent_revision.as_ref()
-        })
-    {
+    if !current_selection(store, &root, binding, snapshot)? {
         return Ok(false);
     }
-    let run = binding.planning_run();
+    let run = binding.approved_plan_run();
     let key = DefinitionKey {
         task_intent: task,
         phase: SourceFile::Planning,
         version: run.version,
     };
     let events = WorkflowJournal::open(store, key, run.execution)?.read()?;
-    let Some(user) =
-        crate::core::lifecycle::plan_snapshot::user_confirmation_receipt(store, snapshot)?
-    else {
-        return Ok(false);
-    };
-    let Some(reviewer) =
-        crate::core::lifecycle::plan_snapshot::plan_review_receipt(store, snapshot)?
-    else {
-        return Ok(false);
-    };
-    let verified_review = events.iter().any(|e| matches!(&e.transition,
-        Transition::PlanReviewed {evidence, ..} if evidence.sha256 == snapshot.content_hash && evidence.snapshot.to_string() == snapshot.uid
-        && evidence.user_confirmation.to_string() == user.receipt_uid && evidence.independent_review.to_string() == reviewer.receipt_uid));
-    Ok(verified_review && matches!(events.last().map(|e| &e.transition), Some(Transition::Completed))
-        && events.iter().any(|e| matches!(&e.transition, Transition::PlanApprovalRecorded { subject, receipt, .. } if subject == &snapshot.content_hash && receipt.subject_uid == snapshot.uid && receipt.evidence_refs.contains(&format!("task_intent:{task}")) && receipt.evidence_refs.contains(&format!("independent_review:{}", reviewer.receipt_uid)))))
+    Ok(exact_operator_receipt(store, key, snapshot, &events)?.is_some())
+}
+
+pub(super) fn current_selection(
+    store: &PlanningStore,
+    root: &Work,
+    binding: &PlanningBinding,
+    snapshot: &PlanSnapshotV1,
+) -> anyhow::Result<bool> {
+    Ok(binding.template == PlanningTemplate::Feature
+        && matches!(
+            binding.stage,
+            PlanningStage::PlanApproved
+                | PlanningStage::ImplementationPlanned
+                | PlanningStage::WorkspacePrepared
+                | PlanningStage::Decomposing
+                | PlanningStage::TasksGenerated
+                | PlanningStage::ImplementingTasks
+                | PlanningStage::WorkIntegrated
+                | PlanningStage::WorkValidated
+                | PlanningStage::WorkReviewed
+                | PlanningStage::RuntimeQaRecipeAttention { .. }
+                | PlanningStage::AwaitingPublication { .. }
+                | PlanningStage::PublicationPending { .. }
+                | PlanningStage::PullRequestOpened { .. }
+                | PlanningStage::SpecificationReconciled
+                | PlanningStage::AwaitingChildCompletion { .. }
+                | PlanningStage::SpecificationFindings { .. }
+                | PlanningStage::RuntimeQaReported { .. }
+                | PlanningStage::RuntimeQaArtifactsReady
+                | PlanningStage::AwaitingRuntimeQa
+                | PlanningStage::ReviewFindings
+                | PlanningStage::AwaitingRepairRoute { .. }
+                | PlanningStage::ValidationRepairPending
+                | PlanningStage::ValidationFailed
+        )
+        && root.feature_uid.as_ref() == Some(&snapshot.feature_uid)
+        && root.task_intent_archived_at_ms.is_none()
+        && !crate::persistence::cancelled_work::load(store)?
+            .contains(&crate::persistence::cancelled_work::planning_id(&root.uid))
+        && root.git_intents.get("root").is_some_and(|i| {
+            i.validate().is_ok()
+                && Some(&i.approval_revision) == binding.git_intent_revision.as_ref()
+        }))
 }
 
 pub(super) fn current_contract(
@@ -200,10 +200,7 @@ pub fn approve(
     subject: &str,
 ) -> anyhow::Result<()> {
     let revision = store.revision()?;
-    anyhow::ensure!(
-        key.phase == SourceFile::Planning && key.version == std::num::NonZeroU32::MIN,
-        "unknown plan version"
-    );
+    anyhow::ensure!(key.phase == SourceFile::Planning, "expected planning phase");
     let uid = key.task_intent.to_string();
     let root = crate::core::planning_work::load_one(store, key.task_intent)?;
     let intent = root
@@ -214,7 +211,8 @@ pub fn approve(
     anyhow::ensure!(root.task_intent_archived_at_ms.is_none() &&
         !crate::persistence::cancelled_work::load(store)?.contains(&crate::persistence::cancelled_work::planning_id(&uid)) &&
         root.planning_workflow.as_ref().is_some_and(|b| b.template == crate::core::executable_workflow::PlanningTemplate::Feature
-            && b.execution == execution && b.git_intent_revision.as_ref() == Some(&intent.approval_revision)
+            && b.phase_run(key.task_intent, SourceFile::Planning) == (key, execution)
+            && b.git_intent_revision.as_ref() == Some(&intent.approval_revision)
             && matches!(&b.stage, crate::core::executable_workflow::PlanningStage::AwaitingPlanApproval { node: n, subject: s } if n == node && s == subject)),
         "the assigned task is no longer waiting for this approval");
     let definition = StoredDefinition::load(store, key)?;
