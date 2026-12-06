@@ -280,12 +280,17 @@ pub(super) fn prepare(
                 .specification_chat
                 .as_ref()
                 .map(specification_chat::system_note);
+            let issue = task.and_then(|key| {
+                crate::core::planning_work::find_card(&inputs.state, key)
+                    .and_then(|work| work.github_issue_source)
+            });
             let rendered = render::planner_conversation(
                 prompt_state,
                 prompt_message,
                 prompt_body,
                 spec_note.as_deref().or(task_note),
                 persona_load.document,
+                issue.as_ref(),
             )
             .map_err(|error| {
                 Box::new(TurnOutcome::HarnessFailed {
@@ -305,7 +310,7 @@ pub(super) fn prepare(
                 .expect("Specification chat message was bounded before context rendering"),
         );
     }
-    let execution_workspace = workspace::bind(&inputs.state, task, started)?;
+    let (repo_root, execution_workspace) = workspace::bind(&inputs.state, task, cancel, started)?;
     let request = PlanningRequest {
         investigation_authorization: None,
         prompt_manifest,
@@ -323,7 +328,7 @@ pub(super) fn prepare(
         }
         .into(),
         telemetry_phase: None,
-        repo_root: inputs.state.repo_root.clone(),
+        repo_root,
         runtime_config_source: None,
         prompt_body,
         system_instructions,

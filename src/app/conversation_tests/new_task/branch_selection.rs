@@ -114,6 +114,7 @@ fn origin_backed_destination_selection_rejects_local_only_branches() {
         kind: crate::core::planning_work::WorkKind::Feature,
         description: "Use a local-only destination".into(),
         parent_uid: None,
+        issue_source: None,
         git_intents: std::collections::BTreeMap::from([(
             "root".into(),
             crate::core::git_intent::GitIntentSelectionV1 {

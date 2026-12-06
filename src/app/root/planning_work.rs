@@ -60,6 +60,7 @@ impl KooladeApp {
         kind: WorkKind,
         description: &str,
         parent_uid: Option<String>,
+        issue_source: Option<Box<crate::core::implementation::issue_source::GitHubIssueSource>>,
         git_intents: std::collections::BTreeMap<
             String,
             crate::core::git_intent::GitIntentSelectionV1,
@@ -169,6 +170,14 @@ impl KooladeApp {
                 .get("root")
                 .map(|intent| intent.destination_ref.clone());
             let approved_git_intent = approved_git_intents.get("root").cloned();
+            if let Some(source) = issue_source.as_deref()
+                && (!matches!(kind, WorkKind::Feature | WorkKind::Bug)
+                    || parent_uid.is_some()
+                    || approved_git_intent.is_none()
+                    || !super::issue_intake::matches_checkout(project, source))
+            {
+                failure = Some("The issue must belong to the primary GitHub repository selected for this task.".into());
+            }
             if failure.is_some() {
                 None
             } else {
@@ -196,6 +205,7 @@ impl KooladeApp {
                         "Building project context before planning".into(),
                     );
                     work.kind = kind;
+                    work.github_issue_source = issue_source.map(|source| *source);
                     use crate::core::executable_workflow::PlanningTemplate;
                     let pilot = std::env::var("KOOLADE_EXECUTABLE_WORKFLOW_PILOT");
                     let template = match (pilot.as_deref(), kind) {

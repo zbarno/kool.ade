@@ -152,6 +152,7 @@ impl KooladeApp {
                 kind,
                 description,
                 parent_uid,
+                issue_source,
                 git_intents,
                 routing_overrides,
             } => {
@@ -159,6 +160,7 @@ impl KooladeApp {
                     kind,
                     &description,
                     parent_uid,
+                    issue_source,
                     git_intents,
                     routing_overrides,
                 );

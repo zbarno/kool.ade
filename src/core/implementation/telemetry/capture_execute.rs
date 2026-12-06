@@ -5,12 +5,18 @@ use std::{sync::mpsc, time::Instant};
 pub(crate) fn execute_plan_review(
     harness: &dyn crate::harness::AiHarness,
     request: &PlanningRequest,
+    project_root: &std::path::Path,
     feature: &str,
     identity: &ReviewExecutionIdentity,
 ) -> Result<HarnessOutcome, crate::error::AppError> {
-    let root = &request.repo_root;
-    let mut capture =
-        CaptureHarness::new(harness, root, root, "", None, request.task_id.as_deref());
+    let mut capture = CaptureHarness::new(
+        harness,
+        project_root,
+        project_root,
+        "",
+        None,
+        request.task_id.as_deref(),
+    );
     capture.feature = Some(feature.to_owned());
     execute(&capture, request, Some(identity))
 }

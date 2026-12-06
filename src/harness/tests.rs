@@ -96,6 +96,81 @@ fn plan_reviewer_dispatch_accepts_the_catalogued_role_in_its_own_phase() {
 }
 
 #[test]
+fn plan_reviewer_dispatch_accepts_only_a_fresh_review_bound_to_the_assigned_workspace() {
+    use crate::harness::prompt_catalog::{
+        EvidenceConfidentiality, EvidenceItem, EvidenceOrigin, PromptRole, RoleInputV1,
+        RolePayloadV1, render_assigned_plan_review,
+    };
+    let mut request = runtime_qa_review_request();
+    let workspace = crate::execution::contract::WorkspaceRef {
+        project_id: "00000000-0000-4000-8000-000000000003".into(),
+        task_id: "00000000-0000-4000-8000-000000000004".into(),
+        source_sha: "a".repeat(40),
+    };
+    let role = PromptRole::PlanReviewer;
+    let identity = request.review_identity.as_ref().unwrap();
+    let rendered = render_assigned_plan_review(&RoleInputV1 {
+        role,
+        workspace_uid: workspace.project_id.clone(),
+        feature_uid: "fixture-feature".into(),
+        task_uid: Some(workspace.task_id.clone()),
+        original_goal: "Review the assigned plan.".into(),
+        approved_spec_ref: Some("plan-1".into()),
+        approved_spec_hash: Some("b".repeat(64)),
+        decision_refs: Vec::new(),
+        evidence_manifest: vec![EvidenceItem {
+            id: "assigned-repository:fixture-feature".into(),
+            workspace_uid: workspace.project_id.clone(),
+            origin: EvidenceOrigin::Application,
+            confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+            source: "approved source revision".into(),
+            content: workspace.source_sha.clone(),
+        }],
+        execution_policy_ref: "plan-review/read-only/v1".into(),
+        output_schema_version: role.output_schema_version().into(),
+        payload: RolePayloadV1::Review {
+            subject_revision: "plan-1".into(),
+            subject_hash: "b".repeat(64),
+            author_run_id: "fixture-author".into(),
+            reviewer_run_id: identity.execution_id.clone(),
+            author_session_id: Some("00000000-0000-4000-8000-000000000005".into()),
+            reviewer_session_id: Some(identity.session_id.clone()),
+            requirements_matrix: vec!["REQ-1: pinned checkout".into()],
+            explicit_exclusions: Vec::new(),
+        },
+    })
+    .unwrap();
+    request.prompt_manifest = Some(rendered.manifest);
+    request.prompt_body = rendered.user;
+    request.telemetry_phase = Some("independent_plan_review".into());
+    request.mode = ExecutionMode::Investigation;
+    request.task_id = Some(workspace.task_id.clone());
+    request.execution_workspace = Some(workspace);
+    assert!(validate_review_invocation(&request).is_ok());
+
+    let mut wrong_task = request.clone();
+    wrong_task.task_id = Some("00000000-0000-4000-8000-000000000006".into());
+    assert!(validate_review_invocation(&wrong_task).is_err());
+
+    let mut wrong_source = request.clone();
+    wrong_source
+        .execution_workspace
+        .as_mut()
+        .unwrap()
+        .source_sha = "c".repeat(40);
+    assert!(validate_review_invocation(&wrong_source).is_err());
+
+    let mut wrong_role = request.clone();
+    wrong_role.prompt_manifest.as_mut().unwrap().role_version = "code_review/v3".into();
+    wrong_role.telemetry_phase = Some("independent_code_review".into());
+    assert!(validate_review_invocation(&wrong_role).is_err());
+
+    let mut writable = request;
+    writable.mode = ExecutionMode::Implementation;
+    assert!(validate_review_invocation(&writable).is_err());
+}
+
+#[test]
 fn runtime_qa_reviewer_dispatch_uses_a_fresh_toolless_context() {
     let repository = tempfile::tempdir().unwrap();
     let mut request = runtime_qa_review_request();

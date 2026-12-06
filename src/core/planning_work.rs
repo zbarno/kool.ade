@@ -207,6 +207,9 @@ pub struct Work {
     /// Validated, task-scoped user directions retained in private local state.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub task_decisions: Vec<TaskDecisionRecordV1>,
+    /// Snapshot of issue evidence selected at task creation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_issue_source: Option<crate::core::implementation::issue_source::GitHubIssueSource>,
     /// Explicit work cycles preserve earlier approved or released outcomes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub task_intent_cycles: Vec<TaskIntentCycleV1>,

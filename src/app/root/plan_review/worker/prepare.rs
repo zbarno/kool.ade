@@ -10,6 +10,7 @@ pub(super) fn prepare(
         PlanningRequest,
         crate::harness::prompt_catalog::OutputValidationContext<'static>,
         PlanReviewOutcome,
+        Option<crate::core::source_workspace::AssignedSource>,
     ),
     String,
 > {
@@ -157,7 +158,7 @@ pub(super) fn prepare(
             arbitration.rationale
         ));
     }
-    let rendered = crate::harness::prompt_catalog::render(&RoleInputV1 {
+    let input = RoleInputV1 {
         role,
         workspace_uid: project
             .state
@@ -166,7 +167,10 @@ pub(super) fn prepare(
             .hyphenated()
             .to_string(),
         feature_uid: identity.uid.clone(),
-        task_uid: None,
+        task_uid: review_evidence
+            .source
+            .as_ref()
+            .map(|source| source.owner_uid().to_string()),
         original_goal,
         approved_spec_ref: Some(snapshot.uid.clone()),
         approved_spec_hash: Some(snapshot.content_hash.clone()),
@@ -200,8 +204,12 @@ pub(super) fn prepare(
                 .collect(),
             explicit_exclusions: snapshot.non_goals.clone(),
         },
-    })
-    .map_err(|error| error.to_string())?;
+    };
+    let rendered = if review_evidence.source.is_some() {
+        crate::harness::prompt_catalog::render_assigned_plan_review(&input)?
+    } else {
+        crate::harness::prompt_catalog::render(&input)?
+    };
     let context = crate::harness::prompt_catalog::OutputValidationContext {
         expected_subject_hash: None,
         evidence_ids,
@@ -270,5 +278,6 @@ pub(super) fn prepare(
                 .map(|requirement| requirement.stable_id.clone())
                 .collect(),
         },
+        review_evidence.source,
     ))
 }

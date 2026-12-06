@@ -3,6 +3,8 @@ use std::sync::{Arc, Mutex};
 
 #[path = "new_task/branch_selection.rs"]
 mod branch_selection;
+#[path = "new_task/issue_intake.rs"]
+mod issue_intake;
 #[path = "new_task/parallel_streams.rs"]
 mod parallel_streams;
 

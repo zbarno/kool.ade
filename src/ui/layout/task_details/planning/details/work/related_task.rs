@@ -59,6 +59,7 @@ pub(super) fn paint(
                 kind: crate::core::planning_work::WorkKind::Feature,
                 description: offer.description.clone(),
                 parent_uid: Some(work.uid.clone()),
+                issue_source: None,
                 git_intents: crate::ui::layout::new_task::git::selected_intents(&selections.0),
                 routing_overrides: Default::default(),
             });

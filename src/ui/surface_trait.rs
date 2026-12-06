@@ -53,6 +53,9 @@ pub trait Surface {
     fn default_repository_branch(&self) -> &str {
         ""
     }
+    fn fetch_github_issue(&self, _reference: String) -> Result<crate::ui::IssueFetch, String> {
+        Err("GitHub issue lookup is unavailable".into())
+    }
     fn repository_git_options(&self) -> Vec<RepositoryGitOptions> {
         if !self.is_git_repo() {
             return Vec::new();

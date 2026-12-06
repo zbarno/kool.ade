@@ -9,6 +9,9 @@ use validation::validate_input;
 const ASSIGNED_PLANNER_PRIVILEGES: &str =
     "read_only_assigned_repository; propose_typed_actions_only";
 
+pub(crate) const ASSIGNED_PLAN_REVIEW_PRIVILEGES: &str =
+    "read_only_assigned_repository; isolated_fresh_review_context";
+
 const MAX_EVIDENCE_BYTES: usize = 64 * 1024;
 const MAX_TASK_REQUEST_BYTES: usize = 256 * 1024;
 const MAX_RENDERED_USER_BYTES: usize = 512 * 1024;
@@ -72,7 +75,9 @@ pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole,
         || manifest.output_schema_version != role.output_schema_version()
         || !(manifest.privilege_profile == role.privileges()
             || (role == PromptRole::Planner
-                && manifest.privilege_profile == ASSIGNED_PLANNER_PRIVILEGES))
+                && manifest.privilege_profile == ASSIGNED_PLANNER_PRIVILEGES)
+            || (role == PromptRole::PlanReviewer
+                && manifest.privilege_profile == ASSIGNED_PLAN_REVIEW_PRIVILEGES))
     {
         return Err(format!(
             "prompt manifest does not match the current {} schema and templates",
@@ -95,6 +100,13 @@ pub(crate) fn render_assigned_planner(input: &RoleInputV1) -> Result<RenderedPro
         return Err("assigned planning tools require the planner role".into());
     }
     render_with_privileges(input, ASSIGNED_PLANNER_PRIVILEGES)
+}
+
+pub(crate) fn render_assigned_plan_review(input: &RoleInputV1) -> Result<RenderedPrompt, String> {
+    if input.role != PromptRole::PlanReviewer {
+        return Err("assigned plan review tools require the current PlanReviewer role".into());
+    }
+    render_with_privileges(input, ASSIGNED_PLAN_REVIEW_PRIVILEGES)
 }
 
 fn render_with_privileges(input: &RoleInputV1, privileges: &str) -> Result<RenderedPrompt, String> {

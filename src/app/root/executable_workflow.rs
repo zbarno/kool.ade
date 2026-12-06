@@ -362,6 +362,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 &project.state.harness_routes.routes,
                 &work.routing_overrides,
             );
+            let issue_source = work.github_issue_source.clone();
             let handle = std::thread::Builder::new()
                 .name("workflow-planning".into())
                 .spawn(move || {
@@ -370,6 +371,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                             &assignment,
                             input,
                             &goal,
+                            issue_source.as_ref(),
                             &worker_cancel,
                             harness.as_ref(),
                         )

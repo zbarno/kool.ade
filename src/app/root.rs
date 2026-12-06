@@ -24,6 +24,7 @@ pub(crate) use feature_approval::publication::publish_document_set_with_test_inj
 pub(crate) use feature_approval::tests as feature_approval_test_support;
 pub(crate) mod harness_selection;
 
+mod adopted_plan_evidence;
 mod adoption;
 mod agent_updates;
 mod attention;
@@ -48,6 +49,7 @@ mod baseline_invitation_tests;
 #[cfg(target_os = "linux")]
 pub(crate) mod executable_workflow;
 mod initialization;
+mod issue_intake;
 mod plan_confirmation_sync;
 pub(crate) mod planner_pass;
 mod planning_work;
