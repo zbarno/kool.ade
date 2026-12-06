@@ -77,9 +77,9 @@ fn deferred_interview_survives_reload_and_requires_the_original_route() {
         .unwrap()
         .snapshot_content_hash
         .clone();
-    assert!(super::super::retry_interview(&mut project, &key, "obsolete").is_err());
+    assert!(super::super::retry_readiness(&mut project, &key, "obsolete").is_err());
     assert!(sync(&mut project).evaluations_wanted.is_empty());
-    super::super::retry_interview(&mut project, &key, &hash).unwrap();
+    super::super::retry_readiness(&mut project, &key, &hash).unwrap();
     assert_eq!(sync(&mut project).evaluations_wanted.len(), 1);
     assert!(sync(&mut project).evaluations_wanted.is_empty());
     remove_planning_store_for(&repo.root);

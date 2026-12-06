@@ -238,9 +238,9 @@ pub(crate) fn prepare_interview(
     Ok(true)
 }
 
-/// Re-arm a previously requested interview without changing the assessment,
+/// Re-arm the current readiness or feature brief request without changing
 /// approval or publication state. Reconciliation claims the next dispatch.
-pub(super) fn retry_interview(project: &mut Project, key: &str, hash: &str) -> Result<(), String> {
+pub(super) fn retry_readiness(project: &mut Project, key: &str, hash: &str) -> Result<(), String> {
     if project.active_turn.is_some()
         || project.activity.clarification_planner.is_some()
         || busy_keys(project).contains(key)
@@ -251,20 +251,36 @@ pub(super) fn retry_interview(project: &mut Project, key: &str, hash: &str) -> R
         .planning_work
         .iter_mut()
         .find(|card| card.key == key)
-        .ok_or_else(|| "Reopen the plan card to retry its feature brief.".to_owned())?;
+        .ok_or_else(|| "Reopen the plan card to retry readiness.".to_owned())?;
     let feature = card
         .feature_id
         .as_deref()
         .ok_or_else(|| "The plan card has no feature.".to_owned())?;
-    assessed_feature(&project.state, card, feature)?;
     let payload = card
         .plan_confirmation
-        .as_mut()
-        .expect("assessed feature has a confirmation payload");
-    if payload.snapshot_content_hash != hash || payload.ready || payload.interview_refresh.is_some()
+        .as_ref()
+        .ok_or_else(|| "The plan review has no assessed snapshot.".to_owned())?;
+    use crate::core::planning_work::PlanNotReadyCause;
+    if payload.snapshot_content_hash != hash
+        || payload.ready
+        || payload.interview_refresh.is_some()
+        || !matches!(
+            payload.cause,
+            Some(PlanNotReadyCause::AssessmentNeeded | PlanNotReadyCause::InterviewNeeded)
+        )
     {
         return Err("The plan card changed. Reopen it to see its current status.".into());
     }
+    confirmation_feature(
+        &project.state,
+        card,
+        feature,
+        &payload.snapshot_spec_revision,
+    )?;
+    let payload = card
+        .plan_confirmation
+        .as_mut()
+        .expect("current payload checked");
     if payload.evaluation_prompted_for.take().is_some() {
         project.save_planning_work()?;
     }

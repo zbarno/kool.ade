@@ -230,7 +230,7 @@ pub enum ApplicationCommand {
     ApproveFeatureForBoard {
         id: String,
     },
-    RetryFeatureInterview {
+    RetryPlanReadiness {
         work_key: String,
         snapshot_hash: String,
     },
