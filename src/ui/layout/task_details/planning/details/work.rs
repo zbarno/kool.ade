@@ -86,8 +86,16 @@ pub(super) fn paint(
                         | crate::core::planning_work::WorkStatus::NeedsAttention
                 )
                 && git_intent_approved;
+            let needs_attention =
+                work.status == crate::core::planning_work::WorkStatus::NeedsAttention;
             if can_generate {
-                ui.label("The independently approved specification is ready for task generation.");
+                if needs_attention {
+                    ui.label("Resolve the issue above, then retry task generation.");
+                } else {
+                    ui.label(
+                        "The independently approved specification is ready for task generation.",
+                    );
+                }
                 if ui
                     .add_enabled(
                         !surface.conversation_busy(),
@@ -101,12 +109,8 @@ pub(super) fn paint(
                         feature_id: feature_id.clone(),
                     });
                 }
-            } else {
-                if work.git_intents.is_empty() {
-                    ui.label("Approve repository Git intent before generating tasks.");
-                } else {
-                    ui.label(&work.detail);
-                }
+            } else if !needs_attention && !git_intent_approved {
+                ui.label("Approve repository Git intent before generating tasks.");
             }
         }
     } else if work.planning_workflow.is_some() {

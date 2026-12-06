@@ -4,6 +4,7 @@ use crate::core::executable_workflow::{
 use std::{collections::BTreeMap, sync::Arc};
 
 mod history;
+mod node_status;
 mod review_loop;
 mod revisions;
 mod validation_loop;
@@ -262,7 +263,8 @@ fn render(
                     view.map(|v| {
                         format!(
                             "{kind} · {:?}\n{}",
-                            v.nodes[&node.node_id], node.display_name
+                            node_status::displayed(v, node),
+                            node.display_name
                         )
                     })
                     .unwrap_or_else(|| format!("{kind}\n{}", node.display_name)),
@@ -280,6 +282,9 @@ fn render(
         .find(|node| Some(&node.node_id) == selected.as_ref())
     {
         ui.strong(&node.display_name);
+        if view.is_some_and(|view| node_status::awaiting_task_generation(view, node)) {
+            ui.label(node_status::TASK_GENERATION_WAIT);
+        }
         for edge in graph.edges().iter().filter(|edge| edge.to == node.node_id) {
             let label = match edge.edge_type {
                 EdgeType::Approval => "Requires approval from",

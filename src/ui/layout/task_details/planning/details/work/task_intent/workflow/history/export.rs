@@ -59,7 +59,7 @@ fn snapshot(
         .nodes()
         .iter()
         .map(|node| {
-            let state = match view.nodes[&node.node_id] {
+            let state = match super::super::node_status::displayed(view, node) {
                 NodeStatus::Pending => "pending",
                 NodeStatus::Running => "running",
                 NodeStatus::Waiting => "waiting",
