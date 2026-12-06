@@ -55,6 +55,7 @@ impl RunControl {
                 ArtifactProduced { .. }
                 | Succeeded { .. }
                 | ChildFinished { .. }
+                | ChildRemoteRecoveryObserved { .. }
                 | WorkspacePrepared { .. }
                 | TaskGraphProduced { .. }
                 | GroupIntegrated { .. }
@@ -109,10 +110,12 @@ impl ExecutionView {
             .nodes
             .values()
             .any(|status| *status == NodeStatus::Running)
-            || self
-                .child_attempts
-                .values()
-                .any(|child| child.state == ChildState::Running)
+            || self.child_attempts.values().any(|child| {
+                matches!(
+                    child.state,
+                    ChildState::Running | ChildState::RemoteRecovery { .. }
+                )
+            })
             || self.artifacts.values().any(|outputs| {
                 outputs.contains_key("unknown_validation_ref")
                     || (outputs.contains_key("publication_authorization")

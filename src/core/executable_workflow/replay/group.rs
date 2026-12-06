@@ -5,6 +5,10 @@ pub enum ChildState {
     Running,
     Verified(String),
     Stopped,
+    RemoteRecovery {
+        execution: Uuid,
+        observed: Option<crate::execution::contract::ExecutionLifecycleV1>,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -26,7 +30,10 @@ impl ExecutionView {
             || !self.expanded_groups.contains_key(node)
             || self.nodes.get(node) != Some(&NodeStatus::Running)
             || self.child_attempts.get(&key).is_some_and(|previous| {
-                previous.state == ChildState::Running || previous.attempt == attempt
+                matches!(
+                    previous.state,
+                    ChildState::Running | ChildState::RemoteRecovery { .. }
+                ) || previous.attempt == attempt
             })
         {
             return Err(
@@ -66,6 +73,44 @@ impl ExecutionView {
         };
         Ok(())
     }
+    pub(super) fn observe_child_recovery(
+        &mut self,
+        node: &str,
+        task: Uuid,
+        attempt: Uuid,
+        execution: Uuid,
+        observed: Option<crate::execution::contract::ExecutionLifecycleV1>,
+    ) -> Result<(), String> {
+        let child = self
+            .child_attempts
+            .get_mut(&(node.to_owned(), task))
+            .ok_or("unknown child for remote recovery")?;
+        if child.attempt != attempt
+            || execution.is_nil()
+            || matches!(child.state, ChildState::Verified(_))
+            || matches!(child.state, ChildState::RemoteRecovery { execution: prior, .. } if prior != execution)
+        {
+            return Err("remote recovery does not identify the unresolved child attempt".into());
+        }
+        let observed = match &child.state {
+            ChildState::RemoteRecovery {
+                observed: Some(previous),
+                ..
+            } => {
+                if previous.terminal() && observed.is_some_and(|state| state != *previous) {
+                    return Err("remote recovery contradicts the prior terminal state".into());
+                }
+                observed.or(Some(*previous))
+            }
+            _ => observed,
+        };
+        child.state = ChildState::RemoteRecovery {
+            execution,
+            observed,
+        };
+        Ok(())
+    }
+
     pub(super) fn expand_group(
         &mut self,
         graph: &PlannedGraph,

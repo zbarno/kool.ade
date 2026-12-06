@@ -5,6 +5,8 @@ use crate::execution::session::AuthorizationGenerationVerifier;
 pub(super) struct ObservedAuthorization {
     pub(super) claim: Arc<ClaimLeaseHandle>,
     pub(super) statuses: Arc<Mutex<Vec<Option<AttemptStatus>>>>,
+    pub(super) first_dispatch:
+        Arc<std::sync::OnceLock<crate::execution::backend::ExecutionHandleV1>>,
 }
 
 impl AuthorizationGenerationVerifier for ObservedAuthorization {
@@ -29,8 +31,13 @@ impl AuthorizationGenerationVerifier for ObservedAuthorization {
         self.claim.begin_remote_attempt(attempt_id, worker_id)
     }
 
-    fn mark_remote_attempt_started(&self) -> Result<(), crate::execution::errors::ExecutionError> {
-        self.claim.mark_remote_attempt_started()
+    fn mark_remote_attempt_started(
+        &self,
+        dispatch: &crate::execution::backend::ExecutionHandleV1,
+    ) -> Result<(), crate::execution::errors::ExecutionError> {
+        self.claim.mark_remote_attempt_started(dispatch)?;
+        self.first_dispatch.get_or_init(|| dispatch.clone());
+        Ok(())
     }
 
     fn finish_remote_attempt(&self) -> Result<(), crate::execution::errors::ExecutionError> {

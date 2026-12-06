@@ -104,12 +104,15 @@ impl AuthorizationGenerationVerifier for Verifier {
             .ok_or_else(|| denied("remote child execution requires a native worker claim"))?
             .begin_remote_attempt(id, worker)
     }
-    fn mark_remote_attempt_started(&self) -> Result<(), ExecutionError> {
+    fn mark_remote_attempt_started(
+        &self,
+        dispatch: &crate::execution::backend::ExecutionHandleV1,
+    ) -> Result<(), ExecutionError> {
         self.verify(&self.generation())?;
         self.prior
             .as_ref()
             .ok_or_else(|| denied("missing native worker claim"))?
-            .mark_remote_attempt_started()
+            .mark_remote_attempt_started(dispatch)
     }
     fn finish_remote_attempt(&self) -> Result<(), ExecutionError> {
         self.prior

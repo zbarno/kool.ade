@@ -54,6 +54,8 @@ pub(crate) use code_review::{
 };
 pub use controller::Controller;
 pub(crate) use controller::ProjectStartRequest;
+#[cfg(test)]
+pub(crate) use controller::original_worker_state;
 pub(crate) use execution::arbitrate_code_review_finding;
 #[cfg(test)]
 pub(crate) use execution::mark_resume_started;

@@ -116,12 +116,17 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
     } else {
         publication_mode
     };
-    let group_attempt = group_slot.map(|slot| {
+    let group_attempt = if let Some(slot) = group_slot {
         let slot = Arc::new(slot);
         let attempt = slot.attempt();
+        if let Some(claim) = &claim_lease {
+            claim.bind_workflow_child(attempt.telemetry_scope())?;
+        }
         runner.authorization_verifier = Some(slot.fence(runner.authorization_verifier.take()));
-        attempt
-    });
+        Some(attempt)
+    } else {
+        None
+    };
     let mut telemetry_harness = super::telemetry::CaptureHarness::new(
         harness,
         state_root,
@@ -293,6 +298,17 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         }
         if let Some(attempt) = &group_attempt {
             attempt.finished(None)?;
+            let scope = attempt.telemetry_scope();
+            if let Some(claim) = &claim_lease
+                && let Some(remote) = claim.unresolved_workflow_execution(&scope)?
+            {
+                crate::core::executable_workflow::feature::group::observe_remote_recovery(
+                    planning_store,
+                    &scope,
+                    remote,
+                    None,
+                )?;
+            }
         }
         return Err(error);
     }

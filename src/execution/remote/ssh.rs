@@ -14,6 +14,36 @@ pub struct SshWorkerConfig {
 }
 
 impl SshWorkerConfig {
+    pub(crate) fn from_registration(
+        registration: &crate::persistence::remote_workers::RemoteWorkerRegistration,
+    ) -> anyhow::Result<Self> {
+        registration.validate()?;
+        let state_root = crate::persistence::state_root();
+        let known_hosts_path = state_root.join("remote-workers").join("known_hosts");
+        let metadata = std::fs::symlink_metadata(&known_hosts_path)?;
+        anyhow::ensure!(
+            metadata.is_file() && !metadata.file_type().is_symlink(),
+            "approved worker known_hosts file is unsafe"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            anyhow::ensure!(
+                metadata.uid() == unsafe { libc::geteuid() }
+                    && metadata.permissions().mode() & 0o077 == 0,
+                "approved worker known_hosts file must be private to the current user"
+            );
+        }
+        Ok(Self {
+            stable_id: registration.worker_id.clone(),
+            host_alias: registration.ssh_host_alias.clone(),
+            ssh_principal: registration.ssh_principal.clone(),
+            verified_host_key_fingerprint: registration.host_key_fingerprint.clone(),
+            known_hosts_path,
+            ssh_binary: PathBuf::from("ssh"),
+        })
+    }
+
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(valid_identifier(&self.stable_id), "worker ID is invalid");
         anyhow::ensure!(

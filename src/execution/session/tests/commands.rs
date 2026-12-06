@@ -135,7 +135,10 @@ fn explicit_remote_capacity_rejection_finishes_the_claim_attempt() {
             }
         }
 
-        fn mark_remote_attempt_started(&self) -> Result<(), ExecutionError> {
+        fn mark_remote_attempt_started(
+            &self,
+            _dispatch: &crate::execution::backend::ExecutionHandleV1,
+        ) -> Result<(), ExecutionError> {
             self.started.store(true, Ordering::Release);
             Ok(())
         }

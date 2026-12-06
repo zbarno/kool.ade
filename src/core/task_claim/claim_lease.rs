@@ -1,5 +1,7 @@
 use super::{ClaimError, ClaimExecutionAttempt, ClaimExecutionAttemptStatus, ClaimLease};
 use fs2::FileExt;
+
+mod pending_remote;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
@@ -27,6 +29,7 @@ impl ClaimLease {
             }
             Err(error) => return Err(ClaimError::LocalStorage(error.to_string())),
         }
+        pending_remote::ensure_settled(&lock_path)?;
         let token = uuid::Uuid::new_v4().hyphenated().to_string();
         write_token(&lock, &token)?;
         Ok(Self {
@@ -34,6 +37,7 @@ impl ClaimLease {
             lock_path,
             token,
             execution_attempt: None,
+            workflow_child: None,
         })
     }
 
@@ -110,13 +114,62 @@ impl ClaimLease {
         if !uuid::Uuid::parse_str(&attempt.attempt_id)
             .is_ok_and(|id| id.hyphenated().to_string() == attempt.attempt_id)
             || attempt.started_at_utc <= 0
+            || attempt.worker_id.trim().is_empty()
+            || attempt.worker_id.len() > 512
         {
             return Err(ClaimError::CoordinationRejected(
                 "Local execution attempt metadata is invalid".into(),
             ));
         }
         self.verify()?;
+        if self
+            .execution_attempt
+            .as_ref()
+            .is_some_and(|active| active.status == ClaimExecutionAttemptStatus::Running)
+        {
+            return Err(ClaimError::CoordinationRejected(
+                "The running remote execution attempt must be reconciled before starting another."
+                    .into(),
+            ));
+        }
         self.execution_attempt = Some(attempt);
+        Ok(())
+    }
+
+    pub(super) fn unresolved_workflow_execution(
+        &self,
+        scope: &crate::persistence::telemetry::record::WorkflowChild,
+    ) -> Result<Option<uuid::Uuid>, ClaimError> {
+        self.verify()?;
+        let Some(remote) = pending_remote::read(&self.lock_path)? else {
+            return Ok(None);
+        };
+        if remote.workflow_child.as_ref() != Some(scope) {
+            return Err(ClaimError::CoordinationRejected(
+                "The unresolved remote execution belongs to a different workflow attempt.".into(),
+            ));
+        }
+        uuid::Uuid::parse_str(&remote.handle.execution_id)
+            .map(Some)
+            .map_err(|error| ClaimError::LocalStorage(error.to_string()))
+    }
+
+    pub(crate) fn record_execution_dispatch(
+        &mut self,
+        attempt_id: &str,
+        dispatch: &crate::execution::backend::ExecutionHandleV1,
+    ) -> Result<(), ClaimError> {
+        self.verify_execution_attempt(attempt_id)?;
+        let attempt = self.execution_attempt.as_mut().ok_or_else(|| {
+            ClaimError::CoordinationRejected("Missing remote execution attempt".into())
+        })?;
+        pending_remote::record(
+            &self.lock_path,
+            attempt,
+            dispatch,
+            self.workflow_child.as_ref(),
+        )?;
+        attempt.status = ClaimExecutionAttemptStatus::Running;
         Ok(())
     }
 
@@ -135,6 +188,13 @@ impl ClaimLease {
             return Err(ClaimError::CoordinationRejected(
                 "Local execution attempt was superseded".into(),
             ));
+        }
+        if let (
+            ClaimExecutionAttemptStatus::Running,
+            ClaimExecutionAttemptStatus::Finished | ClaimExecutionAttemptStatus::ConfirmedLost,
+        ) = (attempt.status, status)
+        {
+            pending_remote::settle(&self.lock_path)?;
         }
         attempt.status = status;
         Ok(())

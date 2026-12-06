@@ -43,6 +43,29 @@ impl ClaimLeaseHandle {
         }
     }
 
+    pub(crate) fn bind_workflow_child(
+        &self,
+        scope: crate::persistence::telemetry::record::WorkflowChild,
+    ) -> Result<(), ClaimError> {
+        let mut lease = self
+            .lease
+            .lock()
+            .map_err(|_| ClaimError::LocalStorage("Local task fence lock is unavailable".into()))?;
+        lease.verify()?;
+        lease.workflow_child = Some(scope);
+        Ok(())
+    }
+
+    pub(crate) fn unresolved_workflow_execution(
+        &self,
+        scope: &crate::persistence::telemetry::record::WorkflowChild,
+    ) -> Result<Option<uuid::Uuid>, ClaimError> {
+        self.lease
+            .lock()
+            .map_err(|_| ClaimError::LocalStorage("Local task fence lock is unavailable".into()))?
+            .unresolved_workflow_execution(scope)
+    }
+
     pub(crate) fn is_lost(&self) -> bool {
         self.lost.load(Ordering::Acquire)
     }
