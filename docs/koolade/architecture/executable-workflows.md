@@ -13,6 +13,22 @@ Man.ager authors a planning workflow for a TaskIntent. After the operator adopts
 | Visualization | Task Details displays the definition in planned mode. A pure reducer applies a selected prefix of validated events for live and replay views. Replay has no dispatch capability. |
 | Metrics | The harness merges provider updates into ModelCallUsage. Correlate each call with its node attempt. Preserve missing fields. DockerResourceUsageV1 records independent container measurements. |
 
+## Running a generated workflow
+
+On Linux, use a ready coding-tool route and the approved rootless Docker runtime. Start the app with the [Feature or Bug pilot](#feature-planning-pilot) selected, then choose the source and destination branches in **New Task**. To start from a tracked GitHub issue, expand **GitHub issue (optional)**, enter the issue number or URL, and select **Fetch issue**. Verify the issue and Git assignment before submitting. Issue content supplies task evidence. The approved Git intent controls the source commit and destination.
+
+1. Open the TaskIntent in **Task details**. The planning graph shows which step is running or waiting. Select a node to inspect its evidence and exact source.
+2. On **Review and approve plan**, review the current draft, compare and adopt an approach when prompted, then choose **Approve plan & continue**. This confirms the displayed snapshot for independent plan review.
+3. After the review passes, open **Reviewed implementation plan** in the planning graph and choose **Approve implementation plan**. This records the implementation decision against that reviewed snapshot.
+4. If decomposition is waiting for documentation publication, open the **Generate tasks** card for the recorded pull request and next action. The documentation PR must pass the repository's applicable review and CI gates, merge into the intended branch, and appear in the refreshed published-spec pin. The workflow keeps its task identity and prepared workspace while it waits.
+5. Follow the implementation graph through execution, validation, code review, Runtime QA where applicable, reconciliation, and PR preparation. **Hold for review** keeps the implementation result at the publication decision. Hosted checks and merge follow the repository's rules.
+
+If plan confirmation reports that the product specification is unavailable, use **Propose change** in the Specification conversation to establish the current product baseline. Review the draft there before confirming the feature plan. Publication still uses the applicable repository workflow.
+
+After reconnecting, use the existing task and PR. **Live** shows the latest workflow state. **Replay** reconstructs the recorded sequence, including approval waits, failures, retries and later observations.
+
+Generated workflow routes are Linux pilots. Provider and runtime readiness depend on the selected role, tool and approved target. An app-reported plan review or opened documentation PR establishes the corresponding event. End-to-end acceptance also requires verified implementation, review and QA evidence, authorized implementation publication, and hosted checks.
+
 ## Source mapping
 
 Source file identity is restricted to planning.py and implementation.py. Hash the exact UTF-8 artifact bytes with SHA-256. Source spans use Python AST coordinates with one-based lines, zero-based UTF-8 byte columns and an exclusive end. The inspector must validate the file, digest and character boundaries before displaying a selection.
@@ -56,16 +72,16 @@ The planning store atomically creates one immutable definition per root, phase a
 
 Run `python3 scripts/test-workflow-compiler.py` on Linux with rootless Docker to reproduce the compiler boundary test. It builds the dedicated image from the architecture's locked base, passes synthetic source on standard input, compares repeated output with the Rust fixture and verifies that unsupported source receives a diagnostic.
 
-## Compile-only rollout comparison
+## Compile a saved workflow
 
-On Linux, send a saved planning or implementation workflow source to the native app's compiler while the paired legacy TaskIntent follows its ordinary lifecycle.
+On Linux, send saved planning or implementation workflow source to the native app's compiler for isolated validation.
 
 ```bash
 koolade workflow shadow-compile planning < planning.py > planning-shadow.json
 koolade workflow shadow-compile implementation < implementation.py > implementation-shadow.json
 ```
 
-The command uses the locked rootless compiler and the production phase validator. Its JSON records the input and graph digests, elapsed compile time, and the validated graph for comparing steps and approval requirements. The command opens no workspace, registers no TaskIntent, and dispatches no workflow node. Keep the output private when the input contains project details. Record provider generation, operator wait and task outcomes separately for the comparison.
+The command uses the locked rootless compiler and the production phase validator. Its JSON records the input and graph digests, elapsed compile time, and the validated graph for checking steps and approval requirements. The command opens no workspace, registers no TaskIntent, and dispatches no workflow node. Keep the output private when the input contains project details.
 
 ## Discovery pilot
 
@@ -77,7 +93,9 @@ Man.ager authors the source against the assigned repository revision. The contro
 
 ## Measurement baseline
 
-ModelCallUsage merges partial observations for each call. Preserve input, output, cache, reasoning and reported total fields independently. Count each invocation once. Docker samples describe resource use and cannot supply missing model usage. Compare matching legacy and workflow TaskIntents through the same accepted outcome and quality gates, separating active time, approval waits and time without progress. Token savings, success rate and render budgets remain unmeasured.
+ModelCallUsage merges partial observations for each call. Preserve input, output, cache, reasoning and reported total fields independently. Count each invocation once. Docker samples describe resource use separately from model usage.
+
+Use generated Feature, Bug and GitHub issue runs as the acceptance baseline. Observe QA retry and stalled-worker recovery through a subsequent verified outcome. Record generation, compiler repairs, agent work, workflow revisions and retries. Measure time to a usable implementation PR, human wait, failures and stalls separately. Attribute cost only where measured usage and an applicable price are available. Preserve previous legacy observations as historical context. The generated runs supply the acceptance evidence.
 
 ## Feature phase contracts
 

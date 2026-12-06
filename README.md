@@ -116,6 +116,8 @@ Continue drinking responsibly.
 
 **Task details** bring the conversation, next action, and recorded activity together.
 
+The Linux generated-workflow pilots show planning and implementation in Task Details. The [workflow guide](docs/koolade/architecture/executable-workflows.md#running-a-generated-workflow) explains how to review a plan, follow a publication wait, and inspect replay.
+
 ![Task details with a focused conversation, implementation actions, and activity graph](site/assets/task-details-preview.png)
 
 **Workspace settings** group application preferences, coding tools, automation, and project controls.
