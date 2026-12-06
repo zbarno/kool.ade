@@ -17,6 +17,9 @@ use futures_util::TryStreamExt;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
+pub mod shadow;
+
+const MAX_SOURCE_BYTES: usize = 65_536;
 const COMPILER: &str = include_str!("../../containers/workflow-compiler/compiler.py");
 
 #[derive(Debug)]
@@ -31,9 +34,16 @@ impl std::fmt::Display for InvalidSource {
 impl std::error::Error for InvalidSource {}
 
 pub async fn compile(file: SourceFile, source: &str) -> anyhow::Result<String> {
+    Ok(compile_validated(file, source).await?.0)
+}
+
+async fn compile_validated(
+    file: SourceFile,
+    source: &str,
+) -> anyhow::Result<(String, PlannedGraph)> {
     let (result, graph) = compile_candidate(file, source).await?;
     graph.validate_phase_contract(file).map_err(InvalidSource)?;
-    Ok(result)
+    Ok((result, graph))
 }
 
 /// Decode the bounded compiler output. The workflow author checks its assigned
@@ -42,7 +52,7 @@ pub(crate) async fn compile_candidate(
     file: SourceFile,
     source: &str,
 ) -> anyhow::Result<(String, PlannedGraph)> {
-    if source.len() > 65536 {
+    if source.len() > MAX_SOURCE_BYTES {
         return Err(InvalidSource("source exceeds the compiler limit".into()).into());
     }
     let endpoint = DockerEndpoint::from_process_environment(HostPlatform::Linux)?;

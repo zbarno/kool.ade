@@ -37,8 +37,43 @@ fn main() -> eframe::Result {
         println!(
             "       koolade computer-use-target recover --worker-id <id> --session-id <uuid> --approve"
         );
+        #[cfg(target_os = "linux")]
+        println!("       koolade workflow shadow-compile <planning|implementation> < source.py");
         println!("       koolade --internal-mcp-server <config-path>");
         return Ok(());
+    }
+    if command.as_deref() == Some(std::ffi::OsStr::new("workflow")) {
+        #[cfg(not(target_os = "linux"))]
+        {
+            eprintln!("Kool.ad/e workflow shadow compilation requires Linux with rootless Docker.");
+            std::process::exit(1);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let operation = args.next();
+            let phase = args.next();
+            let Some(phase) = phase.filter(|phase| {
+                operation.as_deref() == Some(std::ffi::OsStr::new("shadow-compile"))
+                    && matches!(phase.to_str(), Some("planning" | "implementation"))
+                    && args.next().is_none()
+            }) else {
+                eprintln!(
+                    "Usage: koolade workflow shadow-compile <planning|implementation> < source.py"
+                );
+                std::process::exit(2);
+            };
+            match koolade::execution::workflow_compiler::shadow::run(
+                &phase,
+                std::io::stdin().lock(),
+            ) {
+                Ok(receipt) => println!("{receipt}"),
+                Err(error) => {
+                    eprintln!("Kool.ad/e shadow compiler stopped: {error}");
+                    std::process::exit(1);
+                }
+            }
+            return Ok(());
+        }
     }
     if command.as_deref() == Some(std::ffi::OsStr::new("worker")) {
         if args.next().as_deref() != Some(std::ffi::OsStr::new("serve"))
