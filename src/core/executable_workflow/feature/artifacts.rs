@@ -107,6 +107,11 @@ pub fn read_presentation(
                 Transition::PublicationPrepared {
                     node: id, subject, ..
                 } if id == node && subject == digest => Some("publication-input"),
+                Transition::HostedChecksObserved {
+                    node: n,
+                    digest: hash,
+                    ..
+                } if n == node && hash == digest => Some("hosted_checks_ref"),
                 Transition::RuntimeQaReported {
                     node: n,
                     digest: hash,
@@ -181,6 +186,20 @@ pub fn read_presentation(
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("missing implementation evidence field"))
         };
+        if output == "hosted_checks_ref" {
+            use crate::core::implementation::WorkflowCheckState::*;
+            let observation: crate::core::implementation::WorkflowCheckObservation =
+                serde_json::from_value(body)?;
+            return Ok(match observation.state {
+                Unknown => "Hosted checks could not be verified for this publication",
+                Pending => "Hosted checks were pending when observed",
+                Failed => "GitHub reported one or more unsuccessful checks",
+                ReportedPassing => {
+                    "GitHub reported passing checks for the reviewed head and destination"
+                }
+            }
+            .to_owned());
+        }
         if output == "pull_request_ref" {
             return Ok(format!(
                 "Open pull request {}\nRepository {}\nReviewed commit {}\nDestination commit {}",

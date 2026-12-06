@@ -66,6 +66,7 @@ impl RunControl {
                 | RuntimeQaReported { .. }
                 | SpecificationReconciled { .. }
                 | PullRequestOpened { .. }
+                | HostedChecksObserved { .. }
                 | PlanReviewed { .. },
             ) => return Ok(false),
             _ => return Err("workflow dispatch is suspended".into()),

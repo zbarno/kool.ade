@@ -180,4 +180,6 @@ pub(crate) fn publish_workflow_pr(
     })
 }
 
+mod observe;
 mod transport;
+pub(crate) use observe::{WorkflowCheckObservation, WorkflowCheckState, observe_workflow_checks};

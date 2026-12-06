@@ -77,6 +77,32 @@ impl AiHarness for Author {
                 "/tests/fixtures/executable-workflow/planning.py"
             ))
         };
+        let source = if request.prompt_body.contains("feature-implementation-v1")
+            && std::env::var_os("KOOLADE_TEST_WORKFLOW_HOSTED_CHECKS").is_some()
+        {
+            let prior = concat!(
+                "w.complete(\n",
+                "    id=\"implementation_phase_complete\",\n",
+                "    depends_on=[publication],\n",
+                "    outputs={\"pr_ref\": publication.output(\"pull_request_ref\")},\n",
+                ")",
+            );
+            assert!(source.contains(prior));
+            source.replace(prior, r#"checks = w.activity(
+    id="observe_hosted_checks",
+    capability="github.observe_checks",
+    inputs={"pr": publication.output("pull_request_ref")},
+    depends_on=[publication],
+)
+
+w.complete(
+    id="implementation_phase_complete",
+    depends_on=[checks],
+    outputs={"pr_ref": publication.output("pull_request_ref"), "hosted_checks_ref": checks.output("hosted_checks_ref")},
+)"#)
+        } else {
+            source.to_owned()
+        };
         Ok(HarnessOutcome {
             final_text: serde_json::json!({"schema_version":1,
                 "source":source

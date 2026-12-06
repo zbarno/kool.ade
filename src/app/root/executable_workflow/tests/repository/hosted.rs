@@ -143,6 +143,17 @@ pub(super) fn verify_delivery(
     let presentation = feature::read_presentation(store, key, execution, node, result).unwrap();
     let url = "https://github.com/fixture/feature-workflow/pull/1";
     assert!(presentation.contains(url));
+    if fixture.join("lose-create-response").is_file() {
+        let observer = "observe_hosted_checks";
+        let checks = &view.artifacts[observer]["hosted_checks_ref"];
+        assert!(history.iter().any(|event| matches!(&event.transition,
+            super::Transition::HostedChecksObserved {node, publication, digest}
+                if node == observer && publication == result && digest == checks)));
+        assert_eq!(
+            feature::read_presentation(store, key, execution, observer, checks).unwrap(),
+            "Hosted checks were pending when observed"
+        );
+    }
     let reopened = crate::artifacts::planning_store::PlanningStore::new(
         store.project_id,
         &store.root,
@@ -165,6 +176,12 @@ pub(super) fn verify_delivery(
         fs::read_to_string(fixture.join("create-calls")).unwrap(),
         "create\n"
     );
+    if fixture.join("lose-create-response").is_file() {
+        assert_eq!(
+            fs::read_to_string(fixture.join("hosted-check-queries")).unwrap(),
+            "observe\n"
+        );
+    }
 }
 
 fn restart(app: &mut super::KooladeApp) {

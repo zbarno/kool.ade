@@ -68,6 +68,7 @@ fn feature_from_planning_to_publication(case: Case) {
     env.set("KOOLADE_HOME", local_home.path());
     let price_revision = drafter::configure_author_price();
     if case == Case::LostResponse {
+        env.set("KOOLADE_TEST_WORKFLOW_HOSTED_CHECKS", "1");
         std::fs::write(local_home.path().join("lose-create-response"), b"").unwrap();
     }
     if case.live_repair() {

@@ -191,6 +191,7 @@ impl ExecutionView {
                 receipt,
             } => self.record_plan_approval(graph, node, subject, receipt)?,
             PullRequestOpened { .. }
+            | HostedChecksObserved { .. }
             | PublicationAuthorized { .. }
             | PublicationPrepared { .. } => self.publication(graph, execution, transition)?,
             IntegrationReviewed { .. }

@@ -31,6 +31,8 @@ An existing task batch can carry forward when the recorded result, approved inpu
 
 If a remote child disconnects with an unconfirmed outcome, its recorded worker and operation retain the claim. The child inspector shows the last verified worker state when recovery can read it. The worker state alone cannot satisfy the child review or authorize publication.
 
+New workflows can include **Observe hosted checks** after publication. The step reads the recorded pull request’s check summary for the exact head and destination commits, then saves that observation for replay. Pending or unavailable results remain visible. The snapshot carries no publication or merge authority.
+
 ## Pausing and cancelling a run
 
 Open the current workflow in Task Details and select **Live**. **Pause workflow** stops new dispatch. An operation already in flight can still report its result. The graph retains that evidence. **Resume workflow** checks that the displayed execution and event are still current. For implementation it also checks the approved plan and repository assignment. If progress changes while the controls are open, inspect the latest event before trying again.

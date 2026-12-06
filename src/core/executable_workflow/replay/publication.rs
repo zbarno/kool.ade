@@ -41,6 +41,32 @@ impl ExecutionView {
                     .or_default()
                     .insert("pull_request_ref".into(), result.clone());
             }
+            HostedChecksObserved {
+                node,
+                publication,
+                digest: sha,
+            } => {
+                let publisher = graph
+                    .nodes()
+                    .iter()
+                    .find(|n| {
+                        n.node_id == *node
+                            && n.arguments.get("capability").and_then(|v| v.as_str())
+                                == Some("github.observe_checks")
+                    })
+                    .and_then(|n| n.arguments["inputs"]["pr"]["node"].as_str());
+                if !digest(sha)
+                    || publisher.and_then(|id| self.artifacts.get(id)?.get("pull_request_ref"))
+                        != Some(publication)
+                {
+                    return Err("hosted checks require the exact recorded publication".into());
+                }
+                self.advance(node, NodeStatus::Running, NodeStatus::Succeeded)?;
+                self.artifacts
+                    .entry(node.clone())
+                    .or_default()
+                    .insert("hosted_checks_ref".into(), sha.clone());
+            }
             PublicationAuthorized {
                 node,
                 preview,
