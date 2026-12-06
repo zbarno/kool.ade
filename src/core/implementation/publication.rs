@@ -1,12 +1,10 @@
 use super::*;
+use serde::{Deserialize, Serialize};
 mod git_scope;
 #[cfg(target_os = "linux")]
 mod workflow;
 #[cfg(target_os = "linux")]
-pub(crate) use workflow::{
-    PublishedWorkflowPr, WorkflowCheckObservation, WorkflowCheckState, observe_workflow_checks,
-    publish_workflow_pr,
-};
+pub(crate) use workflow::{PublishedWorkflowPr, observe_workflow_checks, publish_workflow_pr};
 #[cfg(not(test))]
 mod lifecycle;
 #[cfg(test)]
@@ -39,6 +37,24 @@ pub(super) fn prepare_lifecycle_pr_proposal(
     pr_preparer::prepare_lifecycle_pr_proposal(store, dir, state, harness, runner)
 }
 pub(super) use pull_request::{create_pull_request, verify_claim};
+
+/// Persisted GitHub check evidence is readable on every desktop platform.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkflowCheckObservation {
+    pub(crate) publication: String,
+    pub(crate) state: WorkflowCheckState,
+    pub(crate) count: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WorkflowCheckState {
+    Unknown,
+    Pending,
+    Failed,
+    ReportedPassing,
+}
 
 const HOLD_FOR_REVIEW_NOTE: &str =
     "Verified locally. No remote changes were made; share for review when ready.";

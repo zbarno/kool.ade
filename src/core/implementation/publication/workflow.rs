@@ -1,6 +1,7 @@
 //! Publish only a controller-approved Feature proposal from an app-owned checkout.
 use super::super::{Runner, repository_cache::RepositoryCache};
 use super::pull_request::HostedPullRequest;
+use super::{WorkflowCheckObservation, WorkflowCheckState};
 use crate::{
     artifacts::planning_store::PlanningStore,
     core::{
@@ -182,4 +183,4 @@ pub(crate) fn publish_workflow_pr(
 
 mod observe;
 mod transport;
-pub(crate) use observe::{WorkflowCheckObservation, WorkflowCheckState, observe_workflow_checks};
+pub(crate) use observe::observe_workflow_checks;

@@ -1,24 +1,5 @@
 use super::*;
 use anyhow::ensure;
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct WorkflowCheckObservation {
-    pub(crate) publication: String,
-    pub(crate) state: WorkflowCheckState,
-    pub(crate) count: usize,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum WorkflowCheckState {
-    Unknown,
-    Pending,
-    Failed,
-    ReportedPassing,
-}
-
 pub(crate) fn observe_workflow_checks(
     published: &PublishedWorkflowPr,
     publication: &str,
