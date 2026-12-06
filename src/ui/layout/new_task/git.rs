@@ -120,7 +120,7 @@ fn publication_mode_label(mode: crate::core::git_intent::PublicationModeV1) -> &
     }
 }
 
-fn branch_picker(ui: &mut Ui, label: &str, selected: &mut String, branches: &[String]) {
+pub(crate) fn branch_picker(ui: &mut Ui, label: &str, selected: &mut String, branches: &[String]) {
     ui.label(theme::helper_text(label));
     let selected_text = if selected.is_empty() {
         "No branch available"

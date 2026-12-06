@@ -203,16 +203,19 @@ pub fn approve(
     anyhow::ensure!(key.phase == SourceFile::Planning, "expected planning phase");
     let uid = key.task_intent.to_string();
     let root = crate::core::planning_work::load_one(store, key.task_intent)?;
-    let intent = root
-        .git_intents
-        .get("root")
-        .ok_or_else(|| anyhow::anyhow!("missing assigned Git intent"))?;
-    intent.validate()?;
+    let binding = root
+        .planning_workflow
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("missing current workflow"))?;
+    anyhow::ensure!(
+        binding.git_intent_revision.is_some()
+            && super::planning_git_intent(store, &root, binding)?.is_some(),
+        "missing assigned Git intent"
+    );
     anyhow::ensure!(root.task_intent_archived_at_ms.is_none() &&
         !crate::persistence::cancelled_work::load(store)?.contains(&crate::persistence::cancelled_work::planning_id(&uid)) &&
         root.planning_workflow.as_ref().is_some_and(|b| b.template == crate::core::executable_workflow::PlanningTemplate::Feature
             && b.phase_run(key.task_intent, SourceFile::Planning) == (key, execution)
-            && b.git_intent_revision.as_ref() == Some(&intent.approval_revision)
             && matches!(&b.stage, crate::core::executable_workflow::PlanningStage::AwaitingPlanApproval { node: n, subject: s } if n == node && s == subject)),
         "the assigned task is no longer waiting for this approval");
     let definition = StoredDefinition::load(store, key)?;

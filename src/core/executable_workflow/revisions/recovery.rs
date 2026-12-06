@@ -122,6 +122,15 @@ pub(crate) fn recover(store: &PlanningStore, observed: &Work) -> anyhow::Result<
             .take()
             .unwrap_or_else(|| binding.approved_plan_run()),
     );
+    if binding.git_intent_revision.as_ref() != Some(&input.git_intent.approval_revision) {
+        binding.git_intent_revision = Some(input.git_intent.approval_revision.clone());
+        current.source_branch = Some(input.git_intent.source_ref.clone());
+        current.destination_branch = Some(input.git_intent.destination_ref.clone());
+        current.git_intent = Some(input.git_intent.clone());
+        current
+            .git_intents
+            .insert(input.git_intent.repository_id.clone(), input.git_intent);
+    }
     binding.execution = pending.execution;
     binding.implementation_migration = Some(migration);
     binding.pending_implementation_migration = None;

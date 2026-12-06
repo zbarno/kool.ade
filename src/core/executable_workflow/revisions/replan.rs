@@ -1,4 +1,5 @@
 //! Start a replacement planning run from a settled, paused implementation.
+mod assignment;
 use super::{generation::RevisionCheckpoint, versions};
 use crate::{
     artifacts::planning_store::PlanningStore,
@@ -6,9 +7,11 @@ use crate::{
         executable_workflow::{
             DefinitionKey, PlanningBinding, PlanningRun, PlanningStage, SourceFile,
         },
+        git_intent::GitIntentV1,
         planning_work::{Work, WorkStatus, load_one, record_changes},
     },
 };
+pub(crate) use assignment::pending_git_intent;
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 use uuid::Uuid;
@@ -28,6 +31,8 @@ struct Request {
     predecessor_feature_id: String,
     predecessor_feature_uid: String,
     replacement: PlanningRun,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replacement_git_intent: Option<GitIntentV1>,
     reason: String,
 }
 
@@ -44,6 +49,7 @@ pub(crate) fn start(
     key: DefinitionKey,
     execution: Uuid,
     reason: &str,
+    replacement_git_intent: Option<GitIntentV1>,
 ) -> anyhow::Result<Work> {
     let reason = reason.trim();
     anyhow::ensure!(
@@ -63,6 +69,14 @@ pub(crate) fn start(
     );
     let checkpoint = RevisionCheckpoint::capture(store, key, execution, reason)?;
     let input = checkpoint.current_inputs(store)?;
+    if let Some(intent) = &replacement_git_intent {
+        intent.validate()?;
+        anyhow::ensure!(
+            intent.repository_id == input.git_intent.repository_id
+                && intent.publication_mode == input.git_intent.publication_mode,
+            "A replacement plan must keep its approved repository and publication mode."
+        );
+    }
     let planning = binding.approved_plan_run();
     let plan_key = DefinitionKey {
         phase: SourceFile::Planning,
@@ -99,6 +113,7 @@ pub(crate) fn start(
             .take()
             .ok_or_else(|| anyhow::anyhow!("The predecessor feature identity is unavailable."))?,
         replacement,
+        replacement_git_intent,
         reason: reason.into(),
     };
     binding
@@ -260,7 +275,16 @@ pub(super) fn inputs(
             && &old.git_intent == intent,
         "The predecessor plan or assigned repository has changed since replacement planning began."
     );
-    let replacement = planning_input(store, key.task_intent, &work, binding, run, intent)?;
+    let replacement_intent = pending_git_intent(store, key.task_intent, binding, Some(intent))?
+        .ok_or_else(|| anyhow::anyhow!("The replacement Git assignment is unavailable."))?;
+    let replacement = planning_input(
+        store,
+        key.task_intent,
+        &work,
+        binding,
+        run,
+        &replacement_intent,
+    )?;
     Ok(Inputs {
         predecessor: Some(old),
         replacement,

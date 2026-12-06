@@ -17,6 +17,7 @@ use uuid::Uuid;
 mod approval;
 pub(crate) use approval::operator_approved;
 pub use approval::{approve, presentation as reviewed_presentation};
+pub(crate) use implementation::planning_git_intent;
 mod artifacts;
 mod validation_attempt;
 pub use artifacts::read_presentation;

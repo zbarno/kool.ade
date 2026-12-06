@@ -140,6 +140,62 @@ fn paint_request(
         };
         ui.data_mut(|data| data.insert_temp(feedback, message));
     }
+    ui.collapsing("Change branches for the replacement plan", |ui| {
+        use crate::ui::layout::new_task::git::branch_picker;
+        let Some(repository) = surface
+            .repository_git_options()
+            .into_iter()
+            .find(|repository| repository.id == "root")
+        else {
+            ui.label("The assigned repository is unavailable.");
+            return;
+        };
+        if let Some(message) = repository.unavailable_reason {
+            ui.label(message);
+            return;
+        }
+        let branches = request_id.with("replacement branches");
+        let (mut source, mut destination) = ui
+            .data_mut(|data| data.get_temp::<(String, String)>(branches))
+            .unwrap_or_default();
+        branch_picker(
+            ui,
+            "Replacement source branch",
+            &mut source,
+            &repository.source_branches,
+        );
+        branch_picker(
+            ui,
+            "Replacement destination branch",
+            &mut destination,
+            &repository.destination_branches,
+        );
+        let selected = repository.source_branches.contains(&source)
+            && repository.destination_branches.contains(&destination);
+        if ui
+            .add_enabled(
+                selected && !reason.trim().is_empty(),
+                egui::Button::new("Approve branches and request replacement plan"),
+            )
+            .clicked()
+        {
+            let message = match surface.request_workflow_replan_with_branches(
+                key,
+                execution,
+                &reason,
+                &source,
+                &destination,
+            ) {
+                Ok(()) => {
+                    reason.clear();
+                    "Replacement planning started. Implementation remains paused.".into()
+                }
+                Err(error) => error,
+            };
+            ui.data_mut(|data| data.insert_temp(feedback, message));
+        }
+        ui.data_mut(|data| data.insert_temp(branches, (source, destination)));
+    });
     ui.data_mut(|data| data.insert_temp(request_id, reason));
     if let Some(message) = ui.data_mut(|data| data.get_temp::<String>(feedback)) {
         ui.label(message);

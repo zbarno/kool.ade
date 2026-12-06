@@ -74,6 +74,35 @@ pub fn implementation_input(
     Ok(input)
 }
 
+pub(crate) fn planning_git_intent(
+    store: &PlanningStore,
+    root: &crate::core::planning_work::Work,
+    binding: &crate::core::executable_workflow::PlanningBinding,
+) -> anyhow::Result<Option<GitIntentV1>> {
+    let current = root.git_intents.get("root");
+    if let Some(intent) = current {
+        intent.validate()?;
+        anyhow::ensure!(
+            binding
+                .git_intent_revision
+                .as_ref()
+                .is_none_or(|revision| revision == &intent.approval_revision),
+            "Workflow Git intent changed."
+        );
+    }
+    #[cfg(target_os = "linux")]
+    if binding.pending_planning_run.is_some() {
+        return super::super::revisions::replan::pending_git_intent(
+            store,
+            Uuid::parse_str(&root.uid)?,
+            binding,
+            current,
+        );
+    }
+    let _ = store;
+    Ok(current.cloned())
+}
+
 pub(in crate::core::executable_workflow) fn planning_input(
     store: &PlanningStore,
     task_intent: Uuid,
