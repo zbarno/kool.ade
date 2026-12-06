@@ -30,6 +30,8 @@ mod publication;
 pub(in crate::app::root) mod revision_author;
 #[cfg(target_os = "linux")]
 mod runtime_qa;
+#[cfg(target_os = "linux")]
+pub(in crate::app::root) mod runtime_qa_retry;
 mod scheduling;
 use projection::transition;
 pub(crate) use projection::{confirm, resume_after_approval};
@@ -53,6 +55,8 @@ pub(crate) struct Controller {
     review_revisions: std::collections::HashMap<Uuid, String>,
     recorded_cancellations: std::collections::HashSet<Uuid>,
     cancellation_retry: Option<Instant>,
+    #[cfg(target_os = "linux")]
+    qa_retry_recovered: bool,
     checked_reviews: std::collections::HashSet<Uuid>,
     #[cfg(target_os = "linux")]
     recipe_progress: Option<runtime_qa::Progress>,

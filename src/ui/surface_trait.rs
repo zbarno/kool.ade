@@ -403,6 +403,14 @@ pub trait Surface {
         Err("Workflow revision generation is unavailable.".into())
     }
 
+    fn retry_workflow_qa(
+        &mut self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+    ) -> Result<(), String> {
+        Err("Runtime QA retry is unavailable.".into())
+    }
+
     fn request_workflow_replan(
         &mut self,
         _key: crate::core::executable_workflow::DefinitionKey,

@@ -2,6 +2,7 @@
 use super::*;
 pub(crate) mod recipes;
 pub(crate) mod report;
+pub(crate) mod retry;
 mod verified;
 use crate::core::lifecycle::plan_snapshot::PlanRequirementV1;
 use serde::{Deserialize, Serialize};

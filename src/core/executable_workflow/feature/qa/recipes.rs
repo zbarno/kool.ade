@@ -37,25 +37,21 @@ pub(crate) fn record(
     let bytes = serde_json::to_vec(evidence)?;
     let digest = format!("{:x}", Sha256::digest(&bytes));
     let request_bytes = serde_json::to_vec(request)?;
-    let request_digest = format!("{:x}", Sha256::digest(&request_bytes));
     let dir = format!("{}/results/{execution}/{node}", key.directory());
-    for (name, content) in [
-        ("runtime_artifacts_ref", &bytes),
-        ("runtime_request_ref", &request_bytes),
-    ] {
-        let path = format!("{dir}/{name}.json");
-        match store.atomic_create(&path, content) {
-            Ok(()) => {}
-            Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
-                if source.kind() == std::io::ErrorKind::AlreadyExists =>
-            {
-                anyhow::ensure!(
-                    artifacts::read(store, &path)? == *content,
-                    "saved runtime artifact evidence differs from the recovered receipts"
-                );
-            }
-            Err(error) => return Err(error.into()),
+    let request_digest =
+        artifacts::attempt_evidence::write(store, &dir, "runtime_request_ref", &request_bytes)?;
+    let path = format!("{dir}/runtime_artifacts_ref.json");
+    match store.atomic_create(&path, &bytes) {
+        Ok(()) => {}
+        Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
+            if source.kind() == std::io::ErrorKind::AlreadyExists =>
+        {
+            anyhow::ensure!(
+                artifacts::read(store, &path)? == bytes,
+                "saved runtime artifact evidence differs from the recovered receipts"
+            );
         }
+        Err(error) => return Err(error.into()),
     }
     let definition = StoredDefinition::load(store, key)?;
     let journal = WorkflowJournal::open(store, key, execution)?;
@@ -107,17 +103,25 @@ pub(crate) fn read_request(
         .get(node)
         .ok_or_else(|| anyhow::anyhow!("missing observed QA artifacts"))?;
     anyhow::ensure!(
-        fields
-            .get("runtime_request_ref")
-            .is_some_and(|s| s == digest),
+        events.iter().any(|event| match &event.transition {
+            Transition::RuntimeArtifactsVerified {
+                node: current,
+                request,
+                ..
+            }
+            | Transition::RuntimeQaRetryPrepared {
+                node: current,
+                request,
+                ..
+            } => {
+                current == node && request == digest
+            }
+            _ => false,
+        }),
         "QA request is not recorded for this node"
     );
     let dir = format!("{}/results/{execution}/{node}", key.directory());
-    let bytes = artifacts::read(store, &format!("{dir}/runtime_request_ref.json"))?;
-    anyhow::ensure!(
-        format!("{:x}", Sha256::digest(&bytes)) == digest,
-        "recorded QA request changed"
-    );
+    let bytes = artifacts::attempt_evidence::read(store, &dir, "runtime_request_ref", digest)?;
     let request: crate::runtime_qa::QaRunRequestV1 = serde_json::from_slice(&bytes)?;
     request.require_runnable().map_err(anyhow::Error::msg)?;
     let subject = request

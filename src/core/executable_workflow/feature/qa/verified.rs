@@ -47,13 +47,8 @@ pub(crate) fn passed(
         RuntimeQaStore::local_root_for_workspace(store.project_id).map_err(anyhow::Error::msg)?,
     );
     let (bytes, outcome) = report::report_bytes(&request, &qa, request_sha, &claim)?;
-    let saved = artifacts::read(
-        store,
-        &format!(
-            "{}/results/{execution}/{node}/qa_report.json",
-            key.directory()
-        ),
-    )?;
+    let directory = format!("{}/results/{execution}/{node}", key.directory());
+    let saved = artifacts::attempt_evidence::read(store, &directory, "qa_report", report_sha)?;
     anyhow::ensure!(
         outcome == QaOutcome::Pass
             && saved == bytes
