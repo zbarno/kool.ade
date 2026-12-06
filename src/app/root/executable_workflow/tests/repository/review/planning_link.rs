@@ -66,3 +66,58 @@ pub(super) fn check(
     );
     save(original.planning_workflow);
 }
+
+/// A settled v1 workflow can start and discard a replacement using its original
+/// native approval receipt. The existing rootless fixture supplies real saved
+/// definitions, a paused journal, and the board action without new dependencies.
+pub(super) fn check_legacy_replacement(
+    app: &mut KooladeApp,
+    key: DefinitionKey,
+    execution: Uuid,
+    expected: &feature::ImplementationInput,
+) {
+    use crate::core::planning_work::{load_one, record_changes};
+    use crate::ui::Surface;
+
+    let Screen::Connected(project) = &app.screen else {
+        unreachable!()
+    };
+    let store = project.state.planning_store.clone();
+    let mut work = load_one(&store, key.task_intent).unwrap();
+    let binding = work.planning_workflow.as_mut().unwrap();
+    let approved = binding.approved_planning_run.take().unwrap();
+    assert_eq!(binding.approved_plan_run(), approved);
+    let (changes, checks) = record_changes(&store, &[work]).unwrap();
+    store
+        .transaction_with_record_revisions(&changes, &checks)
+        .unwrap();
+    let before = app.workflow_history(key, execution).unwrap();
+    let sequence = before.last().unwrap().sequence;
+    assert!(
+        app.request_workflow_replan(key, execution, "Add a regression check.")
+            .is_err()
+    );
+    app.set_workflow_paused(key, execution, sequence, true)
+        .unwrap();
+    let paused = app.workflow_history(key, execution).unwrap();
+    app.request_workflow_replan(key, execution, "Add a regression check.")
+        .unwrap();
+    let pending = load_one(&store, key.task_intent)
+        .unwrap()
+        .planning_workflow
+        .unwrap();
+    assert_eq!(pending.approved_planning_run, Some(approved));
+    let replacement = pending.pending_planning_run.unwrap();
+    assert!(replacement.version > approved.version);
+    assert_ne!(replacement.execution, approved.execution);
+    app.discard_workflow_replan(key, execution).unwrap();
+    assert!(
+        feature::implementation_input(&store, key, execution).is_ok_and(|input| &input == expected)
+    );
+    assert_eq!(
+        serde_json::to_vec(&app.workflow_history(key, execution).unwrap()).unwrap(),
+        serde_json::to_vec(&paused).unwrap()
+    );
+    app.set_workflow_paused(key, execution, paused.last().unwrap().sequence, false)
+        .unwrap();
+}

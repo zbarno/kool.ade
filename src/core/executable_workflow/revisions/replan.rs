@@ -58,7 +58,7 @@ pub(crate) fn start(
         .as_mut()
         .ok_or_else(|| anyhow::anyhow!("The workflow assignment is unavailable."))?;
     anyhow::ensure!(
-        binding.pending_planning_run.is_none() && binding.approved_planning_run.is_some(),
+        binding.pending_planning_run.is_none(),
         "Resolve the pending planning run before starting a replacement."
     );
     let checkpoint = RevisionCheckpoint::capture(store, key, execution, reason)?;
@@ -104,6 +104,9 @@ pub(crate) fn start(
     binding
         .prior_feature_uids
         .insert(request.predecessor_feature_uid.clone());
+    // The validated predecessor input also proves approval for older records
+    // that use the implicit version-one planning run.
+    binding.approved_planning_run = Some(planning);
     binding.pending_planning_run = Some(replacement);
     binding.stage = PlanningStage::Generating;
     work.status = WorkStatus::InProgress;
