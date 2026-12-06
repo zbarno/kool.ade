@@ -6,13 +6,87 @@ use crate::runtime_qa::{
     QaDriverActionV1, QaHttpMethodV1, QaRunRequestV1, QaScenarioStepV1, QaScenarioV1,
     RuntimeQaStore,
 };
-use crate::ui::ApplicationCommand;
+use crate::ui::{ApplicationCommand, Surface};
 
 pub(super) fn verify(
     app: &mut KooladeApp,
     assignment: &feature::qa::Assignment,
     request: &QaRunRequestV1,
-) {
+    exercise_retry: bool,
+) -> QaRunRequestV1 {
+    let (ticket, qa) = approve(app, assignment, request);
+    if !exercise_retry {
+        super::driver::verify(app, assignment, request, &ticket, &qa, false);
+        return request.clone();
+    }
+    super::driver::verify(app, assignment, request, &ticket, &qa, true);
+    use crate::runtime_qa::QaOutcome;
+    let key = DefinitionKey {
+        task_intent: assignment.task,
+        phase: SourceFile::Implementation,
+        version: std::num::NonZeroU32::MIN,
+    };
+    let store = match &app.screen {
+        Screen::Connected(project) => project.state.planning_store.clone(),
+        _ => unreachable!(),
+    };
+    let journal = WorkflowJournal::open(&store, key, assignment.execution).unwrap();
+    let prior = journal.read().unwrap();
+    let Transition::RuntimeQaReported {
+        node,
+        request: original_ref,
+        outcome: QaOutcome::InfrastructureBlocked,
+        ..
+    } = &prior.last().unwrap().transition
+    else {
+        panic!("first report was not durable")
+    };
+    *app = board_tests::restart_fixture(std::mem::take(app));
+    let Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    project.planning_work =
+        crate::core::planning_work::load(&project.state.planning_store).unwrap();
+    app.retry_workflow_qa(key, assignment.execution).unwrap();
+    let history = journal.read().unwrap();
+    assert_eq!(history.len(), prior.len() + 1);
+    assert_eq!(
+        serde_json::to_vec(&history[..prior.len()]).unwrap(),
+        serde_json::to_vec(&prior).unwrap(),
+    );
+    let Transition::RuntimeQaRetryPrepared {
+        request: retry_ref, ..
+    } = &history.last().unwrap().transition
+    else {
+        panic!("retry did not preserve the logical QA node")
+    };
+    assert_eq!(
+        feature::qa::recipes::read_request(&store, key, assignment.execution, node, original_ref)
+            .unwrap(),
+        *request
+    );
+    let retry =
+        feature::qa::recipes::read_request(&store, key, assignment.execution, node, retry_ref)
+            .unwrap();
+    assert_ne!(retry.qa_run_id, request.qa_run_id);
+    assert_ne!(retry.execution_session_id, request.execution_session_id);
+    assert_eq!(retry.code_head_sha, request.code_head_sha);
+    assert_eq!(retry.workflow_subject, request.workflow_subject);
+    assert!(qa.load_gate_receipt(&retry.qa_run_id).is_err());
+    let (ticket, qa) = approve(app, assignment, &retry);
+    super::driver::verify(app, assignment, &retry, &ticket, &qa, false);
+    assert_eq!(
+        qa.load_current_run(&request.qa_run_id).unwrap().3.outcome,
+        QaOutcome::InfrastructureBlocked
+    );
+    retry
+}
+
+fn approve(
+    app: &mut KooladeApp,
+    assignment: &feature::qa::Assignment,
+    request: &QaRunRequestV1,
+) -> (String, RuntimeQaStore) {
     let (reference, view) = app
         .workflow_scenario_proposal(assignment.task, assignment.execution)
         .expect("native scenario actions");
@@ -98,5 +172,5 @@ pub(super) fn verify(
         crate::runtime_qa::QaExecutionTargetV1::IsolatedContainer
     );
     assert!(qa.load_gate_receipt(&request.qa_run_id).is_err());
-    super::driver::verify(app, assignment, request, &ticket, &qa);
+    (ticket, qa)
 }

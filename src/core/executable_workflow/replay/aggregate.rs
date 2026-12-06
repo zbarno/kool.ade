@@ -68,6 +68,39 @@ impl ExecutionView {
                     sha.clone(),
                 );
             }
+            RuntimeQaRetryPrepared {
+                node,
+                prior_report,
+                request,
+            } => {
+                use crate::runtime_qa::QaOutcome::{Incomplete, InfrastructureBlocked};
+                let outputs = self
+                    .artifacts
+                    .get(node)
+                    .ok_or("missing QA evidence for retry")?;
+                if !digest(request)
+                    || self.runtime_qa_retried.contains(node)
+                    || !matches!(
+                        self.runtime_qa_outcomes.get(node),
+                        Some(Incomplete | InfrastructureBlocked)
+                    )
+                    || outputs.get("qa_findings_ref") != Some(prior_report)
+                    || outputs
+                        .get("runtime_request_ref")
+                        .is_none_or(|prior| prior == request)
+                {
+                    return Err("Runtime QA retry requires its exact retryable prior report and a fresh request".into());
+                }
+                self.advance(node, NodeStatus::Waiting, NodeStatus::Running)?;
+                let outputs = self
+                    .artifacts
+                    .get_mut(node)
+                    .ok_or("missing QA evidence for retry")?;
+                outputs.remove("qa_findings_ref");
+                outputs.insert("runtime_request_ref".into(), request.clone());
+                self.runtime_qa_retried.insert(node.clone());
+                self.runtime_qa_outcomes.remove(node);
+            }
             RuntimeQaReported {
                 node,
                 request,
@@ -93,6 +126,7 @@ impl ExecutionView {
                         NodeStatus::Waiting
                     },
                 )?;
+                self.runtime_qa_outcomes.insert(node.clone(), *outcome);
                 let field = if passed {
                     "evidence_ref"
                 } else {
@@ -285,3 +319,6 @@ impl ExecutionView {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

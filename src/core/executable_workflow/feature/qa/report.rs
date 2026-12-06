@@ -14,8 +14,10 @@ pub(crate) fn record(
     let events = journal.read()?;
     let (node, request_digest) = events
         .iter()
+        .rev()
         .find_map(|e| match &e.transition {
-            Transition::RuntimeArtifactsVerified { node, request, .. } => Some((node, request)),
+            Transition::RuntimeArtifactsVerified { node, request, .. }
+            | Transition::RuntimeQaRetryPrepared { node, request, .. } => Some((node, request)),
             _ => None,
         })
         .ok_or_else(|| anyhow::anyhow!("workflow has no verified QA request"))?;
@@ -24,23 +26,8 @@ pub(crate) fn record(
         "QA request changed before report acceptance"
     );
     let (bytes, outcome) = report_bytes(expected, qa, request_digest, claim)?;
-    let digest = format!("{:x}", Sha256::digest(&bytes));
-    let path = format!(
-        "{}/results/{execution}/{node}/qa_report.json",
-        key.directory()
-    );
-    match store.atomic_create(&path, &bytes) {
-        Ok(()) => {}
-        Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
-            if source.kind() == std::io::ErrorKind::AlreadyExists =>
-        {
-            anyhow::ensure!(
-                artifacts::read(store, &path)? == bytes,
-                "saved QA report binding changed"
-            );
-        }
-        Err(error) => return Err(error.into()),
-    }
+    let directory = format!("{}/results/{execution}/{node}", key.directory());
+    let digest = artifacts::attempt_evidence::write(store, &directory, "qa_report", &bytes)?;
     if let Some((recorded, prior_outcome)) = events.iter().find_map(|e| match &e.transition {
         Transition::RuntimeQaReported {
             node: n,

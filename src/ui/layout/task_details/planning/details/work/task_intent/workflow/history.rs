@@ -87,6 +87,33 @@ pub(super) fn paint(
             }
             if cfg!(target_os = "linux")
                 && selected.is_none()
+                && key.phase == super::SourceFile::Implementation
+                && view.control == RunControl::Running
+                && view.runtime_qa_retried.is_empty()
+                && matches!(
+                    binding.stage,
+                    crate::core::executable_workflow::PlanningStage::RuntimeQaReported {
+                        outcome: crate::runtime_qa::QaOutcome::Incomplete
+                            | crate::runtime_qa::QaOutcome::InfrastructureBlocked
+                    }
+                )
+            {
+                let feedback = id.with(("workflow QA retry", execution));
+                if ui.button("Retry Runtime QA").clicked() {
+                    let error = surface.retry_workflow_qa(key, execution).err();
+                    ui.data_mut(|data| {
+                        data.remove::<String>(feedback);
+                        if let Some(error) = error {
+                            data.insert_temp(feedback, error);
+                        }
+                    });
+                }
+                if let Some(error) = ui.data_mut(|data| data.get_temp::<String>(feedback)) {
+                    ui.label(error);
+                }
+            }
+            if cfg!(target_os = "linux")
+                && selected.is_none()
                 && view.active
                 && (key.phase != super::SourceFile::Implementation
                     || binding.pending_planning_run.is_none())

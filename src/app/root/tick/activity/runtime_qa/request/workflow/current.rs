@@ -31,7 +31,8 @@ pub(in crate::app::root::tick::activity::runtime_qa) fn recorded(
         .iter()
         .rev()
         .find_map(|e| match &e.transition {
-            Transition::RuntimeArtifactsVerified { node, request, .. } => Some((node, request)),
+            Transition::RuntimeArtifactsVerified { node, request, .. }
+            | Transition::RuntimeQaRetryPrepared { node, request, .. } => Some((node, request)),
             _ => None,
         })
         .ok_or_else(|| anyhow::anyhow!("missing observed Runtime QA request"))?;
@@ -131,10 +132,11 @@ pub(in crate::app::root::tick::activity::runtime_qa) fn prepare(
         .iter()
         .map(|r| (r.dependency_request_id.clone(), r.cache_ref.clone()))
         .collect::<Vec<_>>();
-    anyhow::ensure!(
-        super::prepare(&assignment, &evidence, &manifest, target, &paths, &caches)? == request,
-        "Runtime QA artifact evidence changed"
-    );
+    let mut verified = super::prepare(&assignment, &evidence, &manifest, target, &paths, &caches)?;
+    if verified.qa_run_id != request.qa_run_id {
+        verified = feature::qa::retry::replacement_request(&verified)?;
+    }
+    anyhow::ensure!(verified == request, "Runtime QA artifact evidence changed");
     let startup_recipe = super::startup_recipe(&manifest, target)?;
     let readiness_probe = target
         .readiness_probe_ref

@@ -448,6 +448,7 @@ pub(super) fn verify_batch(
         commit,
         review_digest,
         input,
+        case == Case::PublishBug,
     );
     child_completion::wait(app, &store, &snapshot.feature_uid);
     if case.publishes() {

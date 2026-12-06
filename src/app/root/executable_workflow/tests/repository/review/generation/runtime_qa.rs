@@ -16,6 +16,7 @@ pub(super) fn verify(
     commit: &str,
     review_digest: &str,
     input: &feature::ImplementationInput,
+    exercise_retry: bool,
 ) -> (feature::qa::Assignment, crate::runtime_qa::QaRunRequestV1) {
     let journal = WorkflowJournal::open(store, key, execution).unwrap();
     until(app, |s| *s == PlanningStage::AwaitingRuntimeQa);
@@ -96,6 +97,13 @@ pub(super) fn verify(
         ProjectRuntimeStore::new(store).load_manifest().unwrap(),
         old_project_manifest
     );
-    let request = recipes::verify(app, &runtime, &reference, &assignment, selected.revision);
+    let request = recipes::verify(
+        app,
+        &runtime,
+        &reference,
+        &assignment,
+        selected.revision,
+        exercise_retry,
+    );
     (assignment, request)
 }

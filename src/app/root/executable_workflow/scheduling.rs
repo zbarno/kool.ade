@@ -103,6 +103,17 @@ pub(super) fn next(project: &mut Project) -> Option<crate::core::planning_work::
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    if !project.activity.planning_workflow.qa_retry_recovered {
+        if let Err(error) = runtime_qa_retry::recover(project) {
+            project
+                .activity
+                .pending
+                .push(format!("Could not restore the Runtime QA retry: {error}"));
+        }
+        project.activity.planning_workflow.qa_retry_recovered = true;
+    }
+    let controller = &mut project.activity.planning_workflow;
     let mut failure = None;
     let selected = project
         .planning_work

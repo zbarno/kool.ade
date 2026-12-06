@@ -153,6 +153,19 @@ macro_rules! executable_workflow_surface_methods {
         }
 
         #[cfg(target_os = "linux")]
+        fn retry_workflow_qa(
+            &mut self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &mut self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            super::executable_workflow::runtime_qa_retry::request(project, key, execution)
+                .map_err(|error| error.to_string())
+        }
+
+        #[cfg(target_os = "linux")]
         fn request_workflow_replan(
             &mut self,
             key: crate::core::executable_workflow::DefinitionKey,

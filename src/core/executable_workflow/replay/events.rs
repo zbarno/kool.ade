@@ -103,6 +103,11 @@ pub enum Transition {
         sequence: u64,
         synchronized: bool,
     },
+    RuntimeQaRetryPrepared {
+        node: String,
+        prior_report: String,
+        request: String,
+    },
     RuntimeQaReported {
         node: String,
         request: String,

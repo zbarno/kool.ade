@@ -133,6 +133,8 @@ The aggregate CodeReviewer receives the complete integrated diff, affected paths
 
 After aggregate review, Runtime QA receives the integrated commit, full diff digest, validated report, original authors and reviewer, and the approved requirements and acceptance criteria. Its operation identity survives restart. The controller discovers application targets in a temporary checkout of that commit and keeps the runtime manifest scoped to the assignment. Select the active Runtime QA node in the live workflow to inspect targets and configure recipes through Project runtime. The assignment and discovered targets alone leave QA pending.
 
+A settled Runtime QA run with incomplete evidence or an infrastructure blocker can be retried once from the same workflow node. **Retry Runtime QA** opens a fresh run and execution session for the same reviewed commit and workflow subject. Approve the scenario and applicability again for that run. The prior result stays in workflow history.
+
 The recipe worker runs the locally approved Build, Test and Start recipes in an isolated checkout of the reviewed commit. Each operation records its claim before launch. An unfinished claim requires reconciliation. Task Details shows dependency requests through the existing broker. The worker checks the retained artifact bytes against the Build and Start receipts before it records a QA request.
 
 The private QA request carries the approved acceptance criteria, review subject, combined diff, artifact digest and contributing author identities. The graph keeps the QA node running while it awaits scenario execution and independent review. Replay can show the verified runtime artifacts without launching a recipe.

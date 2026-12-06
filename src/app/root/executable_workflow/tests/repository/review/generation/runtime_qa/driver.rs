@@ -50,13 +50,40 @@ impl AiHarness for Reviewer {
         Ok(HarnessOutcome{final_text:json!({"subject_hash":review["subject_hash"],"pass":true,"outcome":"pass","coverage":coverage,"findings":[],"untested":[]}).to_string(),envelope:None,stderr_tail:String::new()})
     }
 }
+struct UnavailableReviewer;
+
+impl AiHarness for UnavailableReviewer {
+    fn label(&self) -> String {
+        "fixture disconnected QA reviewer".into()
+    }
+
+    fn check_available(&self) -> Result<String, crate::error::AppError> {
+        Ok(self.label())
+    }
+
+    fn execute(
+        &self,
+        _request: &PlanningRequest,
+    ) -> Result<HarnessOutcome, crate::error::AppError> {
+        Err(crate::error::AppError::Other(
+            "Fixture QA reviewer disconnected".into(),
+        ))
+    }
+}
+
 pub(super) fn verify(
     app: &mut KooladeApp,
     assignment: &feature::qa::Assignment,
     request: &QaRunRequestV1,
     ticket: &str,
     qa: &RuntimeQaStore,
+    blocked: bool,
 ) {
+    let expected = if blocked {
+        QaOutcome::InfrastructureBlocked
+    } else {
+        QaOutcome::Pass
+    };
     app.task_harness = Some(Box::new(Reviewer));
     app.dispatch(ApplicationCommand::ReviewRuntimeQaApplicability {
         ticket: ticket.into(),
@@ -86,7 +113,11 @@ pub(super) fn verify(
         expected_task_revision: proposal.task_revision,
         proposal_sha256: proposal.proposal_sha256().unwrap(),
     });
-    app.task_harness = Some(Box::new(Reviewer));
+    app.task_harness = Some(if blocked {
+        Box::new(UnavailableReviewer)
+    } else {
+        Box::new(Reviewer)
+    });
     let Screen::Connected(project) = &mut app.screen else {
         unreachable!()
     };
@@ -94,7 +125,8 @@ pub(super) fn verify(
     let mut recovered = false;
     loop {
         // Intercept the interval after report persistence but before the next board tick.
-        if !recovered
+        if !blocked
+            && !recovered
             && project.activity.planning_workflow.worker.is_none()
             && qa.load_gate_receipt(&request.qa_run_id).is_ok()
         {
@@ -110,7 +142,7 @@ pub(super) fn verify(
             .unwrap();
         let stage = &work.planning_workflow.as_ref().unwrap().stage;
         if let PlanningStage::RuntimeQaReported { outcome } = stage {
-            assert_eq!(outcome, &QaOutcome::Pass, "{}", work.detail);
+            assert_eq!(outcome, &expected, "{}", work.detail);
             break;
         }
         assert_ne!(stage, &PlanningStage::NeedsAttention, "{}", work.detail);
@@ -122,18 +154,22 @@ pub(super) fn verify(
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(
-        recovered,
+        recovered || blocked,
         "the saved driver result must survive a lagging board projection"
     );
     let (observed, _, evidence, result) = qa.load_current_run(&request.qa_run_id).unwrap();
     assert_eq!(observed, *request);
-    assert_eq!(result.outcome, QaOutcome::Pass);
+    assert_eq!(result.outcome, expected);
     assert_eq!(evidence.actions.len(), 1);
     assert!(!evidence.actions[0].evidence_ids.is_empty());
-    assert_eq!(
-        qa.load_gate_receipt(&request.qa_run_id).unwrap().decision,
-        crate::core::lifecycle::GateDecision::Approved
-    );
+    if blocked {
+        assert!(qa.load_gate_receipt(&request.qa_run_id).is_err());
+    } else {
+        assert_eq!(
+            qa.load_gate_receipt(&request.qa_run_id).unwrap().decision,
+            crate::core::lifecycle::GateDecision::Approved
+        );
+    }
     let key = DefinitionKey {
         task_intent: assignment.task,
         phase: SourceFile::Implementation,
@@ -141,14 +177,16 @@ pub(super) fn verify(
     };
     let journal =
         WorkflowJournal::open(&project.state.planning_store, key, assignment.execution).unwrap();
+    let events = journal.read().unwrap();
+    let retried = events
+        .iter()
+        .any(|event| matches!(event.transition, Transition::RuntimeQaRetryPrepared { .. }));
     assert_eq!(
-        journal
-            .read()
-            .unwrap()
+        events
             .iter()
-            .filter(|e| matches!(e.transition, Transition::RuntimeQaReported { .. }))
+            .filter(|event| { matches!(event.transition, Transition::RuntimeQaReported { .. }) })
             .count(),
-        1
+        if retried { 2 } else { 1 },
     );
 }
 

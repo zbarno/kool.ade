@@ -1,3 +1,4 @@
+pub(super) mod attempt_evidence;
 mod validation;
 use super::*;
 use sha2::{Digest, Sha256};
@@ -164,8 +165,12 @@ pub fn read_presentation(
         } else {
             format!("{output}.json")
         };
-        let path = format!("{}/results/{execution}/{node}/{file}", key.directory());
-        let bytes = read(store, &path)?;
+        let directory = format!("{}/results/{execution}/{node}", key.directory());
+        let bytes = if output == "qa_report" {
+            attempt_evidence::read(store, &directory, output, digest)?
+        } else {
+            read(store, &format!("{directory}/{file}"))?
+        };
         anyhow::ensure!(
             format!("{:x}", Sha256::digest(&bytes)) == digest,
             "recorded implementation evidence changed"

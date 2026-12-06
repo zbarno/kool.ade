@@ -23,6 +23,8 @@ pub enum NodeStatus {
 #[derive(Debug, Eq, PartialEq)]
 pub struct ExecutionView {
     pub validation_retries: BTreeMap<String, usize>,
+    pub runtime_qa_retried: BTreeSet<String>,
+    runtime_qa_outcomes: BTreeMap<String, crate::runtime_qa::QaOutcome>,
     pub child_attempts: BTreeMap<(String, Uuid), ChildExecution>,
     pub expanded_groups: BTreeMap<String, String>,
     reconciliation_sequences: BTreeMap<String, u64>,
@@ -48,6 +50,8 @@ impl ExecutionView {
     ) -> Result<Self, String> {
         let mut view = Self {
             validation_retries: BTreeMap::new(),
+            runtime_qa_retried: BTreeSet::new(),
+            runtime_qa_outcomes: BTreeMap::new(),
             child_attempts: BTreeMap::new(),
             expanded_groups: BTreeMap::new(),
             reconciliation_sequences: BTreeMap::new(),
@@ -196,6 +200,7 @@ impl ExecutionView {
             | GroupIntegrated { .. }
             | SpecificationReconciled { .. }
             | RuntimeQaReported { .. }
+            | RuntimeQaRetryPrepared { .. }
             | RuntimeArtifactsVerified { .. }
             | RuntimeQaAssigned { .. } => self.aggregate(graph, transition)?,
             ChildStarted {

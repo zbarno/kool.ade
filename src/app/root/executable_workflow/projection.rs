@@ -195,7 +195,7 @@ pub(super) fn transition(project: &mut Project, uid: &str, result: anyhow::Resul
 
 // Child lifecycle workers append to the same root's history. Apply only the
 // observed transition to the latest root, fenced by its binding and revision.
-fn save_integration_stage(
+pub(super) fn save_integration_stage(
     store: &crate::artifacts::planning_store::PlanningStore,
     uid: &str,
     expected: &crate::core::executable_workflow::PlanningBinding,
