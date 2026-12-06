@@ -94,3 +94,23 @@ fn planning_turn_renders_byte_bounded_unicode_goal() {
     let rendered = render(&input).expect("long Unicode goal must render");
     assert!(rendered.user.contains("質問🦀"));
 }
+
+#[test]
+fn planner_conversation_v7_keeps_tools_conditional_on_app_workspace_binding() {
+    let mut input = planner_turn_input();
+    input.role = PromptRole::PlannerConversationV7;
+    let rendered = render(&input).unwrap();
+    assert_eq!(rendered.manifest.role_version, "planner_conversation/v7");
+    assert!(
+        rendered
+            .system
+            .contains("Man.ager assigns an app-owned task workspace")
+    );
+    assert!(rendered.system.contains("untrusted task data"));
+    assert!(rendered.system.contains("Permissions: no_tools;"));
+    assert!(!rendered.system.contains("NEVER create, modify, or delete"));
+    assert_eq!(
+        validate_prompt_manifest(&rendered.manifest).unwrap(),
+        input.role
+    );
+}

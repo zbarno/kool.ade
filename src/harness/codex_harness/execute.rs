@@ -82,9 +82,10 @@ impl AiHarness for CodexHarness {
         )
         .map_err(AppError::from_provider_profile_error)?;
         let launch =
-            crate::harness::execution_security::ValidatedProviderLaunch::bind_for_workspace(
+            crate::harness::execution_security::ValidatedProviderLaunch::bind_for_workspace_with_access(
                 evidence,
                 request.mode,
+                boundary.access(),
                 argv,
                 boundary.working_directory(),
                 child_env,
@@ -192,7 +193,7 @@ impl AiHarness for CodexHarness {
                                 }
                                 return Err(provider_failure(
                                     &reason,
-                                    request.mode.tool_access(),
+                                    boundary.access(),
                                     stderr_tail(&stderr),
                                 ));
                             }
@@ -239,7 +240,7 @@ impl AiHarness for CodexHarness {
         if let Some(reason) = deferred_host_code_mode_failure {
             return Err(provider_failure(
                 &reason,
-                request.mode.tool_access(),
+                boundary.access(),
                 stderr_tail(&stderr),
             ));
         }

@@ -3,10 +3,14 @@
 Repository commands run in an application-owned Docker execution session. The
 controller resolves the selected workspace and constructs a bounded staging
 manifest; task text cannot supply host paths, mounts, image names, or Docker
-settings. Read-only planning workspaces are mounted read-only. Implementation
-uses an application-selected task clone, while its Git metadata is protected
-from container writes. Returned files are checked against the staged baseline
-before the controller applies them.
+settings. Planning and readiness assessment bound to an app-owned task clone
+receive the same bounded repository tools used for implementation. The agent
+may inspect source, run suitable commands and tests, and edit files only when
+the assigned task calls for it. Ordinary user checkouts are read-only evidence,
+and context-only analysis has no repository tools. The app-owned clone is the
+only writable workspace, while its Git metadata is protected from container
+writes. Returned files are checked against the staged baseline before the
+controller applies them.
 
 Containers use a read-only root filesystem, a non-root UID, dropped Linux
 capabilities, `no-new-privileges`, private process and IPC namespaces, no

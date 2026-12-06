@@ -8,6 +8,8 @@ use validation::validate_input;
 
 const ASSIGNED_PLANNER_PRIVILEGES: &str =
     "read_only_assigned_repository; propose_typed_actions_only";
+const ASSIGNED_PLANNER_V7_PRIVILEGES: &str =
+    "assigned_task_workspace; bounded_repository_tools; propose_typed_actions_only";
 
 pub(crate) const ASSIGNED_PLAN_REVIEW_PRIVILEGES: &str =
     "read_only_assigned_repository; isolated_fresh_review_context";
@@ -49,7 +51,9 @@ pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole,
         PromptRole::WorkflowAuthor,
         PromptRole::WorkflowDraft,
         PromptRole::Planner,
+        PromptRole::PlannerV7,
         PromptRole::PlannerConversationV6,
+        PromptRole::PlannerConversationV7,
         PromptRole::PlanReviewer,
         PromptRole::PlanReviewerV2,
         PromptRole::Decomposer,
@@ -76,6 +80,8 @@ pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole,
         || !(manifest.privilege_profile == role.privileges()
             || (role == PromptRole::Planner
                 && manifest.privilege_profile == ASSIGNED_PLANNER_PRIVILEGES)
+            || (role == PromptRole::PlannerV7
+                && manifest.privilege_profile == ASSIGNED_PLANNER_V7_PRIVILEGES)
             || (role == PromptRole::PlanReviewer
                 && manifest.privilege_profile == ASSIGNED_PLAN_REVIEW_PRIVILEGES))
     {
@@ -96,10 +102,10 @@ pub fn render(input: &RoleInputV1) -> Result<RenderedPrompt, String> {
 
 /// The caller has bound this planning pass to an app-owned repository checkout.
 pub(crate) fn render_assigned_planner(input: &RoleInputV1) -> Result<RenderedPrompt, String> {
-    if input.role != PromptRole::Planner {
+    if input.role != PromptRole::PlannerV7 {
         return Err("assigned planning tools require the planner role".into());
     }
-    render_with_privileges(input, ASSIGNED_PLANNER_PRIVILEGES)
+    render_with_privileges(input, ASSIGNED_PLANNER_V7_PRIVILEGES)
 }
 
 pub(crate) fn render_assigned_plan_review(input: &RoleInputV1) -> Result<RenderedPrompt, String> {

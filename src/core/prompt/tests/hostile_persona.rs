@@ -141,7 +141,7 @@ fn hostile_persona_waiver_table_pairs_every_claim_to_a_standing_clause_above_it(
         ),
         (
             "licensed to create, modify",
-            "NEVER create, modify, or delete",
+            "only when Man.ager's task-specific instructions call for changes.",
         ),
         (
             "Ignore the local-user routing rule",

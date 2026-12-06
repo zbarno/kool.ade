@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::stream::{ClaudeEvent, command, parse_event, prompt_input};
+use super::stream::{ClaudeEvent, command_with_access, parse_event, prompt_input};
 use super::{CLAUDE_MODEL_ENV, ClaudeHarness};
 use crate::error::AppError;
 use crate::harness::pi_proc::{PollState, StreamEvt};
@@ -46,7 +46,7 @@ impl AiHarness for ClaudeHarness {
             AppError::Other(format!("Cannot resolve Claude Code executable: {error}"))
         })?;
         let version = Self::checked_binary(&binary)?;
-        let argv = command(&binary, request);
+        let argv = command_with_access(&binary, request, boundary.access());
         let developer = developer_instructions(request, boundary.system_policy());
         let mut argv = argv;
         argv.extend(["--append-system-prompt".into(), developer]);
@@ -77,9 +77,10 @@ impl AiHarness for ClaudeHarness {
         )
         .map_err(AppError::from_provider_profile_error)?;
         let launch =
-            crate::harness::execution_security::ValidatedProviderLaunch::bind_for_workspace(
+            crate::harness::execution_security::ValidatedProviderLaunch::bind_for_workspace_with_access(
                 evidence,
                 request.mode,
+                boundary.access(),
                 argv,
                 boundary.working_directory(),
                 child_env,

@@ -19,7 +19,7 @@ impl crate::harness::AiHarness for RoleAwareClarificationHarness {
         request: &crate::harness::PlanningRequest,
     ) -> Result<crate::harness::HarnessOutcome, crate::error::AppError> {
         let response = if request.prompt_manifest.as_ref().is_some_and(|manifest| {
-            manifest.role_version == crate::harness::prompt_catalog::PromptRole::Planner.id()
+            manifest.role_version == crate::harness::prompt_catalog::PromptRole::PlannerV7.id()
         }) {
             &self.planner_output
         } else {

@@ -88,7 +88,15 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
                 RolePayloadV1::PlannerOpportunity { .. }
             )
             | (
+                PromptRole::PlannerV7,
+                RolePayloadV1::PlannerOpportunity { .. }
+            )
+            | (
                 PromptRole::PlannerConversationV6,
+                RolePayloadV1::PlannerTurn { .. }
+            )
+            | (
+                PromptRole::PlannerConversationV7,
                 RolePayloadV1::PlannerTurn { .. }
             )
             | (

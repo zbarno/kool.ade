@@ -30,8 +30,11 @@ pub(in crate::core::turn) fn decode_catalogued_envelope(
     let Some(manifest) = manifest else {
         return decode_envelope(final_text, purpose);
     };
-    if ![crate::harness::prompt_catalog::PromptRole::PlannerConversationV6.id()]
-        .contains(&manifest.role_version.as_str())
+    if ![
+        crate::harness::prompt_catalog::PromptRole::PlannerConversationV6.id(),
+        crate::harness::prompt_catalog::PromptRole::PlannerConversationV7.id(),
+    ]
+    .contains(&manifest.role_version.as_str())
     {
         return decode_envelope(final_text, purpose);
     }

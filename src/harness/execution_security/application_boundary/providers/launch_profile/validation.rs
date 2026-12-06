@@ -157,6 +157,7 @@ pub(super) fn fingerprint(launch: &ValidatedProviderLaunch) -> anyhow::Result<St
     let bytes = serde_json::to_vec(&(
         evidence.provider.name(),
         launch.mode,
+        launch.access,
         &evidence.executable,
         &evidence.version,
         &evidence.capabilities,

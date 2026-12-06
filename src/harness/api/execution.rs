@@ -67,7 +67,8 @@ impl ExecutionMode {
 
 /// Tool authority is derived from an operation mode instead of independently
 /// configurable booleans.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum ToolAccess {
     None,
     ReadOnly,

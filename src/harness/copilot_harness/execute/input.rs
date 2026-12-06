@@ -1,8 +1,25 @@
 use crate::harness::PlanningRequest;
 
+#[cfg(test)]
 pub(crate) fn command(
     binary: &std::path::Path,
     request: &PlanningRequest,
+    model: Option<&str>,
+    usage_path: Option<&std::path::Path>,
+) -> Vec<String> {
+    command_with_access(
+        binary,
+        request,
+        request.mode.tool_access(),
+        model,
+        usage_path,
+    )
+}
+
+pub(crate) fn command_with_access(
+    binary: &std::path::Path,
+    _request: &PlanningRequest,
+    access: crate::harness::ToolAccess,
     model: Option<&str>,
     usage_path: Option<&std::path::Path>,
 ) -> Vec<String> {
@@ -15,7 +32,6 @@ pub(crate) fn command(
     if let Some(model) = model.filter(|model| !model.trim().is_empty()) {
         args.extend(["--model".into(), model.to_owned()]);
     }
-    let access = request.mode.tool_access();
     let tools = match access {
         crate::harness::ToolAccess::None => "",
         crate::harness::ToolAccess::ReadOnly => "read",

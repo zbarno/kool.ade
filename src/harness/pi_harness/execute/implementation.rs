@@ -108,9 +108,10 @@ impl AiHarness for PiHarness {
         )
         .map_err(AppError::from_provider_profile_error)?;
         let launch =
-            crate::harness::execution_security::ValidatedProviderLaunch::bind_for_workspace(
+            crate::harness::execution_security::ValidatedProviderLaunch::bind_for_workspace_with_access(
                 evidence,
                 req.mode,
+                boundary.access(),
                 argv,
                 boundary.working_directory(),
                 child_env,

@@ -193,8 +193,8 @@ fn decode(
         PromptRole::WorkflowDraft => parse!(WorkflowDraftV1, WorkflowDraft),
         PromptRole::WorkflowAuthor => parse!(WorkflowSourceV1, WorkflowSource),
         PromptRole::Manager => parse!(ManagerOutputV3, Manager),
-        PromptRole::Planner => parse!(PlannerOutputV2, PlannerV3),
-        PromptRole::PlannerConversationV6 => {
+        PromptRole::Planner | PromptRole::PlannerV7 => parse!(PlannerOutputV2, PlannerV3),
+        PromptRole::PlannerConversationV6 | PromptRole::PlannerConversationV7 => {
             crate::harness::responses::decode_turn(text, turn_purpose)
                 .map(Box::new)
                 .map(RoleOutputV1::PlanningTurn)

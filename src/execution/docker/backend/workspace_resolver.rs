@@ -8,6 +8,7 @@ use crate::execution::{
 };
 
 mod read_only;
+mod task_path;
 pub use read_only::ReadOnlyProjectWorkspaceResolver;
 
 /// Resolves exactly one workspace supplied by trusted application task state.
