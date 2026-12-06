@@ -1,6 +1,9 @@
 use super::*;
 use crate::core::executable_workflow::PlanningStage;
-use crate::core::implementation::{PublishedWorkflowPr, publish_workflow_pr};
+use crate::core::implementation::{
+    PublishedWorkflowPr, WorkflowCheckObservation, WorkflowCheckState, observe_workflow_checks,
+    publish_workflow_pr,
+};
 
 pub(crate) fn approval_recorded(
     store: &PlanningStore,
@@ -100,6 +103,28 @@ pub(crate) fn deliver(
         // Preserve the already observed hosted effect when cancellation races
         // its return, then stop before dispatching the workflow's terminal node.
         anyhow::ensure!(!cancel.load(Ordering::Acquire), "publication was cancelled");
+        if let Some(observer) = graph.nodes().iter().find(|n| {
+            n.arguments.get("capability").and_then(|v| v.as_str()) == Some("github.observe_checks")
+        }) && view.nodes[&observer.node_id] != NodeStatus::Succeeded
+        {
+            dispatch::start(store, key, execution, |n| n.node_id == observer.node_id)?;
+            let digest = view
+                .artifacts
+                .get(&node)
+                .and_then(|outputs| outputs.get("pull_request_ref"))
+                .ok_or_else(|| anyhow::anyhow!("recorded pull request evidence is unavailable"))?;
+            let path = format!(
+                "{}/results/{execution}/{}/hosted_checks_ref.json",
+                key.directory(),
+                observer.node_id
+            );
+            let bytes = check_observation(store, code, &published, digest, &path, cancel.clone())?;
+            record(Transition::HostedChecksObserved {
+                node: observer.node_id.clone(),
+                publication: digest.clone(),
+                digest: format!("{:x}", Sha256::digest(&bytes)),
+            })?;
+        }
         if view.nodes[&terminal.node_id] != NodeStatus::Succeeded {
             dispatch::start(store, key, execution, |n| n.node_id == terminal.node_id)?;
             record(Transition::Succeeded {
@@ -109,4 +134,41 @@ pub(crate) fn deliver(
         record(Transition::Completed)?;
     }
     Ok(PlanningStage::PullRequestOpened { url: published.url })
+}
+
+fn check_observation(
+    store: &PlanningStore,
+    code: &Path,
+    published: &PublishedWorkflowPr,
+    digest: &str,
+    path: &str,
+    cancel: Arc<AtomicBool>,
+) -> anyhow::Result<Vec<u8>> {
+    let bytes = match store.read(path) {
+        Ok(bytes) => bytes,
+        Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound =>
+        {
+            let snapshot = observe_workflow_checks(published, digest, code, cancel.clone())
+                .unwrap_or_else(|_| WorkflowCheckObservation {
+                    publication: digest.into(),
+                    state: WorkflowCheckState::Unknown,
+                    count: 0,
+                });
+            anyhow::ensure!(
+                !cancel.load(Ordering::Acquire),
+                "hosted check observation was cancelled"
+            );
+            let bytes = serde_json::to_vec(&snapshot)?;
+            store.atomic_create(path, &bytes)?;
+            bytes
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let snapshot: WorkflowCheckObservation = serde_json::from_slice(&bytes)?;
+    anyhow::ensure!(
+        snapshot.publication == digest,
+        "hosted checks belong to a different publication"
+    );
+    Ok(bytes)
 }

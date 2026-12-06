@@ -22,8 +22,10 @@ mod pr_refresh;
 mod publication;
 #[cfg(target_os = "linux")]
 pub(crate) use publication::{
-    PublishedWorkflowPr, completed_task_evidence, publish_workflow_pr, workflow_publication_changes,
+    PublishedWorkflowPr, completed_task_evidence, observe_workflow_checks, publish_workflow_pr,
+    workflow_publication_changes,
 };
+pub(crate) use publication::{WorkflowCheckObservation, WorkflowCheckState};
 mod queries;
 mod recovery;
 mod repair_context;

@@ -39,9 +39,15 @@ elif args[1] == "list":
     record = json.loads(saved.read_text()) if saved.exists() and not (root / "delay-list").exists() else None
     print(json.dumps([record] if record and record["headRefName"] == arg("--head")
                      and record["baseRefName"] == arg("--base") else []))
-elif args[1] == "view" and args[2] == url:
+elif args[1] == "view" and args[2] in (url, "1"):
     record = json.loads(saved.read_text())
     record.update(headRefOid=revision(record["headRefName"]), baseRefOid=revision(record["baseRefName"]))
-    print(json.dumps({key: record[key] for key in arg("--json").split(",")}))
+    fields = arg("--json").split(",")
+    if "statusCheckRollup" in fields:
+        assert args[2] == "1"
+        with (root / "hosted-check-queries").open("a") as calls:
+            calls.write("observe\n")
+        record["statusCheckRollup"] = [dict(__typename="CheckRun", status="IN_PROGRESS", conclusion="")]
+    print(json.dumps({key: record[key] for key in fields}))
 else:
     sys.exit(2)

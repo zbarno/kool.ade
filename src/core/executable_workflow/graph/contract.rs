@@ -27,6 +27,7 @@ enum Product {
     QaEvidence,
     Reconciliation,
     PullRequest,
+    HostedChecks,
 }
 
 type Outputs = BTreeMap<&'static str, Product>;

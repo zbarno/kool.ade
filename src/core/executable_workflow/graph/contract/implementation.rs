@@ -60,6 +60,24 @@ impl Node {
                         }
                         Ok([("pull_request_ref", PullRequest)].into())
                     }
+                    Some("github.observe_checks") => {
+                        inputs.fields(values, &[("pr", PullRequest)])?;
+                        if inputs
+                            .nodes
+                            .values()
+                            .filter(|n| {
+                                n.arguments.get("capability").and_then(|v| v.as_str())
+                                    == Some("github.observe_checks")
+                            })
+                            .count()
+                            != 1
+                        {
+                            return Err(
+                                "implementation supports one hosted check observation".into()
+                            );
+                        }
+                        Ok([("hosted_checks_ref", HostedChecks)].into())
+                    }
                     _ => Err("unknown Feature implementation capability".into()),
                 }
             }
@@ -104,7 +122,20 @@ impl Node {
                 Ok([("evidence_ref", ReviewEvidence)].into())
             }
             NodeType::Complete if self.arguments_exactly(&["outputs"]) => {
-                inputs.fields(&a["outputs"], &[("pr_ref", PullRequest)])?;
+                if a["outputs"].get("hosted_checks_ref").is_some() {
+                    inputs.fields(
+                        &a["outputs"],
+                        &[("pr_ref", PullRequest), ("hosted_checks_ref", HostedChecks)],
+                    )?;
+                    let observer = a["outputs"]["hosted_checks_ref"]["node"]
+                        .as_str()
+                        .expect("validated check output reference");
+                    if inputs.nodes[observer].arguments["inputs"]["pr"] != a["outputs"]["pr_ref"] {
+                        return Err("hosted checks refer to a different pull request".into());
+                    }
+                } else {
+                    inputs.fields(&a["outputs"], &[("pr_ref", PullRequest)])?;
+                }
                 Ok(Outputs::new())
             }
             _ => Err("node exceeds the Feature implementation contract".into()),

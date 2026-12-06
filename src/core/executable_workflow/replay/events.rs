@@ -85,6 +85,11 @@ pub enum Transition {
         preview: String,
         result: String,
     },
+    HostedChecksObserved {
+        node: String,
+        publication: String,
+        digest: String,
+    },
     PublicationAuthorized {
         node: String,
         preview: String,
