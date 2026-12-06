@@ -1,6 +1,6 @@
 use super::session_bridge::SessionBridge;
 use crate::execution::session::ExecutionSession;
-use crate::harness::{ExecutionProfile, PlanningRequest, ToolAccess};
+use crate::harness::{ExecutionMode, ExecutionProfile, PlanningRequest, ToolAccess};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -72,6 +72,7 @@ pub(crate) struct ApplicationBoundary {
     app_binary: Option<PathBuf>,
     server_config: Option<PathBuf>,
     access: ToolAccess,
+    mode: ExecutionMode,
     profile: ExecutionProfile,
     _session_bridge: Option<SessionBridge>,
     _computer_use_bridge: Option<super::computer_use_bridge::ComputerUseBridge>,
@@ -96,6 +97,7 @@ impl ApplicationBoundary {
             app_binary: None,
             server_config: None,
             access: ToolAccess::None,
+            mode: _request.mode,
             profile: _request.mode.profile(),
             _session_bridge: None,
             _computer_use_bridge: None,
@@ -120,7 +122,8 @@ impl ApplicationBoundary {
     }
 
     pub(crate) fn allows_curated_worker_skill(&self) -> bool {
-        self.profile() == ExecutionProfile::Worker
+        self.mode == ExecutionMode::Implementation
+            && self.profile() == ExecutionProfile::Worker
             && self.access == ToolAccess::BoundedImplementation
     }
 

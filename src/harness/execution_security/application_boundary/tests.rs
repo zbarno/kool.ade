@@ -111,6 +111,7 @@ fn approved_guidance_enters_only_the_user_prompt_as_a_hashed_data_envelope() {
         app_binary: None,
         server_config: None,
         access: ToolAccess::None,
+        mode: ExecutionMode::Planning,
         profile: crate::harness::ExecutionProfile::Worker,
         _session_bridge: None,
         _computer_use_bridge: None,

@@ -10,7 +10,7 @@ mod provider_mcp_e2e;
 mod role_authority;
 
 use super::super::{ApplicationBoundary, PrivateDirectory};
-use crate::harness::{ExecutionProfile, ToolAccess};
+use crate::harness::{ExecutionMode, ExecutionProfile, ToolAccess};
 use serde_json::Value;
 use std::{fs, path::PathBuf};
 
@@ -19,6 +19,14 @@ fn test_boundary(access: ToolAccess) -> ApplicationBoundary {
 }
 
 fn test_boundary_for_profile(access: ToolAccess, profile: ExecutionProfile) -> ApplicationBoundary {
+    test_boundary_for_mode(access, profile, ExecutionMode::Implementation)
+}
+
+fn test_boundary_for_mode(
+    access: ToolAccess,
+    profile: ExecutionProfile,
+    mode: ExecutionMode,
+) -> ApplicationBoundary {
     let scratch = PrivateDirectory::create("koolade-provider-test").unwrap();
     ApplicationBoundary {
         scratch,
@@ -27,6 +35,7 @@ fn test_boundary_for_profile(access: ToolAccess, profile: ExecutionProfile) -> A
         server_config: (access != ToolAccess::None && access != ToolAccess::InvestigationBroker)
             .then(|| PathBuf::from("/tmp/server.json")),
         access,
+        mode,
         profile,
         _session_bridge: None,
         _computer_use_bridge: None,
