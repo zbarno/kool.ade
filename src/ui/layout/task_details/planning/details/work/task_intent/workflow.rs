@@ -12,6 +12,7 @@ pub(super) fn paint(
     ui: &mut egui::Ui,
     surface: &mut dyn crate::ui::Surface,
     work: &crate::core::planning_work::Work,
+    cancelled: bool,
 ) {
     let uid = work.uid.as_str();
     let (Some(project), Ok(task_intent)) =
@@ -26,6 +27,7 @@ pub(super) fn paint(
         project,
         task_intent,
         SourceFile::Planning,
+        cancelled,
     );
     let show_implementation = work.planning_workflow.as_ref().is_some_and(|b| {
         matches!(
@@ -57,7 +59,9 @@ pub(super) fn paint(
     let parked = work.planning_workflow.as_ref().is_some_and(|binding| {
         binding.stage == crate::core::executable_workflow::PlanningStage::NeedsAttention
     });
-    let has_history = parked && revisions::has_implementation(ui, surface, project, task_intent);
+    let has_history = (parked || cancelled)
+        && !show_implementation
+        && revisions::has_implementation(ui, surface, project, task_intent);
     if show_implementation || has_history {
         paint_phase(
             ui,
@@ -66,6 +70,7 @@ pub(super) fn paint(
             project,
             task_intent,
             SourceFile::Implementation,
+            cancelled,
         );
     }
 }
@@ -77,6 +82,7 @@ fn paint_phase(
     project: uuid::Uuid,
     task_intent: uuid::Uuid,
     phase: SourceFile,
+    cancelled: bool,
 ) {
     let (title, file) = match phase {
         SourceFile::Planning => ("Planning workflow", "planning.py"),
@@ -98,6 +104,9 @@ fn paint_phase(
                 version: std::num::NonZeroU32::MIN,
             });
             let history_open = revisions::paint(ui, surface, key, id);
+            if cancelled {
+                return;
+            }
             let cache_id = id.with(("definition", format!("{:?}", work.planning_workflow)));
             let cached = ui.data_mut(|data| data.get_temp::<Loaded>(cache_id));
             let loaded = cached.unwrap_or_else(|| {

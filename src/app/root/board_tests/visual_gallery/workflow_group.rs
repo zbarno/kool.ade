@@ -72,9 +72,9 @@ fn render_implementation_workflow_group() {
     let second = uuid::Uuid::new_v4().to_string();
     let joined = uuid::Uuid::new_v4().to_string();
     let bytes = serde_json::to_vec(&serde_json::json!({"tasks":{
-        (first.clone()):{"title":"Add invitation storage","parent":null,"dependencies":[]},
-        (second.clone()):{"title":"Build invitation form","parent":null,"dependencies":[]},
-        (joined):{"title":"Connect invitation flow","parent":null,"dependencies":[first,second]}
+        (first.clone()):{"planning_uid":first.clone(),"title":"Add invitation storage","parent":null,"dependencies":[]},
+        (second.clone()):{"planning_uid":second.clone(),"title":"Build invitation form","parent":null,"dependencies":[]},
+        (joined.clone()):{"planning_uid":joined.clone(),"title":"Connect invitation flow","parent":null,"dependencies":[first,second]}
     }}))
     .unwrap();
     let digest = format!("{:x}", Sha256::digest(&bytes));
@@ -207,4 +207,32 @@ fn render_implementation_workflow_group() {
     );
     assert!(!text_contains(&frame, "prepare_workspace · workspace_ref"));
     gallery.save("implementation-workflow-versions");
+
+    // Exercise the cancelled Task Details route with the same saved graph and
+    // journal. Only the rendered surface can prove history is still reachable.
+    let Screen::Connected(project) = &mut gallery.app.screen else {
+        unreachable!()
+    };
+    project.planning_work[0]
+        .planning_workflow
+        .as_mut()
+        .unwrap()
+        .stage = PlanningStage::ImplementingTasks;
+    project
+        .cancelled_work
+        .insert(crate::persistence::cancelled_work::planning_id(
+            &project.planning_work[0].uid,
+        ));
+    gallery.frame(vec![]);
+    let frame = gallery.frame(vec![]);
+    assert!(text_position(&frame, "Inspect version").is_some());
+    assert!(text_contains(&frame, "Cancelled"));
+    for action in [
+        "Pause workflow",
+        "Resume workflow",
+        "Start a follow-up cycle",
+    ] {
+        assert!(!text_contains(&frame, action));
+    }
+    gallery.save("cancelled-implementation-workflow-versions");
 }

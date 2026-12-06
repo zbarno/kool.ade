@@ -49,6 +49,16 @@ pub fn planning_id(uid: &str) -> String {
     format!("planning:{uid}")
 }
 
+pub(crate) fn planning_work_is_cancelled(
+    ids: &BTreeSet<String>,
+    work: &crate::core::planning_work::Work,
+) -> bool {
+    ids.contains(&planning_id(&work.uid))
+        || work
+            .task_intent_root_uid()
+            .is_some_and(|uid| ids.contains(&planning_id(uid)))
+}
+
 pub fn task_id(doc: &crate::artifacts::task_docs::TaskDocument) -> String {
     doc.identity
         .as_ref()

@@ -30,6 +30,9 @@ pub(super) fn paint(
         });
     }
 
+    let Some(surface) = surface else {
+        return;
+    };
     let draft_id = egui::Id::new(("task_intent_follow_up_goal", root.uid.as_str()));
     let mut draft = ui
         .ctx()
@@ -48,12 +51,10 @@ pub(super) fn paint(
         .add_enabled(valid, egui::Button::new("Start follow-up cycle"))
         .clicked()
     {
-        if let Some(surface) = surface {
-            surface.dispatch(ApplicationCommand::StartTaskIntentFollowUp {
-                root_uid: root.uid.clone(),
-                goal: draft.trim().to_owned(),
-            });
-        }
+        surface.dispatch(ApplicationCommand::StartTaskIntentFollowUp {
+            root_uid: root.uid.clone(),
+            goal: draft.trim().to_owned(),
+        });
         draft.clear();
     }
     if draft.trim().len() > crate::core::planning_work::MAX_TASK_INTENT_CYCLE_GOAL_BYTES {
