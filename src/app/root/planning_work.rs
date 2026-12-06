@@ -3,7 +3,7 @@ use crate::core::planning_work::{Work, WorkKind};
 
 mod cycles;
 mod generation;
-mod git_intent;
+pub(super) mod git_intent;
 mod task_git_intent;
 
 pub(super) fn task_generation_has_approved_git_intents(

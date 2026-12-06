@@ -27,22 +27,19 @@ impl AssignedSource {
             .iter()
             .find(|work| work.uid == owner.to_string())
             .ok_or("cannot find the task that owns the planning feature")?;
-        let intent = work
-            .git_intents
-            .get("root")
-            .ok_or("feature planning requires assigned root Git intent")?;
-        intent.validate().map_err(|error| error.to_string())?;
-        let revision = work
+        let binding = work
             .planning_workflow
             .as_ref()
-            .and_then(|binding| binding.git_intent_revision.as_ref());
-        if intent.repository_id != "root" || revision != Some(&intent.approval_revision) {
-            return Err("the planning workflow's approved Git intent changed".into());
-        }
-        Ok(Some(Self {
-            owner,
-            intent: intent.clone(),
-        }))
+            .ok_or("missing assigned workflow")?;
+        let intent = crate::core::executable_workflow::feature::planning_git_intent(
+            &project.state.planning_store,
+            work,
+            binding,
+        )
+        .map_err(|error| error.to_string())?
+        .filter(|intent| intent.repository_id == "root" && binding.git_intent_revision.is_some())
+        .ok_or("feature planning requires assigned root Git intent")?;
+        Ok(Some(Self { owner, intent }))
     }
 
     pub fn checkout(

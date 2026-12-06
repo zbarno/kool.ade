@@ -420,6 +420,17 @@ pub trait Surface {
         Err("Replacement planning is unavailable.".into())
     }
 
+    fn request_workflow_replan_with_branches(
+        &mut self,
+        _key: crate::core::executable_workflow::DefinitionKey,
+        _execution: uuid::Uuid,
+        _reason: &str,
+        _source: &str,
+        _destination: &str,
+    ) -> Result<(), String> {
+        Err("Replacement planning is unavailable.".into())
+    }
+
     fn discard_workflow_replan(
         &mut self,
         _key: crate::core::executable_workflow::DefinitionKey,

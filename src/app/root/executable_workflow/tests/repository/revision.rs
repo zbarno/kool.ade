@@ -242,8 +242,35 @@ pub(super) fn verify_after_restart(app: KooladeApp, assignment: &feature::Assign
         .unwrap();
     let prior = load_one(store, old_key.task_intent).unwrap();
     let reason = "Include the missing heading check in the revised plan.";
-    app.request_workflow_replan(replacement, pending.execution, reason)
-        .unwrap();
+    let Screen::Connected(project) = &app.screen else {
+        unreachable!()
+    };
+    let repo = &project.state.repo_root;
+    for args in [
+        vec!["branch", "fixture-replacement"],
+        vec![
+            "push",
+            "origin",
+            "refs/heads/fixture-replacement:refs/heads/fixture-replacement",
+        ],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    app.request_workflow_replan_with_branches(
+        replacement,
+        pending.execution,
+        reason,
+        "fixture-replacement",
+        "fixture-replacement",
+    )
+    .unwrap();
     let next = load_one(store, old_key.task_intent).unwrap();
     assert_eq!(next.git_intents, prior.git_intents);
     assert_eq!(next.original_goal, prior.original_goal);

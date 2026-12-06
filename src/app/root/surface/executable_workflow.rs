@@ -180,6 +180,47 @@ macro_rules! executable_workflow_surface_methods {
         }
 
         #[cfg(target_os = "linux")]
+        fn request_workflow_replan_with_branches(
+            &mut self,
+            key: crate::core::executable_workflow::DefinitionKey,
+            execution: uuid::Uuid,
+            reason: &str,
+            source: &str,
+            destination: &str,
+        ) -> Result<(), String> {
+            let Screen::Connected(project) = &mut self.screen else {
+                return Err("Project is unavailable.".into());
+            };
+            let work = crate::core::planning_work::load_one(
+                &project.state.planning_store,
+                key.task_intent,
+            )
+            .map_err(|error| error.to_string())?;
+            let current = work
+                .git_intents
+                .get("root")
+                .ok_or("Missing current Git assignment.")?;
+            let intent = super::planning_work::git_intent::approve_for_work(
+                project,
+                &current.repository_id,
+                source,
+                destination,
+                current.publication_mode,
+                None,
+                None,
+            )
+            .map_err(|error| error.to_string())?;
+            super::executable_workflow::request_replan_with_intent(
+                project,
+                key,
+                execution,
+                reason,
+                Some(intent),
+            )
+            .map_err(|error| error.to_string())
+        }
+
+        #[cfg(target_os = "linux")]
         fn discard_workflow_replan(
             &mut self,
             key: crate::core::executable_workflow::DefinitionKey,

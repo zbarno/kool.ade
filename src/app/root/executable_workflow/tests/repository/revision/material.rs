@@ -94,7 +94,7 @@ pub(super) fn activate(
     };
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert!(preview.plan_changed);
-    assert!(!preview.git_assignment_changed);
+    assert!(preview.git_assignment_changed);
     assert!(preview.changes.affected_prior_nodes.contains("decompose"));
     assert!(preview.task_graph_reuse.is_none());
     app.approve_workflow_revision(predecessor, execution, &preview.subject)
@@ -119,6 +119,13 @@ pub(super) fn activate(
     let input = feature::implementation_input(store, replacement, replacement_execution).unwrap();
     assert_eq!(input.snapshot.content_hash, subject);
     assert_eq!(input.planning_execution, run.execution);
+    assert_eq!(input.git_intent.source_ref, "fixture-replacement");
+    assert_eq!(input.git_intent.destination_ref, "fixture-replacement");
+    assert_eq!(current.git_intents["root"], input.git_intent);
+    assert_eq!(
+        binding.git_intent_revision.as_ref(),
+        Some(&input.git_intent.approval_revision)
+    );
     let history = reopened.workflow_history(predecessor, execution).unwrap();
     assert_eq!(
         serde_json::to_vec(&history[..paused.len()]).unwrap(),

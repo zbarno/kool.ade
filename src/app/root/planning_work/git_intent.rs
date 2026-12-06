@@ -89,7 +89,7 @@ pub(super) fn inherit_selections(
     selected
 }
 
-pub(super) fn approve_for_work(
+pub(in crate::app::root) fn approve_for_work(
     project: &crate::app::session::Project,
     repository_id: &str,
     source_ref: &str,

@@ -104,8 +104,20 @@ pub(super) fn request_replan(
     execution: Uuid,
     reason: &str,
 ) -> anyhow::Result<()> {
+    request_replan_with_intent(project, key, execution, reason, None)
+}
+
+pub(super) fn request_replan_with_intent(
+    project: &mut Project,
+    key: DefinitionKey,
+    execution: Uuid,
+    reason: &str,
+    intent: Option<crate::core::git_intent::GitIntentV1>,
+) -> anyhow::Result<()> {
     change_replan(project, |store| {
-        crate::core::executable_workflow::revisions::replan::start(store, key, execution, reason)
+        crate::core::executable_workflow::revisions::replan::start(
+            store, key, execution, reason, intent,
+        )
     })
 }
 
@@ -150,7 +162,8 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
     let Some(work) = scheduling::next(project) else {
         return;
     };
-    let binding = work.planning_workflow.unwrap();
+    let binding = work.planning_workflow.as_ref().unwrap();
+    let original_goal = work.original_goal.as_deref().unwrap_or(&work.request);
     let result = (|| -> anyhow::Result<Option<PlanningStage>> {
         let task_intent = Uuid::parse_str(&work.uid)?;
         let (key, planning_execution) = binding.phase_run(task_intent, SourceFile::Planning);
@@ -160,7 +173,7 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
         if let PlanningStage::AwaitingPublication { subject }
         | PlanningStage::PublicationPending { subject, .. } = &binding.stage
         {
-            return publication::start(project, &work.uid, &binding, implementation_key, subject);
+            return publication::start(project, &work.uid, binding, implementation_key, subject);
         }
         #[cfg(target_os = "linux")]
         if binding.stage.reconciling_specification()
@@ -169,18 +182,18 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             return implementation::start_after_qa(
                 project,
                 &work.uid,
-                &binding,
+                binding,
                 implementation_key,
                 harness,
             );
         }
         #[cfg(target_os = "linux")]
         if binding.stage == PlanningStage::RuntimeQaArtifactsReady {
-            return runtime_qa::dispatch(project, &work.uid, &binding, harness);
+            return runtime_qa::dispatch(project, &work.uid, binding, harness);
         }
         #[cfg(target_os = "linux")]
         if binding.stage.configuring_runtime_qa() {
-            return runtime_qa::start(project, &work.uid, &binding, implementation_key);
+            return runtime_qa::start(project, &work.uid, binding, implementation_key);
         }
         if matches!(
             binding.stage,
@@ -199,13 +212,13 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 project,
                 &work.uid,
                 &work.routing_overrides,
-                &binding,
+                binding,
                 implementation_key,
                 harness,
             );
         }
         if let PlanningStage::PlanReviewReady { node, subject } = &binding.stage {
-            projection::bind_native(project, key, &work.uid, &binding, node, subject)?;
+            projection::bind_native(project, key, &work.uid, binding, node, subject)?;
             return Ok(Some(PlanningStage::NativePlanReview {
                 node: node.clone(),
                 subject: subject.clone(),
@@ -246,29 +259,22 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                     Err(error) => return Err(error.into()),
                 }
             }
-            let workspace = if let Some(intent) = work.git_intents.get("root") {
-                intent.validate()?;
-                anyhow::ensure!(
-                    binding
-                        .git_intent_revision
-                        .as_ref()
-                        .is_none_or(|r| *r == intent.approval_revision),
-                    "workflow Git intent changed"
-                );
-                crate::execution::contract::WorkspaceRef {
-                    project_id: store.project_id.to_string(),
-                    task_id: work.uid.clone(),
-                    source_sha: intent.source_sha.clone(),
-                }
-            } else {
-                anyhow::ensure!(
-                    binding.template == PlanningTemplate::Discovery,
-                    "Feature planning requires approved Git intent"
-                );
-                crate::core::source_workspace::bind(&project.state, &work.uid).ok_or_else(|| {
-                    anyhow::anyhow!("could not bind the assigned repository revision")
-                })?
-            };
+            let workspace =
+                if let Some(intent) = feature::planning_git_intent(store, &work, binding)? {
+                    crate::execution::contract::WorkspaceRef {
+                        project_id: store.project_id.to_string(),
+                        task_id: work.uid.clone(),
+                        source_sha: intent.source_sha.clone(),
+                    }
+                } else {
+                    anyhow::ensure!(
+                        binding.template == PlanningTemplate::Discovery,
+                        "Feature planning requires approved Git intent"
+                    );
+                    crate::core::source_workspace::bind(&project.state, &work.uid).ok_or_else(
+                        || anyhow::anyhow!("could not bind the assigned repository revision"),
+                    )?
+                };
             let assignment = author::Assignment {
                 store: store.clone(),
                 repo: project.state.repo_root.clone(),
@@ -277,13 +283,13 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                 key,
                 execution,
                 goal: if implementation {
-                    work.original_goal.unwrap_or(work.request)
+                    original_goal.to_owned()
                 } else {
                     crate::core::executable_workflow::revisions::replan::planning_goal(
                         store,
                         task_intent,
-                        &binding,
-                        work.original_goal.unwrap_or(work.request),
+                        binding,
+                        original_goal.to_owned(),
                     )?
                 },
             };
@@ -328,14 +334,12 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
                     project.state.baseline_planning_revision.clone(),
                 );
             }
-            let intent = work
-                .git_intents
-                .get("root")
-                .ok_or_else(|| anyhow::anyhow!("missing approved root Git intent"))?;
             anyhow::ensure!(
-                binding.git_intent_revision.as_ref() == Some(&intent.approval_revision),
-                "workflow Git intent changed"
+                binding.git_intent_revision.is_some(),
+                "missing approved root Git intent"
             );
+            let intent = feature::planning_git_intent(store, &work, binding)?
+                .ok_or_else(|| anyhow::anyhow!("missing approved root Git intent"))?;
             let assignment = feature::Assignment {
                 store: store.clone(),
                 key,
@@ -349,8 +353,8 @@ pub(crate) fn advance(project: &mut Project, harness: &mut Option<Box<dyn AiHarn
             let goal = crate::core::executable_workflow::revisions::replan::planning_goal(
                 store,
                 task_intent,
-                &binding,
-                work.original_goal.unwrap_or(work.request),
+                binding,
+                original_goal.to_owned(),
             )?;
             let harness = super::configured_harness_for_project_task(
                 harness,
