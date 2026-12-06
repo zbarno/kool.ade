@@ -60,3 +60,61 @@ fn feature_examples_match_the_controller_contract_fixtures() {
         }
     });
 }
+
+/// Launch the native CLI against the actual locked rootless compiler. A unit
+/// test cannot observe native dispatch, the process boundary, or the absence
+/// of app state after exit. Requires Docker and the locked image, with a
+/// warm setup cost of seconds. It leaves the paired legacy task untouched.
+#[test]
+#[ignore = "requires rootless Docker and the locked Python image"]
+fn shadow_compile_returns_the_production_graph_without_starting_a_workflow() {
+    use sha2::{Digest, Sha256};
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+
+    let home = tempfile::tempdir().unwrap();
+    let private_state = home.path().join("state");
+    let source = include_str!("fixtures/executable-workflow/feature-planning.py");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_koolade"));
+    let mut child = command
+        .args(["workflow", "shadow-compile", "planning"])
+        .current_dir(home.path())
+        .env("KOOLADE_HOME", &private_state)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(source.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let expected: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/executable-workflow/feature-planning.json"
+    ))
+    .unwrap();
+    assert_eq!(receipt["compiled_workflow"], expected);
+    assert_eq!(
+        receipt["source_sha256"],
+        format!("{:x}", Sha256::digest(source))
+    );
+    let graph = koolade::core::executable_workflow::PlannedGraph::from_compiler(
+        &serde_json::to_vec(&expected).unwrap(),
+        &koolade::core::executable_workflow::WorkflowSource::new(SourceFile::Planning, source),
+    )
+    .unwrap();
+    assert_eq!(receipt["graph_sha256"], graph.digest());
+    assert!(!private_state.exists());
+    assert_eq!(home.path().read_dir().unwrap().count(), 0);
+}

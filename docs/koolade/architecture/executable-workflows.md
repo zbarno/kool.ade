@@ -50,6 +50,17 @@ The planning store atomically creates one immutable definition per root, phase a
 
 Run `python3 scripts/test-workflow-compiler.py` on Linux with rootless Docker to reproduce the compiler boundary test. It builds the dedicated image from the architecture's locked base, passes synthetic source on standard input, compares repeated output with the Rust fixture and verifies that unsupported source receives a diagnostic.
 
+## Compile-only rollout comparison
+
+On Linux, send a saved planning or implementation workflow source to the native app's compiler while the paired legacy TaskIntent follows its ordinary lifecycle.
+
+```bash
+koolade workflow shadow-compile planning < planning.py > planning-shadow.json
+koolade workflow shadow-compile implementation < implementation.py > implementation-shadow.json
+```
+
+The command uses the locked rootless compiler and the production phase validator. Its JSON records the input and graph digests, elapsed compile time, and the validated graph for comparing steps and approval requirements. The command opens no workspace, registers no TaskIntent, and dispatches no workflow node. Keep the output private when the input contains project details. Record provider generation, operator wait and task outcomes separately for the comparison.
+
 ## Discovery pilot
 
 On Linux, setting `KOOLADE_EXECUTABLE_WORKFLOW_PILOT=1` selects the discovery workflow for newly created top-level Feature requests. The selection and execution ID persist with each request. Existing requests retain their selected workflow after restart.
