@@ -1,6 +1,6 @@
 use super::super::{CliProvider, configure};
-use super::test_boundary;
-use crate::harness::{ExecutionProfile, ToolAccess};
+use super::{test_boundary, test_boundary_for_mode};
+use crate::harness::{ExecutionMode, ExecutionProfile, ToolAccess};
 
 #[test]
 fn pi_only_registers_read_only_application_mcp_for_planning() {
@@ -64,6 +64,27 @@ fn pi_implementation_registers_only_application_owned_brokered_tools() {
     assert!(!env.iter().any(|(key, _)| {
         key.contains("API_KEY") || key.contains("TOKEN") || key.contains("SECRET")
     }));
+}
+
+#[test]
+fn pi_assigned_planning_keeps_brokered_tools_without_implementation_skill() {
+    let boundary = test_boundary_for_mode(
+        ToolAccess::BoundedImplementation,
+        ExecutionProfile::Worker,
+        ExecutionMode::Planning,
+    );
+    let mut argv = Vec::new();
+    let mut env = Vec::new();
+    configure(&boundary, CliProvider::Pi, &mut argv, &mut env).unwrap();
+
+    assert!(argv.windows(2).any(|args| {
+        args == [
+            "--tools",
+            "koolade_bash,koolade_resource,koolade_dependency",
+        ]
+    }));
+    assert!(argv.iter().any(|argument| argument == "--extension"));
+    assert!(!argv.iter().any(|argument| argument == "--skill"));
 }
 
 #[test]

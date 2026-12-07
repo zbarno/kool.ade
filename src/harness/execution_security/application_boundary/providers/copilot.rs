@@ -214,6 +214,7 @@ mod tests {
             app_binary: None,
             server_config: None,
             access: ToolAccess::None,
+            mode: crate::harness::ExecutionMode::Implementation,
             profile: crate::harness::ExecutionProfile::Worker,
             _session_bridge: None,
             _computer_use_bridge: None,

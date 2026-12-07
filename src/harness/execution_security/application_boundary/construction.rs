@@ -259,6 +259,7 @@ pub(super) fn new(request: &PlanningRequest) -> anyhow::Result<ApplicationBounda
         app_binary,
         server_config,
         access,
+        mode: request.mode,
         profile: request.mode.profile(),
         _session_bridge: session_bridge,
         _computer_use_bridge: computer_use_bridge,
