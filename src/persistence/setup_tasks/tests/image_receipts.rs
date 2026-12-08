@@ -112,4 +112,24 @@ fn typed_image_receipt_persists_only_for_the_approved_attempt() {
     super::support::scan(&mut verified, &super::support::snapshot(&[], &[domain], 22)).unwrap();
     assert_eq!(verified.tasks[TASK_ID].state, SetupTaskStateV1::Verified);
     assert!(verified.has_valid_image_preparation_receipt(TASK_ID));
+
+    super::support::scan(
+        &mut verified,
+        &super::support::snapshot(
+            &[(
+                TASK_ID,
+                crate::app::setup_attention::catalog::FindingStatus::NeedsAttention,
+                &[],
+            )],
+            &[],
+            23,
+        ),
+    )
+    .unwrap();
+    assert_eq!(verified.tasks[TASK_ID].state, SetupTaskStateV1::ReadyToFix);
+    assert!(verified.has_valid_image_preparation_receipt(TASK_ID));
+
+    super::support::scan(&mut verified, &super::support::snapshot(&[], &[domain], 24)).unwrap();
+    assert_eq!(verified.tasks[TASK_ID].state, SetupTaskStateV1::Verified);
+    assert!(verified.has_valid_image_preparation_receipt(TASK_ID));
 }

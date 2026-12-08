@@ -16,7 +16,11 @@ pub(super) fn configure(
         "pi-koolade-mcp.ts",
         include_bytes!("../pi_mcp_extension.ts"),
     )?;
+    let private_tmp = boundary.scratch.path.to_string_lossy().into_owned();
     env.extend([
+        ("TMPDIR".into(), private_tmp.clone()),
+        ("TMP".into(), private_tmp.clone()),
+        ("TEMP".into(), private_tmp),
         ("KOOLADE_MCP_COMMAND".into(), server_args[0].clone()),
         (
             "KOOLADE_MCP_ARGS".into(),

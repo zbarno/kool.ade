@@ -20,6 +20,8 @@ use crate::execution::{
 mod cargo_cache;
 #[path = "tests/derived_image.rs"]
 mod derived_image;
+#[path = "tests/git_safety.rs"]
+mod git_safety;
 #[path = "tests/pip_environment.rs"]
 mod pip_environment;
 #[path = "tests/private_files.rs"]

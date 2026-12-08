@@ -19,6 +19,8 @@ mod interview_refresh;
 mod reconciliation_failure;
 #[path = "tests/restart_stale_snapshot.rs"]
 mod restart_stale_snapshot;
+#[path = "tests/retry_requirements.rs"]
+mod retry_requirements;
 #[path = "tests/save_failure.rs"]
 mod save_failure;
 

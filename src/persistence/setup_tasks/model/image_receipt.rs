@@ -26,9 +26,16 @@ impl SetupTaskStoreV1 {
         let Some(task) = self.tasks.get(task_id) else {
             return false;
         };
+        // A previously approved receipt remains usable after an inventory
+        // scan moves the parent task back to ReadyToFix or NeedsVerification.
+        // Callers must still verify the current engine and exact image digest;
+        // this receipt alone does not establish current image availability.
         if !matches!(
             task.state,
-            super::SetupTaskStateV1::Verified | super::SetupTaskStateV1::AwaitingVerification
+            super::SetupTaskStateV1::Verified
+                | super::SetupTaskStateV1::AwaitingVerification
+                | super::SetupTaskStateV1::ReadyToFix
+                | super::SetupTaskStateV1::NeedsVerification
         ) || !task.blocked_by.is_empty()
         {
             return false;

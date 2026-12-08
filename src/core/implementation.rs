@@ -32,7 +32,7 @@ mod recovery;
 mod repair_context;
 pub(crate) mod report;
 mod repository_cache;
-pub(crate) use repository_cache::prepare_workflow_clone;
+pub(crate) use repository_cache::{prepare_planning_assessment_clone, prepare_workflow_clone};
 mod runner;
 #[cfg(test)]
 pub(crate) use runner::install_scoped_test_verification_executor;

@@ -15,25 +15,40 @@ pub(crate) struct ClarificationPlanner {
     cancel: Arc<AtomicBool>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PassMode {
+    ClarificationContinuation,
+    ReadinessAssessment,
+}
+
 impl ClarificationPlanner {
     pub(crate) fn start(
         project: &super::session::Project,
         feature_uid: String,
         plan_revision: u64,
+        pass_mode: PassMode,
         harness: Box<dyn AiHarness>,
     ) -> Self {
         let (progress_tx, _progress_rx) = mpsc::channel::<LiveProgress>();
         let (done_tx, result) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
-        let prepared = crate::core::source_workspace::AssignedSource::for_feature(
+        let prepared = crate::core::source_workspace::PlanningSource::for_feature(
             &project.state.planning_store,
             &project.planning_work,
             &feature_uid,
+            plan_revision,
+            &project.state.repo_root,
         )
         .and_then(|source| {
             Ok((
-                render(project, &feature_uid, plan_revision, source.as_ref())?,
+                render(
+                    project,
+                    &feature_uid,
+                    plan_revision,
+                    source.as_ref(),
+                    pass_mode,
+                )?,
                 source,
             ))
         });
@@ -84,7 +99,9 @@ impl ClarificationPlanner {
                 else {
                     return Err("planner returned an unexpected schema".into());
                 };
+                let mut output = output;
                 output.validate()?;
+                restrict_output_to_pass_mode(&mut output, pass_mode);
                 Ok(output)
             })();
             let _ = done_tx.send(outcome);
@@ -100,6 +117,15 @@ impl ClarificationPlanner {
 
     pub(crate) fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+fn restrict_output_to_pass_mode(
+    output: &mut crate::harness::prompt_catalog::PlannerOutputV2,
+    mode: PassMode,
+) {
+    if mode == PassMode::ReadinessAssessment {
+        output.resolved_questions.clear();
     }
 }
 
@@ -153,3 +179,58 @@ pub(crate) fn spec_revision_for_markdown(
 
 mod persist;
 pub(crate) use persist::persist;
+
+#[cfg(test)]
+mod tests {
+    use super::{PassMode, restrict_output_to_pass_mode};
+
+    #[test]
+    fn readiness_assessment_does_not_apply_model_question_resolutions() {
+        let mut output = crate::harness::prompt_catalog::PlannerOutputV2 {
+            proposed_questions: Vec::new(),
+            resolved_questions: vec![crate::harness::prompt_catalog::TechnicalResolutionV1 {
+                question_uid: "question-1".into(),
+                decision: "a technical choice".into(),
+                rationale: "repository evidence".into(),
+                selected_option_id: None,
+                evidence_refs: vec!["assigned-repository:feature-1".into()],
+            }],
+            draft_changes: Vec::new(),
+            readiness: crate::harness::prompt_catalog::ReadinessV2 {
+                ready: false,
+                blockers: Vec::new(),
+                evidence: Vec::new(),
+                assessed_axes: Vec::new(),
+                acceptance_tests: Vec::new(),
+            },
+        };
+
+        restrict_output_to_pass_mode(&mut output, PassMode::ReadinessAssessment);
+        assert!(output.resolved_questions.is_empty());
+    }
+
+    #[test]
+    fn clarification_continuation_keeps_supported_question_resolutions() {
+        let mut output = crate::harness::prompt_catalog::PlannerOutputV2 {
+            proposed_questions: Vec::new(),
+            resolved_questions: vec![crate::harness::prompt_catalog::TechnicalResolutionV1 {
+                question_uid: "question-1".into(),
+                decision: "a technical choice".into(),
+                rationale: "repository evidence".into(),
+                selected_option_id: None,
+                evidence_refs: vec!["assigned-repository:feature-1".into()],
+            }],
+            draft_changes: Vec::new(),
+            readiness: crate::harness::prompt_catalog::ReadinessV2 {
+                ready: false,
+                blockers: Vec::new(),
+                evidence: Vec::new(),
+                assessed_axes: Vec::new(),
+                acceptance_tests: Vec::new(),
+            },
+        };
+
+        restrict_output_to_pass_mode(&mut output, PassMode::ClarificationContinuation);
+        assert_eq!(output.resolved_questions.len(), 1);
+    }
+}

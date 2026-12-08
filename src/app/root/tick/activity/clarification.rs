@@ -9,6 +9,9 @@ pub(super) fn advance_clarification_planner(
     project.activity.clarification_planner = None;
     project.live_progress = Default::default();
     let planner_identity = project.activity.clarification_planner_identity.take();
+    let result_feature_uid = planner_identity
+        .as_ref()
+        .map(|(feature_uid, _, _)| feature_uid.clone());
     let mut generation_ready = false;
     let message = match result {
         Ok(output) => {
@@ -68,10 +71,41 @@ pub(super) fn advance_clarification_planner(
         }
         Err(error) => format!("The clarification Planner pass did not complete: {error}"),
     };
-    project.remember_chat(vec![crate::domain::chatlog::ChatMessage::new(
+    let message = crate::domain::chatlog::ChatMessage::new(
         crate::domain::chatlog::ChatRole::System,
         message,
         None,
-    )]);
+    );
+    remember_clarification_result(project, result_feature_uid.as_deref(), message);
     Some(generation_ready)
 }
+
+fn remember_clarification_result(
+    project: &mut crate::app::session::Project,
+    feature_uid: Option<&str>,
+    message: crate::domain::chatlog::ChatMessage,
+) {
+    let conversation_key = feature_uid.and_then(|feature_uid| {
+        project
+            .state
+            .active_features
+            .iter()
+            .find_map(|(feature_id, markdown)| {
+                crate::domain::ArtifactIdentity::from_markdown(markdown)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|identity| identity.uid == feature_uid)
+                    .then(|| format!("feature:{feature_id}"))
+            })
+    });
+    if let Some(conversation_key) = conversation_key {
+        project.bind_task_conversation_identities();
+        project.remember_planning_work_chat(&conversation_key, vec![message]);
+    } else {
+        project.remember_chat(vec![message]);
+    }
+}
+
+#[cfg(test)]
+#[path = "clarification/tests.rs"]
+mod tests;

@@ -234,6 +234,10 @@ pub enum ApplicationCommand {
         work_key: String,
         snapshot_hash: String,
     },
+    ReassessFeatureReadiness {
+        feature_uid: String,
+        snapshot_hash: String,
+    },
     RequestFeatureChanges {
         id: String,
         candidate_hash: String,

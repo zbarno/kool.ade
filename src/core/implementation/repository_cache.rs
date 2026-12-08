@@ -1,5 +1,5 @@
 mod workflow;
-pub(crate) use workflow::prepare_workflow_clone;
+pub(crate) use workflow::{prepare_planning_assessment_clone, prepare_workflow_clone};
 mod commit_identity;
 mod destination;
 mod endpoints;

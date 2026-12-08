@@ -266,8 +266,15 @@ pub(super) fn retry_readiness(project: &mut Project, key: &str, hash: &str) -> R
         || payload.interview_refresh.is_some()
         || !matches!(
             payload.cause,
-            Some(PlanNotReadyCause::AssessmentNeeded | PlanNotReadyCause::InterviewNeeded)
+            Some(
+                PlanNotReadyCause::AssessmentNeeded
+                    | PlanNotReadyCause::RequirementsOutstanding
+                    | PlanNotReadyCause::InterviewNeeded
+            )
         )
+        || (payload.cause == Some(PlanNotReadyCause::RequirementsOutstanding)
+            && payload.evaluation_prompted_for.as_deref()
+                != Some(payload.snapshot_spec_revision.as_str()))
     {
         return Err("The plan card changed. Reopen it to see its current status.".into());
     }

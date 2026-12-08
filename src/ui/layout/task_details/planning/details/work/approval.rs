@@ -30,6 +30,19 @@ pub(super) fn paint_approval(
             }
             if !action.ready {
                 ui.label("This plan cannot be confirmed yet. Resolve the readiness blockers in planning.");
+                if ui
+                    .add_enabled(
+                        !surface.conversation_busy(),
+                        egui::Button::new("Reassess readiness"),
+                    )
+                    .clicked()
+                    && let Some(snapshot) = &action.plan_snapshot
+                {
+                    surface.dispatch(crate::ui::ApplicationCommand::ReassessFeatureReadiness {
+                        feature_uid: snapshot.feature_uid.clone(),
+                        snapshot_hash: snapshot.content_hash.clone(),
+                    });
+                }
             } else if action.review_verdict.as_ref().is_some_and(|verdict| {
                 verdict.outcome
                     == Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable)
@@ -82,7 +95,7 @@ pub(super) fn paint_approval(
                     if !action.user_confirmed
                         && ui
                             .add_enabled(
-                                !surface.conversation_busy(),
+                            !surface.conversation_busy() && action.ready,
                                 egui::Button::new("Confirm this plan")
                                     .fill(crate::ui::theme::ACTION),
                             )

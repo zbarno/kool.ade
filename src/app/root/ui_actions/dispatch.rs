@@ -2,6 +2,7 @@ use super::super::{KooladeApp, Screen};
 use crate::ui::ApplicationCommand;
 mod code_review;
 mod computer_use_task;
+mod readiness;
 mod task_detail;
 
 impl KooladeApp {
@@ -260,6 +261,10 @@ impl KooladeApp {
                     self.toasts.warning(error);
                 }
             }
+            ApplicationCommand::ReassessFeatureReadiness {
+                feature_uid,
+                snapshot_hash,
+            } => self.reassess_feature_readiness(&feature_uid, &snapshot_hash),
             ApplicationCommand::RequestFeatureChanges { id, candidate_hash } => {
                 self.request_feature_changes(&id, &candidate_hash)
             }

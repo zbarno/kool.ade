@@ -92,3 +92,24 @@ fn evidence_decision_and_rationale_remain_structured_when_text_contains_delimite
     assert_eq!(resolution.decision, decision);
     assert_eq!(resolution.rationale, rationale);
 }
+
+#[test]
+fn assigned_repository_evidence_can_resolve_a_technical_question() {
+    let mut question = open_question(QuestionCategory::Api);
+    let evidence = ["assigned-repository:1".into()];
+    resolve_question_with_evidence(
+        &mut question,
+        super::super::EvidenceResolution {
+            expected_revision: 0,
+            current_plan_revision: 3,
+            decision: "Use the existing interface",
+            rationale: "The assigned repository shows the current interface.",
+            selected_option: Some("existing"),
+            evidence_refs: &evidence,
+            now_ms: 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(question.status, QuestionStatus::EvidenceResolved);
+    assert!(question.evidence_refs.contains(&evidence[0]));
+}

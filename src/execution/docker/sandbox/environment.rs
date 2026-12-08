@@ -10,6 +10,9 @@ pub(super) fn variables(request: &ExecutionRequestV1, image: &SelectedImage) -> 
         "PIP_CONFIG_FILE=/dev/null".into(),
         "PIP_NO_INDEX=1".into(),
         "PIP_FIND_LINKS=/home/executor/.cache/koolade/pip/wheels".into(),
+        "GIT_CONFIG_COUNT=1".into(),
+        "GIT_CONFIG_KEY_0=safe.directory".into(),
+        "GIT_CONFIG_VALUE_0=/workspace".into(),
     ];
     if image.profile == RuntimeProfile::Rust {
         // The approved Rust image sets CARGO_HOME to /usr/local/cargo. Broker

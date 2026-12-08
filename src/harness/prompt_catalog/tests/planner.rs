@@ -142,6 +142,68 @@ fn assigned_planner_permissions_match_the_manifest_and_leave_context_only_plans_
 }
 
 #[test]
+fn assigned_planner_preserves_acceptance_evidence_beyond_the_short_field_limit() {
+    let acceptance_criteria =
+        "AC-020: retain the complete acceptance criteria in planner evidence.";
+    let mut input = base(
+        PromptRole::PlannerV7,
+        RolePayloadV1::PlannerOpportunity {
+            open_questions: vec![],
+            previous_answers: vec![],
+            research_evidence: vec!["e1".into()],
+            requested_scope: "Assess the full assigned feature specification".into(),
+            opportunity_origin: None,
+            existing_support_evidence: vec![],
+            workaround: None,
+            user_value: None,
+            confidentiality_class: EvidenceConfidentiality::WorkspacePrivate,
+            concrete_target_repo: None,
+        },
+    );
+    input.evidence_manifest[0].content =
+        format!("{}\n{acceptance_criteria}", "x".repeat(20 * 1024));
+
+    let rendered = render_assigned_planner(&input).expect("complete bounded evidence renders");
+    assert!(rendered.user.contains(acceptance_criteria));
+}
+
+#[test]
+fn planner_accepts_question_context_just_over_the_old_limit() {
+    let payload = RolePayloadV1::PlannerOpportunity {
+        open_questions: vec!["x".repeat(4108)],
+        previous_answers: vec![],
+        research_evidence: vec![],
+        requested_scope: "Assess the plan".into(),
+        opportunity_origin: None,
+        existing_support_evidence: vec![],
+        workaround: None,
+        user_value: None,
+        confidentiality_class: EvidenceConfidentiality::WorkspacePrivate,
+        concrete_target_repo: None,
+    };
+
+    validate_payload(&payload).expect("the complete assigned question context is within bounds");
+}
+
+#[test]
+fn planner_rejects_question_context_over_the_expanded_limit() {
+    let payload = RolePayloadV1::PlannerOpportunity {
+        open_questions: vec!["x".repeat(8 * 1024 + 1)],
+        previous_answers: vec![],
+        research_evidence: vec![],
+        requested_scope: "Assess the plan".into(),
+        opportunity_origin: None,
+        existing_support_evidence: vec![],
+        workaround: None,
+        user_value: None,
+        confidentiality_class: EvidenceConfidentiality::WorkspacePrivate,
+        concrete_target_repo: None,
+    };
+
+    assert!(validate_payload(&payload).is_err());
+}
+
+#[test]
 fn planner_v7_uses_the_same_typed_readiness_contract() {
     let output = validate_output_with_context(
         PromptRole::PlannerV7,
@@ -154,4 +216,45 @@ fn planner_v7_uses_the_same_typed_readiness_contract() {
     )
     .unwrap();
     assert!(matches!(output, RoleOutputV1::PlannerV3(_)));
+}
+
+#[test]
+fn planner_v7_keeps_new_question_ids_application_owned() {
+    assert!(
+        PromptRole::PlannerV7
+            .system()
+            .contains("proposedQuestions must never contain id or questionUid")
+    );
+    assert!(
+        PromptRole::PlannerV7
+            .system()
+            .contains("questionUid is permitted only in resolvedQuestions")
+    );
+    assert!(
+        PromptRole::PlannerV7
+            .system()
+            .contains("Every schema limit is strict")
+    );
+    assert!(
+        PromptRole::PlannerV7
+            .system()
+            .contains("decisionDomain ≤256")
+    );
+
+    let mut output: serde_json::Value =
+        serde_json::from_str(&planner_v4_output()).expect("planner fixture is valid JSON");
+    output["proposedQuestions"][0]["questionUid"] =
+        serde_json::json!("00000000-0000-4000-8000-000000000001");
+    assert!(
+        validate_output_with_context(
+            PromptRole::PlannerV7,
+            &output.to_string(),
+            &OutputValidationContext {
+                evidence_ids: ["e1".to_owned()].into(),
+                required_requirements: vec!["REQ-1".into()],
+                ..Default::default()
+            }
+        )
+        .is_err()
+    );
 }

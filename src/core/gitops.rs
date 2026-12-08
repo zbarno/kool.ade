@@ -92,6 +92,33 @@ pub fn worktree_root(path: &Path) -> Option<std::path::PathBuf> {
     std::fs::canonicalize(stdout.trim()).ok()
 }
 
+/// Pin the app-selected checkout to its current named branch and commit.
+/// This is read-only and never consults or updates a remote.
+pub fn current_branch_and_head(cwd: &Path) -> Result<(String, String), AppError> {
+    let command = "git symbolic-ref --short HEAD";
+    let (code, branch, stderr) = run(cwd, &["symbolic-ref", "--short", "HEAD"])?;
+    require_exit_success(command, code, branch.clone(), stderr)?;
+    let branch = branch.trim().to_owned();
+    if branch.is_empty() {
+        return Err(AppError::Git {
+            cmd: command.into(),
+            detail: "the selected repository is detached; select a branch before assessment".into(),
+        });
+    }
+
+    let command = "git rev-parse --verify HEAD^{commit}";
+    let (code, head, stderr) = run(cwd, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+    require_exit_success(command, code, head.clone(), stderr)?;
+    let head = head.trim().to_owned();
+    if !matches!(head.len(), 40 | 64) || !head.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(AppError::Git {
+            cmd: command.into(),
+            detail: "Git returned an invalid selected commit".into(),
+        });
+    }
+    Ok((branch, head))
+}
+
 /// Return the configured `origin` URL when the repository has one. Callers
 /// use this to verify that a managed checkout still belongs to the remote
 /// requested by the operator before reusing it.

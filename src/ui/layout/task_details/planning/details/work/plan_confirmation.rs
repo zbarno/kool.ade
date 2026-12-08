@@ -118,9 +118,15 @@ pub(super) fn paint(
                 for blocker in &payload.blockers {
                     ui.label(blocker);
                 }
-                if payload.cause
-                    == Some(crate::core::planning_work::PlanNotReadyCause::AssessmentNeeded)
-                    && payload.evaluation_prompted_for.is_some()
+                let retryable_assessment = matches!(
+                    payload.cause,
+                    Some(
+                        crate::core::planning_work::PlanNotReadyCause::AssessmentNeeded
+                            | crate::core::planning_work::PlanNotReadyCause::RequirementsOutstanding
+                    )
+                ) && payload.evaluation_prompted_for.as_deref()
+                    == Some(payload.snapshot_spec_revision.as_str());
+                if retryable_assessment
                     && ui
                         .add_enabled(
                             !surface.conversation_busy(),
