@@ -1,7 +1,9 @@
 //! Bind repository tools to the selected project and an immutable source revision.
 mod assigned;
+mod planning;
 
 pub(crate) use assigned::AssignedSource;
+pub(crate) use planning::PlanningSource;
 
 pub(crate) fn bind(
     state: &crate::core::state::PlannerState,

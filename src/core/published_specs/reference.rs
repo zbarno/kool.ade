@@ -6,7 +6,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::git::{git, validate_reference};
+use super::git::{git, valid_object_id, validate_reference};
 
 #[derive(Serialize, Deserialize)]
 struct Designation {
@@ -95,7 +95,14 @@ fn discover_ref(repository: &Path) -> anyhow::Result<String> {
                 .into_iter()
                 .find(|reference| local_branches.iter().any(|branch| branch == reference))
                 .map(str::to_owned);
+            let cache_references = local_branches
+                .iter()
+                .filter(|reference| is_app_cache_reference(reference))
+                .filter(|reference| cache_reference_matches_commit(repository, reference))
+                .cloned()
+                .collect::<Vec<_>>();
             conventional
+                .or_else(|| (cache_references.len() == 1).then(|| cache_references[0].clone()))
                 .or_else(|| (local_branches.len() == 1).then(|| local_branches[0].clone()))
                 .ok_or_else(|| {
                     anyhow::anyhow!(
@@ -106,6 +113,23 @@ fn discover_ref(repository: &Path) -> anyhow::Result<String> {
     };
     validate_reference(&reference)?;
     Ok(reference)
+}
+
+fn is_app_cache_reference(reference: &str) -> bool {
+    reference
+        .strip_prefix("refs/heads/koolade-cache/")
+        .is_some_and(valid_object_id)
+}
+
+fn cache_reference_matches_commit(repository: &Path, reference: &str) -> bool {
+    let Some(expected) = reference.strip_prefix("refs/heads/koolade-cache/") else {
+        return false;
+    };
+    git(
+        repository,
+        &["rev-parse", "--verify", &format!("{reference}^{{commit}}")],
+    )
+    .is_ok_and(|actual| actual.trim() == expected)
 }
 
 fn read_designation(path: &Path) -> anyhow::Result<String> {

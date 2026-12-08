@@ -89,8 +89,8 @@ pub(crate) fn load_at(
     if file.metadata().map_err(|error| error.to_string())?.len() > MAX_RECORD_BYTES {
         return Err("execution record exceeds its size limit".into());
     }
-    let record: ExecutionRecordV1 =
-        serde_json::from_reader(file).map_err(|error| error.to_string())?;
+    let record: ExecutionRecordV1 = serde_json::from_reader(std::io::BufReader::new(file))
+        .map_err(|error| error.to_string())?;
     record.validate()?;
     if record.task_id != task_id || record.execution_id != execution_id {
         return Err("execution record path does not match its identity".into());

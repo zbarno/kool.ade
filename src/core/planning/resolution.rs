@@ -41,9 +41,10 @@ pub fn resolve_question_with_evidence(
         || rationale.len() > 8192
         || evidence_refs.is_empty()
         || evidence_refs.len() > 128
-        || !evidence_refs
-            .iter()
-            .any(|reference| reference.starts_with("repository-overview:"))
+        || !evidence_refs.iter().any(|reference| {
+            reference.starts_with("repository-overview:")
+                || reference.starts_with("assigned-repository:")
+        })
         || now_ms == 0
         || selected_option
             .is_some_and(|option| !question.options.iter().any(|item| item.id == option))

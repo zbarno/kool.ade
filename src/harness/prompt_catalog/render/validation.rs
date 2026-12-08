@@ -61,11 +61,12 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
         if evidence.confidentiality == EvidenceConfidentiality::Restricted {
             return Err("restricted evidence cannot be placed in a model prompt".into());
         }
-        if evidence.content.len() > MAX_FIELD_BYTES {
+        if evidence.content.len() > super::MAX_EVIDENCE_BYTES {
             return Err(format!(
-                "evidence item {} contains {} bytes; the per-item prompt limit is {MAX_FIELD_BYTES} bytes",
+                "evidence item {} contains {} bytes; the per-item prompt limit is {} bytes",
                 evidence.id,
-                evidence.content.len()
+                evidence.content.len(),
+                super::MAX_EVIDENCE_BYTES
             ));
         }
         if evidence.source.len() > 1024 {

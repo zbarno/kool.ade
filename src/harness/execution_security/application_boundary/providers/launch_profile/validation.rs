@@ -63,7 +63,7 @@ pub(super) fn validate_profile(launch: &ValidatedProviderLaunch) -> anyhow::Resu
         tool_controls::validate_pi_tool_controls(launch)?;
         anyhow::ensure!(
             validate_pi_skill_controls(launch),
-            "Pi launch may use only the application-curated worker skill in bounded implementation; other modes must have no explicit skill"
+            "Pi launch may use only the application-curated worker skill for bounded planning or implementation; other modes must have no explicit skill"
         );
     }
     if launch.evidence.provider == CliProvider::Claude {
@@ -85,17 +85,21 @@ fn validate_pi_skill_controls(launch: &ValidatedProviderLaunch) -> bool {
         .iter()
         .filter(|argument| argument.as_str() == "--skill")
         .count();
-    if launch.mode != crate::harness::ExecutionMode::Implementation {
+    let bounded_planning = launch.mode == crate::harness::ExecutionMode::Planning
+        && launch.access == crate::harness::ToolAccess::BoundedImplementation;
+    if launch.mode != crate::harness::ExecutionMode::Implementation && !bounded_planning {
         return flags == 0;
     }
-    // An unconfigured implementation broker is intentionally reduced to a
-    // tool-free launch; it must not need an app skill just to start safely.
+    // A bounded Planning launch's MCP tools are validated above; its skill is
+    // optional guidance. An unconfigured implementation broker must be
+    // reduced to a tool-free launch instead.
     if flags == 0 {
-        return launch.argv.iter().any(|argument| argument == "--no-tools")
-            && !launch
-                .argv
-                .iter()
-                .any(|argument| argument == "--tools" || argument == "--extension");
+        return bounded_planning
+            || (launch.argv.iter().any(|argument| argument == "--no-tools")
+                && !launch
+                    .argv
+                    .iter()
+                    .any(|argument| argument == "--tools" || argument == "--extension"));
     }
     if flags != 1 {
         return false;

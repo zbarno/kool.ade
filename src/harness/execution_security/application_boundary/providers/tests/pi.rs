@@ -1,6 +1,7 @@
-use super::super::{CliProvider, configure};
+use super::super::{CliProvider, ProfileProbeEvidence, ValidatedProviderLaunch, configure};
 use super::{test_boundary, test_boundary_for_mode};
 use crate::harness::{ExecutionMode, ExecutionProfile, ToolAccess};
+use std::path::Path;
 
 #[test]
 fn pi_only_registers_read_only_application_mcp_for_planning() {
@@ -18,14 +19,98 @@ fn pi_only_registers_read_only_application_mcp_for_planning() {
             .iter()
             .any(|arg| arg == "koolade_resource,koolade_dependency")
     );
+    assert!(!argv.iter().any(|arg| arg == "--skill"));
     assert!(argv.iter().any(|arg| arg == "--extension"));
     assert!(env.iter().any(|(key, _)| key == "KOOLADE_MCP_COMMAND"));
+    let private_tmp = boundary.working_directory().to_string_lossy().into_owned();
+    for key in ["TMPDIR", "TMP", "TEMP"] {
+        assert_eq!(
+            env.iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value),
+            Some(&private_tmp),
+            "Pi temporary files must stay in this private execution directory"
+        );
+    }
     let extension =
         std::fs::read_to_string(boundary.working_directory().join("pi-koolade-mcp.ts")).unwrap();
     assert!(extension.contains("tools/call"));
     assert!(extension.contains("KOOLADE_MCP_TOOLS"));
     assert!(!extension.contains("node:fs"));
     assert!(!extension.contains("node:child_process.*exec"));
+}
+
+#[test]
+fn pi_assigned_planning_accepts_only_the_curated_skill_with_bounded_tools() {
+    let provider = CliProvider::Pi;
+    let boundary = test_boundary(ToolAccess::BoundedImplementation);
+    let mut argv = vec!["/bin/true".into()];
+    let requirements = provider.profile_requirements();
+    argv.extend(requirements.launch_tokens().iter().map(|token| {
+        if token.ends_with('=') {
+            format!("{token}read")
+        } else {
+            (*token).to_owned()
+        }
+    }));
+    let mut env = requirements
+        .environment_keys()
+        .iter()
+        .map(|key| ((*key).into(), "/tmp/profile".into()))
+        .collect::<Vec<_>>();
+    configure(&boundary, provider, &mut argv, &mut env).unwrap();
+    let evidence = ProfileProbeEvidence::validated(
+        provider,
+        Path::new("/bin/true"),
+        "0.30.1".into(),
+        provider.profile_requirements().capabilities,
+    )
+    .unwrap();
+
+    ValidatedProviderLaunch::bind_for_workspace_with_access(
+        evidence,
+        ExecutionMode::Planning,
+        ToolAccess::BoundedImplementation,
+        argv.clone(),
+        boundary.working_directory(),
+        env.clone(),
+        boundary.working_directory(),
+    )
+    .expect("assigned planning may use the exact app-curated skill and bounded tool profile");
+
+    let mut ordinary_checkout = argv;
+    let tools = ordinary_checkout
+        .iter_mut()
+        .find(|argument| argument.starts_with("koolade_bash"))
+        .unwrap();
+    *tools = "koolade_bash".into();
+    let env = env
+        .into_iter()
+        .map(|(name, value)| {
+            if name == "KOOLADE_MCP_TOOLS" {
+                (name, serde_json::json!(["koolade_bash"]).to_string())
+            } else {
+                (name, value)
+            }
+        })
+        .collect();
+    assert!(
+        ValidatedProviderLaunch::bind_for_workspace(
+            ProfileProbeEvidence::validated(
+                provider,
+                Path::new("/bin/true"),
+                "0.30.1".into(),
+                provider.profile_requirements().capabilities,
+            )
+            .unwrap(),
+            ExecutionMode::Planning,
+            ordinary_checkout,
+            boundary.working_directory(),
+            env,
+            boundary.working_directory(),
+        )
+        .is_err()
+    );
 }
 
 #[test]

@@ -137,7 +137,11 @@ fn automatic_planner_completion_keeps_changed_specs_behind_publication_gate() {
     .to_string();
     let (planner_harness, _) = harness(vec![planner_reply]);
     app.task_harness = Some(planner_harness);
-    app.start_clarification_planner(&feature_uid, plan_revision);
+    app.start_clarification_planner(
+        &feature_uid,
+        plan_revision,
+        crate::app::root::planner_pass::PassMode::ClarificationContinuation,
+    );
     let (generation_harness, generated) = harness(vec![decomposer_graph(&app)]);
     app.task_harness = Some(generation_harness);
 

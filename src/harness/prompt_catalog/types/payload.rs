@@ -1,5 +1,7 @@
 use super::RolePayloadV1;
 
+const MAX_PLANNER_QUESTION_CONTEXT_BYTES: usize = 8 * 1024;
+
 pub(crate) fn validate_payload(payload: &RolePayloadV1) -> Result<(), String> {
     fn text(value: &str, max: usize) -> bool {
         !value.trim().is_empty() && value.len() <= max && !value.contains('\0')
@@ -86,7 +88,7 @@ pub(crate) fn validate_payload(payload: &RolePayloadV1) -> Result<(), String> {
             concrete_target_repo,
             ..
         } => {
-            list(open_questions, 256, 4096)
+            list(open_questions, 256, MAX_PLANNER_QUESTION_CONTEXT_BYTES)
                 && list(previous_answers, 256, 4096)
                 && list(research_evidence, 256, 1024)
                 && text(requested_scope, 16 * 1024)

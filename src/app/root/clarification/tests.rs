@@ -4,6 +4,8 @@ use super::*;
 mod accepted;
 #[path = "tests/evidence_resolution.rs"]
 mod evidence_resolution;
+#[path = "tests/readiness_action.rs"]
+mod readiness_action;
 
 struct CaptureClarificationHarness(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
 

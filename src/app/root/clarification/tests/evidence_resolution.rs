@@ -60,6 +60,24 @@ fn evidence_resolved_question_and_spec_decision_are_saved_together() {
     technical.question = "Which JSON envelope should the API use?".into();
     technical.revision += 1;
     questions.save(&technical, record_revision).unwrap();
+    let assigned_repository = crate::core::source_workspace::PlanningSource::for_feature(
+        &project.state.planning_store,
+        &project.planning_work,
+        &question.feature_uid,
+        question.plan_revision,
+        &project.state.repo_root,
+    )
+    .unwrap()
+    .is_some();
+    let repository_evidence_id = format!(
+        "{}:{}",
+        if assigned_repository {
+            "assigned-repository"
+        } else {
+            "repository-overview"
+        },
+        question.feature_uid
+    );
 
     let decision = "Keep the existing JSON response envelope";
     let rationale = "The repository README establishes the existing JSON response envelope.";
@@ -70,7 +88,7 @@ fn evidence_resolved_question_and_spec_decision_are_saved_together() {
             decision: decision.into(),
             rationale: rationale.into(),
             selected_option_id: None,
-            evidence_refs: vec![format!("repository-overview:{}", question.feature_uid)],
+            evidence_refs: vec![repository_evidence_id.clone()],
         }],
         draft_changes: vec![],
         readiness: ReadinessV2 {
@@ -92,7 +110,11 @@ fn evidence_resolved_question_and_spec_decision_are_saved_together() {
         response: serde_json::to_string(&output).unwrap(),
         prompts: prompts.clone(),
     }));
-    app.start_clarification_planner(&question.feature_uid, question.plan_revision);
+    app.start_clarification_planner(
+        &question.feature_uid,
+        question.plan_revision,
+        crate::app::root::planner_pass::PassMode::ClarificationContinuation,
+    );
     if let Screen::Connected(project) = &mut app.screen {
         // Keep unrelated background patrol from claiming the test harness.
         project.activity.last_update = Some(std::time::Instant::now());
@@ -128,7 +150,15 @@ fn evidence_resolved_question_and_spec_decision_are_saved_together() {
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "async Planner did not persist the technical resolution and feature update"
+            "async Planner did not persist the technical resolution and feature update; latest chat: {}",
+            match &app.screen {
+                Screen::Connected(project) => project
+                    .chat
+                    .last()
+                    .map(|message| message.text.as_str())
+                    .unwrap_or("no chat message"),
+                _ => "project disconnected",
+            }
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -141,8 +171,12 @@ fn evidence_resolved_question_and_spec_decision_are_saved_together() {
         .unwrap();
     let prompts = prompts.lock().unwrap();
     assert_eq!(prompts.len(), 1, "the clarification Planner ran once");
-    assert!(prompts[0].contains(&format!("repository-overview:{}", question.feature_uid)));
-    assert!(prompts[0].contains("API responses use the established JSON response envelope."));
+    assert!(prompts[0].contains(&repository_evidence_id));
+    if assigned_repository {
+        assert!(prompts[0].contains("Use koolade_bash to read the relevant source"));
+    } else {
+        assert!(prompts[0].contains("API responses use the established JSON response envelope."));
+    }
     assert!(prompts[0].contains("Which JSON envelope should the API use?"));
     assert_eq!(resolved.status, QuestionStatus::EvidenceResolved);
     assert_eq!(
@@ -151,11 +185,7 @@ fn evidence_resolved_question_and_spec_decision_are_saved_together() {
     );
     assert_eq!(resolved.selected_option, None);
     assert!(resolved.answer_text.as_deref().unwrap().contains(rationale));
-    assert!(
-        resolved
-            .evidence_refs
-            .contains(&format!("repository-overview:{}", question.feature_uid))
-    );
+    assert!(resolved.evidence_refs.contains(&repository_evidence_id));
     let feature = project
         .state
         .active_feature
@@ -164,7 +194,7 @@ fn evidence_resolved_question_and_spec_decision_are_saved_together() {
         .expect("resolved feature remains active");
     assert!(feature.contains(decision));
     assert!(feature.contains(rationale));
-    assert!(feature.contains(&format!("repository-overview:{}", question.feature_uid)));
+    assert!(feature.contains(&repository_evidence_id));
     let (readiness, _) = QuestionStore::new(&project.state.planning_store)
         .load_readiness(&question.feature_uid)
         .unwrap()

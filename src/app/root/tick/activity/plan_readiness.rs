@@ -64,7 +64,11 @@ impl KooladeApp {
                         )
                     });
             match target {
-                Ok(Some((uid, revision))) => self.start_clarification_planner(&uid, revision),
+                Ok(Some((uid, revision))) => self.start_clarification_planner(
+                    &uid,
+                    revision,
+                    crate::app::root::planner_pass::PassMode::ReadinessAssessment,
+                ),
                 Ok(None) => {}
                 Err(error) => self
                     .toasts

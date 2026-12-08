@@ -110,7 +110,11 @@ impl KooladeApp {
                 if let Some((feature_uid, plan_revision)) = pending_planner {
                     self.screen = Screen::Connected(project);
                     self.continue_feature_generation(applied);
-                    self.start_clarification_planner(&feature_uid, plan_revision);
+                    self.start_clarification_planner(
+                        &feature_uid,
+                        plan_revision,
+                        crate::app::root::planner_pass::PassMode::ClarificationContinuation,
+                    );
                 } else {
                     let automatic_planner = if applied {
                         match super::super::clarification::planner_for_changed_active_feature(
@@ -129,7 +133,11 @@ impl KooladeApp {
                     };
                     self.screen = Screen::Connected(project);
                     if let Some((feature_uid, plan_revision)) = automatic_planner {
-                        self.start_clarification_planner(&feature_uid, plan_revision);
+                        self.start_clarification_planner(
+                            &feature_uid,
+                            plan_revision,
+                            crate::app::root::planner_pass::PassMode::ReadinessAssessment,
+                        );
                     } else {
                         self.continue_feature_generation(applied);
                     }

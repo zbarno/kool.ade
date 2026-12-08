@@ -10,6 +10,48 @@ pub(super) fn planner_for_changed_active_feature(
     scheduling::for_changed_active_feature(project)
 }
 
+pub(super) fn readiness_target(
+    project: &super::session::Project,
+    feature_uid: &str,
+    expected_snapshot_hash: &str,
+) -> Result<(String, u64), String> {
+    if project.activity.clarification_planner.is_some() {
+        return Err("A readiness assessment is already running.".into());
+    }
+    let (feature_id, markdown) = project
+        .state
+        .active_features
+        .iter()
+        .find(|(_, markdown)| {
+            crate::domain::ArtifactIdentity::from_markdown(markdown)
+                .ok()
+                .flatten()
+                .is_some_and(|identity| identity.uid == feature_uid)
+        })
+        .ok_or_else(|| "The feature changed or is no longer active. Reopen its plan.".to_owned())?;
+    let identity = crate::domain::ArtifactIdentity::from_markdown(markdown)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "The feature no longer has a stable identity.".to_owned())?;
+    let snapshot = crate::core::lifecycle::plan_snapshot::from_feature_with_author(
+        &project.state.planning_store,
+        feature_id,
+        &identity,
+        markdown,
+        &crate::core::workflow::feature_contract(markdown),
+    )?;
+    if snapshot.content_hash != expected_snapshot_hash {
+        return Err("The plan changed. Reopen it before reassessing readiness.".into());
+    }
+    let spec_revision = super::planner_pass::spec_revision_for_markdown(
+        &project.state.planning_store,
+        feature_uid,
+        feature_id,
+        markdown,
+    )?;
+    for_snapshot(project, feature_uid, &spec_revision, true)?
+        .ok_or_else(|| "A readiness assessment is already running for this plan.".to_owned())
+}
+
 mod defer;
 mod fence;
 #[cfg(test)]
@@ -17,7 +59,12 @@ mod fence;
 mod tests;
 
 impl KooladeApp {
-    pub(super) fn start_clarification_planner(&mut self, feature_uid: &str, plan_revision: u64) {
+    pub(super) fn start_clarification_planner(
+        &mut self,
+        feature_uid: &str,
+        plan_revision: u64,
+        pass_mode: super::planner_pass::PassMode,
+    ) {
         let Screen::Connected(project) = &mut self.screen else {
             return;
         };
@@ -39,6 +86,7 @@ impl KooladeApp {
             project,
             feature_uid.to_owned(),
             plan_revision,
+            pass_mode,
             harness,
         );
         project.activity.clarification_planner = Some(planner);
