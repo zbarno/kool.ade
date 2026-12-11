@@ -84,3 +84,103 @@ fn deferred_interview_survives_reload_and_requires_the_original_route() {
     assert!(sync(&mut project).evaluations_wanted.is_empty());
     remove_planning_store_for(&repo.root);
 }
+#[test]
+fn deferred_readiness_survives_reload_and_requires_the_original_route() {
+    use crate::app::root::plan_confirmation_sync::prepare_readiness;
+    let repo = repo("deferred-readiness");
+    let uid = feature_uid();
+    let mut project = seed(&repo, &uid, false);
+    let key = sync(&mut project)
+        .evaluations_wanted
+        .pop()
+        .unwrap()
+        .work_key;
+    let route = crate::harness::CapabilityRefreshBindingV1 {
+        provider_id: "codex".into(),
+        role: crate::execution::contract::HarnessRole::PlanningAnalyst,
+        work_category: "planning".into(),
+        selected_model: "fixture-model".into(),
+        requested_model: None,
+        observed_at_unix_ms: 42,
+    };
+    assert!(
+        !prepare_readiness(
+            &mut project,
+            &key,
+            Some(route.clone()),
+            Some("verifying".into())
+        )
+        .unwrap()
+    );
+    project.planning_work =
+        crate::core::planning_work::load(&project.state.planning_store).unwrap();
+    assert!(sync(&mut project).evaluations_wanted.is_empty());
+    assert_eq!(
+        the_card(&project)
+            .plan_confirmation
+            .as_ref()
+            .unwrap()
+            .readiness_refresh
+            .as_ref(),
+        Some(&route)
+    );
+    assert_eq!(
+        prepare_readiness(&mut project, &key, Some(route.clone()), None),
+        Ok(true),
+        "the matching refresh route stays durable while the standalone Planner runs"
+    );
+    let payload = the_card(&project).plan_confirmation.as_ref().unwrap();
+    let (feature_uid, spec_revision) = (
+        payload.feature_uid.clone(),
+        payload.snapshot_spec_revision.clone(),
+    );
+    crate::app::root::plan_confirmation_sync::finish_readiness(
+        &mut project,
+        &key,
+        &feature_uid,
+        &spec_revision,
+    );
+    assert!(
+        the_card(&project)
+            .plan_confirmation
+            .as_ref()
+            .unwrap()
+            .readiness_refresh
+            .is_none()
+    );
+    // Re-arm the route to prove a changed provider still fails closed.
+    assert!(
+        !prepare_readiness(
+            &mut project,
+            &key,
+            Some(route.clone()),
+            Some("verifying".into())
+        )
+        .unwrap()
+    );
+    assert!(
+        prepare_readiness(
+            &mut project,
+            &key,
+            Some(crate::harness::CapabilityRefreshBindingV1 {
+                selected_model: "other-model".into(),
+                observed_at_unix_ms: 100,
+                ..route.clone()
+            }),
+            None,
+        )
+        .unwrap_err()
+        .contains("changed")
+    );
+    project.planning_work =
+        crate::core::planning_work::load(&project.state.planning_store).unwrap();
+    assert!(
+        the_card(&project)
+            .plan_confirmation
+            .as_ref()
+            .unwrap()
+            .readiness_refresh
+            .is_none()
+    );
+    remove_planning_store_for(&repo.root);
+}
