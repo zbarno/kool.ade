@@ -146,6 +146,77 @@ fn execution_workspace_baseline_is_bounded_unique_and_path_safe() {
         },
     ]);
     assert!(record.validate().is_ok());
+    record.workspace_manifest.as_mut().unwrap()[1].relative_path = "src".into();
+    assert!(record.validate().is_err());
+    record.workspace_manifest.as_mut().unwrap()[1].relative_path = "src/main.rs".into();
     record.workspace_manifest.as_mut().unwrap()[1].relative_path = "../outside".into();
     assert!(record.validate().is_err());
+}
+
+#[test]
+fn execution_record_loader_rejects_non_regular_files() {
+    let root = tempfile::tempdir().unwrap();
+    let record = record();
+    let directory = root.path().join("executions").join(&record.task_id);
+    fs::create_dir_all(&directory).unwrap();
+    let path = directory.join(format!("{}.json", record.execution_id));
+    fs::create_dir(&path).unwrap();
+
+    assert!(
+        super::super::store::load_at(root.path(), &record.task_id, &record.execution_id).is_err()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn execution_record_loader_rejects_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let root = tempfile::tempdir().unwrap();
+    let record = record();
+    let directory = root.path().join("executions").join(&record.task_id);
+    fs::create_dir_all(&directory).unwrap();
+    let target = root.path().join("target.json");
+    fs::write(&target, serde_json::to_vec(&record).unwrap()).unwrap();
+    let path = directory.join(format!("{}.json", record.execution_id));
+    symlink(target, &path).unwrap();
+
+    assert!(
+        super::super::store::load_at(root.path(), &record.task_id, &record.execution_id).is_err()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn execution_record_loader_does_not_block_on_a_fifo() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let record = record();
+    let directory = root.path().join("executions").join(&record.task_id);
+    fs::create_dir_all(&directory).unwrap();
+    let path = directory.join(format!("{}.json", record.execution_id));
+    let path_c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(path_c.as_ptr(), 0o600) }, 0);
+
+    assert!(
+        super::super::store::load_at(root.path(), &record.task_id, &record.execution_id).is_err()
+    );
+}
+
+#[test]
+fn execution_record_loader_rejects_a_file_over_its_read_bound() {
+    let root = tempfile::tempdir().unwrap();
+    let record = record();
+    let directory = root.path().join("executions").join(&record.task_id);
+    fs::create_dir_all(&directory).unwrap();
+    let path = directory.join(format!("{}.json", record.execution_id));
+    let oversized = vec![b' '; super::super::store::MAX_RECORD_BYTES as usize + 1];
+    fs::write(path, oversized).unwrap();
+
+    assert_eq!(
+        super::super::store::load_at(root.path(), &record.task_id, &record.execution_id)
+            .unwrap_err(),
+        "execution record exceeds its size limit"
+    );
 }
