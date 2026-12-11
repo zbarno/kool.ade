@@ -29,7 +29,7 @@ pub(super) fn resolution_guidance(
     repository_evidence_id: &str,
 ) -> String {
     if mode == PassMode::ReadinessAssessment {
-        return "This is a readiness-only assessment. Do not resolve, answer, or supersede any existing open question. Return an empty resolvedQuestions array and an empty draftChanges array. Preserve existing user decisions and report unresolved decisions as readiness blockers or proposed questions.".into();
+        return "This is a readiness assessment of the plan. Do not resolve, answer, or supersede any existing open question. Return an empty resolvedQuestions array and an empty draftChanges array. Preserve existing user decisions; do not infer approval or authorization.".into();
     }
     if has_no_open_questions {
         return "There are no open questions for this revision. Return an empty resolvedQuestions array and assess the requirements on their evidence.".into();
@@ -45,6 +45,14 @@ pub(super) fn include_question_evidence(mode: PassMode) -> bool {
     mode != PassMode::ReadinessAssessment
 }
 
+pub(super) fn readiness_evidence_guidance(mode: PassMode) -> &'static str {
+    if mode == PassMode::ReadinessAssessment {
+        "This is a pre-approval assessment: assess whether the plan is complete enough to proceed by requiring supplied source evidence for baseline facts and a planned acceptance-test reference for every current requirement. A planned acceptance test is a verification reference, not a claim that implementation or testing has happened. A baseline feature absent because its implementation is in scope is planned work, not a blocker by itself; missing or contradictory evidence that leaves the baseline genuinely untraced is a blocker. Tests, runtime results, approval records, approved_spec_ref, approved_spec_hash, and live authorization for later implementation or approval stages are not prerequisites and must not be reported as missing-evidence blockers. Keep unresolved user intent, security, privacy, data ownership, authorization, and failure-policy decisions visible as blockers or proposed questions. Distinguish a baseline fact that cannot be verified from a future implementation test that is planned but not yet run."
+    } else {
+        " Report any missing evidence as a blocker."
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,10 +64,15 @@ mod tests {
             false,
             "assigned-repository:feature",
         );
-        assert!(guidance.contains("readiness-only assessment"));
         assert!(guidance.contains("empty resolvedQuestions array"));
         assert!(guidance.contains("empty draftChanges array"));
         assert!(guidance.contains("Preserve existing user decisions"));
+        assert!(guidance.contains("This is a readiness assessment of the plan."));
+        assert!(
+            guidance.contains(
+                "Preserve existing user decisions; do not infer approval or authorization."
+            )
+        );
         assert!(!include_question_evidence(PassMode::ReadinessAssessment));
     }
 
@@ -76,5 +89,27 @@ mod tests {
         assert!(include_question_evidence(
             PassMode::ClarificationContinuation
         ));
+    }
+
+    #[test]
+    fn readiness_evidence_guidance_separates_baseline_trace_from_future_verification() {
+        let guidance = readiness_evidence_guidance(PassMode::ReadinessAssessment);
+        assert!(guidance.contains("requiring supplied source evidence for baseline facts"));
+        assert!(
+            guidance.contains("a planned acceptance-test reference for every current requirement")
+        );
+        assert!(guidance.contains("A planned acceptance test is a verification reference, not a claim that implementation or testing has happened."));
+        assert!(guidance.contains("missing or contradictory evidence that leaves the baseline genuinely untraced is a blocker."));
+        assert!(guidance.contains("approved_spec_ref, approved_spec_hash, and live authorization for later implementation or approval stages are not prerequisites"));
+        assert!(guidance.contains("Keep unresolved user intent, security, privacy, data ownership, authorization, and failure-policy decisions visible as blockers or proposed questions."));
+        assert!(guidance.contains("Distinguish a baseline fact that cannot be verified from a future implementation test that is planned but not yet run."));
+        assert!(
+            !readiness_evidence_guidance(PassMode::ClarificationContinuation)
+                .contains("This is a pre-approval assessment:")
+        );
+        assert!(
+            readiness_evidence_guidance(PassMode::ClarificationContinuation)
+                .contains("Report any missing evidence as a blocker.")
+        );
     }
 }
