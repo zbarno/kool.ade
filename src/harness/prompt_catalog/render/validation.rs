@@ -75,50 +75,42 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
     }
     let payload_matches = matches!(
         (input.role, &input.payload),
-        (PromptRole::Manager, RolePayloadV1::Manager { .. })
-            | (
-                PromptRole::WorkflowDraft,
-                RolePayloadV1::WorkflowDraft { .. }
-            )
-            | (
-                PromptRole::WorkflowAuthor,
-                RolePayloadV1::WorkflowAuthor { .. }
-            )
-            | (
-                PromptRole::Planner,
-                RolePayloadV1::PlannerOpportunity { .. }
-            )
-            | (
-                PromptRole::PlannerV7,
-                RolePayloadV1::PlannerOpportunity { .. }
-            )
-            | (
-                PromptRole::PlannerConversationV6,
-                RolePayloadV1::PlannerTurn { .. }
-            )
-            | (
-                PromptRole::PlannerConversationV7,
-                RolePayloadV1::PlannerTurn { .. }
-            )
-            | (
-                PromptRole::PlanReviewer | PromptRole::PlanReviewerV2,
-                RolePayloadV1::Review { .. }
-            )
-            | (
-                PromptRole::CodeReviewer | PromptRole::CodeReviewerV2 | PromptRole::CodeReviewerV1,
-                RolePayloadV1::Review { .. }
-            )
-            | (
-                PromptRole::RuntimeQaReviewer
-                    | PromptRole::RuntimeQaReviewerV2
-                    | PromptRole::RuntimeQaReviewerV3,
-                RolePayloadV1::Review { .. }
-            )
-            | (
-                PromptRole::RuntimeQaScenarioSynthesizer,
-                RolePayloadV1::QaScenarioSynthesis { .. }
-            )
-            | (PromptRole::Decomposer, RolePayloadV1::Decomposer { .. })
+        (
+            PromptRole::Manager | PromptRole::ManagerV9,
+            RolePayloadV1::Manager { .. }
+        ) | (
+            PromptRole::WorkflowDraft,
+            RolePayloadV1::WorkflowDraft { .. }
+        ) | (
+            PromptRole::WorkflowAuthor,
+            RolePayloadV1::WorkflowAuthor { .. }
+        ) | (
+            PromptRole::Planner,
+            RolePayloadV1::PlannerOpportunity { .. }
+        ) | (
+            PromptRole::PlannerV7 | PromptRole::PlannerV8,
+            RolePayloadV1::PlannerOpportunity { .. }
+        ) | (
+            PromptRole::PlannerConversationV6,
+            RolePayloadV1::PlannerTurn { .. }
+        ) | (
+            PromptRole::PlannerConversationV7,
+            RolePayloadV1::PlannerTurn { .. }
+        ) | (
+            PromptRole::PlanReviewer | PromptRole::PlanReviewerV2,
+            RolePayloadV1::Review { .. }
+        ) | (
+            PromptRole::CodeReviewer | PromptRole::CodeReviewerV2 | PromptRole::CodeReviewerV1,
+            RolePayloadV1::Review { .. }
+        ) | (
+            PromptRole::RuntimeQaReviewer
+                | PromptRole::RuntimeQaReviewerV2
+                | PromptRole::RuntimeQaReviewerV3,
+            RolePayloadV1::Review { .. }
+        ) | (
+            PromptRole::RuntimeQaScenarioSynthesizer,
+            RolePayloadV1::QaScenarioSynthesis { .. }
+        ) | (PromptRole::Decomposer, RolePayloadV1::Decomposer { .. })
             | (PromptRole::Implementer, RolePayloadV1::Worker { .. })
             | (PromptRole::RepairWorker, RolePayloadV1::Repair { .. })
             | (PromptRole::SpecReconciler, RolePayloadV1::SpecSync { .. })

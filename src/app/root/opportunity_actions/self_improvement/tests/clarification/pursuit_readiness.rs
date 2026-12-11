@@ -154,6 +154,77 @@ fn pursued_product_question_reaches_planner_readiness_before_any_clone_is_alloca
         )
     };
 
+    // Question and readiness writes above advance the authoritative store;
+    // refresh the app's projection before saving the synthetic Work root.
+    let planning = match &app.screen {
+        crate::app::root::Screen::Connected(project) => project.state.planning_store.clone(),
+        crate::app::root::Screen::Welcome => panic!("fixture should remain connected"),
+    };
+    crate::app::root::self_improvement_test_support::refresh_planning_state(&mut app, &planning);
+
+    // Planner source selection reads approved intent from the owning Work root.
+    {
+        let crate::app::root::Screen::Connected(project) = &mut app.screen else {
+            panic!("fixture should remain connected")
+        };
+        if !project.planning_work.iter().any(|work| {
+            work.parent_uid.is_none()
+                && work.kind.starts_task_intent()
+                && work.feature_uid.as_deref() == Some(feature_uid.as_str())
+        }) {
+            // Pursue intentionally creates a draft feature and Evolve run;
+            // ordinary task planning creates the owning Work record later.
+            // This synthetic root gives the readiness Planner an assigned
+            // repository context without changing that production lifecycle.
+            let feature_id = project
+                .state
+                .active_features
+                .iter()
+                .find_map(|(id, markdown)| {
+                    crate::domain::ArtifactIdentity::from_markdown(markdown)
+                        .ok()
+                        .flatten()
+                        .filter(|identity| identity.uid == feature_uid)
+                        .map(|_| id.clone())
+                })
+                .expect("fixture feature must have a published identifier");
+            let mut root = crate::core::planning_work::Work::new(
+                "TST-EVOLVE".into(),
+                "Synthetic Evolve planning root".into(),
+                "Exercise repository-backed Planner readiness".into(),
+                String::new(),
+            );
+            root.feature_id = Some(feature_id);
+            root.feature_uid = Some(feature_uid.clone());
+            root.task_intent_uid = Some(root.uid.clone());
+            project.planning_work.push(root);
+        }
+        let roots = project
+            .planning_work
+            .iter_mut()
+            .filter(|work| {
+                work.parent_uid.is_none()
+                    && work.kind.starts_task_intent()
+                    && work.feature_uid.as_deref() == Some(feature_uid.as_str())
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(roots.len(), 1, "fixture must provide one owning Work root");
+        let output = std::process::Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&project.state.repo_root)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let source_sha = String::from_utf8(output.stdout).unwrap().trim().to_owned();
+        let root = roots.into_iter().next().unwrap();
+        let intent = crate::test_support::approved_git_intent("root", "main", &source_sha, "main");
+        root.git_intents.insert("root".into(), intent.clone());
+        root.git_intent = Some(intent.clone());
+        root.source_branch = Some(intent.source_ref.clone());
+        root.destination_branch = Some(intent.destination_ref.clone());
+        project.save_planning_work().unwrap();
+    }
+
     let updated_feature = markdown.replace(
         "## Decisions and Assumptions",
         "## Decisions and Assumptions\n\n- The user chose workspace-specific retention periods.",

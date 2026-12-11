@@ -92,7 +92,7 @@ impl ClarificationPlanner {
                 let response = harness.execute(&request).map_err(|error| error.detail())?;
                 let crate::harness::prompt_catalog::RoleOutputV1::PlannerV3(output) =
                     crate::harness::prompt_catalog::validate_output_with_context(
-                        crate::harness::prompt_catalog::PromptRole::PlannerV7,
+                        crate::harness::prompt_catalog::PromptRole::PlannerV8,
                         &response.final_text,
                         &validation,
                     )?

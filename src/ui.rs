@@ -35,6 +35,14 @@ pub use toast::ToastQueue;
 /// Typed actions emitted by views and handled by the application state
 /// machine. UI code reads state through `Surface` and reports intent here.
 pub enum ApplicationCommand {
+    ResolvePlanOwnership {
+        card_uid: Option<String>,
+        feature_uid: String,
+        canonical_uid: String,
+        canonical_cycle_uid: String,
+        competing_uid: String,
+        competing_cycle_uid: String,
+    },
     ComputerUseTask {
         task_id: String,
         session_id: String,

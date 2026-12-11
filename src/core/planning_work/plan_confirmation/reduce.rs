@@ -27,7 +27,33 @@ pub(super) fn reconcile_feature(
     ) {
         return Ok(()); // Implementing/Implemented/Abandoned: gate is past.
     }
-    let Some(anchor) = find_intent_root(work, &meta.uid) else {
+    let roots = intent_roots(work, &meta.uid)
+        .into_iter()
+        .map(|root| (root.uid.clone(), root.task_intent_cycle_uid.clone()))
+        .collect::<Vec<_>>();
+    if roots.len() > 1 {
+        if !work.iter().any(|item| {
+            item.kind == WorkKind::PlanConfirmation
+                && item.feature_uid.as_deref() == Some(meta.uid.as_str())
+        }) {
+            // Keep this ambiguous state visibly unresolved, but do not invent
+            // a canonical root merely to manufacture a recovery card.
+            return Ok(());
+        }
+        return records::block_ambiguous_ownership(work, &meta.uid, &roots, excluded_keys, report);
+    }
+    let Some(anchor) = roots.first().and_then(|(uid, cycle)| {
+        work.iter()
+            .find(|root| root.uid == *uid)
+            .map(|root| RootAnchor {
+                uid: uid.clone(),
+                task_intent_uid: root
+                    .task_intent_root_uid()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| meta.uid.clone()),
+                cycle: cycle.clone(),
+            })
+    }) else {
         return Ok(()); // Legacy feature without a TaskIntent: old UI path.
     };
     let feature_title = body
@@ -235,7 +261,9 @@ pub(super) fn manage_evaluation_prompts(
             && !matches!(
                 payload.cause,
                 Some(
-                    PlanNotReadyCause::MalformedDocument | PlanNotReadyCause::OpenFeatureQuestions
+                    PlanNotReadyCause::MalformedDocument
+                        | PlanNotReadyCause::OpenFeatureQuestions
+                        | PlanNotReadyCause::AmbiguousTaskIntentOwnership
                 )
             );
         let interview = payload.cause == Some(PlanNotReadyCause::InterviewNeeded);
@@ -306,21 +334,14 @@ pub(super) struct RootAnchor {
     pub(super) cycle: Option<String>,
 }
 
-fn find_intent_root(work: &[Work], feature_uid: &str) -> Option<RootAnchor> {
-    let mut roots = work.iter().filter(|item| {
-        item.parent_uid.is_none()
-            && item.kind.starts_task_intent()
-            && item.feature_uid.as_deref() == Some(feature_uid)
-    });
-    let root = roots.next()?;
-    (roots.next().is_none()).then(|| RootAnchor {
-        uid: root.uid.clone(),
-        task_intent_uid: root
-            .task_intent_root_uid()
-            .map(str::to_owned)
-            .unwrap_or_else(|| feature_uid.to_owned()),
-        cycle: root.task_intent_cycle_uid.clone(),
-    })
+fn intent_roots<'a>(work: &'a [Work], feature_uid: &str) -> Vec<&'a Work> {
+    work.iter()
+        .filter(|item| {
+            item.parent_uid.is_none()
+                && item.kind.starts_task_intent()
+                && item.feature_uid.as_deref() == Some(feature_uid)
+        })
+        .collect()
 }
 
 fn sha256_of(input: &str) -> String {

@@ -54,6 +54,21 @@ impl KooladeApp {
             }) else {
                 return;
             };
+            if let Some(feature_uid) = current_feature_uid.as_deref()
+                && project
+                    .planning_work
+                    .iter()
+                    .filter(|work| {
+                        work.parent_uid.is_none()
+                            && work.kind.starts_task_intent()
+                            && work.feature_uid.as_deref() == Some(feature_uid)
+                    })
+                    .count()
+                    > 1
+            {
+                self.toasts.warning("Task generation is paused because multiple TaskIntent roots claim this feature. Resolve ownership on the canonical plan card first.");
+                return;
+            }
             if crate::app::manager::has_pending_plan_repair(project, feature_id) {
                 project.planning_work[index].status =
                     crate::core::planning_work::WorkStatus::NeedsAttention;

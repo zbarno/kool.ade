@@ -8,6 +8,15 @@ mod task_detail;
 impl KooladeApp {
     pub(in crate::app::root) fn dispatch_ui_command(&mut self, command: ApplicationCommand) {
         match command {
+            ApplicationCommand::ResolvePlanOwnership { card_uid, feature_uid, canonical_uid, canonical_cycle_uid, competing_uid, competing_cycle_uid } => {
+                match &mut self.screen {
+                    Screen::Connected(project) => match crate::app::root::ownership_resolution::apply(project, card_uid.as_deref(), &feature_uid, &canonical_uid, &canonical_cycle_uid, &competing_uid, &competing_cycle_uid) {
+                        Ok(()) => self.toasts.success("Competing task detached from this feature. Its task, cycle, and history remain intact."),
+                        Err(error) => self.toasts.warning(error),
+                    },
+                    Screen::Welcome => self.toasts.warning("Connect a project before resolving plan ownership."),
+                }
+            }
             ApplicationCommand::ComputerUseTask { task_id, session_id, action } => {
                 computer_use_task::dispatch(self, &task_id, &session_id, action)
             }

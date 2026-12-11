@@ -4,6 +4,7 @@ use super::*;
 fn all_role_templates_are_versioned_and_hashes_are_stable() {
     assert_eq!(PromptRole::Planner.id(), "planner/v6");
     assert_eq!(PromptRole::PlannerV7.id(), "planner/v7");
+    assert_eq!(PromptRole::PlannerV8.id(), "planner/v8");
     assert_eq!(
         PromptRole::PlannerConversationV6.id(),
         "planner_conversation/v6"
@@ -14,9 +15,11 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
     );
     let roles = [
         PromptRole::Manager,
+        PromptRole::ManagerV9,
         PromptRole::WorkflowAuthor,
         PromptRole::Planner,
         PromptRole::PlannerV7,
+        PromptRole::PlannerV8,
         PromptRole::PlannerConversationV6,
         PromptRole::PlannerConversationV7,
         PromptRole::PlanReviewer,
@@ -53,6 +56,11 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
             .contains("A proposed improvement is not permission to code")
     );
     assert!(
+        PromptRole::Manager
+            .system()
+            .contains("Do not add a version, schema_version")
+    );
+    assert!(
         PromptRole::Planner
             .system()
             .contains("require an explicit user decision receipt")
@@ -62,6 +70,11 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
             .system()
             .contains("inspect relevant repository documentation and source directly")
     );
+    assert!(
+        PromptRole::PlannerV8
+            .system()
+            .contains("When Man.ager assigns an app-owned task workspace, inspect relevant repository documentation and source directly with Kool.ad/e tools")
+    );
     let pinned = [
         (
             PromptRole::WorkflowAuthor,
@@ -70,6 +83,11 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         ),
         (
             PromptRole::Manager,
+            "bfe8d0c6d05b8ff795af2b6f8aa6d0d256fede7c5dd6da3fea69978cf6dfe5ad",
+            "30cd1a4c17f1eaaca94a3274b52f251bc757d3a902bf0601f48813b49e9315ac",
+        ),
+        (
+            PromptRole::ManagerV9,
             "06e0a9fdf0272b1c66b61c7f26642e71312735c15e840080efbc36f12a5432dc",
             "30cd1a4c17f1eaaca94a3274b52f251bc757d3a902bf0601f48813b49e9315ac",
         ),
@@ -87,6 +105,11 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
             PromptRole::PlannerV7,
             "6a3a4b3865456e444d9d87f3f91de3de5d5b14040476143ba94a0aa7377d8410",
             "a314b43f01133cc3f580d68776795502e14e6a099992c4c1a38abab2a14f584d",
+        ),
+        (
+            PromptRole::PlannerV8,
+            "06cee89bb3332b96c99d7df4f4fba8906ed926d94ea0f0039443cbece21f944c",
+            "1a6740401ed6886750bf597c3090a319fde1f6fc4c6c5ca324d3e8ccfcebdfeb",
         ),
         (
             PromptRole::PlannerConversationV7,
@@ -202,6 +225,7 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
     for role in [
         PromptRole::Planner,
         PromptRole::PlannerV7,
+        PromptRole::PlannerV8,
         PromptRole::PlanReviewer,
         PromptRole::Decomposer,
         PromptRole::Implementer,

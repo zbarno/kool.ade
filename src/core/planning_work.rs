@@ -34,9 +34,9 @@ mod plan_confirmation;
 mod reconcile;
 pub use answered::reconcile_answered_child;
 pub use plan_confirmation::{
-    PLAN_CONFIRMATION_SCHEMA, PlanConfirmationAnnouncement, PlanConfirmationReport,
-    PlanConfirmationV1, PlanNotReadyCause, ReadinessEvaluationRequest,
-    reconcile as reconcile_plan_confirmation, reconcile_with_prompt_claim,
+    OwnershipResolution, PLAN_CONFIRMATION_SCHEMA, PlanConfirmationAnnouncement,
+    PlanConfirmationReport, PlanConfirmationV1, PlanNotReadyCause, ReadinessEvaluationRequest,
+    reconcile as reconcile_plan_confirmation, reconcile_with_prompt_claim, resolve_competing_root,
 };
 #[cfg(test)]
 mod tests;

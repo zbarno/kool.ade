@@ -48,10 +48,12 @@ pub struct RenderedPrompt {
 pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole, String> {
     let role = [
         PromptRole::Manager,
+        PromptRole::ManagerV9,
         PromptRole::WorkflowAuthor,
         PromptRole::WorkflowDraft,
         PromptRole::Planner,
         PromptRole::PlannerV7,
+        PromptRole::PlannerV8,
         PromptRole::PlannerConversationV6,
         PromptRole::PlannerConversationV7,
         PromptRole::PlanReviewer,
@@ -82,6 +84,8 @@ pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole,
                 && manifest.privilege_profile == ASSIGNED_PLANNER_PRIVILEGES)
             || (role == PromptRole::PlannerV7
                 && manifest.privilege_profile == ASSIGNED_PLANNER_V7_PRIVILEGES)
+            || (role == PromptRole::PlannerV8
+                && manifest.privilege_profile == ASSIGNED_PLANNER_V7_PRIVILEGES)
             || (role == PromptRole::PlanReviewer
                 && manifest.privilege_profile == ASSIGNED_PLAN_REVIEW_PRIVILEGES))
     {
@@ -102,7 +106,7 @@ pub fn render(input: &RoleInputV1) -> Result<RenderedPrompt, String> {
 
 /// The caller has bound this planning pass to an app-owned repository checkout.
 pub(crate) fn render_assigned_planner(input: &RoleInputV1) -> Result<RenderedPrompt, String> {
-    if input.role != PromptRole::PlannerV7 {
+    if input.role != PromptRole::PlannerV8 {
         return Err("assigned planning tools require the planner role".into());
     }
     render_with_privileges(input, ASSIGNED_PLANNER_V7_PRIVILEGES)

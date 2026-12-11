@@ -6,6 +6,9 @@ mod accepted;
 mod evidence_resolution;
 #[path = "tests/readiness_action.rs"]
 mod readiness_action;
+#[path = "tests/root_intent.rs"]
+mod root_intent;
+use root_intent::seed_planner_root_git_intent;
 
 struct CaptureClarificationHarness(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
 

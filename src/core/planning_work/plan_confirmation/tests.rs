@@ -86,6 +86,209 @@ fn unanchored_features_create_no_card() {
 }
 
 #[test]
+fn duplicate_roots_refresh_existing_stale_card_into_recoverable_ambiguity() {
+    let uid = feature_uid();
+    let fx = fixture();
+    let state = with_feature(&fx, "F1", &draft_body(&uid));
+    let mut first_root = intent_root(&uid);
+    first_root.task_intent_uid = Some(first_root.uid.clone());
+    first_root.task_intent_cycle_uid = Some(uuid::Uuid::new_v4().hyphenated().to_string());
+    let first_cycle = first_root.task_intent_cycle_uid.clone().unwrap();
+    let mut work = vec![first_root];
+    run(&state, &mut work).unwrap();
+    let card_index = work
+        .iter()
+        .position(|item| item.kind == WorkKind::PlanConfirmation)
+        .unwrap();
+    let card_uid = work[card_index].uid.clone();
+    let pinned_task_uid = work[card_index].parent_uid.clone();
+    work[card_index]
+        .plan_confirmation
+        .as_mut()
+        .unwrap()
+        .snapshot_spec_revision = "stale-revision".into();
+    let mut competing = intent_root(&uid);
+    competing.uid = uuid::Uuid::new_v4().hyphenated().to_string();
+    competing.task_intent_uid = Some(competing.uid.clone());
+    competing.task_intent_cycle_uid = Some(uuid::Uuid::new_v4().hyphenated().to_string());
+    let competing_uid = competing.uid.clone();
+    let competing_cycle = competing.task_intent_cycle_uid.clone().unwrap();
+    work.push(competing);
+
+    let report = run(&state, &mut work).unwrap();
+    assert!(report.changed);
+    assert!(report.evaluations_wanted.is_empty());
+    assert_eq!(
+        work.iter()
+            .filter(|item| item.kind.starts_task_intent())
+            .count(),
+        2
+    );
+    let card = work.iter().find(|item| item.uid == card_uid).unwrap();
+    assert_eq!(
+        card.parent_uid, pinned_task_uid,
+        "existing card pin is preserved"
+    );
+    assert_eq!(card.status, WorkStatus::NeedsAttention);
+    assert_eq!(
+        card.plan_confirmation.as_ref().unwrap().cause,
+        Some(PlanNotReadyCause::AmbiguousTaskIntentOwnership)
+    );
+    let reason = &card.plan_confirmation.as_ref().unwrap().blockers[0];
+    assert!(reason.contains(&competing_uid));
+    assert!(reason.contains(&competing_cycle));
+    assert!(reason.contains(&first_cycle));
+    assert!(reason.contains("explicitly reconcile"));
+    assert!(
+        card.detail
+            .contains("Multiple TaskIntent roots claim feature UID")
+    );
+}
+
+#[test]
+fn unique_root_reconnect_refreshes_the_same_card_idempotently() {
+    let uid = feature_uid();
+    let fx = fixture();
+    let state = with_feature(&fx, "F1", &draft_body(&uid));
+    let mut work = vec![intent_root(&uid)];
+    run(&state, &mut work).unwrap();
+    let card_uid = work
+        .iter()
+        .find(|item| item.kind == WorkKind::PlanConfirmation)
+        .unwrap()
+        .uid
+        .clone();
+    let first = run(&state, &mut work).unwrap();
+    assert!(!first.changed);
+    assert_eq!(
+        work.iter()
+            .filter(|item| item.kind == WorkKind::PlanConfirmation)
+            .count(),
+        1
+    );
+    assert_eq!(
+        work.iter()
+            .find(|item| item.kind == WorkKind::PlanConfirmation)
+            .unwrap()
+            .uid,
+        card_uid
+    );
+}
+
+#[test]
+fn explicit_resolution_detaches_only_selected_feature_links_and_preserves_identity_history() {
+    let feature = feature_uid();
+    let mut canonical = intent_root(&feature);
+    canonical.status = WorkStatus::Todo;
+    let canonical_uid = canonical.uid.clone();
+    let mut competing = intent_root(&feature);
+    competing.uid = uuid::Uuid::new_v4().hyphenated().to_string();
+    competing.key = format!("task:{}", competing.uid);
+    competing.status = WorkStatus::NeedsAttention;
+    let competing_uid = competing.uid.clone();
+    let mut work = vec![canonical, competing];
+    super::super::normalize_task_intents(&mut work);
+    let canonical_cycle = work[0].task_intent_cycle_uid.clone().unwrap();
+    let competing_cycle = work[1].task_intent_cycle_uid.clone().unwrap();
+    let original_cycles = work[1].task_intent_cycles.clone();
+    let mut child = Work::new(
+        "task:child".into(),
+        "Child task".into(),
+        "Child".into(),
+        "Child detail".into(),
+    );
+    child.status = WorkStatus::Todo;
+    child.parent_uid = Some(competing_uid.clone());
+    child.task_intent_uid = Some(competing_uid.clone());
+    child.task_intent_cycle_uid = Some(competing_cycle.clone());
+    child.feature_uid = Some(feature.clone());
+    child.feature_id = Some("F1".into());
+    let child_uid = child.uid.clone();
+    work.push(child);
+    super::resolve_competing_root(
+        &mut work,
+        &canonical_uid,
+        &canonical_cycle,
+        &competing_uid,
+        &competing_cycle,
+    )
+    .unwrap();
+    assert_eq!(work[0].feature_uid.as_deref(), Some(feature.as_str()));
+    assert_eq!(work[1].uid, competing_uid);
+    assert!(work[1].feature_uid.is_none());
+    assert_eq!(
+        work[1].task_intent_uid.as_deref(),
+        Some(competing_uid.as_str())
+    );
+    assert_eq!(
+        work[1].task_intent_cycle_uid.as_deref(),
+        Some(competing_cycle.as_str())
+    );
+    assert_eq!(work[1].task_intent_cycles, original_cycles);
+    let child = work.iter().find(|item| item.uid == child_uid).unwrap();
+    assert!(child.feature_uid.is_none());
+    assert_eq!(child.parent_uid.as_deref(), Some(competing_uid.as_str()));
+    assert_eq!(
+        child.task_intent_uid.as_deref(),
+        Some(competing_uid.as_str())
+    );
+}
+
+#[test]
+fn ambiguous_roots_without_card_stay_unassigned_until_exact_recovery_choice() {
+    let fx = fixture();
+    let feature = feature_uid();
+    let body = draft_body(&feature);
+    let state = with_feature(&fx, "FEAT-TEST", &body);
+    let mut work = vec![intent_root(&feature), intent_root(&feature)];
+    work[0].status = WorkStatus::Todo;
+    work[1].status = WorkStatus::Todo;
+    work[1].uid = uuid::Uuid::new_v4().hyphenated().to_string();
+    work[1].key = format!("task:{}", work[1].uid);
+    super::super::normalize_task_intents(&mut work);
+
+    run(&state, &mut work).unwrap();
+    assert!(
+        !work
+            .iter()
+            .any(|item| item.kind == WorkKind::PlanConfirmation)
+    );
+    let keep = work[1].uid.clone();
+    let keep_cycle = work[1].task_intent_cycle_uid.clone().unwrap();
+    let detach = work[0].uid.clone();
+    let detach_cycle = work[0].task_intent_cycle_uid.clone().unwrap();
+    super::resolve_competing_root(&mut work, &keep, &keep_cycle, &detach, &detach_cycle).unwrap();
+    assert_eq!(work[1].feature_uid.as_deref(), Some(feature.as_str()));
+    assert!(work[0].feature_uid.is_none());
+}
+
+#[test]
+fn explicit_resolution_rejects_stale_cycle_identity_without_mutation() {
+    let feature = feature_uid();
+    let mut canonical = intent_root(&feature);
+    canonical.status = WorkStatus::Todo;
+    let canonical_uid = canonical.uid.clone();
+    let mut competing = intent_root(&feature);
+    competing.uid = uuid::Uuid::new_v4().hyphenated().to_string();
+    competing.status = WorkStatus::Todo;
+    let competing_uid = competing.uid.clone();
+    let mut work = vec![canonical, competing];
+    super::super::normalize_task_intents(&mut work);
+    let before = work.clone();
+    let competing_cycle = work[1].task_intent_cycle_uid.clone().unwrap();
+    let error = super::resolve_competing_root(
+        &mut work,
+        &canonical_uid,
+        "stale-cycle",
+        &competing_uid,
+        &competing_cycle,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("Canonical cycle identity"));
+    assert_eq!(work[1].feature_uid, before[1].feature_uid);
+}
+
+#[test]
 fn unready_plan_creates_one_needs_attention_card_and_is_idempotent() {
     let uid = feature_uid();
     let fx = fixture();

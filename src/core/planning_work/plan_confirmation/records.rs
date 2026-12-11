@@ -6,6 +6,70 @@ use super::details::detail;
 use super::reduce::RootAnchor;
 use super::*;
 
+pub(super) fn block_ambiguous_ownership(
+    work: &mut [Work],
+    feature_uid: &str,
+    roots: &[(String, Option<String>)],
+    excluded_keys: &BTreeSet<String>,
+    report: &mut PlanConfirmationReport,
+) -> anyhow::Result<()> {
+    if work.iter().any(|item| {
+        item.kind == WorkKind::PlanConfirmation
+            && item.feature_uid.as_deref() == Some(feature_uid)
+            && excluded_keys.contains(item.key.as_str())
+    }) {
+        return Ok(());
+    }
+    let mut identities = roots
+        .iter()
+        .map(|(uid, cycle)| {
+            format!(
+                "task UID {} / cycle UID {}",
+                uid,
+                cycle.as_deref().unwrap_or("(none)")
+            )
+        })
+        .collect::<Vec<_>>();
+    identities.sort();
+    let blocker = format!(
+        "Multiple TaskIntent roots claim feature UID {feature_uid}: {}. Keep both roots and histories; an operator must explicitly reconcile this feature link before readiness retry or approval can continue.",
+        identities.join("; ")
+    );
+    for card in work.iter_mut().filter(|item| {
+        item.kind == WorkKind::PlanConfirmation && item.feature_uid.as_deref() == Some(feature_uid)
+    }) {
+        let Some(payload) = card.plan_confirmation.as_mut() else {
+            continue;
+        };
+        if payload.cause == Some(PlanNotReadyCause::AmbiguousTaskIntentOwnership)
+            && payload.blockers == [blocker.clone()]
+        {
+            continue;
+        }
+        payload.ready = false;
+        payload.cause = Some(PlanNotReadyCause::AmbiguousTaskIntentOwnership);
+        payload.blockers = vec![blocker.clone()];
+        payload.interview_refresh = None;
+        payload.evaluated_at_unix_ms = now_ms();
+        card.status = WorkStatus::NeedsAttention;
+        card.detail = detail(
+            false,
+            &card.title,
+            &payload.blockers,
+            &payload.snapshot_content_hash,
+            &payload.snapshot_spec_revision,
+            payload.pin_is_published,
+            false,
+            false,
+            false,
+            None,
+            false,
+        );
+        report.changed = true;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)] // Flattened event carries every factor shaping the decision.
 pub(super) fn create_record(
     work: &mut Vec<Work>,

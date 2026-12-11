@@ -8,6 +8,20 @@ impl KooladeApp {
         let Screen::Connected(project) = &mut self.screen else {
             return;
         };
+        if project
+            .planning_work
+            .iter()
+            .filter(|work| {
+                work.parent_uid.is_none()
+                    && work.kind.starts_task_intent()
+                    && work.feature_uid.as_deref() == Some(evaluation.feature_uid.as_str())
+            })
+            .count()
+            > 1
+        {
+            self.toasts.warning("Plan readiness is paused because multiple TaskIntent roots claim this feature. Resolve ownership on the canonical plan card first.");
+            return;
+        }
         if let Some(id) = &evaluation.interview_feature {
             if crate::app::root::planner_pass::spec_revision(project, &evaluation.feature_uid)
                 .is_ok_and(|rev| rev == evaluation.spec_revision)
