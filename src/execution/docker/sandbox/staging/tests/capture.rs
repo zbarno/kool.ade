@@ -114,12 +114,20 @@ fn capture_rejects_a_replaced_workspace_root_identity() {
 
 #[cfg(unix)]
 #[test]
-fn read_only_snapshot_makes_nested_files_and_directories_non_writable() {
+fn read_only_snapshot_uses_owner_writable_headers_for_sealed_extraction() {
+    use std::os::unix::fs::PermissionsExt;
+
     let fixture = Fixture::new();
     fs::create_dir_all(fixture.0.join("nested/deeper")).unwrap();
-    fs::write(fixture.0.join("nested/deeper/source.txt"), b"read only").unwrap();
+    let source = fixture.0.join("nested/deeper/source.txt");
+    fs::write(&source, b"read only").unwrap();
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o664)).unwrap();
     let workspace = ValidatedWorkspace::inspect(&fixture.0).unwrap();
     let snapshot = capture(&workspace, 1024 * 1024, true).unwrap();
+    assert!(matches!(
+        snapshot.manifest.get(Path::new("nested/deeper/source.txt")),
+        Some(super::super::archive::Fingerprint::File { mode: 0o664, .. })
+    ));
     let mut archive = tar::Archive::new(Cursor::new(snapshot.archive));
     let mut checked_nested_file = false;
     for entry in archive.entries().unwrap() {
@@ -127,16 +135,20 @@ fn read_only_snapshot_makes_nested_files_and_directories_non_writable() {
         let path = entry.path().unwrap().into_owned();
         if path.starts_with("nested") {
             let mode = entry.header().mode().unwrap();
-            assert_eq!(mode & 0o222, 0, "{path:?} must not be writable");
+            assert_eq!(
+                mode & 0o222,
+                0o200,
+                "{path:?} is writable only during staging"
+            );
             assert_eq!(
                 entry.header().uid().unwrap(),
-                0,
-                "{path:?} stays root-owned"
+                10001,
+                "{path:?} is staged with executor ownership metadata"
             );
             assert_eq!(
                 entry.header().gid().unwrap(),
-                0,
-                "{path:?} stays root-owned"
+                10001,
+                "{path:?} is staged with executor ownership metadata"
             );
             checked_nested_file |= path == Path::new("nested/deeper/source.txt");
         }
