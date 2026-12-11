@@ -104,7 +104,7 @@ fn planner_v4_resolves_only_current_questions_with_manifest_evidence() {
 #[test]
 fn assigned_planner_permissions_match_the_manifest_and_leave_context_only_plans_intact() {
     let mut input = base(
-        PromptRole::PlannerV7,
+        PromptRole::PlannerV8,
         RolePayloadV1::PlannerOpportunity {
             open_questions: vec![],
             previous_answers: vec![],
@@ -129,7 +129,7 @@ fn assigned_planner_permissions_match_the_manifest_and_leave_context_only_plans_
     for prompt in [&ordinary, &assigned] {
         assert_eq!(
             validate_prompt_manifest(&prompt.manifest).unwrap(),
-            PromptRole::PlannerV7
+            PromptRole::PlannerV8
         );
     }
     assert_ne!(
@@ -146,7 +146,7 @@ fn assigned_planner_preserves_acceptance_evidence_beyond_the_short_field_limit()
     let acceptance_criteria =
         "AC-020: retain the complete acceptance criteria in planner evidence.";
     let mut input = base(
-        PromptRole::PlannerV7,
+        PromptRole::PlannerV8,
         RolePayloadV1::PlannerOpportunity {
             open_questions: vec![],
             previous_answers: vec![],
@@ -204,9 +204,9 @@ fn planner_rejects_question_context_over_the_expanded_limit() {
 }
 
 #[test]
-fn planner_v7_uses_the_same_typed_readiness_contract() {
+fn planner_v8_uses_the_same_typed_readiness_contract() {
     let output = validate_output_with_context(
-        PromptRole::PlannerV7,
+        PromptRole::PlannerV8,
         &planner_v4_output(),
         &OutputValidationContext {
             evidence_ids: ["e1".to_owned()].into(),
@@ -219,35 +219,34 @@ fn planner_v7_uses_the_same_typed_readiness_contract() {
 }
 
 #[test]
-fn planner_v7_keeps_new_question_ids_application_owned() {
+fn planner_v8_keeps_new_question_ids_application_owned() {
     assert!(
-        PromptRole::PlannerV7
+        PromptRole::PlannerV8
             .system()
             .contains("proposedQuestions must never contain id or questionUid")
     );
     assert!(
-        PromptRole::PlannerV7
+        PromptRole::PlannerV8
             .system()
             .contains("questionUid is permitted only in resolvedQuestions")
     );
     assert!(
-        PromptRole::PlannerV7
+        PromptRole::PlannerV8
             .system()
             .contains("Every schema limit is strict")
     );
     assert!(
-        PromptRole::PlannerV7
+        PromptRole::PlannerV8
             .system()
             .contains("decisionDomain ≤256")
     );
-
     let mut output: serde_json::Value =
         serde_json::from_str(&planner_v4_output()).expect("planner fixture is valid JSON");
     output["proposedQuestions"][0]["questionUid"] =
         serde_json::json!("00000000-0000-4000-8000-000000000001");
     assert!(
         validate_output_with_context(
-            PromptRole::PlannerV7,
+            PromptRole::PlannerV8,
             &output.to_string(),
             &OutputValidationContext {
                 evidence_ids: ["e1".to_owned()].into(),

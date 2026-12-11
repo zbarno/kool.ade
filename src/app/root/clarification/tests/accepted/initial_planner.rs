@@ -9,6 +9,11 @@ use crate::core::planning::{QuestionStatus, QuestionStore};
 // no external services. Setup cost: moderate because it drives both worker turns.
 fn main_chat_spec_update_runs_initial_clarification_planner() {
     let (mut app, original, feature) = super::super::setup();
+    if let Screen::Connected(project) = &mut app.screen {
+        super::super::seed_planner_root_git_intent(project, &original.feature_uid);
+    } else {
+        panic!("fixture must be connected");
+    }
     let chat_slug = format!("clarification-initial-{}", uuid::Uuid::new_v4());
     let chat_root = crate::persistence::project_dir(&chat_slug);
     let updated_feature = feature.replace(

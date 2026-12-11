@@ -20,6 +20,27 @@ impl KooladeApp {
         _prepare_tasks: bool,
         review_harness: Option<Box<dyn crate::harness::AiHarness>>,
     ) {
+        if let Screen::Connected(project) = &self.screen
+            && let Some((_, body)) = project
+                .state
+                .active_features
+                .iter()
+                .find(|(feature_id, _)| feature_id == id)
+            && let Ok(Some(identity)) = crate::domain::ArtifactIdentity::from_markdown(body)
+            && project
+                .planning_work
+                .iter()
+                .filter(|work| {
+                    work.parent_uid.is_none()
+                        && work.kind.starts_task_intent()
+                        && work.feature_uid.as_deref() == Some(identity.uid.as_str())
+                })
+                .count()
+                > 1
+        {
+            self.toasts.warning("Plan approval is paused because multiple TaskIntent roots claim this feature. Resolve ownership on the canonical plan card first.");
+            return;
+        }
         let Some(action) = self
             .available_feature_actions(None)
             .into_iter()

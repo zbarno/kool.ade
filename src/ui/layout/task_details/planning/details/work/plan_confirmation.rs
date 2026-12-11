@@ -6,6 +6,7 @@
 //! progressive disclosure.
 
 mod decision;
+mod ownership_recovery;
 
 use crate::core::planning_work::{PlanConfirmationV1, WorkStatus};
 use crate::ui::Surface;
@@ -29,9 +30,9 @@ pub(super) fn paint(
     let Some(payload) = work.plan_confirmation.as_ref() else {
         return false;
     };
-    let _ = planning;
-
-    if let Some(action) = decision::matching_action(surface, work, payload)
+    if payload.cause
+        != Some(crate::core::planning_work::PlanNotReadyCause::AmbiguousTaskIntentOwnership)
+        && let Some(action) = decision::matching_action(surface, work, payload)
         && action.user_confirmed
         && action.review_verdict.is_none()
         && let Some(snapshot) = &action.plan_snapshot
@@ -97,7 +98,9 @@ pub(super) fn paint(
             ));
         }
         WorkStatus::NeedsAttention => {
-            if payload.cause == Some(crate::core::planning_work::PlanNotReadyCause::InterviewNeeded)
+            if ownership_recovery::paint(ui, surface, work, payload, planning) {
+            } else if payload.cause
+                == Some(crate::core::planning_work::PlanNotReadyCause::InterviewNeeded)
             {
                 if payload.interview_refresh.is_some() {
                     ui.label("Waiting for coding tool verification.");
@@ -229,6 +232,8 @@ fn technical_lines(payload: &PlanConfirmationV1) -> Vec<String> {
                     "outstanding requirements remain".to_owned(),
                 Some(crate::core::planning_work::PlanNotReadyCause::MalformedDocument) =>
                     "the plan document could not be parsed".to_owned(),
+                Some(crate::core::planning_work::PlanNotReadyCause::AmbiguousTaskIntentOwnership) =>
+                    "multiple TaskIntent roots claim this feature".to_owned(),
             }
         ),
         "Receipts: user confirmation, readiness assessment, and review verdict are read from durable typed state — never inferred from chat text.".to_owned(),

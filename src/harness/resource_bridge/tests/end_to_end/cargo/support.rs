@@ -134,6 +134,7 @@ fn synthetic_crates_io_fixture_builds_from_an_offline_cache() {
         .current_dir(&project)
         .env("HOME", workspace.path())
         .env("CARGO_HOME", &cargo_home)
+        .env("CARGO_TARGET_DIR", workspace.path().join("target"))
         .env("CARGO_REGISTRIES_CRATES_IO_PROTOCOL", "sparse")
         .output()
         .unwrap();

@@ -15,11 +15,14 @@ use super::storage::now_ms;
 use super::{Work, WorkKind, WorkStatus};
 
 mod details;
+mod ownership;
 mod records;
 mod reduce;
 #[cfg(test)]
 mod tests;
 pub const PLAN_CONFIRMATION_SCHEMA: u16 = 1;
+
+pub use ownership::{OwnershipResolution, resolve_competing_root};
 
 /// Why a plan is not approvable yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +38,9 @@ pub enum PlanNotReadyCause {
     MalformedDocument,
     OpenFeatureQuestions,
     InterviewNeeded,
+    /// More than one TaskIntent root claims this feature, so ownership needs
+    /// an explicit operator reconciliation before this plan can proceed.
+    AmbiguousTaskIntentOwnership,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

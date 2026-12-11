@@ -3,6 +3,7 @@ mod approval;
 use approval::paint_approval;
 mod cancellation;
 mod git_intents;
+mod ownership;
 mod plan_confirmation;
 mod related_task;
 mod task_intent;
@@ -34,6 +35,7 @@ pub(super) fn paint(
         item.kind == WorkKind::PlanConfirmation
             && item.task_intent_uid.as_deref() == Some(work.uid.as_str())
     });
+    let ownership_ambiguous = ownership::is_ambiguous(work, planning);
     if work.kind == WorkKind::PlanConfirmation {
         if plan_confirmation::paint(ui, surface, work, planning) {
             paint_controls(ui, surface, work, board);
@@ -47,6 +49,8 @@ pub(super) fn paint(
             "Open the “Review and approve plan” card for the next step. It will show whether the plan needs your approval, a review retry, or more information.",
         ));
         ui.add_space(crate::ui::theme::spacing::S);
+    } else if ownership_ambiguous {
+        ownership::paint_paused_notice(ui, surface, work, planning);
     } else {
         paint_approval(ui, surface, work);
     }
@@ -76,10 +80,11 @@ pub(super) fn paint(
             }
         } else {
             let git_intent_approved = git_intents::paint(ui, surface, work);
-            let can_generate = work
-                .feature_id
-                .as_ref()
-                .is_some_and(|feature_id| surface.feature_approved(feature_id))
+            let can_generate = !ownership_ambiguous
+                && work
+                    .feature_id
+                    .as_ref()
+                    .is_some_and(|feature_id| surface.feature_approved(feature_id))
                 && matches!(
                     work.status,
                     crate::core::planning_work::WorkStatus::Todo

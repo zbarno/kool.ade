@@ -19,7 +19,7 @@ impl crate::harness::AiHarness for RoleAwareClarificationHarness {
         request: &crate::harness::PlanningRequest,
     ) -> Result<crate::harness::HarnessOutcome, crate::error::AppError> {
         let response = if request.prompt_manifest.as_ref().is_some_and(|manifest| {
-            manifest.role_version == crate::harness::prompt_catalog::PromptRole::PlannerV7.id()
+            manifest.role_version == crate::harness::prompt_catalog::PromptRole::PlannerV8.id()
         }) {
             &self.planner_output
         } else {
@@ -44,6 +44,11 @@ fn successful_manager_update_runs_planner_and_persists_follow_up_readiness() {
     use crate::core::planning::{QuestionStatus, QuestionStore};
 
     let (mut app, original, feature) = setup();
+    if let Screen::Connected(project) = &mut app.screen {
+        super::super::seed_planner_root_git_intent(project, &original.feature_uid);
+    } else {
+        panic!("fixture must be connected");
+    }
     let chat_slug = format!("clarification-follow-up-{}", uuid::Uuid::new_v4());
     let chat_root = crate::persistence::project_dir(&chat_slug);
     let updated_feature = feature.replace(

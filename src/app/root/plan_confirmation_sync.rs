@@ -247,6 +247,26 @@ pub(super) fn retry_readiness(project: &mut Project, key: &str, hash: &str) -> R
     {
         return Err("This plan card is busy or cancelled.".into());
     }
+    let feature_uid = project
+        .planning_work
+        .iter()
+        .find(|card| card.key == key)
+        .and_then(|card| card.plan_confirmation.as_ref())
+        .map(|payload| payload.feature_uid.as_str())
+        .ok_or_else(|| "The plan review has no assessed snapshot.".to_owned())?;
+    if project
+        .planning_work
+        .iter()
+        .filter(|work| {
+            work.parent_uid.is_none()
+                && work.kind.starts_task_intent()
+                && work.feature_uid.as_deref() == Some(feature_uid)
+        })
+        .count()
+        > 1
+    {
+        return Err("Readiness retry is paused because multiple TaskIntent roots claim this feature. Resolve ownership on the canonical plan card first.".into());
+    }
     let card = project
         .planning_work
         .iter_mut()

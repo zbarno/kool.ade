@@ -15,6 +15,19 @@ pub(super) fn readiness_target(
     feature_uid: &str,
     expected_snapshot_hash: &str,
 ) -> Result<(String, u64), String> {
+    if project
+        .planning_work
+        .iter()
+        .filter(|work| {
+            work.parent_uid.is_none()
+                && work.kind.starts_task_intent()
+                && work.feature_uid.as_deref() == Some(feature_uid)
+        })
+        .count()
+        > 1
+    {
+        return Err("Readiness reassessment is paused because multiple TaskIntent roots claim this feature. Resolve ownership on the canonical plan card first.".into());
+    }
     if project.activity.clarification_planner.is_some() {
         return Err("A readiness assessment is already running.".into());
     }

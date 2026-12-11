@@ -2,6 +2,27 @@ use super::super::{KooladeApp, Screen};
 
 impl KooladeApp {
     pub(crate) fn approve_feature_from_board(&mut self, id: &str) {
+        if let Screen::Connected(project) = &self.screen
+            && let Some((_, body)) = project
+                .state
+                .active_features
+                .iter()
+                .find(|(feature_id, _)| feature_id == id)
+            && let Ok(Some(identity)) = crate::domain::ArtifactIdentity::from_markdown(body)
+            && project
+                .planning_work
+                .iter()
+                .filter(|work| {
+                    work.parent_uid.is_none()
+                        && work.kind.starts_task_intent()
+                        && work.feature_uid.as_deref() == Some(identity.uid.as_str())
+                })
+                .count()
+                > 1
+        {
+            self.toasts.warning("Plan approval is paused because multiple TaskIntent roots claim this feature. Resolve ownership on the canonical plan card first.");
+            return;
+        }
         if matches!(&self.screen, Screen::Connected(project) if project.activity.plan_review_feature.as_deref() == Some(id))
         {
             return;

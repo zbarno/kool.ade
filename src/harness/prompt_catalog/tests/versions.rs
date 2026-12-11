@@ -29,6 +29,91 @@ fn removed_manager_and_planner_manifests_are_unknown() {
 }
 
 #[test]
+fn manager_v9_manifest_remains_readable_beside_v10() {
+    let legacy = render(&base(
+        PromptRole::ManagerV9,
+        RolePayloadV1::Manager {
+            board_event_cursor: "cursor-1".into(),
+            work_graph: vec![],
+            unresolved_findings: vec![],
+            latest_review_receipts: vec![],
+            context_resolution: Vec::new(),
+        },
+    ))
+    .unwrap()
+    .manifest;
+    assert_eq!(legacy.role_version, "manager/v9");
+    assert_eq!(
+        legacy.system_template_sha256,
+        "06e0a9fdf0272b1c66b61c7f26642e71312735c15e840080efbc36f12a5432dc"
+    );
+    assert_eq!(
+        validate_prompt_manifest(&legacy).unwrap(),
+        PromptRole::ManagerV9
+    );
+
+    let current = render(&base(
+        PromptRole::Manager,
+        RolePayloadV1::Manager {
+            board_event_cursor: "cursor-1".into(),
+            work_graph: vec![],
+            unresolved_findings: vec![],
+            latest_review_receipts: vec![],
+            context_resolution: Vec::new(),
+        },
+    ))
+    .unwrap()
+    .manifest;
+    assert_eq!(current.role_version, "manager/v10");
+}
+
+#[test]
+fn planner_v7_manifest_and_assigned_profile_remain_readable_beside_v8() {
+    let payload = || RolePayloadV1::PlannerOpportunity {
+        open_questions: vec![],
+        previous_answers: vec![],
+        research_evidence: vec![],
+        requested_scope: "Assess the assigned planning context".into(),
+        opportunity_origin: None,
+        existing_support_evidence: vec![],
+        workaround: None,
+        user_value: None,
+        confidentiality_class:
+            crate::harness::prompt_catalog::EvidenceConfidentiality::WorkspacePrivate,
+        concrete_target_repo: None,
+    };
+    let mut legacy = render(&base(PromptRole::PlannerV7, payload()))
+        .unwrap()
+        .manifest;
+    assert_eq!(legacy.role_version, "planner/v7");
+    assert_eq!(
+        legacy.system_template_sha256,
+        "6a3a4b3865456e444d9d87f3f91de3de5d5b14040476143ba94a0aa7377d8410"
+    );
+    legacy.privilege_profile =
+        "assigned_task_workspace; bounded_repository_tools; propose_typed_actions_only".into();
+    assert_eq!(
+        validate_prompt_manifest(&legacy).unwrap(),
+        PromptRole::PlannerV7
+    );
+
+    let mut current = render(&base(PromptRole::PlannerV8, payload()))
+        .unwrap()
+        .manifest;
+    assert_eq!(current.role_version, "planner/v8");
+    assert_eq!(
+        current.system_template_sha256,
+        "06cee89bb3332b96c99d7df4f4fba8906ed926d94ea0f0039443cbece21f944c"
+    );
+    current.privilege_profile =
+        "assigned_task_workspace; bounded_repository_tools; propose_typed_actions_only".into();
+    assert_eq!(
+        validate_prompt_manifest(&current).unwrap(),
+        PromptRole::PlannerV8
+    );
+}
+
+#[test]
 fn earlier_code_review_manifests_remain_readable_beside_v3() {
     let input = |role| {
         base(
