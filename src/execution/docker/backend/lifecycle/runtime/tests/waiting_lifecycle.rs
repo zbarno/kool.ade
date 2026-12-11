@@ -25,12 +25,12 @@ fn waiting_lifecycle_states_persist_and_restore_without_collapsing() {
         .unwrap()
         .select(RuntimeProfile::General, "amd64")
         .unwrap();
-    let deadline_unix_ms = std::time::SystemTime::now()
+    let admitted_at_unix_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64
-        + crate::execution::contract::MAX_EXECUTION_DURATION_MS
         - 60_000;
+    let deadline_unix_ms = admitted_at_unix_ms + 30_000;
     let lease_expires_at_unix_ms = deadline_unix_ms.saturating_add(60_000);
     let request = ExecutionRequestV1 {
         schema_version: 1,
@@ -67,6 +67,12 @@ fn waiting_lifecycle_states_persist_and_restore_without_collapsing() {
         )
         .unwrap(),
     };
+    request.validate_at(admitted_at_unix_ms).unwrap();
+    assert!(
+        request
+            .validate_at(crate::execution::docker::backend::now_unix_ms())
+            .is_err()
+    );
     let mut execution = RuntimeExecution::new(
         request,
         RuntimeExecutionContext {
@@ -77,6 +83,7 @@ fn waiting_lifecycle_states_persist_and_restore_without_collapsing() {
             owner_instance_id: uuid::Uuid::new_v4().to_string(),
             policy_version: "docker-sandbox-v1".into(),
             lease_expires_at_unix_ms,
+            started_at_unix_ms: admitted_at_unix_ms,
             task_lock: crate::persistence::execution_records::try_task_lock(&task_id)
                 .unwrap()
                 .unwrap(),
@@ -95,6 +102,7 @@ fn waiting_lifecycle_states_persist_and_restore_without_collapsing() {
     let waiting_for_approval = crate::persistence::execution_records::load(&task_id, &execution_id)
         .unwrap()
         .unwrap();
+    assert_eq!(waiting_for_approval.started_at_unix_ms, admitted_at_unix_ms);
     assert_eq!(
         waiting_for_approval.state,
         RecordState::WaitingForDependencyApproval

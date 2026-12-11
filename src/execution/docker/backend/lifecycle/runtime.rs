@@ -51,6 +51,7 @@ pub(super) struct RuntimeExecutionContext {
     pub owner_instance_id: String,
     pub policy_version: String,
     pub lease_expires_at_unix_ms: u64,
+    pub started_at_unix_ms: u64,
     pub task_lock: std::fs::File,
     pub workspace_snapshot: Option<WorkspaceSnapshot>,
 }
@@ -90,7 +91,7 @@ impl RuntimeExecution {
             owner_instance_id: context.owner_instance_id,
             policy_version: context.policy_version,
             lease_expires_at_unix_ms: context.lease_expires_at_unix_ms,
-            started_at_unix_ms: crate::execution::docker::backend::now_unix_ms().max(1),
+            started_at_unix_ms: context.started_at_unix_ms,
             cleanup_complete: false,
             _task_lock: context.task_lock,
             host_capacity_lease: None,
