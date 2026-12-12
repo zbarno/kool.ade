@@ -1,8 +1,8 @@
-use std::{fs, path::PathBuf};
+use std::{fs, io::Read, path::PathBuf};
 
 use super::{ExecutionRecordV1, record::is_canonical_uuid};
 
-const MAX_RECORD_BYTES: u64 = 1024 * 1024;
+pub(super) const MAX_RECORD_BYTES: u64 = 1024 * 1024;
 
 fn record_path(record: &ExecutionRecordV1) -> PathBuf {
     crate::persistence::state_root()
@@ -81,16 +81,39 @@ pub(crate) fn load_at(
         .join("executions")
         .join(task_id)
         .join(format!("{execution_id}.json"));
-    let file = match fs::File::open(path) {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = match options.open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.to_string()),
     };
-    if file.metadata().map_err(|error| error.to_string())?.len() > MAX_RECORD_BYTES {
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err("execution record is not a regular file".into());
+    }
+    if metadata.len() > MAX_RECORD_BYTES {
         return Err("execution record exceeds its size limit".into());
     }
-    let record: ExecutionRecordV1 = serde_json::from_reader(std::io::BufReader::new(file))
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(MAX_RECORD_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAX_RECORD_BYTES {
+        return Err("execution record exceeds its size limit".into());
+    }
+    let record: ExecutionRecordV1 =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     record.validate()?;
     if record.task_id != task_id || record.execution_id != execution_id {
         return Err("execution record path does not match its identity".into());
