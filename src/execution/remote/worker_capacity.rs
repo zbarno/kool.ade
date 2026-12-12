@@ -22,6 +22,34 @@ pub(crate) struct WorkerCapacityLease {
     admission_lock_path: PathBuf,
 }
 
+#[derive(Debug)]
+pub(crate) enum CapacityAcquireError {
+    Rejected(CapacityRejection),
+    Storage(anyhow::Error),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CapacityRejection {
+    SlotsFull,
+    CpuFull,
+    MemoryFull,
+    UnfinishedLocalExecution,
+    UnknownCapacityExecution,
+    DuplicateExecution,
+}
+
+impl From<anyhow::Error> for CapacityAcquireError {
+    fn from(error: anyhow::Error) -> Self {
+        Self::Storage(error)
+    }
+}
+
+impl From<std::io::Error> for CapacityAcquireError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Storage(error.into())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ResourceReservation {
     pub(crate) cpu_millis: u32,
@@ -73,6 +101,7 @@ impl WorkerCapacityPool {
     #[cfg(test)]
     pub(crate) fn acquire(&self) -> anyhow::Result<WorkerCapacityLease> {
         self.acquire_inner(None)
+            .map_err(CapacityAcquireError::into_anyhow)
     }
 
     pub(crate) fn acquire_resources(
@@ -83,14 +112,29 @@ impl WorkerCapacityPool {
         capacity_cpu_millis: u32,
         capacity_memory_bytes: u64,
     ) -> anyhow::Result<WorkerCapacityLease> {
-        anyhow::ensure!(
-            capacity_cpu_millis > 0,
-            "worker CPU capacity is unavailable"
-        );
-        anyhow::ensure!(
-            capacity_memory_bytes > 0,
-            "worker memory capacity is unavailable"
-        );
+        self.acquire_resources_typed(
+            execution_id,
+            requested_cpu_millis,
+            requested_memory_bytes,
+            capacity_cpu_millis,
+            capacity_memory_bytes,
+        )
+        .map_err(CapacityAcquireError::into_anyhow)
+    }
+
+    pub(crate) fn acquire_resources_typed(
+        &self,
+        execution_id: &str,
+        requested_cpu_millis: u32,
+        requested_memory_bytes: u64,
+        capacity_cpu_millis: u32,
+        capacity_memory_bytes: u64,
+    ) -> Result<WorkerCapacityLease, CapacityAcquireError> {
+        if capacity_cpu_millis == 0 || capacity_memory_bytes == 0 {
+            return Err(CapacityAcquireError::Storage(anyhow::anyhow!(
+                "worker resource capacity is unavailable"
+            )));
+        }
         self.acquire_inner(Some((
             execution_id.to_owned(),
             requested_cpu_millis,
@@ -100,11 +144,20 @@ impl WorkerCapacityPool {
         )))
     }
 
+    #[cfg(test)]
     pub(crate) fn acquire_unknown_local(&self) -> anyhow::Result<WorkerCapacityLease> {
-        anyhow::ensure!(
-            self.worker_id == "local",
-            "unknown capacity lease is local-only"
-        );
+        self.acquire_unknown_local_typed()
+            .map_err(CapacityAcquireError::into_anyhow)
+    }
+
+    pub(crate) fn acquire_unknown_local_typed(
+        &self,
+    ) -> Result<WorkerCapacityLease, CapacityAcquireError> {
+        if self.worker_id != "local" {
+            return Err(CapacityAcquireError::Storage(anyhow::anyhow!(
+                "unknown capacity lease is local-only"
+            )));
+        }
         self.acquire_inner(None)
     }
 
@@ -122,7 +175,7 @@ impl WorkerCapacityPool {
     fn acquire_inner(
         &self,
         resources: Option<(String, u32, u64, u32, u64)>,
-    ) -> anyhow::Result<WorkerCapacityLease> {
+    ) -> Result<WorkerCapacityLease, CapacityAcquireError> {
         let admission = open_lock_file(&self.admission_lock_path())?;
         FileExt::lock_exclusive(&admission)?;
         let result = self.acquire_locked(resources);
@@ -133,46 +186,49 @@ impl WorkerCapacityPool {
     fn acquire_locked(
         &self,
         resources: Option<(String, u32, u64, u32, u64)>,
-    ) -> anyhow::Result<WorkerCapacityLease> {
+    ) -> Result<WorkerCapacityLease, CapacityAcquireError> {
         let (candidate, mut reserved, active) = self.scan_slots()?;
         let durable = self.add_durable_reservations(&mut reserved, &active)?;
-        anyhow::ensure!(
-            self.worker_id != "local"
-                || resources.is_some()
-                || (active.is_empty() && durable.is_empty()),
-            "unfinished local execution still owns host capacity"
-        );
-        anyhow::ensure!(
-            self.worker_id != "local" || resources.is_none() || !active.contains("-"),
-            "unknown-capacity local execution owns host capacity"
-        );
-        let slot =
-            candidate.ok_or_else(|| anyhow::anyhow!("remote worker execution capacity is full"))?;
-        if let Some((
-            execution_id,
-            requested_cpu,
-            requested_memory,
-            capacity_cpu,
-            capacity_memory,
-        )) = resources.as_ref()
+        if self.worker_id == "local"
+            && resources.is_none()
+            && (!active.is_empty() || !durable.is_empty())
         {
-            anyhow::ensure!(
-                !active.contains(execution_id) && !durable.contains(execution_id),
-                "worker execution already has a capacity reservation"
-            );
+            return Err(CapacityAcquireError::Rejected(
+                CapacityRejection::UnfinishedLocalExecution,
+            ));
+        }
+        if self.worker_id == "local" && resources.is_some() && active.contains("-") {
+            return Err(CapacityAcquireError::Rejected(
+                CapacityRejection::UnknownCapacityExecution,
+            ));
+        }
+        if let Some((execution_id, ..)) = resources.as_ref()
+            && (active.contains(execution_id) || durable.contains(execution_id))
+        {
+            return Err(CapacityAcquireError::Rejected(
+                CapacityRejection::DuplicateExecution,
+            ));
+        }
+        let slot = candidate.ok_or(CapacityAcquireError::Rejected(CapacityRejection::SlotsFull))?;
+        if let Some((_, requested_cpu, requested_memory, capacity_cpu, capacity_memory)) =
+            resources.as_ref()
+        {
             let total_cpu = reserved
                 .cpu_millis
                 .checked_add(*requested_cpu)
                 .ok_or_else(|| anyhow::anyhow!("worker CPU reservation overflow"))?;
-            anyhow::ensure!(total_cpu <= *capacity_cpu, "worker CPU capacity is full");
+            if total_cpu > *capacity_cpu {
+                return Err(CapacityAcquireError::Rejected(CapacityRejection::CpuFull));
+            }
             let total_memory = reserved
                 .memory_bytes
                 .checked_add(*requested_memory)
                 .ok_or_else(|| anyhow::anyhow!("worker memory reservation overflow"))?;
-            anyhow::ensure!(
-                total_memory <= *capacity_memory,
-                "worker memory capacity is full"
-            );
+            if total_memory > *capacity_memory {
+                return Err(CapacityAcquireError::Rejected(
+                    CapacityRejection::MemoryFull,
+                ));
+            }
         }
         let reservation = resources.as_ref().map_or(
             ResourceReservation::default(),
@@ -231,6 +287,32 @@ impl WorkerCapacityPool {
 
     fn admission_lock_path(&self) -> PathBuf {
         self.directory.join("admission.lock")
+    }
+}
+
+impl CapacityAcquireError {
+    fn into_anyhow(self) -> anyhow::Error {
+        match self {
+            Self::Storage(error) => error,
+            Self::Rejected(CapacityRejection::SlotsFull) => {
+                anyhow::anyhow!("remote worker execution capacity is full")
+            }
+            Self::Rejected(CapacityRejection::CpuFull) => {
+                anyhow::anyhow!("worker CPU capacity is full")
+            }
+            Self::Rejected(CapacityRejection::MemoryFull) => {
+                anyhow::anyhow!("worker memory capacity is full")
+            }
+            Self::Rejected(CapacityRejection::UnfinishedLocalExecution) => {
+                anyhow::anyhow!("unfinished local execution still owns host capacity")
+            }
+            Self::Rejected(CapacityRejection::UnknownCapacityExecution) => {
+                anyhow::anyhow!("unknown-capacity local execution owns host capacity")
+            }
+            Self::Rejected(CapacityRejection::DuplicateExecution) => {
+                anyhow::anyhow!("worker execution already has a capacity reservation")
+            }
+        }
     }
 }
 

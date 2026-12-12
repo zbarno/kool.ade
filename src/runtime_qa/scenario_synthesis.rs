@@ -206,6 +206,8 @@ fn synthesize(
         progress_tx,
         cancel: Arc::clone(&cancel),
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     let response = harness.execute(&planning).map_err(|error| error.detail())?;

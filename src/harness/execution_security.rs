@@ -38,6 +38,7 @@ pub(crate) fn request_remote_dependency_over_application_bridge(
         "implementation".into(),
         cancel,
         resource_bridge,
+        None,
     )?;
     session_bridge::request_dependency(&scratch.join("mcp-config.json"), &bridge.binding, need)
 }
