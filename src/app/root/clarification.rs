@@ -77,15 +77,22 @@ impl KooladeApp {
         feature_uid: &str,
         plan_revision: u64,
         pass_mode: super::planner_pass::PassMode,
+        prepared_harness: Option<Box<dyn crate::harness::AiHarness>>,
+        readiness_work_key: Option<String>,
     ) {
         let Screen::Connected(project) = &mut self.screen else {
             return;
         };
-        let harness = crate::app::root::configured_harness_for_project(
-            &mut self.task_harness,
-            Some(crate::persistence::harness_settings::MANAGER),
-            &project.state.harness_routes.routes,
-        );
+        if project.activity.clarification_planner.is_some() {
+            return;
+        }
+        let harness = prepared_harness.unwrap_or_else(|| {
+            crate::app::root::configured_harness_for_project(
+                &mut self.task_harness,
+                Some(crate::persistence::harness_settings::MANAGER),
+                &project.state.harness_routes.routes,
+            )
+        });
         let spec_revision = match super::planner_pass::spec_revision(project, feature_uid) {
             Ok(revision) => revision,
             Err(error) => {
@@ -104,7 +111,9 @@ impl KooladeApp {
         );
         project.activity.clarification_planner = Some(planner);
         project.activity.clarification_planner_identity =
-            Some((feature_uid.to_owned(), plan_revision, spec_revision));
+            Some((feature_uid.to_owned(), plan_revision, spec_revision.clone()));
+        project.activity.readiness_planner_work =
+            readiness_work_key.map(|key| (key, feature_uid.to_owned(), spec_revision));
         project.live_progress = crate::harness::LiveProgress {
             activity: Some("Planner is reassessing clarification and readiness…".into()),
             ..Default::default()

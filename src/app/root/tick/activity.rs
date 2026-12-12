@@ -37,6 +37,9 @@ impl KooladeApp {
             if can_claim_readiness_prompt && plan_confirmation_evaluation.is_none() {
                 plan_confirmation_evaluation = plan_readiness::refreshed_interview(project);
             }
+            if can_claim_readiness_prompt && plan_confirmation_evaluation.is_none() {
+                plan_confirmation_evaluation = plan_readiness::refreshed_readiness(project);
+            }
             for event in effects.announcements {
                 self.toasts.info(event);
             }

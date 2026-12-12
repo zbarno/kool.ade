@@ -114,6 +114,8 @@ fn evidence_resolved_question_and_spec_decision_are_saved_together() {
         &question.feature_uid,
         question.plan_revision,
         crate::app::root::planner_pass::PassMode::ClarificationContinuation,
+        None,
+        None,
     );
     if let Screen::Connected(project) = &mut app.screen {
         // Keep unrelated background patrol from claiming the test harness.
