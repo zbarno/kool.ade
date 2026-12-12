@@ -7,6 +7,11 @@ use crate::execution::{
     policy::ExecutionPolicyV1,
 };
 
+// Production boundary: stages a real nested workspace through the locked
+// rootless Docker runtime, seals it, then executes as the unprivileged user.
+// Unit tests cannot prove GNU tar's directory-creation behavior under this
+// runtime. Requires opt-in Linux Docker Engine access and locked images; setup
+// cost includes container startup and image preparation when not already cached.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn planning_workspace_is_readable_but_not_writable_after_staging() {
     if std::env::var(OPT_IN).ok().as_deref() != Some("1") {
@@ -20,11 +25,23 @@ async fn planning_workspace_is_readable_but_not_writable_after_staging() {
     let fixture = super::support::Fixture::new();
     let workspace = workspace();
     let (backend, task_clone) = backend(&fixture, workspace.clone());
+    fs::create_dir_all(task_clone.join("nested/deeper")).unwrap();
+    fs::write(
+        task_clone.join("nested/deeper/planning-input.txt"),
+        "nested readable\n",
+    )
+    .unwrap();
     fs::write(task_clone.join("planning-input.txt"), "readable\n").unwrap();
     let script = "set -eu\n\
         test \"$(cat planning-input.txt)\" = readable\n\
+        test \"$(cat nested/deeper/planning-input.txt)\" = 'nested readable'\n\
+        test ! -w nested\n\
+        test ! -w nested/deeper\n\
+        test ! -w nested/deeper/planning-input.txt\n\
         if touch planning-write-denied.txt; then exit 41; fi\n\
+        if touch nested/deeper/planning-write-denied.txt; then exit 42; fi\n\
         test ! -e planning-write-denied.txt\n\
+        test ! -e nested/deeper/planning-write-denied.txt\n\
         printf 'planning-read-only-ok\\n'\n";
     let mut request = request(workspace, script);
     request.mode = ExecutionModeV1::PlanningReadOnly;
@@ -46,5 +63,10 @@ async fn planning_workspace_is_readable_but_not_writable_after_staging() {
         ExecutionEventKindV1::Stdout { chunk } if chunk.contains("planning-read-only-ok")
     )));
     assert!(!task_clone.join("planning-write-denied.txt").exists());
+    assert!(
+        !task_clone
+            .join("nested/deeper/planning-write-denied.txt")
+            .exists()
+    );
     backend.release(&handle).await.unwrap();
 }
