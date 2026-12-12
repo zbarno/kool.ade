@@ -64,6 +64,9 @@ pub struct PlanConfirmationV1 {
     /// Selected provider and model for an interview deferred before dispatch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interview_refresh: Option<crate::harness::CapabilityRefreshBindingV1>,
+    /// Selected provider and model for a standalone readiness pass deferred before dispatch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readiness_refresh: Option<crate::harness::CapabilityRefreshBindingV1>,
     /// The readiness state the user was last told about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub announced_ready: Option<bool>,
@@ -89,6 +92,19 @@ impl PlanConfirmationV1 {
             anyhow::ensure!(
                 binding.is_valid() && self.cause == Some(PlanNotReadyCause::InterviewNeeded),
                 "invalid deferred interview route"
+            );
+        }
+        if let Some(binding) = &self.readiness_refresh {
+            anyhow::ensure!(
+                binding.is_valid()
+                    && matches!(
+                        self.cause,
+                        Some(
+                            PlanNotReadyCause::AssessmentNeeded
+                                | PlanNotReadyCause::RequirementsOutstanding
+                        )
+                    ),
+                "invalid deferred readiness route"
             );
         }
         if self.ready {

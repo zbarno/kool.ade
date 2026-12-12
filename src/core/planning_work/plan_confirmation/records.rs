@@ -50,6 +50,7 @@ pub(super) fn block_ambiguous_ownership(
         payload.cause = Some(PlanNotReadyCause::AmbiguousTaskIntentOwnership);
         payload.blockers = vec![blocker.clone()];
         payload.interview_refresh = None;
+        payload.readiness_refresh = None;
         payload.evaluated_at_unix_ms = now_ms();
         card.status = WorkStatus::NeedsAttention;
         card.detail = detail(
@@ -239,6 +240,15 @@ pub(super) fn update_record(
     {
         payload.interview_refresh = None;
     }
+    if payload.snapshot_spec_revision != spec_revision
+        || payload.snapshot_content_hash != hash
+        || !matches!(
+            cause,
+            Some(PlanNotReadyCause::AssessmentNeeded | PlanNotReadyCause::RequirementsOutstanding)
+        )
+    {
+        payload.readiness_refresh = None;
+    }
     payload.snapshot_content_hash = hash.to_owned();
     payload.snapshot_spec_revision = spec_revision.to_owned();
     payload.pin_is_published = published;
@@ -297,6 +307,7 @@ pub(super) fn new_payload(
         cause,
         blockers,
         interview_refresh: None,
+        readiness_refresh: None,
         evaluation_prompted_for: None,
         announced_ready: None,
         evaluated_at_unix_ms: now_ms(),

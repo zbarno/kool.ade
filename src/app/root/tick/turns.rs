@@ -114,6 +114,8 @@ impl KooladeApp {
                         &feature_uid,
                         plan_revision,
                         crate::app::root::planner_pass::PassMode::ClarificationContinuation,
+                        None,
+                        None,
                     );
                 } else {
                     let automatic_planner = if applied {
@@ -137,6 +139,8 @@ impl KooladeApp {
                             &feature_uid,
                             plan_revision,
                             crate::app::root::planner_pass::PassMode::ReadinessAssessment,
+                            None,
+                            None,
                         );
                     } else {
                         self.continue_feature_generation(applied);
