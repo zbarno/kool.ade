@@ -12,76 +12,7 @@ fn activity_history_round_trips_in_its_own_store() {
     assert!(path(&slug).ends_with("manager-activity.jsonl"));
 }
 
-/// Production boundary: the private Manager activity store must retain an
-/// unresolved run checkpoint across its rolling history limit. Invariant:
-/// restart can replay the exact event batch until an outcome is appended.
 /// External dependencies: none. Setup cost: one temporary local state root.
-#[test]
-fn rolling_retention_keeps_a_pending_manager_checkpoint_until_outcome() {
-    let mut environment = crate::test_support::ProcessEnvironmentGuard::new();
-    let home = std::env::temp_dir().join(format!(
-        "manager-checkpoint-home-{}-{}",
-        std::process::id(),
-        uuid::Uuid::new_v4()
-    ));
-    environment.set("KOOLADE_HOME", &home);
-    let slug = format!("manager-checkpoint-{}", uuid::Uuid::new_v4());
-    let checkpoint = crate::domain::ManagerEventCheckpointV1::from_messages(
-        &["saved event".into()],
-        None,
-        None,
-        None,
-    )
-    .unwrap();
-    let run_id = uuid::Uuid::new_v4().hyphenated().to_string();
-    let mut start = ChatMessage::new(crate::domain::ChatRole::System, "Manager started", None);
-    start.manager_run_event = Some(crate::domain::ManagerRunEventV1 {
-        run_id: run_id.clone(),
-        sequence: 1,
-        outcome: crate::domain::ManagerRunOutcomeV1::Started,
-        checkpoint: Some(checkpoint.clone()),
-        checkpoint_cursor: checkpoint.cursor,
-        checkpoint_sha256: checkpoint.sha256.clone(),
-        retry_after_unix_ms: None,
-    });
-    append(&slug, std::slice::from_ref(&start)).unwrap();
-    let chatter = (0..320)
-        .map(|index| {
-            ChatMessage::new(
-                crate::domain::ChatRole::System,
-                format!("synthetic event {index}"),
-                None,
-            )
-        })
-        .collect::<Vec<_>>();
-    append(&slug, &chatter).unwrap();
-    let loaded = load(&slug);
-    assert!(loaded.iter().any(|message| message.id == start.id));
-    assert!(loaded.iter().any(|message| {
-        message
-            .manager_run_event
-            .as_ref()
-            .is_some_and(|event| event.checkpoint.as_ref() == Some(&checkpoint))
-    }));
-
-    let mut completed =
-        ChatMessage::new(crate::domain::ChatRole::System, "Manager completed", None);
-    completed.manager_run_event = Some(crate::domain::ManagerRunEventV1 {
-        run_id,
-        sequence: 2,
-        outcome: crate::domain::ManagerRunOutcomeV1::Completed,
-        checkpoint: None,
-        checkpoint_cursor: checkpoint.cursor,
-        checkpoint_sha256: checkpoint.sha256,
-        retry_after_unix_ms: None,
-    });
-    append(&slug, &[completed]).unwrap();
-    assert!(
-        load(&slug).iter().any(|message| message.id == start.id),
-        "a retained terminal event keeps its run anchor for restart sequence validation"
-    );
-}
-
 #[test]
 fn malformed_manager_envelope_is_reported_and_never_compacted_away() {
     let mut environment = crate::test_support::ProcessEnvironmentGuard::new();
@@ -228,3 +159,7 @@ fn rejected_compaction_does_not_append_an_event_before_returning_error() {
     assert!(load(&slug).is_empty());
     assert!(!path(&slug).exists());
 }
+
+mod concurrent;
+
+mod retention;

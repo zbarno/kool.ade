@@ -39,7 +39,7 @@ pub(super) fn paint(ui: &mut egui::Ui, surface: &mut dyn crate::ui::Surface) {
             .id_salt("manager_activity_history")
             .max_height(380.0)
             .show(ui, |ui| {
-                for message in surface.manager_activity().iter().rev() {
+                for message in surface.manager_activity().iter().rev().take(300) {
                     paint_history_message(ui, message, Some("Man.ager"));
                 }
             });

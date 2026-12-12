@@ -15,35 +15,28 @@ impl Project {
         mut message: crate::domain::ChatMessage,
         event: crate::domain::ManagerRunEventV1,
     ) -> Result<(), String> {
-        let previous = self
-            .activity
-            .manager_history
-            .iter()
-            .rev()
-            .filter_map(|message| message.manager_run_event.as_ref())
-            .find(|previous| previous.run_id == event.run_id);
-        event
-            .validate_after(previous)
-            .map_err(|error| error.to_string())?;
-        message.manager_run_event = Some(event);
-        crate::persistence::manager_activity::append(
+        message.manager_run_event = Some(event.clone());
+        crate::persistence::manager_activity::append_run_event(
             &self.chat_slug,
-            std::slice::from_ref(&message),
+            message.clone(),
+            event,
         )
         .map_err(|error| error.to_string())?;
         self.activity.manager_history.push(message);
-        if self.activity.manager_history.len() > 300 {
-            self.activity.manager_history.remove(0);
-        }
+        self.activity.manager_history =
+            crate::persistence::manager_activity::retain_recent_and_pending(std::mem::take(
+                &mut self.activity.manager_history,
+            ));
         self.activity.manager_history_error = None;
         Ok(())
     }
 
     pub fn remember_manager_activity(&mut self, message: crate::domain::ChatMessage) {
         self.activity.manager_history.push(message.clone());
-        if self.activity.manager_history.len() > 300 {
-            self.activity.manager_history.remove(0);
-        }
+        self.activity.manager_history =
+            crate::persistence::manager_activity::retain_recent_and_pending(std::mem::take(
+                &mut self.activity.manager_history,
+            ));
         if let Err(error) = crate::persistence::manager_activity::append(
             &self.chat_slug,
             std::slice::from_ref(&message),
