@@ -19,6 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Lint and fixture-test isolated Ubuntu APT installer
+        run: |
+          shellcheck scripts/install-ubuntu-archive-packages.sh scripts/tests/test_install_ubuntu_archive_packages.sh
+          bash scripts/tests/test_install_ubuntu_archive_packages.sh
       - name: Test documentation navigation validator
         run: python3 -m unittest scripts.tests.test_doc_navigation -v
       - name: Test Manager knowledge evaluation corpus and scorer
@@ -64,23 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install isolated rootless-daemon prerequisites
-        run: |
-          set -uo pipefail
-          # Runner apt mirrors occasionally drop mid-fetch (e.g. a rotated
-          # azure.archive.ubuntu.com alias); retry rather than fail the job.
-          installed=0
-          for attempt in 1 2 3 4 5 6; do
-            if sudo apt-get update && sudo apt-get install --yes uidmap slirp4netns; then
-              installed=1
-              break
-            fi
-            echo "::warning::apt attempt $attempt failed; retrying in 30s"
-            sleep 30
-          done
-          if [ "$installed" -ne 1 ]; then
-            echo "::error::could not install uidmap slirp4netns after 6 attempts" >&2
-            exit 1
-          fi
+        run: bash scripts/install-ubuntu-archive-packages.sh uidmap slirp4netns
       - name: Prepare rootless Docker systemd session
         run: bash scripts/prepare-rootless-docker-session.sh
       - name: Start an isolated rootless Docker Engine
@@ -101,22 +89,7 @@ jobs:
             | jq -e 'any(.[]; contains("name=rootless"))' >/dev/null
       - name: Install loopback SSH server for authenticated remote E2E
         run: |
-          set -uo pipefail
-          # Runner apt mirrors occasionally drop mid-fetch (e.g. a rotated
-          # azure.archive.ubuntu.com alias); retry rather than fail the job.
-          installed=0
-          for attempt in 1 2 3 4 5 6; do
-            if sudo apt-get update && sudo apt-get install --yes openssh-server socat; then
-              installed=1
-              break
-            fi
-            echo "::warning::apt attempt $attempt failed; retrying in 30s"
-            sleep 30
-          done
-          if [ "$installed" -ne 1 ]; then
-            echo "::error::could not install openssh-server socat after 6 attempts" >&2
-            exit 1
-          fi
+          bash scripts/install-ubuntu-archive-packages.sh openssh-server socat
           fixture_password="$(openssl rand -hex 32)"
           printf '%s:%s\n' "$USER" "$fixture_password" | sudo chpasswd
           unset fixture_password
@@ -326,9 +299,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install isolated rootless-daemon prerequisites
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes uidmap slirp4netns socat
+        run: bash scripts/install-ubuntu-archive-packages.sh uidmap slirp4netns socat
       - name: Prepare rootless Docker systemd session
         run: bash scripts/prepare-rootless-docker-session.sh
       - name: Start an isolated rootless Docker Engine
@@ -430,23 +401,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install isolated rootless-daemon prerequisites
-        run: |
-          set -uo pipefail
-          # Runner apt mirrors occasionally drop mid-fetch (e.g. a rotated
-          # azure.archive.ubuntu.com alias); retry rather than fail the job.
-          installed=0
-          for attempt in 1 2 3 4 5 6; do
-            if sudo apt-get update && sudo apt-get install --yes uidmap slirp4netns; then
-              installed=1
-              break
-            fi
-            echo "::warning::apt attempt $attempt failed; retrying in 30s"
-            sleep 30
-          done
-          if [ "$installed" -ne 1 ]; then
-            echo "::error::could not install uidmap slirp4netns after 6 attempts" >&2
-            exit 1
-          fi
+        run: bash scripts/install-ubuntu-archive-packages.sh uidmap slirp4netns
       - name: Prepare rootless Docker systemd session
         run: bash scripts/prepare-rootless-docker-session.sh
       - name: Start an isolated rootless Docker Engine
@@ -463,23 +418,7 @@ jobs:
           docker info --format '{{json .SecurityOptions}}' \
             | jq -e 'any(.[]; contains("name=rootless"))' >/dev/null
       - name: Install socket proxy dependency
-        run: |
-          set -uo pipefail
-          # Runner apt mirrors occasionally drop mid-fetch (e.g. a rotated
-          # azure.archive.ubuntu.com alias); retry rather than fail the job.
-          installed=0
-          for attempt in 1 2 3 4 5 6; do
-            if sudo apt-get install --yes socat; then
-              installed=1
-              break
-            fi
-            echo "::warning::apt attempt $attempt failed; retrying in 30s"
-            sleep 30
-          done
-          if [ "$installed" -ne 1 ]; then
-            echo "::error::could not install socat after 6 attempts" >&2
-            exit 1
-          fi
+        run: bash scripts/install-ubuntu-archive-packages.sh socat
 
       - name: Route rootless Docker through the approved user socket
         run: |
