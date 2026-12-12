@@ -278,6 +278,12 @@ fn resolved_conversation_has_action_and_failed_review_retains_approval_for_retry
     app.continue_feature_generation(applied);
     assert!(app.feature_approved("CHG-004"));
     assert!(app.pending_feature_generation.is_none());
+    assert!(app.chat_messages().iter().any(|message| {
+        message
+            .text
+            .contains("this pause status is not itself a blocker")
+            && !message.text.contains("Resolve the reported issue")
+    }));
     assert!(
         matches!(&app.screen, Screen::Connected(project) if project.planning_work.iter().any(|work| work.key == generation_key && work.status == crate::core::planning_work::WorkStatus::NeedsAttention))
     );

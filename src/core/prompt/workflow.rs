@@ -145,7 +145,7 @@ pub fn workflow_context_for_turn(
 ) -> String {
     let mode = match purpose {
         crate::core::workflow::TurnPurpose::ReviewForGeneration => {
-            "REVIEW FOR AUTHORIZED TASK GENERATION. Refresh the interview brief against the current approved feature. Do not ask for approval again. Return no task stories in this review; the application generates them after checking the review and approved contract."
+            "REVIEW FOR AUTHORIZED TASK GENERATION. Make a fresh assessment from the exact current approved feature contract and its settled decisions supplied in this request. Reconstruct the complete interview brief from that contract. Treat any prior interview readiness value, generic pause, or task-generation operational status as stale bookkeeping, never as evidence or a required input. Set ready_for_tasks=false only when a concrete unresolved blocker is supported by the current contract or a genuine open item; preserve that finding and do not resolve it automatically. Do not create Agent blockers about a prior generic pause or missing review detail. Do not ask for approval again. Return no task stories in this review; the application generates them after checking the review and approved contract."
         }
         crate::core::workflow::TurnPurpose::Interview => {
             "INTERVIEW. Task generation is NOT authorized. Clarify intent and scope; offer the next phase only when ready."
@@ -221,13 +221,15 @@ pub fn workflow_context_for_turn(
     } else {
         action_context::render(state)
     };
+    let interview_brief = if purpose == crate::core::workflow::TurnPurpose::ReviewForGeneration {
+        "(omitted for fresh assessment; use the exact current approved feature contract above, not prior readiness status)".to_owned()
+    } else {
+        serde_json::to_string_pretty(&state.workflow.brief).unwrap_or_default()
+    };
     format!(
         "\n=== APPLICATION TURN MODE ===\n{mode}\n\n=== APPLICATION ACTION RULES ===\n{action_rules}\n\n{action_context}\n\n=== FEATURE APPROVAL STATE ===\n{}\n\n=== INTERVIEW BRIEF ===\n{}\n\n=== EXISTING TASK BATCHES ===\n{}\n",
         feature_status.join("\n"),
-        crate::core::context_build::clip(
-            &serde_json::to_string_pretty(&state.workflow.brief).unwrap_or_default(),
-            5000
-        ),
+        crate::core::context_build::clip(&interview_brief, 5000),
         crate::core::context_build::clip(
             &serde_json::to_string_pretty(
                 &state
