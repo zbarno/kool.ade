@@ -3,6 +3,9 @@ use super::*;
 use crate::core::{published_specs::PublishedSpecReader, state::PlannerState};
 use std::collections::BTreeMap;
 
+#[path = "rebase/publication_proof.rs"]
+mod publication_proof;
+
 pub(super) fn recover_current(state: &PlannerState, uid: &str) -> anyhow::Result<bool> {
     let store = &state.planning_store;
     let Some(draft) = load_current(store)? else {
@@ -86,10 +89,24 @@ pub(super) fn recover_current(state: &PlannerState, uid: &str) -> anyhow::Result
                 "Private feature identity does not match its document ID"
             );
             let path = crate::core::published_specs::feature_document_path(&identity.uid);
-            anyhow::ensure!(
-                document_content(&before, &path) == document_content(&after, &path),
-                "Published specification documents changed; the private draft requires explicit reconciliation"
-            );
+            if document_content(&before, &path) != document_content(&after, &path) {
+                anyhow::ensure!(
+                    document_content(&after, &path) == Some(change.content.as_str()),
+                    "Published specification documents changed; the private draft requires explicit reconciliation"
+                );
+                anyhow::ensure!(
+                    publication_proof::proves_exact_reviewed_publication(
+                        store,
+                        &reader,
+                        base,
+                        current,
+                        &identity,
+                        display_id,
+                        &change.content
+                    )?,
+                    "Published specification documents changed; the private draft requires explicit reconciliation"
+                );
+            }
             if let Some(doc) = after.get(&path) {
                 let metadata = crate::domain::ChangeMetadata::require_markdown(&doc.content)?;
                 anyhow::ensure!(

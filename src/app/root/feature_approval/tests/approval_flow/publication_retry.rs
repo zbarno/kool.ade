@@ -1,5 +1,14 @@
 use super::*;
 
+fn publication_branch(base_commit: &str, consent_digest: &str) -> String {
+    use sha2::Digest;
+    let mut digest = sha2::Sha256::new();
+    digest.update(base_commit.as_bytes());
+    digest.update(consent_digest.as_bytes());
+    let branch_id = format!("{:x}", digest.finalize());
+    format!("docs/koolade-spec-{}", &branch_id[..16])
+}
+
 /// The publication retry must validate the original consent even after both
 /// reviewers approved. A decoder test cannot exercise the private consent,
 /// approved snapshot and published pin together. Uses one temporary Git
@@ -46,5 +55,7 @@ fn generation_retry_reuses_pending_consent_without_starting_tasks() {
     remove_fixture_root(&root);
 }
 
+#[path = "publication_retry/refresh.rs"]
+mod refresh;
 #[path = "publication_retry/renewal.rs"]
 mod renewal;

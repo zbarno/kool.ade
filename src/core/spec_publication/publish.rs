@@ -228,6 +228,7 @@ fn publish_inner(
     )?;
     Ok(PullRequest {
         url,
+        target_repository: repository,
         branch,
         base_commit: pin.commit_sha.clone(),
         head_commit: head,

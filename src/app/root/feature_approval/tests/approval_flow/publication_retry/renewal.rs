@@ -296,14 +296,15 @@ fn stale_publication_consent_renews_only_navigation_delta_for_refreshed_pin() {
         &identity.uid,
         &snapshot.content_hash,
         &markdown,
-        |_, _, pin, _, _| {
+        |_, _, pin, _changes, consent| {
             crate::app::root::feature_approval::publication::assert_publication_lock_held_in_another_process(
                 &planning_root,
                 &identity.uid,
             );
             Ok(crate::core::spec_publication::PullRequest {
-                url: "https://example.invalid/pull/renewal".into(),
-                branch: "docs/koolade-spec-synthetic".into(),
+                url: "https://github.com/fixture-owner/fixture-repo/pull/42".into(),
+                target_repository: "fixture-owner/fixture-repo".into(),
+                branch: super::publication_branch(&pin.commit_sha, consent.digest()),
                 base_commit: pin.commit_sha.clone(),
                 head_commit: "d".repeat(40),
             })

@@ -71,7 +71,7 @@ fn publish_using(
         Ok(bytes) => {
             let receipt: FeaturePublicationReceipt = serde_json::from_slice(&bytes)?;
             anyhow::ensure!(
-                receipt.schema_version == 1,
+                matches!(receipt.schema_version, 1..=3),
                 "unsupported feature publication receipt"
             );
             return Ok(receipt.pull_request_url);
@@ -128,12 +128,33 @@ fn publish_using(
         &pending.changes,
         publisher,
     )?;
+    crate::core::spec_publication::validate_pull_request_url(
+        &pr.target_repository,
+        &pr.url,
+        "publication receipt",
+    )?;
     let receipt = FeaturePublicationReceipt {
-        schema_version: 1,
+        schema_version: 3,
         pull_request_url: pr.url.clone(),
         branch: pr.branch,
         base_commit: pr.base_commit,
         head_commit: pr.head_commit,
+        feature_uid: pending.feature_uid.clone(),
+        snapshot_sha256: pending.feature_snapshot_sha256.clone(),
+        consent_sha256: pending.consent_sha256.clone(),
+        document_paths: pending
+            .changes
+            .iter()
+            .map(|change| change.path.clone())
+            .collect(),
+        document_sha256: pending
+            .changes
+            .iter()
+            .map(|change| (change.path.clone(), super::sha256(&change.content)))
+            .collect(),
+        repository_id: pending.published_pin.repository_id.clone(),
+        published_ref: pending.published_pin.reference.clone(),
+        target_repository: pr.target_repository,
     };
     project
         .state
