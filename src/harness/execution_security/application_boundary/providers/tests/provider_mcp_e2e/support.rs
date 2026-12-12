@@ -57,6 +57,7 @@ pub(super) fn server_session(
             screenshot_access: None,
             investigation_authorization: None,
             computer_use: None,
+            planner_reference: None,
         }
     };
     let path = case_dir.join("server.json");

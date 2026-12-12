@@ -132,6 +132,8 @@ fn dummy_request(prompt: &str, cancelled: bool) -> (PlanningRequest, mpsc::Recei
         progress_tx,
         cancel: Arc::new(std::sync::atomic::AtomicBool::new(cancelled)),
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     (request, progress_rx)

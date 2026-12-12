@@ -57,6 +57,8 @@ fn routed_retrieval_uses_the_selected_model() {
         destination_sha: None,
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     harness.plan_retrieval(&request).unwrap();
@@ -117,6 +119,8 @@ fn alternate_qa_harness_runs_read_only_when_verifying_implementation() {
 
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
 
@@ -150,6 +154,8 @@ fn runnable_provider_clis_pass_implementation_requests_through_the_shared_policy
 
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
 
@@ -223,6 +229,8 @@ fn routed_provider_refuses_expired_or_changed_role_evidence_before_execution() {
         destination_sha: None,
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     let provider = "pi";

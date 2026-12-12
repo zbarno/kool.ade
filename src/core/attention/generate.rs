@@ -200,6 +200,8 @@ pub(super) fn run(
 
             authorization_verifier: None,
             review_identity: None,
+            selected_reference: None,
+            planner_reference_context: None,
             computer_use: None,
         };
         let output = harness.execute(&request).map_err(anyhow::Error::new)?;

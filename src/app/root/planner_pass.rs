@@ -29,18 +29,77 @@ impl ClarificationPlanner {
         pass_mode: PassMode,
         harness: Box<dyn AiHarness>,
     ) -> Self {
+        Self::start_with_reference_support(
+            project,
+            feature_uid,
+            plan_revision,
+            pass_mode,
+            harness,
+            crate::artifacts::reference_selection::supported_platform(),
+        )
+    }
+
+    pub(crate) fn start_with_reference_support(
+        project: &super::session::Project,
+        feature_uid: String,
+        plan_revision: u64,
+        pass_mode: PassMode,
+        harness: Box<dyn AiHarness>,
+        reference_support: bool,
+    ) -> Self {
         let (progress_tx, _progress_rx) = mpsc::channel::<LiveProgress>();
         let (done_tx, result) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
-        let prepared = crate::core::source_workspace::PlanningSource::for_feature(
-            &project.state.planning_store,
-            &project.planning_work,
-            &feature_uid,
-            plan_revision,
-            &project.state.repo_root,
-        )
+        let prepared = (if reference_support {
+            crate::core::source_workspace::PlanningSource::for_feature(
+                &project.state.planning_store,
+                &project.planning_work,
+                &feature_uid,
+                plan_revision,
+                &project.state.repo_root,
+            )
+        } else {
+            Ok(None)
+        })
         .and_then(|source| {
+            let feature_id = project
+                .state
+                .active_features
+                .iter()
+                .find(|(_, markdown)| {
+                    crate::domain::ArtifactIdentity::from_markdown(markdown)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|identity| identity.uid == feature_uid)
+                })
+                .map(|(id, _)| id.clone())
+                .ok_or_else(|| "the clarified feature is no longer active".to_owned())?;
+            let current_spec_revision = spec_revision(project, &feature_uid).ok();
+            let selected_reference = match &source {
+                Some(source) => super::planner_reference::selected_for_pass(
+                    project,
+                    &feature_uid,
+                    &source.workspace_ref(project.state.planning_store.project_id),
+                    current_spec_revision.as_deref(),
+                )?
+                .map(Arc::new),
+                None => {
+                    if crate::artifacts::reference_selection::has_selection_for_feature(
+                        &project.state.planning_store,
+                        &feature_uid,
+                        &feature_id,
+                    )? {
+                        return Err("Selected Planner reference cannot be used on this unsupported source route".into());
+                    }
+                    None
+                },
+            };
+            let planner_reference_context = selected_reference
+                .as_ref()
+                .map(|_| super::planner_reference::binding_for_planner(project, &feature_uid))
+                .transpose()?
+                .map(|(binding, _)| binding);
             Ok((
                 render(
                     project,
@@ -50,13 +109,16 @@ impl ClarificationPlanner {
                     pass_mode,
                 )?,
                 source,
+                selected_reference,
+                planner_reference_context,
             ))
         });
         let store = project.state.planning_store.clone();
         let repo_root = project.state.repo_root.clone();
         std::thread::spawn(move || {
             let outcome = (|| {
-                let ((rendered, validation), source) = prepared?;
+                let ((rendered, validation), source, selected_reference, planner_reference_context) =
+                    prepared?;
                 let (repo_root, workspace, mode) = match source {
                     Some(source) => {
                         let (checkout, workspace) =
@@ -84,6 +146,8 @@ impl ClarificationPlanner {
 
                     authorization_verifier: None,
                     review_identity: None,
+                    selected_reference,
+                    planner_reference_context,
                     computer_use: None,
                 };
                 if request.cancel.load(Ordering::Relaxed) {

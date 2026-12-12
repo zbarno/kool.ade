@@ -75,6 +75,21 @@ struct DependencyRelayStart {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+struct PlannerReferenceRequest {
+    session_id: String,
+    capability_id: String,
+    task_id: String,
+    workspace_id: String,
+    access: String,
+    planner_binding: crate::artifacts::reference_selection::PlannerReferenceBinding,
+    offset: usize,
+}
+
+pub(super) type PlannerReferenceResponse =
+    crate::artifacts::reference_selection::PlannerReferenceChunk;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct DependencyRelayStartResponse {
     pub(crate) request: crate::execution::remote::dependency::DependencyRelayRequestV1,
     pub(crate) broker_response: serde_json::Value,
@@ -83,6 +98,7 @@ pub(crate) struct DependencyRelayStartResponse {
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 enum BridgeRequest {
+    PlannerReference(PlannerReferenceRequest),
     CacheStage(Box<CacheStageRequest>),
     DependencyStart(DependencyRelayStart),
     Tool(ToolRequest),
@@ -101,6 +117,7 @@ pub(super) struct SessionBridge {
     worker: Option<thread::JoinHandle<()>>,
     pub binding: SessionBinding,
     socket_path: PathBuf,
+    planner_reference: Option<Arc<crate::artifacts::reference_selection::PlannerReferenceLease>>,
 }
 
 impl SessionBridge {
@@ -111,6 +128,9 @@ impl SessionBridge {
         access: String,
         cancel: Arc<AtomicBool>,
         resource_bridge: Option<Arc<crate::harness::resource_bridge::ResourceBridge>>,
+        planner_reference: Option<
+            Arc<crate::artifacts::reference_selection::PlannerReferenceLease>,
+        >,
     ) -> anyhow::Result<Self> {
         let socket_path = scratch.join("e.sock");
         anyhow::ensure!(
@@ -138,6 +158,7 @@ impl SessionBridge {
         let thread_stop = stop.clone();
         let thread_binding = binding.clone();
         let thread_resource_bridge = resource_bridge;
+        let thread_planner_reference = planner_reference.clone();
         let worker = thread::Builder::new()
             .name("koolade-execution-session".into())
             .spawn(move || {
@@ -150,6 +171,7 @@ impl SessionBridge {
                                 &thread_binding,
                                 &cancel,
                                 thread_resource_bridge.as_deref(),
+                                thread_planner_reference.as_deref(),
                             );
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -164,7 +186,16 @@ impl SessionBridge {
             worker: Some(worker),
             binding,
             socket_path,
+            planner_reference,
         })
+    }
+}
+
+impl SessionBridge {
+    pub fn planner_reference(
+        &self,
+    ) -> Option<&crate::artifacts::reference_selection::PlannerReferenceLease> {
+        self.planner_reference.as_deref()
     }
 }
 
@@ -246,3 +277,42 @@ pub(crate) fn request_dependency(
     );
     serde_json::from_slice(&line).map_err(Into::into)
 }
+
+pub(super) fn request_planner_reference(
+    config_path: &Path,
+    binding: &SessionBinding,
+    planner_binding: &crate::artifacts::reference_selection::PlannerReferenceBinding,
+    offset: usize,
+) -> anyhow::Result<PlannerReferenceResponse> {
+    let socket_path = config_path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("MCP config has no private parent directory"))?
+        .join("e.sock");
+    let mut stream = UnixStream::connect(socket_path)?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let request = PlannerReferenceRequest {
+        session_id: binding.session_id.clone(),
+        capability_id: binding.capability_id.clone(),
+        task_id: binding.task_id.clone(),
+        workspace_id: binding.workspace_id.clone(),
+        access: binding.access.clone(),
+        planner_binding: planner_binding.clone(),
+        offset,
+    };
+    serde_json::to_writer(&mut stream, &request)?;
+    stream.write_all(b"\n")?;
+    stream.flush()?;
+    let mut line = Vec::new();
+    BufReader::new(stream)
+        .take((MESSAGE_LIMIT + 1) as u64)
+        .read_until(b'\n', &mut line)?;
+    anyhow::ensure!(
+        line.len() <= MESSAGE_LIMIT,
+        "Planner reference chunk exceeds size limit"
+    );
+    Ok(serde_json::from_slice(&line)?)
+}
+
+#[cfg(test)]
+#[path = "session_bridge/teardown_tests.rs"]
+mod teardown_tests;

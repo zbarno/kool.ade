@@ -148,6 +148,8 @@ fn review(
         progress_tx,
         cancel: Arc::clone(&cancel),
         review_identity: Some(reviewer_identity),
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     let output = harness

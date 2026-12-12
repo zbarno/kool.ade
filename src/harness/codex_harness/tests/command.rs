@@ -66,6 +66,8 @@ fn command_uses_model_reasoning_and_operation_scoped_sandbox() {
 
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     let private_workspace = Path::new("/private/review");
