@@ -7,6 +7,7 @@
 mod git;
 mod github;
 mod initial;
+mod prior_branch;
 mod publish;
 mod validation;
 
@@ -18,12 +19,22 @@ use std::collections::BTreeSet;
 use git::ensure_existing_path_is_safe;
 #[cfg(test)]
 use github::github_repository_from_remote;
+pub(crate) use github::validate_pull_request_url;
 pub use initial::initial_product_documents;
+pub(crate) use prior_branch::ensure_no_prior_publication_branch;
 pub(crate) use publish::publish_approved;
 #[cfg(test)]
 use publish::publish_with_gh;
 use validation::digest_changes;
 pub(crate) use validation::validate_changes;
+
+pub(crate) fn trusted_github_repository(
+    repository_root: &std::path::Path,
+) -> anyhow::Result<String> {
+    let origin = github::trusted_origin_url(repository_root)?;
+    github::github_repository_from_remote(&origin)?
+        .ok_or_else(|| anyhow::anyhow!("trusted origin does not identify a GitHub repository"))
+}
 
 const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
 const MAX_DOCUMENT_COUNT: usize = 64;
@@ -60,6 +71,7 @@ impl PublicationConsent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullRequest {
     pub url: String,
+    pub target_repository: String,
     pub branch: String,
     pub base_commit: String,
     pub head_commit: String,

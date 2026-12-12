@@ -71,7 +71,7 @@ impl KooladeApp {
             }
             HeaderAction::RefreshPublishedSpec => {
                 if let Screen::Connected(project) = &mut self.screen {
-                    match project.state.resync() {
+                    match project.state.refresh_published_spec_with_reconciliation() {
                         Ok(()) => {
                             project.last_pr_refresh = None;
                             project.refresh_git();

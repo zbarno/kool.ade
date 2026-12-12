@@ -647,6 +647,27 @@ impl Surface for KooladeApp {
             Screen::Welcome => false,
         }
     }
+    fn feature_publication_renewal_preview(
+        &self,
+        id: &str,
+    ) -> Option<crate::ui::FeaturePublicationRenewal> {
+        let Screen::Connected(project) = &self.screen else {
+            return None;
+        };
+        crate::app::root::feature_approval::publication::renewal_preview(project, id).ok()
+    }
+    fn feature_publication_renewal_cache_key(
+        &self,
+        _id: &str,
+    ) -> Option<crate::ui::FeaturePublicationRenewalCacheKey> {
+        let Screen::Connected(project) = &self.screen else {
+            return None;
+        };
+        Some(crate::ui::FeaturePublicationRenewalCacheKey {
+            baseline: project.state.published_spec_pin.clone()?,
+            store_revision: project.state.planning_store.revision().ok()?,
+        })
+    }
     fn feature_actions(
         &self,
         conversation: Option<&str>,

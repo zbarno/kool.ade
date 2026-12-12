@@ -9,6 +9,10 @@ pub(crate) fn stage(
     snapshot_hash: &str,
     markdown: &str,
 ) -> anyhow::Result<()> {
+    let _lock = super::lock::FeaturePublicationLock::acquire(
+        &project.state.planning_store.root,
+        feature_uid,
+    )?;
     validate_identity(feature_uid, snapshot_hash)?;
     let snapshot = reviewed_snapshot(project, feature_id, feature_uid, markdown)?;
     anyhow::ensure!(
@@ -63,7 +67,13 @@ pub(crate) fn stage(
         consent_sha256: consent.digest().to_owned(),
         changes,
     };
-    let (_, pending) = paths(feature_uid, snapshot_hash);
+    let (receipt, pending) = paths(feature_uid, snapshot_hash);
+    match project.state.planning_store.read(&receipt) {
+        Ok(_) => anyhow::bail!("feature publication already has a receipt"),
+        Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
     project
         .state
         .planning_store

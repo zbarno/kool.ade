@@ -46,6 +46,7 @@ fn publication_uses_an_injected_publisher_with_the_consented_document_set() {
             assert_eq!(received_changes, changes);
             Ok(crate::core::spec_publication::PullRequest {
                 url: "https://github.com/example/project/pull/1".into(),
+                target_repository: "example/project".into(),
                 branch: "koolade/spec-test".into(),
                 base_commit: pin.commit_sha.clone(),
                 head_commit: "b".repeat(40),

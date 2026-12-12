@@ -281,6 +281,14 @@ impl KooladeApp {
                 work_key,
                 feature_id,
             } => self.start_task_generation(&work_key, &feature_id),
+            ApplicationCommand::RenewFeaturePublicationConsent { authorization } => {
+                if let Screen::Connected(project) = &mut self.screen {
+                    match crate::app::root::feature_approval::publication::renew_consent(project, &authorization) {
+                        Ok(()) => self.toasts.success("Publication consent renewed for the refreshed baseline"),
+                        Err(error) => self.toasts.warning(format!("Publication consent was not renewed: {error}")),
+                    }
+                }
+            }
             ApplicationCommand::CompareFeaturePlans { id } => self.start_comparison_turn(&id),
             ApplicationCommand::ChooseFeaturePlan { id, plan_id } => {
                 self.choose_feature_plan(&id, &plan_id)

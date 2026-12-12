@@ -158,7 +158,11 @@ fn verify_created_pull_request(
     Ok(())
 }
 
-fn validate_pull_request_url(repository: &str, url: &str, source: &str) -> anyhow::Result<()> {
+pub(crate) fn validate_pull_request_url(
+    repository: &str,
+    url: &str,
+    source: &str,
+) -> anyhow::Result<()> {
     let expected = format!("https://github.com/{repository}/pull/");
     anyhow::ensure!(
         url.starts_with(&expected) && url[expected.len()..].parse::<u64>().is_ok(),
