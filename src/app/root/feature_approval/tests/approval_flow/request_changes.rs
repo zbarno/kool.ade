@@ -66,7 +66,11 @@ fn request_changes_is_candidate_bound_and_gives_the_exact_feature_work_all_revie
         r#"{"schema_version":2,"assistant_message":"Which part of the plan should change?","document_updates":[],"open_items_added":[],"open_items_updated":[],"open_items_resolved":[]}"#.into(),
     ]);
     app.task_harness = Some(feedback);
-    app.request_feature_changes("CHG-004", &snapshot.content_hash);
+    app.request_feature_changes(
+        "CHG-004",
+        &snapshot.content_hash,
+        crate::ui::FeatureChangePurpose::UserRequested,
+    );
     assert!(
         matches!(&app.screen, Screen::Connected(project) if project.active_planning_work.as_deref() == Some(feature_work_key.as_str()))
     );
@@ -167,9 +171,17 @@ fn request_changes_is_candidate_bound_and_gives_the_exact_feature_work_all_revie
     // atomic planning-store write. A widget or schema unit test cannot prove
     // this application path; it uses a temporary local Git/planning-store
     // fixture, no external service, and low setup cost.
-    app.request_feature_changes("CHG-004", "stale-candidate-hash");
+    app.request_feature_changes(
+        "CHG-004",
+        "stale-candidate-hash",
+        crate::ui::FeatureChangePurpose::UserRequested,
+    );
     assert!(matches!(&app.screen, Screen::Connected(project) if project.active_turn.is_none()));
-    app.request_feature_changes("CHG-004", &snapshot.content_hash);
+    app.request_feature_changes(
+        "CHG-004",
+        &snapshot.content_hash,
+        crate::ui::FeatureChangePurpose::UserRequested,
+    );
     let Screen::Connected(project) = &app.screen else {
         panic!("project remains connected")
     };
@@ -216,7 +228,11 @@ fn request_changes_is_candidate_bound_and_gives_the_exact_feature_work_all_revie
 
     let (no_op_harness, no_op_calls) = harness(vec![no_op_reply]);
     app.task_harness = Some(no_op_harness);
-    app.request_feature_changes("CHG-004", &snapshot.content_hash);
+    app.request_feature_changes(
+        "CHG-004",
+        &snapshot.content_hash,
+        crate::ui::FeatureChangePurpose::UserRequested,
+    );
     let started = Instant::now();
     while no_op_calls.lock().unwrap().is_empty() {
         assert!(
@@ -233,7 +249,11 @@ fn request_changes_is_candidate_bound_and_gives_the_exact_feature_work_all_revie
 
     let (retry_harness, retry_calls) = harness(vec![reply]);
     app.task_harness = Some(retry_harness);
-    app.request_feature_changes("CHG-004", &snapshot.content_hash);
+    app.request_feature_changes(
+        "CHG-004",
+        &snapshot.content_hash,
+        crate::ui::FeatureChangePurpose::UserRequested,
+    );
     let started = Instant::now();
     while retry_calls.lock().unwrap().is_empty() {
         assert!(
