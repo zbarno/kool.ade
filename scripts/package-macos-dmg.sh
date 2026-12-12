@@ -98,27 +98,41 @@ bundle_mib=$(( (bundle_kib + 1023) / 1024 ))
 image_mib=$(( bundle_mib + bundle_mib / 8 + 64 ))
 create_attempt=1
 max_create_attempts=3
+max_verify_attempts=3
 while :; do
     attempt_dir=$(mktemp -d "$artifact_root/.package-create.XXXXXX")
     attempt_image="$attempt_dir/package.dmg"
     attempt_log="$attempt_dir/create.log"
     if hdiutil create -size "${image_mib}m" -volname "Kool.ad/e" -srcfolder "$app_root" -format UDZO "$attempt_image" >"$attempt_log" 2>&1; then
         cat "$attempt_log" | tee -a "$creation_log"
-        if hdiutil verify "$attempt_image" 2>&1 | tee "$artifact_root/package-inspection.txt"; then
-            # A hard link publishes only a verified image and fails if another
-            # process created the destination in the meantime.
-            if ! ln "$attempt_image" "$artifact"; then
+        verify_attempt=1
+        while :; do
+            verify_log="$attempt_dir/verify.log"
+            if hdiutil verify "$attempt_image" >"$verify_log" 2>&1; then
+                cat "$verify_log" | tee "$artifact_root/package-inspection.txt"
+                # A hard link publishes only a verified image and fails if another
+                # process created the destination in the meantime.
+                if ! ln "$attempt_image" "$artifact"; then
+                    rm -rf -- "$attempt_dir"
+                    echo "Refusing to overwrite existing package: $artifact" >&2
+                    exit 2
+                fi
                 rm -rf -- "$attempt_dir"
-                echo "Refusing to overwrite existing package: $artifact" >&2
-                exit 2
+                break 2
+            else
+                verify_status=$?
             fi
-            rm -rf -- "$attempt_dir"
-            break
-        else
-            verify_status=$?
-            rm -rf -- "$attempt_dir"
-            exit "$verify_status"
-        fi
+            cat "$verify_log" | tee "$artifact_root/package-inspection.txt"
+            if (( verify_attempt >= max_verify_attempts )) || \
+                ! grep -Fq "hdiutil: verify: unable to recognize \"$attempt_image\" as a disk image. (Resource temporarily unavailable)" "$verify_log" || \
+                ! grep -Fq "hdiutil: verify failed - Resource temporarily unavailable" "$verify_log"; then
+                rm -rf -- "$attempt_dir"
+                exit "$verify_status"
+            fi
+            verify_attempt=$((verify_attempt + 1))
+            echo "hdiutil verify failed with Resource temporarily unavailable; retrying (attempt $verify_attempt/$max_verify_attempts)." | tee -a "$creation_log" >&2
+            sleep 1
+        done
     else
         create_status=$?
     fi
