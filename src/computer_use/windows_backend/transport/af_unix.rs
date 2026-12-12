@@ -127,10 +127,13 @@ impl WindowsAfUnixListener {
             ));
         }
         loop {
-            if qemu.try_wait()?.is_some() {
+            if let Some(status) = qemu.try_wait()? {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
-                    "WHPX QEMU exited before guest transport connected",
+                    format!(
+                        "QEMU child exited before guest transport connected ({})",
+                        child_exit_status(status)
+                    ),
                 ));
             }
             // SAFETY: the listener is valid; null address outputs accept any peer.
@@ -139,10 +142,13 @@ impl WindowsAfUnixListener {
             if accepted != INVALID_SOCKET {
                 let stream = SocketHandle(accepted);
                 let peer_pid = verify_peer_pid(stream.0, expected_pid)?;
-                if qemu.try_wait()?.is_some() {
+                if let Some(status) = qemu.try_wait()? {
                     return Err(io::Error::new(
                         io::ErrorKind::PermissionDenied,
-                        "AF_UNIX QEMU process exited during peer verification",
+                        format!(
+                            "QEMU child exited during AF_UNIX peer verification ({})",
+                            child_exit_status(status)
+                        ),
                     ));
                 }
                 let mut blocking = 0_u32;
@@ -164,6 +170,13 @@ impl WindowsAfUnixListener {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+}
+
+fn child_exit_status(status: std::process::ExitStatus) -> String {
+    match status.code() {
+        Some(code) => format!("exit code {code}"),
+        None => "termination status unavailable".to_owned(),
     }
 }
 
