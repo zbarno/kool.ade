@@ -119,6 +119,7 @@ fn dispatch_persists_safe_in_review_competitor_detachment_and_rejects_stale_sele
         blockers: vec![blocker],
         evaluation_prompted_for: None,
         interview_refresh: None,
+        readiness_refresh: None,
         announced_ready: None,
         evaluated_at_unix_ms: 1,
     });

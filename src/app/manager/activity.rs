@@ -33,12 +33,18 @@ pub struct WorkspaceActivity {
     pub(crate) saved_reply_dispatch_blockers: BTreeMap<String, String>,
     pub(crate) last_manager_error: Option<String>,
     pub(crate) interview_refresh_checked: Option<Instant>,
+    pub(crate) readiness_refresh_checked: Option<Instant>,
     pub(crate) manager_recovery_checked: BTreeMap<String, Instant>,
     pub(crate) pending_baseline_review: Option<super::BaselineReviewRequest>,
     /// One queued Planner v4 pass, armed only by a saved clarification answer.
     pub(crate) pending_clarification_planner: Option<(String, u64)>,
     pub(crate) clarification_planner: Option<crate::app::root::planner_pass::ClarificationPlanner>,
     pub(crate) clarification_planner_identity: Option<(String, u64, String)>,
+    /// Durable readiness route is consumed only after this exact planner pass terminates.
+    pub(crate) readiness_planner_work: Option<(String, String, String)>,
+    /// Failed deferred readiness passes stay recoverable on disk, but are not
+    /// automatically redelivered until restart or an explicit retry.
+    pub(crate) failed_readiness_retries: HashSet<(String, String, String)>,
     pub(crate) plan_review: Option<crate::app::root::plan_review::PlanReview>,
     pub(crate) plan_review_feature: Option<String>,
     pub(crate) plan_review_revision: Option<String>,

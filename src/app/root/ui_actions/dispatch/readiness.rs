@@ -16,6 +16,8 @@ impl KooladeApp {
                     &feature_uid,
                     plan_revision,
                     crate::app::root::planner_pass::PassMode::ReadinessAssessment,
+                    None,
+                    None,
                 );
             }
             Err(error) => self.toasts.warning(error),
