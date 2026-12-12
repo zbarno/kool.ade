@@ -35,6 +35,7 @@ fn action() -> Action {
         review_verdict: None,
         prepare_tasks: false,
         retry_review: false,
+        review_recovery: false,
         compare_plans: false,
         plan_comparison: Some(crate::domain::PlanComparison {
             alternatives: vec![alternative("A"), alternative("B")],

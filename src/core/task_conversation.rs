@@ -4,6 +4,7 @@ use crate::core::{context_build::clip, state::PlannerState};
 pub(crate) mod answer_receipt;
 mod documentation_refresh;
 mod feature_planning;
+pub(crate) use feature_planning::{MAX_LINKED_FEATURE_BYTES, canonical_feature_body};
 mod opportunity;
 mod references;
 pub(crate) use opportunity::is_conversation_key as is_opportunity_conversation_key;
@@ -125,6 +126,17 @@ pub fn prompt(
     message: &str,
     history: &[(String, String)],
 ) -> Result<String, String> {
+    prompt_with_reply_intent(state, key, message, history, false, false)
+}
+
+pub(crate) fn prompt_with_reply_intent(
+    state: &PlannerState,
+    key: &str,
+    message: &str,
+    history: &[(String, String)],
+    explicit_reply: bool,
+    include_linked_feature: bool,
+) -> Result<String, String> {
     if let Some(uid) = key.strip_prefix("clarification:") {
         let (question, _) = crate::core::planning::QuestionStore::new(&state.planning_store)
             .load(uid)
@@ -144,12 +156,12 @@ pub fn prompt(
         return opportunity::prompt(state, uid, message, history);
     }
     let docs = crate::artifacts::task_docs::load_board(&state.planning_store, &state.workflow);
-    let mut subject = if let Some(item) = state
+    let linked_item = state
         .items
         .iter()
         .chain(&state.resolved_items)
-        .find(|item| item.conversation_key() == key)
-    {
+        .find(|item| item.conversation_key() == key);
+    let mut subject = if let Some(item) = linked_item {
         serde_json::to_string_pretty(item).map_err(|e| e.to_string())?
     } else if let Some(doc) = docs
         .iter()
@@ -157,10 +169,39 @@ pub fn prompt(
     {
         format!("{}\n{}\n{}", doc.path, doc.title, doc.text)
     } else {
-        let context = crate::core::planning_work::context(state, key)
-            .ok_or_else(|| format!("Board item {key} no longer exists; refresh the board."))?;
+        let context = (if include_linked_feature {
+            crate::core::planning_work::prompt_context(state, key)
+        } else {
+            crate::core::planning_work::context(state, key)
+        })
+        .ok_or_else(|| format!("Board item {key} no longer exists; refresh the board."))?;
         let work = crate::core::planning_work::find_card(state, key)
             .ok_or_else(|| format!("Board item {key} no longer exists; refresh the board."))?;
+        if include_linked_feature
+            && work.kind == crate::core::planning_work::WorkKind::PlanConfirmation
+        {
+            let confirmation = work.plan_confirmation.as_ref().ok_or_else(|| {
+                "Plan confirmation record is missing; refresh the board.".to_owned()
+            })?;
+            let feature_id = work.feature_id.as_deref().ok_or_else(|| {
+                "Plan confirmation has no linked feature ID; refresh the board.".to_owned()
+            })?;
+            let feature_uid = work.feature_uid.as_deref().ok_or_else(|| {
+                "Plan confirmation has no linked feature UID; refresh the board.".to_owned()
+            })?;
+            if confirmation.feature_uid != feature_uid {
+                return Err(
+                    "Plan confirmation feature identity changed; refresh the board.".into(),
+                );
+            }
+            feature_planning::canonical_feature_body(
+                &state.planning_store,
+                feature_id,
+                feature_uid,
+                Some(&confirmation.snapshot_spec_revision),
+                Some(&confirmation.snapshot_content_hash),
+            )?;
+        }
         let history = history
             .iter()
             .map(|(speaker, text)| format!("{speaker}: {}", clip(text, 2000)))
@@ -178,7 +219,12 @@ pub fn prompt(
             ));
         }
         return Ok(feature_planning::for_work(
-            state, &work, &context, &history, message,
+            state,
+            &work,
+            &context,
+            &history,
+            message,
+            include_linked_feature,
         ));
     };
     if let Some(worker) = crate::core::implementation::load_with_store(
@@ -203,9 +249,29 @@ pub fn prompt(
                 && references::tokens(&subject).any(|token| token == item.id)
         })
         .collect::<Vec<_>>();
+    let exact_feature = explicit_reply
+        .then(|| {
+            linked_item
+                .and_then(|item| Some((item.feature_id.as_deref()?, item.feature_uid.as_deref()?)))
+        })
+        .flatten();
+    let canonical_feature = exact_feature.map_or_else(String::new, |(feature_id, feature_uid)| {
+        format!(
+            "\n\nEXACT CANONICAL LINKED FEATURE\n{}",
+            feature_planning::linked_feature_context_for_item(
+                &state.planning_store,
+                feature_id,
+                feature_uid,
+                None,
+                None,
+            )
+            .unwrap_or_else(|error| format!("UNAVAILABLE: {error}"))
+        )
+    });
     let mut references = String::new();
     for id in references::tokens(&subject)
         .filter(|id| crate::artifacts::product_docs::valid_feature_id(id))
+        .filter(|id| exact_feature.is_none_or(|(linked_id, _)| *id != linked_id))
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .take(3)
@@ -272,7 +338,7 @@ pub fn prompt(
         .collect::<Vec<_>>()
         .join("\n");
     Ok(format!(
-        "=== TASK CONVERSATION: {key} ===\nYou are continuing this board task, not generic Main Chat. Do not generate task stories or claim implementation work. Answer clarifying questions briefly in everyday language, usually one or two sentences. A question, uncertainty, or request for explanation is not a submitted answer: leave existing decisions unresolved and do not change their selected options. Preserve established decisions instead of asking for confirmation again. Only persist an explicit answer through validated specification and item updates. Resolve only existing CLR-numbered items. Resolve Agent-owned uncertainty from evidence; add all actionable independent Human/Review items together, include their consequences and rationale, and set blocked_by for dependent decisions that must wait. Never ask an actionable question only in prose; summarize progress and point to the board. Do not claim implementation worker status changes through prose.\n\nPROJECT: {}\nCURRENT USER: {:?}\n\nDURABLE TASK CONTEXT\n{}\n\nEXPLICITLY RELATED ITEMS\n{}\n\nREFERENCED SPECIFICATION\n{}\nRead referenced source artifacts if more context is needed; never write files directly.\n\nTHIS TASK'S CONVERSATION ONLY\n{history}\n\nUSER REPLY\n{message}",
+        "=== TASK CONVERSATION: {key} ===\nYou are continuing this board task, not generic Main Chat. Do not generate task stories or claim implementation work. Answer clarifying questions briefly in everyday language, usually one or two sentences. A question, uncertainty, or request for explanation is not a submitted answer: leave existing decisions unresolved and do not change their selected options. Preserve established decisions instead of asking for confirmation again. Only persist an explicit answer through validated specification and item updates. Resolve only existing CLR-numbered items. Resolve Agent-owned uncertainty from evidence; add all actionable independent Human/Review items together, include their consequences and rationale, and set blocked_by for dependent decisions that must wait. Never ask an actionable question only in prose; summarize progress and point to the board. Do not claim implementation worker status changes through prose.\n\nPROJECT: {}\nCURRENT USER: {:?}\n\nDURABLE TASK CONTEXT\n{}\n\nEXPLICITLY RELATED ITEMS\n{}\n\nREFERENCED SPECIFICATION\n{}\nRead referenced source artifacts if more context is needed; never write files directly.{canonical_feature}\n\nTHIS TASK'S CONVERSATION ONLY\n{history}\n\nUSER REPLY\n{message}",
         state.title,
         state.effective_user(),
         clip(&subject, 16000),

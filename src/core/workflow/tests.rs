@@ -321,6 +321,182 @@ fn no_approval_or_incomplete_intent_cannot_generate_tasks() {
 }
 
 #[test]
+fn ready_brief_ignores_other_feature_blockers_but_keeps_relevant_and_global_blockers() {
+    let mut s = state("scoped-blockers");
+    install_approved_feature(&mut s);
+    let target_uid =
+        crate::domain::ArtifactIdentity::from_markdown(&s.active_feature.as_ref().unwrap().1)
+            .unwrap()
+            .unwrap()
+            .uid;
+    let other_feature = crate::domain::ArtifactIdentity::preserve_markdown(
+        "# F99: Other feature\n\n**Status:** Draft\n\n## Intent\n\nSeparate test feature.\n",
+        None,
+        "F99",
+        "Other feature",
+    )
+    .unwrap();
+    let other_uid = crate::domain::ArtifactIdentity::from_markdown(&other_feature)
+        .unwrap()
+        .unwrap()
+        .uid;
+    s.active_features
+        .push(("F99".into(), other_feature.clone()));
+    let linked_blocker = |feature_id: Option<&str>, feature_uid: Option<&str>| {
+        let mut item = crate::domain::OpenItem::new(
+            "CLR-105".into(),
+            crate::domain::Priority::Blocking,
+            crate::domain::ItemKind::Question,
+            "Product".into(),
+            "Feature link regression?".into(),
+            "Exercise the shared blocker scope gate".into(),
+        );
+        item.feature_id = feature_id.map(str::to_owned);
+        item.feature_uid = feature_uid.map(str::to_owned);
+        item
+    };
+    let mut env = envelope();
+    env.interview = Some(brief());
+    let mut validation_env = env.clone();
+    validation_env.interview.as_mut().unwrap().ready_for_tasks = false;
+
+    // Exercise the preparation boundary for identity ambiguity and legacy
+    // links; the private scope predicate stays private to its module.
+    for (label, item, expected) in [
+        (
+            "stale UID with matching sibling slug",
+            linked_blocker(Some("F99"), Some("00000000-0000-4000-8000-000000000000")),
+            true,
+        ),
+        (
+            "slug-only legacy sibling link",
+            linked_blocker(Some("F99"), None),
+            true,
+        ),
+        (
+            "exact target UID with conflicting slug",
+            linked_blocker(Some("F99"), Some(&target_uid)),
+            true,
+        ),
+        (
+            "well-formed different active feature",
+            linked_blocker(Some("F99"), Some(&other_uid)),
+            false,
+        ),
+    ] {
+        s.items.push(item);
+        let mut nt = validation::validate(&validation_env, &s, &s.effective_user()).unwrap();
+        assert_eq!(
+            prepare(&s, &env, &mut nt, TurnPurpose::Interview).is_ok(),
+            !expected,
+            "{label}"
+        );
+        s.items.pop();
+    }
+
+    let malformed_target =
+        std::mem::replace(&mut s.active_features[0].1, "malformed identity".into());
+    s.items
+        .push(linked_blocker(Some("CHG-004"), Some(&target_uid)));
+    let mut nt = validation::validate(&validation_env, &s, &s.effective_user()).unwrap();
+    assert!(prepare(&s, &env, &mut nt, TurnPurpose::Interview).is_err());
+    s.items.pop();
+    s.active_features[0].1 = malformed_target;
+
+    s.active_features
+        .push(("F98".into(), "malformed sibling identity".into()));
+    let malformed_sibling =
+        linked_blocker(Some("F98"), Some("00000000-0000-4000-8000-000000000001"));
+    s.items.push(malformed_sibling);
+    let mut nt = validation::validate(&validation_env, &s, &s.effective_user()).unwrap();
+    assert!(prepare(&s, &env, &mut nt, TurnPurpose::Interview).is_err());
+    s.items.pop();
+    s.active_features.pop();
+
+    let mut unrelated = crate::domain::OpenItem::new(
+        "CLR-101".into(),
+        crate::domain::Priority::Blocking,
+        crate::domain::ItemKind::Question,
+        "Product".into(),
+        "Other feature?".into(),
+        "Separate scope".into(),
+    );
+    unrelated.feature_id = Some("F99".into());
+    unrelated.feature_uid = Some(other_uid);
+    s.items.push(unrelated);
+    let mut nt = validation::validate(&validation_env, &s, &s.effective_user()).unwrap();
+    assert!(prepare(&s, &env, &mut nt, TurnPurpose::Interview).is_ok());
+    mark_ready(&mut s);
+    // Applying the readiness turn reloads the catalog from disk. Restore this
+    // synthetic sibling in the fixture so generation exercises a resolvable
+    // cross-feature link rather than a stale link that must fail closed.
+    s.active_features.push(("F99".into(), other_feature));
+    generation(&s, vec![story()]).expect("unrelated feature blocker should not prevent generation");
+
+    // A duplicate immutable UID makes the sibling link ambiguous even when
+    // its legacy slug points at the first matching record.
+    s.active_features
+        .push(("F100".into(), s.active_features.last().unwrap().1.clone()));
+    assert!(generation(&s, vec![story()]).is_err());
+    s.active_features.pop();
+
+    let mut ambiguous = crate::domain::OpenItem::new(
+        "CLR-104".into(),
+        crate::domain::Priority::Blocking,
+        crate::domain::ItemKind::Question,
+        "Product".into(),
+        "Unresolved feature link?".into(),
+        "Identity does not resolve to an active feature".into(),
+    );
+    ambiguous.feature_id = Some("F404".into());
+    s.items.push(ambiguous);
+    assert!(generation(&s, vec![story()]).is_err());
+    s.items.pop();
+
+    let mut relevant = crate::domain::OpenItem::new(
+        "CLR-102".into(),
+        crate::domain::Priority::Blocking,
+        crate::domain::ItemKind::Question,
+        "Product".into(),
+        "Target feature?".into(),
+        "Same scope".into(),
+    );
+    relevant.feature_id = Some("CHG-004".into());
+    relevant.feature_uid = Some(target_uid);
+    s.items.push(relevant);
+    assert!(generation(&s, vec![story()]).is_err());
+    let mut nt = validation::validate(&validation_env, &s, &s.effective_user()).unwrap();
+    assert!(
+        prepare(&s, &env, &mut nt, TurnPurpose::Interview).unwrap_err()[0]
+            .contains("Resolve blocking questions")
+    );
+
+    s.items.pop();
+    let global = crate::domain::OpenItem::new(
+        "CLR-103".into(),
+        crate::domain::Priority::Blocking,
+        crate::domain::ItemKind::Question,
+        "General".into(),
+        "Global question?".into(),
+        "Unbound".into(),
+    );
+    s.items.push(global);
+    let mut nt = validation::validate(&validation_env, &s, &s.effective_user()).unwrap();
+    assert!(
+        prepare(&s, &env, &mut nt, TurnPurpose::Interview).unwrap_err()[0]
+            .contains("Resolve blocking questions")
+    );
+
+    s.active_feature = None;
+    let mut nt = validation::validate(&validation_env, &s, &s.effective_user()).unwrap();
+    assert!(
+        prepare(&s, &env, &mut nt, TurnPurpose::Interview).unwrap_err()[0]
+            .contains("Resolve blocking questions")
+    );
+    std::fs::remove_dir_all(s.repo_root).unwrap();
+}
+
+#[test]
 fn structured_generate_request_keeps_the_current_readiness_snapshot() {
     let mut state = state("typed-action");
     mark_ready(&mut state);

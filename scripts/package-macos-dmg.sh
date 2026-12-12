@@ -19,11 +19,17 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
 fi
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-artifact_root="$repo_root/dist/native"
 app_root="$repo_root/dist/Koolade.app"
 contents="$app_root/Contents"
 resources="$contents/Resources"
 icon_work="$repo_root/dist/icon-work"
+artifact_root="$repo_root/dist/native"
+artifact="$artifact_root/koolade-${version}-macos-${architecture}.dmg"
+creation_log="$artifact_root/package-creation.log"
+if [[ -e "$artifact" ]]; then
+    echo "Refusing to overwrite existing package: $artifact" >&2
+    exit 2
+fi
 rm -rf -- "$app_root" "$icon_work"
 install -d "$contents/MacOS" "$resources" "$icon_work" "$artifact_root"
 install -m 0755 "$repo_root/target/release/koolade" "$contents/MacOS/koolade"
@@ -86,14 +92,46 @@ if [[ -n "$bundled_runtime_dir" ]]; then
     cp -R -- "$bundled_runtime_dir/." "$resources/"
 fi
 
-artifact="$artifact_root/koolade-${version}-macos-${architecture}.dmg"
 # Leave space for filesystem metadata and allocation overhead during the copy.
 bundle_kib=$(du -sk "$app_root" | cut -f1)
 bundle_mib=$(( (bundle_kib + 1023) / 1024 ))
 image_mib=$(( bundle_mib + bundle_mib / 8 + 64 ))
-hdiutil create -size "${image_mib}m" -volname "Kool.ad/e" -srcfolder "$app_root" -format UDZO "$artifact" 2>&1 \
-    | tee "$artifact_root/package-creation.log"
-hdiutil verify "$artifact" 2>&1 | tee "$artifact_root/package-inspection.txt"
+create_attempt=1
+max_create_attempts=3
+while :; do
+    attempt_dir=$(mktemp -d "$artifact_root/.package-create.XXXXXX")
+    attempt_image="$attempt_dir/package.dmg"
+    attempt_log="$attempt_dir/create.log"
+    if hdiutil create -size "${image_mib}m" -volname "Kool.ad/e" -srcfolder "$app_root" -format UDZO "$attempt_image" >"$attempt_log" 2>&1; then
+        cat "$attempt_log" | tee -a "$creation_log"
+        if hdiutil verify "$attempt_image" 2>&1 | tee "$artifact_root/package-inspection.txt"; then
+            # A hard link publishes only a verified image and fails if another
+            # process created the destination in the meantime.
+            if ! ln "$attempt_image" "$artifact"; then
+                rm -rf -- "$attempt_dir"
+                echo "Refusing to overwrite existing package: $artifact" >&2
+                exit 2
+            fi
+            rm -rf -- "$attempt_dir"
+            break
+        else
+            verify_status=$?
+            rm -rf -- "$attempt_dir"
+            exit "$verify_status"
+        fi
+    else
+        create_status=$?
+    fi
+    cat "$attempt_log" | tee -a "$creation_log"
+    if (( create_attempt >= max_create_attempts )) || ! grep -Fq "Resource busy" "$attempt_log"; then
+        rm -rf -- "$attempt_dir"
+        exit "$create_status"
+    fi
+    rm -rf -- "$attempt_dir"
+    create_attempt=$((create_attempt + 1))
+    echo "hdiutil create failed with Resource busy; retrying (attempt $create_attempt/$max_create_attempts)." | tee -a "$creation_log" >&2
+    sleep 1
+done
 if [[ -n "$bundled_runtime_verify_log" ]]; then
     { printf '\nbundled runtime manifest application trust verification:\n'
 cat "$bundled_runtime_verify_log"; } >> "$artifact_root/package-inspection.txt"
