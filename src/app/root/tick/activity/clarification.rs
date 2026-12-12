@@ -9,6 +9,8 @@ pub(super) fn advance_clarification_planner(
     project.activity.clarification_planner = None;
     project.live_progress = Default::default();
     let planner_identity = project.activity.clarification_planner_identity.take();
+    let readiness_work = project.activity.readiness_planner_work.clone();
+    let mut readiness_result_saved = readiness_work.is_none();
     let result_feature_uid = planner_identity
         .as_ref()
         .map(|(feature_uid, _, _)| feature_uid.clone());
@@ -26,6 +28,7 @@ pub(super) fn advance_clarification_planner(
                         output,
                     ) {
                         Ok(assessment) => {
+                            readiness_result_saved = true;
                             let readiness_allows_generation = matches!(
                                 &assessment,
                                 crate::core::planning::ReadinessResult::Ready
@@ -71,6 +74,11 @@ pub(super) fn advance_clarification_planner(
         }
         Err(error) => format!("The clarification Planner pass did not complete: {error}"),
     };
+    crate::app::root::plan_confirmation_sync::settle_readiness_result(
+        project,
+        readiness_work,
+        readiness_result_saved,
+    );
     let message = crate::domain::chatlog::ChatMessage::new(
         crate::domain::chatlog::ChatRole::System,
         message,
