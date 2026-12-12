@@ -34,7 +34,13 @@ fn mode_for_bits(source_mode: u32, directory: bool, read_only: bool) -> u32 {
         mode |= 0o600;
     }
     if read_only {
+        // GNU tar needs owner write permission on staged directories while it
+        // creates descendants. The isolated planning workspace is sealed
+        // immediately after extraction, before any user command can run.
+        // Keep this temporary permission owner-only; source fingerprints keep
+        // the original modes and are not derived from these archive headers.
         mode &= !0o222;
+        mode |= 0o200;
     }
     mode
 }
