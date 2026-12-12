@@ -65,7 +65,7 @@ async fn run_exec(
             CreateExecOptions::<String> {
                 attach_stdin: Some(true),
                 attach_stdout: Some(false),
-                attach_stderr: Some(false),
+                attach_stderr: Some(true),
                 cmd: Some(command),
                 user: Some(user.into()),
                 privileged: Some(false),
@@ -95,27 +95,36 @@ async fn run_exec(
             "Docker did not attach the staging command",
         ));
     };
-    input
-        .write_all(input_bytes)
-        .await
-        .map_err(|_| archive_error(action, "Docker closed the staging input"))?;
-    input
-        .shutdown()
-        .await
-        .map_err(|_| archive_error(action, "Docker could not close the staging input"))?;
-    let mut stderr_tail = Vec::new();
-    while let Some(output) = output
-        .try_next()
-        .await
-        .map_err(|_| archive_error(action, "Docker closed the staging output"))?
-    {
-        if let LogOutput::StdErr { message } = output {
-            stderr_tail.extend_from_slice(&message);
-            if stderr_tail.len() > 512 {
-                stderr_tail.drain(..stderr_tail.len() - 512);
+    let (write_result, drain_result) = tokio::join!(
+        async {
+            input
+                .write_all(input_bytes)
+                .await
+                .map_err(|_| archive_error(action, "Docker closed the staging input"))?;
+            input
+                .shutdown()
+                .await
+                .map_err(|_| archive_error(action, "Docker could not close the staging input"))
+        },
+        async {
+            let mut stderr_tail = Vec::new();
+            while let Some(output) = output
+                .try_next()
+                .await
+                .map_err(|_| archive_error(action, "Docker closed the staging output"))?
+            {
+                if let LogOutput::StdErr { message } = output {
+                    stderr_tail.extend_from_slice(&message);
+                    if stderr_tail.len() > 512 {
+                        stderr_tail.drain(..stderr_tail.len() - 512);
+                    }
+                }
             }
+            Ok::<_, ExecutionError>(stderr_tail)
         }
-    }
+    );
+    write_result?;
+    let stderr_tail = drain_result?;
     loop {
         let result =
             backend.docker.inspect_exec(&exec.id).await.map_err(|_| {
@@ -177,5 +186,13 @@ mod tests {
 
         assert_eq!(summary, "the workspace archive is invalid or incomplete");
         assert!(!summary.contains("private-project"));
+    }
+
+    #[test]
+    fn archive_diagnostic_classifies_unrecognized_fatal_errors_without_echoing_output() {
+        let summary = stderr_summary(b"tar: /private/path: fatal error");
+
+        assert_eq!(summary, "the staging tool reported an error");
+        assert!(!summary.contains("/private/path"));
     }
 }
