@@ -178,7 +178,10 @@ fn verified_manager_broker_excerpt_passes_baseline_provenance_and_freshness_vali
             max_files: 2,
             max_bytes: 2048,
             max_matches: 4,
-            max_elapsed_ms: 2000,
+            // This integration covers receipt provenance and freshness across
+            // real Git/profile work; allow the broker's bounded maximum so
+            // parallel-suite contention does not turn it into a timing test.
+            max_elapsed_ms: 10_000,
         },
         cancellation_id: task_id.clone(),
         query: "answer".into(),
