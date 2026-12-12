@@ -78,6 +78,8 @@ fn implementation_qa_verification_uses_the_independent_qa_harness() {
 
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     harness.execute(&request).unwrap();
@@ -114,6 +116,8 @@ fn implementation_repair_attempt_uses_repair_route() {
         destination_sha: None,
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     harness.execute(&request).unwrap();

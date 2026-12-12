@@ -9,6 +9,8 @@ pub(crate) use visibility::question_column;
 pub struct ViewModel {
     pub task_documents: Vec<crate::artifacts::task_docs::TaskDocument>,
     pub planning_work: Vec<crate::core::planning_work::Work>,
+    pub planner_references:
+        std::collections::BTreeMap<String, crate::ui::task_detail::PlannerReferenceCard>,
     pub planning_items: Vec<crate::domain::item::OpenItem>,
     pub clarification_questions: Vec<crate::core::planning::QuestionV1>,
     pub clarification_error: Option<String>,

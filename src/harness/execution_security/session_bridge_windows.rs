@@ -27,6 +27,8 @@ pub(super) struct ToolResponse {
 
 pub(super) struct SessionBridge {
     pub binding: SessionBinding,
+    planner_reference:
+        Option<std::sync::Arc<crate::artifacts::reference_selection::PlannerReferenceLease>>,
 }
 
 impl SessionBridge {
@@ -37,8 +39,17 @@ impl SessionBridge {
         _access: String,
         _cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
         _resource_bridge: Option<std::sync::Arc<crate::harness::resource_bridge::ResourceBridge>>,
+        _planner_reference: Option<
+            std::sync::Arc<crate::artifacts::reference_selection::PlannerReferenceLease>,
+        >,
     ) -> anyhow::Result<Self> {
         anyhow::bail!("Docker execution sessions are unavailable on Windows")
+    }
+
+    pub fn planner_reference(
+        &self,
+    ) -> Option<&crate::artifacts::reference_selection::PlannerReferenceLease> {
+        self.planner_reference.as_deref()
     }
 }
 
@@ -66,4 +77,13 @@ pub(crate) fn request_dependency(
     _need: crate::harness::DependencyNeed,
 ) -> anyhow::Result<DependencyRelayStartResponse> {
     anyhow::bail!("Docker execution sessions are unavailable on Windows")
+}
+
+pub(super) fn request_planner_reference(
+    _config_path: &Path,
+    _binding: &SessionBinding,
+    _planner_binding: &crate::artifacts::reference_selection::PlannerReferenceBinding,
+    _offset: usize,
+) -> anyhow::Result<crate::artifacts::reference_selection::PlannerReferenceChunk> {
+    anyhow::bail!("Planner reference transport is unavailable on Windows")
 }

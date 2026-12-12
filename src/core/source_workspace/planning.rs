@@ -3,6 +3,7 @@
 //! A feature without a TaskIntent may inspect the project's selected primary
 //! checkout through a private, pinned assessment clone. Existing task owners
 //! still require their own current approved root Git intent.
+//! End-to-end source planning is admitted on Linux only; other hosts return no source.
 use super::AssignedSource;
 use crate::{
     artifacts::planning_store::PlanningStore,
@@ -31,6 +32,20 @@ enum PlanningSourceKind {
 }
 
 impl PlanningSource {
+    pub(crate) fn workspace_ref(&self, project_id: Uuid) -> WorkspaceRef {
+        let task_id = match &self.source {
+            PlanningSourceKind::AssignedTask(source) => source.owner_uid().to_string(),
+            PlanningSourceKind::FeatureAssessment { assessment_id, .. } => {
+                assessment_id.to_string()
+            }
+        };
+        WorkspaceRef {
+            project_id: project_id.to_string(),
+            task_id,
+            source_sha: self.source_sha.clone(),
+        }
+    }
+
     pub(crate) fn for_feature(
         store: &PlanningStore,
         work: &[Work],

@@ -37,7 +37,7 @@ pub(super) fn paint(
     });
     let ownership_ambiguous = ownership::is_ambiguous(work, planning);
     if work.kind == WorkKind::PlanConfirmation {
-        if plan_confirmation::paint(ui, surface, work, planning) {
+        if plan_confirmation::paint(ui, surface, work, planning, board) {
             paint_controls(ui, surface, work, board);
             return;
         }

@@ -8,6 +8,18 @@ impl KooladeApp {
             Screen::Connected(p) => {
                 let mut planning_work =
                     crate::core::planning_work::cards(&p.state, &p.planning_work);
+                let planner_references = planning_work
+                    .iter()
+                    .filter(|work| {
+                        work.kind == crate::core::planning_work::WorkKind::PlanConfirmation
+                    })
+                    .map(|work| {
+                        (
+                            work.key.clone(),
+                            crate::app::root::planner_reference::card(p, &work.key),
+                        )
+                    })
+                    .collect();
                 if let Some(active_key) = p
                     .active_turn
                     .as_ref()
@@ -202,6 +214,7 @@ impl KooladeApp {
                 crate::ui::planning_board::ViewModel {
                     task_documents: p.task_documents.clone(),
                     planning_work,
+                    planner_references,
                     planning_items,
                     clarification_questions,
                     clarification_error,
