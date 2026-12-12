@@ -2,6 +2,27 @@ use super::*;
 use crate::artifacts::planning_store::StoreMode;
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
+#[test]
+fn timed_transaction_lock_rejects_symlink_without_touching_target() {
+    use sha2::{Digest, Sha256};
+
+    let root = tempfile::tempdir().unwrap();
+    let target = root.path().join("target");
+    std::fs::write(&target, b"untouched").unwrap();
+    let identity = "synthetic-lock-identity";
+    let lock_path = root.path().join(format!(
+        "{LOCK}-{:x}.lock",
+        Sha256::digest(identity.as_bytes())
+    ));
+    std::os::unix::fs::symlink(&target, &lock_path).unwrap();
+
+    assert!(
+        acquire_lock_timeout(root.path(), identity, std::time::Duration::from_millis(10)).is_err()
+    );
+    assert_eq!(std::fs::read(target).unwrap(), b"untouched");
+}
+
 struct TempDir {
     root: PathBuf,
     _environment: crate::test_support::ProcessEnvironmentGuard,

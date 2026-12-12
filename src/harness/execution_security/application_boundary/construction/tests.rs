@@ -101,6 +101,8 @@ fn assigned_planning_request(
         progress_tx,
         cancel: std::sync::Arc::new(AtomicBool::new(false)),
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     }
 }
@@ -175,4 +177,37 @@ fn planning_on_a_user_checkout_stays_read_only_and_mismatched_bindings_fail() {
     );
     assert!(requested_access(&mismatched, &projects).is_err());
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn planner_without_selected_reference_keeps_ordinary_scope() {
+    // Production boundary: the default Planner request has no reference lease and is
+    // accepted as ordinary scope. The MCP registry's absent-capability behavior is
+    // covered by its route registration test. No external services; low setup cost.
+    let request = assigned_planning_request(
+        ExecutionMode::Planning,
+        std::env::temp_dir(),
+        Some("task-synthetic".into()),
+        None,
+    );
+    assert!(selected_planner_reference(&request).unwrap().is_none());
+}
+
+#[test]
+fn selected_planner_reference_rejects_same_task_different_feature_context() {
+    // Production boundary: lease-to-app-context equality before tool construction.
+    // This catches same-workspace cross-feature substitution; no external services.
+    let binding = crate::artifacts::reference_selection::PlannerReferenceBinding {
+        project_id: uuid::Uuid::new_v4(),
+        workspace_id: "project:task:source".into(),
+        task_id: "task-synthetic".into(),
+        feature_uid: "feature-uid-a".into(),
+        feature_id: "feature-a".into(),
+        spec_revision: "spec-a".into(),
+        plan_revision: Some("plan-a".into()),
+    };
+    let mut context = binding.clone();
+    context.feature_uid = "feature-uid-b".into();
+    context.feature_id = "feature-b".into();
+    assert!(validate_planner_reference_binding(&binding, &context).is_err());
 }

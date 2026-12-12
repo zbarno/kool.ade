@@ -264,6 +264,15 @@ pub enum ApplicationCommand {
     DiscardFeaturePlans {
         id: String,
     },
+    SelectPlannerReference {
+        work_key: String,
+        relative_path: String,
+        expected_revision: String,
+    },
+    ClearPlannerReference {
+        work_key: String,
+        expected_revision: String,
+    },
     SpecificationChat(crate::core::specification_chat::Request),
     UserIntent(Intent),
     HeaderAction(HeaderAction),
