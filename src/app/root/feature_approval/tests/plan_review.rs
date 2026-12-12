@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 mod lifecycle;
 #[path = "plan_review/retry.rs"]
 mod retry;
+#[path = "plan_review/revision_recovery.rs"]
+mod revision_recovery;
 
 #[derive(Default)]
 struct ReviewObservation {

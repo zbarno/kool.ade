@@ -4,7 +4,11 @@ use crate::ui::{HeaderAction, Intent, Surface};
 impl KooladeApp {
     pub(super) fn apply_user_intent(&mut self, intent: Intent) {
         if let Some((id, candidate_hash)) = &intent.request_feature_changes {
-            self.request_feature_changes(id, candidate_hash);
+            self.request_feature_changes(
+                id,
+                candidate_hash,
+                crate::ui::FeatureChangePurpose::UserRequested,
+            );
             return;
         }
         if let Some(id) = &intent.approve_feature {

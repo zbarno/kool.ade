@@ -252,6 +252,7 @@ pub enum ApplicationCommand {
     RequestFeatureChanges {
         id: String,
         candidate_hash: String,
+        purpose: FeatureChangePurpose,
     },
     GenerateTasksForFeature {
         work_key: String,
@@ -280,6 +281,12 @@ pub enum ApplicationCommand {
     UserIntent(Intent),
     HeaderAction(HeaderAction),
     TaskDetail(task_detail::Command),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeatureChangePurpose {
+    UserRequested,
+    ReviewUnableRecovery,
 }
 
 #[derive(Clone, Debug)]
