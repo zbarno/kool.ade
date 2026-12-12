@@ -259,6 +259,7 @@ pub(super) fn render(
     research_evidence.sort();
     let readiness_axes = serde_json::to_string(&crate::core::planning::MATERIAL_AXES)
         .map_err(|error| error.to_string())?;
+    let readiness_evidence_guidance = mode::readiness_evidence_guidance(pass_mode);
     let input = RoleInputV1 {
         role: PromptRole::PlannerV8,
         workspace_uid: workspace_uid.clone(),
@@ -286,8 +287,13 @@ pub(super) fn render(
             previous_answers,
             research_evidence,
             requested_scope: format!(
-                "Assess feature plan revision {plan_revision} using the supplied specification, repository evidence, and any recorded answers. {inspection} Use strong repository precedent to resolve technical choices, cite its evidence ID and rationale, and ask only when a choice changes user intent or exceeds agent authority. {resolution_guidance} Only resolve Integration, Api, Performance, Operations, Testing, or Deployment choices; never resolve user intent, scope, UX, security, privacy, data ownership, or failure policy for the user. Do not repeat a resolved question. Preserve explicit optional deferrals with their owner, risk, verification test, and follow-up task; do not treat a deferral as a product decision. Propose only material new questions and traceable readiness evidence. For each proposed question use exactly one priority from Blocking, Important, Optional and one category from Goal, Scope, Ux, Integration, Api, Data, Security, Privacy, Performance, Operations, Testing, FailureMode, Deployment. Proposed questions must not contain id or questionUid because the application assigns their IDs; questionUid is allowed only for resolvedQuestions and must match a supplied open question. Return exactly proposedQuestions, resolvedQuestions, draftChanges (an array of strings), and readiness. Inside readiness return only ready (boolean), blockers (array of strings), evidence (array of supplied evidence ID strings), assessedAxes (array of strings), and acceptanceTests (array of objects containing only requirementId and testRef strings). Evaluate these axes: {readiness_axes}. Include only axes actually assessed, cite the current plan requirement IDs, and report any missing evidence as a blocker.{}",
-                capability_plan_guidance
+                "Assess feature plan revision {plan_revision} using the supplied specification, repository evidence, and any recorded answers. {inspection} Use strong repository precedent to resolve technical choices, cite its evidence ID and rationale, and ask only when a choice changes user intent or exceeds agent authority. {resolution_guidance} Only resolve Integration, Api, Performance, Operations, Testing, or Deployment choices; never resolve user intent, scope, UX, security, privacy, data ownership, or failure policy for the user. Do not repeat a resolved question. Preserve explicit optional deferrals with their owner, risk, verification test, and follow-up task; do not treat a deferral as a product decision. Propose only material new questions and traceable readiness evidence. For each proposed question use exactly one priority from Blocking, Important, Optional and one category from Goal, Scope, Ux, Integration, Api, Data, Security, Privacy, Performance, Operations, Testing, FailureMode, Deployment. Proposed questions must not contain id or questionUid because the application assigns their IDs; questionUid is allowed only for resolvedQuestions and must match a supplied open question. Return exactly proposedQuestions, resolvedQuestions, draftChanges (an array of strings), and readiness. Inside readiness return only ready (boolean), blockers (array of strings), evidence (array of supplied evidence ID strings), assessedAxes (array of strings), and acceptanceTests (array of objects containing only requirementId and testRef strings). Evaluate these axes: {readiness_axes}. Include only axes actually assessed, cite the current plan requirement IDs. {readiness_evidence_guidance}{capability_plan_guidance}",
+                plan_revision = plan_revision,
+                inspection = inspection,
+                resolution_guidance = resolution_guidance,
+                readiness_axes = readiness_axes,
+                readiness_evidence_guidance = readiness_evidence_guidance,
+                capability_plan_guidance = capability_plan_guidance,
             ),
             opportunity_origin: opportunity_context
                 .as_ref()
