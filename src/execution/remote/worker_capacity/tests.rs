@@ -1,8 +1,33 @@
-use super::{MAX_REMOTE_EXECUTIONS, WorkerCapacityPool};
+use super::{CapacityAcquireError, MAX_REMOTE_EXECUTIONS, WorkerCapacityPool};
 use std::{
     sync::{Arc, Barrier},
     thread,
 };
+
+#[test]
+fn malformed_locked_slot_is_a_storage_error_not_a_capacity_rejection() {
+    use fs2::FileExt;
+    use std::io::{Seek, SeekFrom, Write};
+
+    let root = tempfile::tempdir().unwrap();
+    let pool = WorkerCapacityPool::new_local(root.path()).unwrap();
+    let mut slot = super::open_lock_file(&pool.slot_path(0)).unwrap();
+    FileExt::lock_exclusive(&slot).unwrap();
+    slot.set_len(0).unwrap();
+    slot.seek(SeekFrom::Start(0)).unwrap();
+    writeln!(slot, "malformed").unwrap();
+
+    match pool.acquire_unknown_local_typed() {
+        Err(CapacityAcquireError::Storage(error)) => {
+            assert_eq!(error.to_string(), "worker reservation metadata is invalid")
+        }
+        Err(CapacityAcquireError::Rejected(_)) => {
+            panic!("malformed locked slot was incorrectly treated as a capacity rejection")
+        }
+        Ok(_) => panic!("malformed locked slot was incorrectly admitted"),
+    }
+    FileExt::unlock(&slot).unwrap();
+}
 
 #[test]
 fn worker_slots_are_global_across_independent_controller_pools() {
@@ -58,6 +83,34 @@ fn worker_slot_is_released_on_disconnect_and_isolated_by_worker_identity() {
             .acquire()
             .is_ok()
     );
+}
+
+#[test]
+fn duplicate_execution_is_reported_when_all_remote_slots_are_full() {
+    let root = tempfile::tempdir().unwrap();
+    let pool = WorkerCapacityPool::new(root.path(), "00000000-0000-4000-8000-000000000001".into())
+        .unwrap();
+    let mut leases = vec![
+        pool.acquire_resources("exec-existing", 1, 1, 100, 100)
+            .unwrap(),
+    ];
+    for _ in 1..MAX_REMOTE_EXECUTIONS {
+        leases.push(pool.acquire().unwrap());
+    }
+
+    match pool.acquire_resources_typed("exec-existing", 1, 1, 100, 100) {
+        Err(CapacityAcquireError::Rejected(super::CapacityRejection::DuplicateExecution)) => {}
+        Err(CapacityAcquireError::Rejected(super::CapacityRejection::SlotsFull)) => {
+            panic!("duplicate execution was incorrectly classified as full slots")
+        }
+        Err(CapacityAcquireError::Rejected(_)) => {
+            panic!("duplicate execution produced the wrong capacity rejection")
+        }
+        Err(CapacityAcquireError::Storage(error)) => {
+            panic!("duplicate execution produced a storage error: {error}")
+        }
+        Ok(_) => panic!("duplicate execution was incorrectly admitted"),
+    }
 }
 
 #[test]

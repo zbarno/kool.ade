@@ -2,6 +2,9 @@
 //! [`Surface`] trait, so the app state machine (`crate::app`) stays
 //! decoupled from pixels.
 
+#[cfg(test)]
+#[path = "ui/task_chat/tests/card_support.rs"]
+pub(crate) mod card_test_support;
 pub mod chat_pane;
 pub(crate) mod decision_choice;
 pub mod feature_approval;
@@ -249,6 +252,7 @@ pub enum ApplicationCommand {
     RequestFeatureChanges {
         id: String,
         candidate_hash: String,
+        purpose: FeatureChangePurpose,
     },
     GenerateTasksForFeature {
         work_key: String,
@@ -264,10 +268,25 @@ pub enum ApplicationCommand {
     DiscardFeaturePlans {
         id: String,
     },
+    SelectPlannerReference {
+        work_key: String,
+        relative_path: String,
+        expected_revision: String,
+    },
+    ClearPlannerReference {
+        work_key: String,
+        expected_revision: String,
+    },
     SpecificationChat(crate::core::specification_chat::Request),
     UserIntent(Intent),
     HeaderAction(HeaderAction),
     TaskDetail(task_detail::Command),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeatureChangePurpose {
+    UserRequested,
+    ReviewUnableRecovery,
 }
 
 #[derive(Clone, Debug)]

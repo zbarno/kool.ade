@@ -26,6 +26,7 @@ pub(super) fn paint_review_attention(
             surface.dispatch(crate::ui::ApplicationCommand::RequestFeatureChanges {
                 id,
                 candidate_hash,
+                purpose: crate::ui::FeatureChangePurpose::UserRequested,
             });
             close_details(ui);
         }
@@ -60,6 +61,18 @@ pub(super) fn paint_review_attention(
         ui.label(theme::helper_text(
             "A review retry is not available for this plan right now. The plan remains unchanged and task creation stays paused.",
         ));
+        if action.review_recovery
+            && !surface.conversation_busy()
+            && let Some(snapshot) = &action.plan_snapshot
+            && ui.button("Ask Man.ager to revise the plan").clicked()
+        {
+            surface.dispatch(crate::ui::ApplicationCommand::RequestFeatureChanges {
+                id: action.id.clone(),
+                candidate_hash: snapshot.content_hash.clone(),
+                purpose: crate::ui::FeatureChangePurpose::ReviewUnableRecovery,
+            });
+            close_details(ui);
+        }
     }
     true
 }
@@ -70,9 +83,12 @@ pub(super) fn review_unable_action(
     payload: &PlanConfirmationV1,
 ) -> bool {
     matching_action(surface, work, payload)
+        .filter(|action| action.user_confirmed)
         .and_then(|action| action.review_verdict)
         .is_some_and(|verdict| {
-            verdict.outcome == Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable)
+            verdict.subject_hash == payload.snapshot_content_hash
+                && verdict.outcome
+                    == Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable)
         })
 }
 
@@ -83,7 +99,8 @@ pub(super) fn matching_action(
 ) -> Option<feature_approval::Action> {
     let feature_id = work.feature_id.as_deref()?;
     surface.feature_actions(None).into_iter().find(|action| {
-        matches_snapshot(action, feature_id, payload) && (!action.approved || action.retry_review)
+        matches_snapshot(action, feature_id, payload)
+            && (!action.approved || action.retry_review || action.review_recovery)
     })
 }
 
@@ -217,6 +234,7 @@ pub(super) fn paint_decide_area(
                             surface.dispatch(crate::ui::ApplicationCommand::RequestFeatureChanges {
                                 id: feature_id.clone(),
                                 candidate_hash: candidate.content_hash.clone(),
+                                purpose: crate::ui::FeatureChangePurpose::UserRequested,
                             });
                             close_details(ui);
                         }

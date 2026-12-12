@@ -26,8 +26,16 @@ if [ ! -e /usr/include/X11/Xlib.h ] && command -v apt-get >/dev/null 2>&1; then
     if [ "$(id -u)" != "0" ] && command -v sudo >/dev/null 2>&1; then
         helper="sudo"
     fi
-    $helper apt-get update -qq
-    $helper apt-get install -y -qq libx11-dev
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        # Hosted runners can have unrelated Microsoft sources that fail apt-get
+        # update. Use the isolated Ubuntu archive helper only in GitHub Actions;
+        # retain the direct local convenience path for developer environments.
+        script_root=$(CDPATH= cd -- "$(dirname -- "$0")/../../../.." && pwd)
+        bash "$script_root/scripts/install-ubuntu-archive-packages.sh" libx11-dev
+    else
+        $helper apt-get update -qq
+        $helper apt-get install -y -qq libx11-dev
+    fi
 fi
 if [ ! -e /usr/include/X11/Xlib.h ]; then
     echo "build.sh: libX11 development headers are required (Debian/Ubuntu: apt-get install libx11-dev)" >&2

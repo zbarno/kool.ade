@@ -159,6 +159,8 @@ pub(crate) fn run(
         progress_tx: std::sync::mpsc::channel().0,
         cancel,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     let intent = serde_json::to_vec(&(operation, failed, &evidence.head, &allocation.destination))?;

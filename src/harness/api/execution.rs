@@ -200,4 +200,12 @@ pub struct PlanningRequest {
     /// Optional app-issued Computer Use authority. Absent requests expose no
     /// Computer Use MCP tools, preserving existing role security defaults.
     pub computer_use: Option<std::sync::Arc<ComputerUseMcpAccessV1>>,
+    /// Optional immutable reference lease, populated only for an explicitly
+    /// selected document on a matching Planner turn.
+    pub selected_reference:
+        Option<std::sync::Arc<crate::artifacts::reference_selection::PlannerReferenceLease>>,
+    /// Independently assembled by the app from the current Planner pass and
+    /// compared with the selected lease before any tool authority is created.
+    pub planner_reference_context:
+        Option<crate::artifacts::reference_selection::PlannerReferenceBinding>,
 }

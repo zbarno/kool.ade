@@ -124,6 +124,8 @@ fn run_review(
 
        authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
 };
     let outcome = harness.execute(&request).map_err(|error| error.detail())?;

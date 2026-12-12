@@ -20,7 +20,9 @@ pub mod staging;
 pub(crate) mod transport;
 pub(crate) mod worker;
 mod worker_capacity;
-pub(crate) use worker_capacity::{WorkerCapacityLease, WorkerCapacityPool};
+pub(crate) use worker_capacity::{
+    CapacityAcquireError, CapacityRejection, WorkerCapacityLease, WorkerCapacityPool,
+};
 mod workspace;
 
 pub use workspace::{WorkspaceEntryKindV1, WorkspaceEntryV1, WorkspaceManifestV1};

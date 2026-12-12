@@ -121,6 +121,8 @@ pub(super) fn build(
         cancel: runner.cancel.clone(),
         authorization_verifier: runner.authorization_verifier.clone(),
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use,
     })
 }

@@ -91,6 +91,8 @@ pub(in crate::app::root::spec_reconciliation) fn build_request(
             progress_tx,
             cancel,
             review_identity: None,
+            selected_reference: None,
+            planner_reference_context: None,
             computer_use: None,
         },
         context,

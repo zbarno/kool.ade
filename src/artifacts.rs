@@ -17,6 +17,7 @@ pub mod locks;
 pub mod mcp_io;
 pub mod planning_store;
 pub mod product_bootstrap;
+pub mod reference_selection;
 pub mod spec_doc;
 pub mod time_ledger;
 

@@ -13,7 +13,11 @@ mod revision;
 #[cfg(test)]
 mod tests;
 pub(crate) use consistent_read::with_consistent_read;
-use location::{acquire_lock, journal_path, remove_journal, store_identity, transaction_root};
+pub(crate) use consistent_read::with_consistent_read_timeout;
+use location::{
+    acquire_lock, acquire_lock_timeout, journal_path, remove_journal, store_identity,
+    transaction_root,
+};
 pub(crate) use record_transactions::{
     apply_store_with_record_revisions, apply_store_with_removals_and_record_revisions,
     apply_store_with_revision_and_record_revisions,

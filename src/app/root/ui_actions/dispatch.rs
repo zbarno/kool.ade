@@ -274,8 +274,8 @@ impl KooladeApp {
                 feature_uid,
                 snapshot_hash,
             } => self.reassess_feature_readiness(&feature_uid, &snapshot_hash),
-            ApplicationCommand::RequestFeatureChanges { id, candidate_hash } => {
-                self.request_feature_changes(&id, &candidate_hash)
+            ApplicationCommand::RequestFeatureChanges { id, candidate_hash, purpose } => {
+                self.request_feature_changes(&id, &candidate_hash, purpose)
             }
             ApplicationCommand::GenerateTasksForFeature {
                 work_key,
@@ -286,6 +286,36 @@ impl KooladeApp {
                 self.choose_feature_plan(&id, &plan_id)
             }
             ApplicationCommand::DiscardFeaturePlans { id } => self.discard_feature_plans(&id),
+            ApplicationCommand::SelectPlannerReference {
+                work_key,
+                relative_path,
+                expected_revision,
+            } => match &mut self.screen {
+                Screen::Connected(project) => match crate::app::root::planner_reference::select(
+                    project,
+                    &work_key,
+                    &relative_path,
+                    &expected_revision,
+                ) {
+                    Ok(()) => self.toasts.success("Planner reference selected for this plan review."),
+                    Err(error) => self.toasts.warning(format!("Could not select Planner reference: {error}")),
+                },
+                Screen::Welcome => self.toasts.warning("Connect a project before selecting a Planner reference."),
+            },
+            ApplicationCommand::ClearPlannerReference {
+                work_key,
+                expected_revision,
+            } => match &mut self.screen {
+                Screen::Connected(project) => match crate::app::root::planner_reference::clear(
+                    project,
+                    &work_key,
+                    &expected_revision,
+                ) {
+                    Ok(()) => self.toasts.success("Planner reference removed from this plan review."),
+                    Err(error) => self.toasts.warning(format!("Could not remove Planner reference: {error}")),
+                },
+                Screen::Welcome => self.toasts.warning("Connect a project before removing a Planner reference."),
+            },
             ApplicationCommand::SpecificationChat(request) => {
                 self.start_specification_chat(request)
             }

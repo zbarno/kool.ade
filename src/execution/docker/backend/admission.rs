@@ -56,11 +56,11 @@ fn acquire_local_capacity_lease(
     } else {
         crate::execution::remote::WorkerCapacityPool::new_local(&crate::persistence::state_root())
     }
-    .map_err(|_| capacity_error(unknown))?;
+    .map_err(|_| internal_error_with_context("opening the local capacity store"))?;
     let reservation = if unknown {
-        pool.acquire_unknown_local()
+        pool.acquire_unknown_local_typed()
     } else {
-        pool.acquire_resources(
+        pool.acquire_resources_typed(
             execution_id,
             cpu_millis,
             memory_bytes,
@@ -68,7 +68,26 @@ fn acquire_local_capacity_lease(
             memory_capacity.expect("known memory capacity"),
         )
     };
-    reservation.map_err(|_| capacity_error(unknown))
+    reservation.map_err(|error| match error {
+        crate::execution::remote::CapacityAcquireError::Storage(_) => {
+            internal_error_with_context("reserving local execution capacity")
+        }
+        crate::execution::remote::CapacityAcquireError::Rejected(reason) => {
+            use crate::execution::remote::CapacityRejection as Rejection;
+            match reason {
+                Rejection::SlotsFull => capacity_error(unknown),
+                Rejection::CpuFull | Rejection::MemoryFull => capacity_error(false),
+                Rejection::UnfinishedLocalExecution | Rejection::UnknownCapacityExecution => {
+                    capacity_error(true)
+                }
+                Rejection::DuplicateExecution => ExecutionError::new(
+                    ExecutionErrorKind::PolicyDenied,
+                    "Execution ID is already active",
+                    false,
+                ),
+            }
+        }
+    })
 }
 
 fn capacity_error(unknown: bool) -> ExecutionError {

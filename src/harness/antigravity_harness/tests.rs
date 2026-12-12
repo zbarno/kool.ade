@@ -112,6 +112,8 @@ fn executes_stdin_prompt_and_normalizes_usage_result() {
 
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     let result = crate::harness::with_uncontained_provider_test_execution(|| {
@@ -227,6 +229,8 @@ fn stdin_prompt_keeps_task_text_out_of_arguments() {
 
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     let args = execute::command(Path::new("agy"), &request, Some("gemini-3.8-flash-high"));
@@ -313,6 +317,8 @@ fn request(
 
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     }
 }

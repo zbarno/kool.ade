@@ -50,6 +50,8 @@ fn headless_runtime_qa_boundary_accepts_empty_screenshot_set() {
                 inspected_screenshot_ids: Arc::default(),
             })),
         }),
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
 

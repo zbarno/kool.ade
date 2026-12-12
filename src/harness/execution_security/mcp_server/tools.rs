@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 mod computer_use;
 mod inspection;
 mod investigation;
+mod planner_reference;
 use inspection::{record_inspection, screenshot};
 
 pub(super) struct CallResponse {
@@ -55,7 +56,24 @@ pub(super) fn list(config: &ServerConfig) -> Vec<Value> {
             }
         })];
     }
-    repository_tools(config)
+    let mut tools = repository_tools(config);
+    if matches!(
+        config.access,
+        BoundaryAccess::ReadOnly | BoundaryAccess::Implementation
+    ) && config.planner_reference.is_some()
+    {
+        tools.push(json!({
+            "name": "koolade_planner_reference",
+            "description": "Read the next bounded UTF-8 chunk from the one immutable reference explicitly selected for this Planner task. Continue with the returned next_offset until complete.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "offset": { "type": "integer", "minimum": 0 } },
+                "required": ["offset"],
+                "additionalProperties": false,
+            }
+        }));
+    }
+    tools
 }
 
 fn repository_tools(config: &ServerConfig) -> Vec<Value> {
@@ -140,6 +158,15 @@ pub(super) fn call_with_audit(
     if name == "koolade_investigate" && config.access == BoundaryAccess::InvestigationBroker {
         return investigation::call(config, arguments);
     }
+    if name == "koolade_planner_reference"
+        && matches!(
+            config.access,
+            BoundaryAccess::ReadOnly | BoundaryAccess::Implementation
+        )
+        && config.planner_reference.is_some()
+    {
+        return planner_reference::call(config_path, config, arguments);
+    }
     if config.computer_use.is_some() && computer_use::is_tool(name) {
         return computer_use::call(config_path, config, name, arguments);
     }
@@ -221,6 +248,18 @@ fn bash(
 mod tests {
     use super::*;
 
+    fn planner_binding() -> crate::artifacts::reference_selection::PlannerReferenceBinding {
+        crate::artifacts::reference_selection::PlannerReferenceBinding {
+            project_id: uuid::Uuid::nil(),
+            workspace_id: "project:task:source".into(),
+            task_id: "task".into(),
+            feature_uid: "feature-uid".into(),
+            feature_id: "feature".into(),
+            spec_revision: "spec".into(),
+            plan_revision: Some("plan".into()),
+        }
+    }
+
     #[test]
     fn read_only_mode_only_exposes_the_sandboxed_shell_tool() {
         let config = config(BoundaryAccess::ReadOnly);
@@ -234,6 +273,90 @@ mod tests {
             &Value::Null,
         );
         assert_eq!(unavailable["isError"], true);
+    }
+
+    #[test]
+    fn planner_reference_tool_is_registered_only_when_attached_to_authorized_routes() {
+        let mut config = config(BoundaryAccess::ReadOnly);
+        assert_eq!(list(&config).len(), 1);
+        config.planner_reference = Some(super::super::PlannerReferenceAccessV1 {
+            binding: planner_binding(),
+            sha256: "a".repeat(64),
+            total_bytes: 12,
+        });
+        let listed = list(&config);
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[1]["name"], "koolade_planner_reference");
+        assert_eq!(listed[1]["inputSchema"]["additionalProperties"], false);
+        assert_eq!(listed[1]["inputSchema"]["required"], json!(["offset"]));
+        config.access = BoundaryAccess::Implementation;
+        let implementation_tools = list(&config);
+        assert!(
+            implementation_tools
+                .iter()
+                .any(|tool| tool["name"] == "koolade_planner_reference")
+        );
+        assert!(
+            implementation_tools
+                .iter()
+                .any(|tool| tool["name"] == "koolade_bash")
+        );
+        config.planner_reference = None;
+        assert!(
+            list(&config)
+                .iter()
+                .all(|tool| tool["name"] != "koolade_planner_reference")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bounded_planner_tool_retrieves_private_chunk_through_the_session_bridge() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            os::unix::net::UnixListener,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let listener = UnixListener::bind(directory.path().join("e.sock")).unwrap();
+        let mut config = config(BoundaryAccess::Implementation);
+        config.planner_reference = Some(super::super::PlannerReferenceAccessV1 {
+            binding: planner_binding(),
+            sha256: "b".repeat(64),
+            total_bytes: 15,
+        });
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["access"], "implementation");
+            assert!(request.get("path").is_none());
+            serde_json::to_writer(
+                &mut stream,
+                &json!({
+                "sha256": "b".repeat(64), "offset": 0, "next_offset": 15,
+                "total_bytes": 15, "text": "private excerpt", "complete": true
+                }),
+            )
+            .unwrap();
+            stream.write_all(b"\n").unwrap();
+        });
+        let response = call(
+            &directory.path().join("server.json"),
+            &config,
+            "koolade_planner_reference",
+            &json!({"offset": 0}),
+        );
+        server.join().unwrap();
+        assert_eq!(response["isError"], false);
+        assert!(
+            response["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("private excerpt")
+        );
     }
 
     #[test]
@@ -305,6 +428,7 @@ mod tests {
             screenshot_access: None,
             investigation_authorization: None,
             computer_use: None,
+            planner_reference: None,
         }
     }
 }

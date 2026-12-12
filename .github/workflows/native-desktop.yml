@@ -49,8 +49,7 @@ jobs:
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes \
+          bash scripts/install-ubuntu-archive-packages.sh \
             dpkg-dev \
             libasound2-dev \
             libfontconfig1-dev \

@@ -15,6 +15,7 @@ The supplied mockup is the visual reference. The production modal uses a 60/40 a
 | Answers remain bound to the current blocker | Typed answer-context, changed-blocker and legacy-history regression tests |
 | Requested changes and human-step responses stay actionable | Production modal click/type/submit tests verify durable user messages and the existing mutable response routes |
 | History, drafts, recovery and supporting controls remain available | Persistence, failed-save, stranded-reply, archive, cancellation, branch-details and report-scrolling tests |
+| Plan confirmation reflects durable readiness during transient busy projection | Headless production egui render tests cover interview-needed before consent and independent-review copy after confirmation. Boundary: Task Details stage projection and user-facing text; unit assertions alone cannot detect misleading rendered headings or body copy. Synthetic in-memory state, no Docker, SSH, provider, or repository setup; one render frame per case. |
 | Keyboard and responsive operation | Tab/Enter activation, disabled-card tests, desktop/laptop layout tests and narrow scrolled renders |
 | Established and agent-owned decisions do not become new required questions | Attention provenance/state tests and the upstream agent-owned follow-up routing regression |
 

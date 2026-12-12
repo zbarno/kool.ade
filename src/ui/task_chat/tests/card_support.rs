@@ -9,7 +9,7 @@ use crate::domain::item::{ItemKind, OpenItem, Priority};
 use crate::domain::user::CurrentUser;
 use crate::ui::ToastQueue;
 
-pub(super) const CARD_DIGEST: &str = "Ready.\n\n---\n\
+pub(crate) const CARD_DIGEST: &str = "Ready.\n\n---\n\
 - Which vendor shall we bind?\n\
 - Yes, bind Aurora effective Monday.\n\
 - No, keep Postman.";
@@ -18,22 +18,24 @@ pub(super) const CARD_DIGEST: &str = "Ready.\n\n---\n\
 /// (category General → broadcast-eligible to the seated operator) with
 /// controllable task transcript, draft, busyness and send accounting.
 #[derive(Default)]
-pub(super) struct CardProbe {
-    pub(super) items: Vec<OpenItem>,
-    pub(super) messages: Vec<ChatMessage>,
-    pub(super) main: Vec<ChatMessage>,
-    pub(super) draft: String,
-    pub(super) draft_present: bool,
-    pub(super) busy: bool,
-    pub(super) sent: u32,
-    pub(super) user: CurrentUser,
-    pub(super) toasts: ToastQueue,
+pub(crate) struct CardProbe {
+    pub(crate) items: Vec<OpenItem>,
+    pub(crate) messages: Vec<ChatMessage>,
+    pub(crate) main: Vec<ChatMessage>,
+    pub(crate) draft: String,
+    pub(crate) draft_present: bool,
+    pub(crate) busy: bool,
+    pub(crate) sent: u32,
+    pub(crate) actions: Vec<crate::ui::feature_approval::Action>,
+    pub(crate) dispatched: Vec<crate::ui::ApplicationCommand>,
+    pub(crate) user: CurrentUser,
+    pub(crate) toasts: ToastQueue,
 }
 
 impl CardProbe {
     /// The standard open answer card: an eligible question whose latest
     /// agent reply ends in a two-choice digest.
-    pub(super) fn answer_card(question: &str, digest: &str) -> Self {
+    pub(crate) fn answer_card(question: &str, digest: &str) -> Self {
         Self {
             items: vec![OpenItem::new(
                 "CLR-001".to_string(),
@@ -150,6 +152,13 @@ impl Surface for CardProbe {
         if matches!(command, ApplicationCommand::SendTaskReply { .. }) {
             self.sent += 1;
         }
+        self.dispatched.push(command);
+    }
+    fn feature_actions(
+        &self,
+        _conversation: Option<&str>,
+    ) -> Vec<crate::ui::feature_approval::Action> {
+        self.actions.clone()
     }
     // The card-under-test hooks.
     fn task_messages(&self, _key: &str) -> &[ChatMessage] {
@@ -161,7 +170,7 @@ impl Surface for CardProbe {
 }
 
 /// (rect, stroke colour) pairs for every chip-styled cell on the frame.
-pub(super) fn card_chip_cells(output: &egui::FullOutput) -> Vec<(egui::Rect, egui::Color32)> {
+pub(crate) fn card_chip_cells(output: &egui::FullOutput) -> Vec<(egui::Rect, egui::Color32)> {
     output
         .shapes
         .iter()
@@ -178,7 +187,7 @@ pub(super) fn card_chip_cells(output: &egui::FullOutput) -> Vec<(egui::Rect, egu
 }
 
 /// Centre of the text shape whose full text equals `needle`.
-pub(super) fn card_point(output: &egui::FullOutput, needle: &str) -> Option<egui::Pos2> {
+pub(crate) fn card_point(output: &egui::FullOutput, needle: &str) -> Option<egui::Pos2> {
     output
         .shapes
         .iter()
@@ -190,7 +199,7 @@ pub(super) fn card_point(output: &egui::FullOutput, needle: &str) -> Option<egui
         .map(|shape| shape.pos + shape.galley.mesh_bounds.center().to_vec2())
 }
 
-pub(super) fn card_has_text(output: &egui::FullOutput, needle: &str) -> bool {
+pub(crate) fn card_has_text(output: &egui::FullOutput, needle: &str) -> bool {
     output.shapes.iter().any(|clipped| match &clipped.shape {
         egui::Shape::Text(shape) => shape.galley.text().contains(needle),
         _ => false,
@@ -198,7 +207,7 @@ pub(super) fn card_has_text(output: &egui::FullOutput, needle: &str) -> bool {
 }
 
 /// Walk-order position among TEXT galleys, for nesting assertions.
-pub(super) fn card_walk_index(output: &egui::FullOutput, needle: &str) -> Option<usize> {
+pub(crate) fn card_walk_index(output: &egui::FullOutput, needle: &str) -> Option<usize> {
     output
         .shapes
         .iter()
@@ -210,7 +219,7 @@ pub(super) fn card_walk_index(output: &egui::FullOutput, needle: &str) -> Option
 }
 
 /// Runs one card frame with the probe; returns the frame output.
-pub(super) fn card_frame(
+pub(crate) fn card_frame(
     ctx: &egui::Context,
     probe: &mut CardProbe,
     expanded: bool,
@@ -229,7 +238,7 @@ pub(super) fn card_frame(
     )
 }
 
-pub(super) fn press_events(pos: egui::Pos2) -> Vec<egui::Event> {
+pub(crate) fn press_events(pos: egui::Pos2) -> Vec<egui::Event> {
     vec![
         egui::Event::PointerMoved(pos),
         egui::Event::PointerButton {
@@ -241,7 +250,7 @@ pub(super) fn press_events(pos: egui::Pos2) -> Vec<egui::Event> {
     ]
 }
 
-pub(super) fn release_events(pos: egui::Pos2) -> Vec<egui::Event> {
+pub(crate) fn release_events(pos: egui::Pos2) -> Vec<egui::Event> {
     vec![egui::Event::PointerButton {
         pos,
         button: egui::PointerButton::Primary,

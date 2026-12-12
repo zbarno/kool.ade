@@ -100,11 +100,20 @@ impl KooladeApp {
                     && plan_snapshot
                         .as_ref()
                         .is_some_and(|snapshot| self.review_action_available(project, snapshot));
+                let review_recovery = user_confirmed
+                    && plan_snapshot.as_ref().is_some_and(|snapshot| {
+                        crate::core::lifecycle::plan_snapshot::review_retry_exhausted(
+                            &project.state.planning_store,
+                            snapshot,
+                        )
+                        .unwrap_or(false)
+                    });
                 let review_attention = review_verdict.as_ref().is_some_and(|verdict| !verdict.pass);
                 (((!user_confirmed && plan_snapshot.is_some())
                     || prepare_tasks
                     || retry_review
                     || review_attention
+                    || review_recovery
                     || (user_confirmed && !ready))
                     && !reviewing)
                     .then(|| Action {
@@ -117,6 +126,7 @@ impl KooladeApp {
                         review_verdict,
                         prepare_tasks,
                         retry_review,
+                        review_recovery,
                         compare_plans,
                         plan_comparison: comparison,
                     })

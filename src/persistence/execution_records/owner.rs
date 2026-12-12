@@ -181,7 +181,7 @@ fn scan_unfinished_for_owner_at(
                 if !record_metadata.is_file() || record_metadata.file_type().is_symlink() {
                     return Err("execution journal has no matching record".into());
                 }
-                super::journal::validate_journal(&task_id, execution_id)?;
+                super::journal::validate_journal_with_root(state_root, &task_id, execution_id)?;
                 continue;
             }
             if !file_metadata.is_file() || file_metadata.file_type().is_symlink() {

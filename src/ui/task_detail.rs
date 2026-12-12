@@ -60,6 +60,16 @@ pub struct ViewModel {
     pub runtime_qa_applicability_reviewing: bool,
 }
 
+#[derive(Clone)]
+pub struct PlannerReferenceCard {
+    pub supported: bool,
+    pub imports: Vec<(String, u64)>,
+    pub selected: Option<crate::artifacts::reference_selection::SelectedReferenceSnapshot>,
+    pub expected_revision: String,
+    pub work_key: String,
+    pub error: Option<String>,
+}
+
 pub enum Command {
     UpdateDraft {
         ticket: String,

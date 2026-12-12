@@ -244,6 +244,8 @@ pub(super) fn prepare(
             session_id: reviewer_session_id.clone(),
             runtime_qa_screenshot_review: None,
         }),
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     Ok((

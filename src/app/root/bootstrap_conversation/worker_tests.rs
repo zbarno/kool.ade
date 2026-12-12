@@ -80,6 +80,8 @@ fn request(cancel: Arc<AtomicBool>) -> PlanningRequest {
         progress_tx,
         cancel,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     }
 }

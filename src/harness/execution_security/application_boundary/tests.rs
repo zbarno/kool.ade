@@ -56,6 +56,8 @@ fn context_only_request_does_not_probe_or_require_a_repository_sandbox() {
         destination_sha: None,
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
 
@@ -93,6 +95,8 @@ fn planning_without_a_workspace_receives_no_repository_tools() {
         destination_sha: None,
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
 
@@ -164,6 +168,8 @@ fn implementation_without_an_application_selected_task_workspace_fails_closed() 
         destination_sha: None,
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
 
@@ -208,6 +214,8 @@ fn requested_read_only_workspace_connection_failure_is_reported() {
         destination_sha: None,
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
 
@@ -252,6 +260,8 @@ fn reviewer_request_without_bound_prompt_and_session_fails_before_boundary_creat
             session_id: "00000000-0000-4000-8000-000000000002".into(),
             runtime_qa_screenshot_review: None,
         }),
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
 

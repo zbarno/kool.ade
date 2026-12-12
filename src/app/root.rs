@@ -53,6 +53,7 @@ mod initialization;
 mod issue_intake;
 mod plan_confirmation_sync;
 pub(crate) mod planner_pass;
+pub(crate) mod planner_reference;
 mod planning_work;
 mod requested_action;
 mod runtime_binding;

@@ -112,3 +112,28 @@ fn review_evidence_must_be_receipt_bound_on_write_and_read() {
         );
     }
 }
+
+/// Production boundary: the persisted verdict loader used by
+/// `available_feature_actions` rejects a receipt for a different plan hash.
+/// A validator-only test would not prove durable action generation cannot
+/// surface the stale verdict. Uses a temporary local store and no services.
+#[test]
+fn stale_persisted_verdict_is_not_available_to_production_actions() {
+    let (_root, store, snapshot) = setup_review();
+    let receipt = plan_receipt(&snapshot, GateDecision::Rejected);
+    let verdict = blocking_verdict(&snapshot);
+    persist_review(&store, &snapshot, &receipt, &verdict);
+    let path = store.root.join(format!(
+        "state/lifecycle_plan_reviews/{}.json",
+        snapshot.uid
+    ));
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    record["verdict"]["subjectHash"] = serde_json::Value::String("b".repeat(64));
+    std::fs::write(&path, serde_json::to_vec_pretty(&record).unwrap()).unwrap();
+
+    assert!(
+        crate::core::lifecycle::plan_snapshot::plan_review_verdict(&store, &snapshot).is_err(),
+        "action generation must not receive a verdict bound to another plan snapshot"
+    );
+}

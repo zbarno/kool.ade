@@ -183,6 +183,8 @@ fn request(root: PathBuf, mode: ExecutionMode) -> PlanningRequest {
         destination_sha: None,
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     if mode == ExecutionMode::RuntimeQaVisualReview {

@@ -174,6 +174,8 @@ pub(super) fn prepare(
             progress_tx,
             cancel: Arc::new(AtomicBool::new(false)),
             review_identity: None,
+            selected_reference: None,
+            planner_reference_context: None,
             computer_use: None,
         },
         context,

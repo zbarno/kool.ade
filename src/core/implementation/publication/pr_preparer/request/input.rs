@@ -187,6 +187,8 @@ pub(in crate::core::implementation::publication::pr_preparer) fn render_request(
         progress_tx: runner.progress.clone(),
         cancel: runner.cancel.clone(),
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     Ok(PromptRequest {

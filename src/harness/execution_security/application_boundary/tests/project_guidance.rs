@@ -65,6 +65,8 @@ fn planning_boundary_reloads_only_enabled_project_guidance() {
         destination_sha: None,
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
 

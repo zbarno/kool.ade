@@ -189,6 +189,21 @@ fn selected_preference(
         .unwrap_or_else(|| settings.default_target.clone())
 }
 
+pub(super) fn ensure_local_planner_reference_route(
+    request: &PlanningRequest,
+) -> anyhow::Result<()> {
+    let (settings, diagnostic) = crate::persistence::execution_environment_settings::load();
+    ensure_settings_available(diagnostic.as_deref())?;
+    anyhow::ensure!(
+        matches!(
+            selected_preference(&settings, request.task_id.as_deref()),
+            TargetPreference::Local
+        ),
+        "Selected Planner reference cannot be attached to a remote or automatic execution route"
+    );
+    Ok(())
+}
+
 fn task_capability_requirements(
     settings: &ExecutionEnvironmentSettings,
     task_id: Option<&str>,

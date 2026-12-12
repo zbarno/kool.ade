@@ -286,4 +286,16 @@ impl PlanningStore {
         self.validate_root().map_err(E::from)?;
         crate::artifacts::transaction::with_consistent_read(self, read)
     }
+
+    pub(crate) fn with_consistent_read_timeout<T, E>(
+        &self,
+        timeout: std::time::Duration,
+        read: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<StoreError>,
+    {
+        self.validate_root().map_err(E::from)?;
+        crate::artifacts::transaction::with_consistent_read_timeout(self, timeout, read)
+    }
 }

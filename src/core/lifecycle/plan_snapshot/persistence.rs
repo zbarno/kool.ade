@@ -272,6 +272,13 @@ pub(crate) fn review_retry_available(
     store::review_retry_available(planning_store, snapshot)
 }
 
+pub(crate) fn review_retry_exhausted(
+    planning_store: &crate::artifacts::planning_store::PlanningStore,
+    snapshot: &PlanSnapshotV1,
+) -> Result<bool, crate::artifacts::planning_store::StoreError> {
+    store::review_retry_exhausted(planning_store, snapshot)
+}
+
 pub(crate) fn plan_review_verdict(
     planning_store: &crate::artifacts::planning_store::PlanningStore,
     snapshot: &PlanSnapshotV1,

@@ -25,6 +25,8 @@ pub(super) fn request(
         destination_sha: None,
         authorization_verifier: None,
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     }
 }

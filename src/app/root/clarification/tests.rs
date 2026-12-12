@@ -6,6 +6,8 @@ mod accepted;
 mod evidence_resolution;
 #[path = "tests/readiness_action.rs"]
 mod readiness_action;
+#[path = "tests/reference_selection.rs"]
+mod reference_selection;
 #[path = "tests/root_intent.rs"]
 mod root_intent;
 use root_intent::seed_planner_root_git_intent;
