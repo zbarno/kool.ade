@@ -273,19 +273,10 @@ fn resolve_verified_access(
 /// launcher: private working directory, sanitized environment, timeout, and
 /// output limits. Success requires a clean exit and a non-empty reply.
 fn run_live_verification(binary: &Path) -> Result<(), String> {
-    let mut argv = vec![binary.to_string_lossy().into_owned()];
+    let model = std::env::var(super::CODEX_MODEL_ENV).ok();
+    let argv = live_verification_args(binary, model.as_deref());
     // The probe runs from a private, non-repository directory, so opt out of
     // git repository checks the same way normal Codex execution does.
-    for arg in [
-        "exec",
-        "--skip-git-repo-check",
-        "--sandbox",
-        "read-only",
-        "--ephemeral",
-        LIVE_VERIFY_PROMPT,
-    ] {
-        argv.push(arg.to_string());
-    }
     let output = crate::harness::discovery::run(
         &argv,
         LIVE_VERIFY_TIMEOUT,
@@ -309,6 +300,22 @@ fn run_live_verification(binary: &Path) -> Result<(), String> {
         return Err("the verification call produced no model reply".into());
     }
     Ok(())
+}
+
+fn live_verification_args(binary: &Path, model: Option<&str>) -> Vec<String> {
+    let mut argv = vec![
+        binary.to_string_lossy().into_owned(),
+        "exec".into(),
+        "--skip-git-repo-check".into(),
+        "--sandbox".into(),
+        "read-only".into(),
+        "--ephemeral".into(),
+    ];
+    if let Some(model) = model.filter(|model| !model.trim().is_empty()) {
+        argv.extend(["--model".into(), model.into()]);
+    }
+    argv.push(LIVE_VERIFY_PROMPT.into());
+    argv
 }
 
 /// Last non-empty line of verifier stderr, masked and length-bounded, so a
@@ -471,3 +478,7 @@ fn run_probe_status(binary: &Path, args: &[&str]) -> Result<(String, bool), AppE
     let stderr = String::from_utf8_lossy(&output.stderr);
     Ok((format!("{stdout}\n{stderr}"), output.success))
 }
+
+#[cfg(test)]
+#[path = "probe/live_verification_args_tests.rs"]
+mod live_verification_args_tests;
