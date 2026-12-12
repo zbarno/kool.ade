@@ -13,7 +13,7 @@ use crate::{
     harness::PlanningRequest,
 };
 
-mod assigned_access;
+pub(super) mod assigned_access;
 #[cfg(test)]
 #[path = "construction/tests.rs"]
 mod tests;
@@ -221,7 +221,7 @@ pub(super) fn new(request: &PlanningRequest) -> anyhow::Result<ApplicationBounda
                 &request.repo_root,
                 ExecutionModeV1::PlanningReadOnly,
                 runtime_profile(&request.repo_root),
-                read_only_resource_budget(request),
+                assigned_access::read_only_resource_budget(request),
             )
             .map_err(|error| {
                 anyhow::anyhow!(
@@ -410,17 +410,6 @@ fn runtime_profile(root: &std::path::Path) -> RuntimeProfile {
     } else {
         RuntimeProfile::General
     }
-}
-
-fn read_only_resource_budget(request: &PlanningRequest) -> ResourceBudgetV1 {
-    let mut budget = default_resource_budget(request.task_id.as_deref());
-    if request.review_identity.is_some() {
-        // Reviewers inspect source through the read-only broker. Reserve
-        // capacity for inspection, without changing the planning or build budget.
-        budget.cpu_millis = budget.cpu_millis.min(1_000);
-        budget.memory_bytes = budget.memory_bytes.min(1024 * 1024 * 1024);
-    }
-    budget
 }
 
 pub(super) fn default_resource_budget(task_id: Option<&str>) -> ResourceBudgetV1 {

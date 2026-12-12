@@ -1,4 +1,5 @@
 use super::{MAX_IMPORTED_REFERENCE_BYTES, PlanningStore};
+#[cfg(unix)]
 use std::io::Read;
 #[cfg(unix)]
 use std::{

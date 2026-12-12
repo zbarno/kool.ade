@@ -239,7 +239,11 @@ fn local_session(
         &request.repo_root,
         ExecutionModeV1::Implementation,
         profile,
-        resources,
+        super::construction::assigned_access::planner_local_resource_budget(
+            request,
+            &crate::persistence::state_root().join("projects"),
+            resources,
+        ),
         request.destination_sha.clone(),
         request.authorization_verifier.clone(),
     )
@@ -263,7 +267,11 @@ fn local_session_tools(
         &request.repo_root,
         ExecutionModeV1::Implementation,
         &required_tools,
-        resources,
+        super::construction::assigned_access::planner_local_resource_budget(
+            request,
+            &crate::persistence::state_root().join("projects"),
+            resources,
+        ),
         request.destination_sha.clone(),
         request.authorization_verifier.clone(),
         Some(binding),

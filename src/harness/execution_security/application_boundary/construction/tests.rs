@@ -1,4 +1,4 @@
-use super::assigned_access::requested_access;
+use super::assigned_access::{planner_local_resource_budget, requested_access};
 use super::*;
 use crate::{
     computer_use::{
@@ -11,6 +11,27 @@ use crate::{
     harness::{ComputerUseMcpAccessV1, ExecutionMode},
 };
 use std::sync::atomic::AtomicBool;
+
+#[derive(Debug)]
+struct ActiveClaim;
+
+impl crate::execution::session::AuthorizationGenerationVerifier for ActiveClaim {
+    fn generation(&self) -> String {
+        "synthetic-claim-generation".into()
+    }
+
+    fn verify(&self, generation: &str) -> Result<(), crate::execution::errors::ExecutionError> {
+        if generation == self.generation() {
+            Ok(())
+        } else {
+            Err(crate::execution::errors::ExecutionError::new(
+                crate::execution::errors::ExecutionErrorKind::PolicyDenied,
+                "claim generation mismatch",
+                false,
+            ))
+        }
+    }
+}
 
 struct FixtureHost;
 
@@ -115,6 +136,18 @@ fn assigned_workspace() -> crate::execution::contract::WorkspaceRef {
     }
 }
 
+fn planner_v8_manifest() -> crate::harness::prompt_catalog::PromptManifest {
+    crate::harness::prompt_catalog::PromptManifest {
+        role_version: "planner/v8".into(),
+        system_template_sha256: String::new(),
+        policy_template_sha256: String::new(),
+        user_template_sha256: String::new(),
+        output_schema_version: String::new(),
+        privilege_profile:
+            "assigned_task_workspace; bounded_repository_tools; propose_typed_actions_only".into(),
+    }
+}
+
 // Production boundary: request classification chooses whether planning can
 // use full app-mediated tools. The Docker session still validates and mounts
 // the exact owned clone; this unit test verifies only policy selection and
@@ -210,4 +243,110 @@ fn selected_planner_reference_rejects_same_task_different_feature_context() {
     context.feature_uid = "feature-uid-b".into();
     context.feature_id = "feature-b".into();
     assert!(validate_planner_reference_binding(&binding, &context).is_err());
+}
+
+// Production boundary: Planner v8 keeps the existing app-owned implementation
+// MCP surface while local execution gets a low resource budget. This tests
+// request classification before session startup, so Docker/SSH are not needed;
+// setup is one synthetic registered task clone.
+#[test]
+fn planner_v8_on_registered_app_clone_gets_local_budget_and_existing_tools() {
+    let root =
+        std::env::temp_dir().join(format!("koolade-planner-budget-{}", uuid::Uuid::new_v4()));
+    let projects = root.join("projects");
+    let checkout = projects
+        .join("sample-project-1234567890abcdef")
+        .join("task-repositories")
+        .join("root")
+        .join("task-1234567890abcdef");
+    std::fs::create_dir_all(checkout.join(".git")).unwrap();
+    let workspace = assigned_workspace();
+    let mut request = assigned_planning_request(
+        ExecutionMode::Planning,
+        checkout.clone(),
+        Some(workspace.task_id.clone()),
+        Some(workspace),
+    );
+    request.prompt_manifest = Some(planner_v8_manifest());
+
+    let base_budget = default_resource_budget(request.task_id.as_deref());
+    let dedicated_budget = planner_local_resource_budget(&request, &projects, base_budget.clone());
+    assert_eq!(dedicated_budget.cpu_millis, 1_000);
+    assert_eq!(dedicated_budget.memory_bytes, 1024 * 1024 * 1024);
+    assert!(request.authorization_verifier.is_none());
+    let dedicated_access = requested_access(&request, &projects).unwrap();
+    assert_eq!(dedicated_access, ToolAccess::BoundedImplementation);
+
+    request.authorization_verifier = Some(std::sync::Arc::new(ActiveClaim));
+    let budget = planner_local_resource_budget(&request, &projects, base_budget);
+    assert_eq!(budget, dedicated_budget);
+    assert!(request.authorization_verifier.is_some());
+    assert_eq!(
+        requested_access(&request, &projects).unwrap(),
+        dedicated_access
+    );
+
+    let lower_budget = crate::execution::contract::ResourceBudgetV1 {
+        cpu_millis: 750,
+        memory_bytes: 512 * 1024 * 1024,
+        ..default_resource_budget(request.task_id.as_deref())
+    };
+    assert_eq!(
+        planner_local_resource_budget(&request, &projects, lower_budget.clone()),
+        lower_budget
+    );
+
+    request.mode = ExecutionMode::TaskGeneration;
+    assert_eq!(
+        planner_local_resource_budget(
+            &request,
+            &projects,
+            default_resource_budget(request.task_id.as_deref())
+        ),
+        default_resource_budget(request.task_id.as_deref())
+    );
+    request.mode = ExecutionMode::Planning;
+    request.prompt_manifest.as_mut().unwrap().role_version = "planner/v7".into();
+    assert_eq!(
+        planner_local_resource_budget(
+            &request,
+            &projects,
+            default_resource_budget(request.task_id.as_deref())
+        ),
+        default_resource_budget(request.task_id.as_deref())
+    );
+    request.prompt_manifest = Some(planner_v8_manifest());
+    request.prompt_manifest.as_mut().unwrap().privilege_profile = "bounded_repository_tools".into();
+    assert_eq!(
+        planner_local_resource_budget(
+            &request,
+            &projects,
+            default_resource_budget(request.task_id.as_deref())
+        ),
+        default_resource_budget(request.task_id.as_deref())
+    );
+    request.prompt_manifest = Some(planner_v8_manifest());
+    request.execution_workspace = None;
+    assert_eq!(
+        planner_local_resource_budget(
+            &request,
+            &projects,
+            default_resource_budget(request.task_id.as_deref())
+        ),
+        default_resource_budget(request.task_id.as_deref())
+    );
+
+    request.execution_workspace = Some(crate::execution::contract::WorkspaceRef {
+        source_sha: "invalid".into(),
+        ..assigned_workspace()
+    });
+    assert_eq!(
+        planner_local_resource_budget(
+            &request,
+            &projects,
+            default_resource_budget(request.task_id.as_deref())
+        ),
+        default_resource_budget(request.task_id.as_deref())
+    );
+    std::fs::remove_dir_all(root).unwrap();
 }

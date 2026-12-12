@@ -123,6 +123,7 @@ fn lifecycle_updates_replace_the_durable_cursor_and_state() {
             owner_instance_id: uuid::Uuid::new_v4().to_string(),
             policy_version: "docker-sandbox-v1".into(),
             lease_expires_at_unix_ms,
+            started_at_unix_ms: crate::execution::docker::backend::now_unix_ms().max(1),
             task_lock: crate::persistence::execution_records::try_task_lock(&task_id)
                 .unwrap()
                 .unwrap(),
