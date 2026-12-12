@@ -9,6 +9,9 @@ pub(crate) fn preview(
     project: &Project,
     feature_id: &str,
 ) -> anyhow::Result<crate::ui::FeaturePublicationRenewal> {
+    if let Some(preview) = super::supplemental::preview(project, feature_id)? {
+        return Ok(preview);
+    }
     let store = &project.state.planning_store;
     let store_revision = store.revision()?;
     let (pending, pin, uid, _) = renewal_inputs(project, feature_id)?;
@@ -46,6 +49,8 @@ pub(crate) fn preview(
         store_revision,
         proposed_digest,
         proposed_changes,
+        supplemental_receipt_sha256: None,
+        supplemental_pull_request_url: None,
     })
 }
 
@@ -53,6 +58,9 @@ pub(crate) fn renew(
     project: &mut Project,
     authorization: &crate::ui::FeaturePublicationRenewal,
 ) -> anyhow::Result<()> {
+    if authorization.supplemental_receipt_sha256.is_some() {
+        return super::supplemental::renew(project, authorization);
+    }
     let feature_id = authorization.feature_id.as_str();
     let _lock = super::lock::FeaturePublicationLock::acquire(
         &project.state.planning_store.root,

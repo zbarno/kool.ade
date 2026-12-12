@@ -19,6 +19,8 @@ mod renewal;
 mod simulate;
 #[path = "publication/stage.rs"]
 mod stage;
+#[path = "publication/supplemental.rs"]
+mod supplemental;
 #[path = "publication/validation.rs"]
 mod validation;
 

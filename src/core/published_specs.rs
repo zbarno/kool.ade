@@ -13,7 +13,9 @@ use git::{
     git, git_bytes, regular_blob_object, valid_object_id, validate_document_path,
     validate_reference,
 };
-pub use navigation::{NavigationEntry, NavigationIndex};
+pub use navigation::{
+    NavigationEntry, NavigationIndex, add_sorted_feature_link, append_legacy_feature_link,
+};
 
 const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
 const MAX_DOCUMENTS: usize = 256;

@@ -59,3 +59,5 @@ fn generation_retry_reuses_pending_consent_without_starting_tasks() {
 mod refresh;
 #[path = "publication_retry/renewal.rs"]
 mod renewal;
+#[path = "publication_retry/supplemental.rs"]
+mod supplemental;

@@ -282,13 +282,10 @@ fn exact_consented_squash_publication_unblocks_refresh_but_changed_bytes_do_not(
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    assert!(
-        std::process::Command::new("git")
-            .args(args)
-            .current_dir(root)
-            .status()
-            .unwrap()
-            .success(),
-        "synthetic Git command failed: git {args:?}"
-    );
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "synthetic Git command failed");
 }

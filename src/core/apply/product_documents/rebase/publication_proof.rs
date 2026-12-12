@@ -1,4 +1,9 @@
 use crate::core::published_specs::{PublishedSpecPin, PublishedSpecReader};
+use sha2::Digest;
+
+#[path = "publication_proof/supplemental.rs"]
+mod supplemental;
+use supplemental::supplemental_proves_exact_set;
 
 /// Permit the changed feature path only when its exact reviewed snapshot was
 /// published through the local consent pipeline and the pinned tree contains
@@ -174,10 +179,36 @@ pub(super) fn proves_exact_reviewed_publication(
         if !valid_sha256(expected_hash)
             || format!("{:x}", sha2::Sha256::digest(document.content.as_bytes())) != expected_hash
         {
-            return Ok(false);
+            return supplemental_proves_exact_set(
+                store,
+                reader,
+                base,
+                current,
+                supplemental::SupplementalProof {
+                    identity,
+                    snapshot: &snapshot.content_hash,
+                    markdown,
+                    original_bytes: &bytes,
+                    target_repository,
+                    pull_request_url,
+                },
+            );
         }
         if *path == feature_path.as_str() && document.content.as_bytes() != markdown.as_bytes() {
-            return Ok(false);
+            return supplemental_proves_exact_set(
+                store,
+                reader,
+                base,
+                current,
+                supplemental::SupplementalProof {
+                    identity,
+                    snapshot: &snapshot.content_hash,
+                    markdown,
+                    original_bytes: &bytes,
+                    target_repository,
+                    pull_request_url,
+                },
+            );
         }
         reviewed_documents.push(crate::core::spec_publication::DocumentationChange {
             path: (*path).to_owned(),
@@ -199,8 +230,6 @@ pub(super) fn proves_exact_reviewed_publication(
         && object.get("branch").and_then(serde_json::Value::as_str)
             == Some(expected_branch.as_str()))
 }
-
-use sha2::Digest;
 
 fn valid_sha256(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())

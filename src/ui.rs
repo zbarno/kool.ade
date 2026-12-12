@@ -296,6 +296,9 @@ pub struct FeaturePublicationRenewal {
     pub store_revision: String,
     pub proposed_digest: String,
     pub proposed_changes: Vec<crate::core::spec_publication::DocumentationChange>,
+    /// Present only for the narrowly scoped reconsent of an exact legacy v3 receipt.
+    pub supplemental_receipt_sha256: Option<String>,
+    pub supplemental_pull_request_url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

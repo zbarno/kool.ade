@@ -27,12 +27,18 @@ pub(super) fn paint(
     surface: &mut dyn Surface,
     authorization: FeaturePublicationRenewal,
 ) {
-    ui.label(crate::ui::theme::section_heading(
-        "Renew publication consent",
-    ));
-    ui.label(
-        "Review the exact documents proposed for the refreshed baseline before renewing consent.",
-    );
+    let supplemental = authorization.supplemental_receipt_sha256.is_some();
+    ui.label(crate::ui::theme::section_heading(if supplemental {
+        "Correct published feature index"
+    } else {
+        "Renew publication consent"
+    }));
+    if supplemental {
+        ui.label(format!("This reconsent updates the corrected document set for {} only. It authorizes the existing PR only; no branch is created and nothing is published.", authorization.supplemental_pull_request_url.as_deref().unwrap_or("the existing pull request")));
+        ui.label("The original receipt remains unchanged. Review all three exact documents below; approval records local consent only.");
+    } else {
+        ui.label("Review the exact documents proposed for the refreshed baseline before renewing consent.");
+    }
     ui.label(format!(
         "Baseline commit: {}",
         authorization.baseline.commit_sha
@@ -62,7 +68,11 @@ pub(super) fn paint(
     if ui
         .add_enabled(
             !surface.conversation_busy(),
-            egui::Button::new("Renew consent for this baseline"),
+            egui::Button::new(if supplemental {
+                "Approve corrected documents for this PR"
+            } else {
+                "Renew consent for this baseline"
+            }),
         )
         .clicked()
     {
