@@ -61,15 +61,24 @@ fn publish_using(
         &crate::core::spec_publication::PublicationConsent,
     ) -> anyhow::Result<crate::core::spec_publication::PullRequest>,
 ) -> anyhow::Result<String> {
+    let _lock = super::lock::FeaturePublicationLock::acquire(
+        &project.state.planning_store.root,
+        feature_uid,
+    )?;
     validate_identity(feature_uid, snapshot_hash)?;
     let (receipt_path, pending_path) = paths(feature_uid, snapshot_hash);
-    if let Ok(bytes) = project.state.planning_store.read(&receipt_path) {
-        let receipt: FeaturePublicationReceipt = serde_json::from_slice(&bytes)?;
-        anyhow::ensure!(
-            receipt.schema_version == 1,
-            "unsupported feature publication receipt"
-        );
-        return Ok(receipt.pull_request_url);
+    match project.state.planning_store.read(&receipt_path) {
+        Ok(bytes) => {
+            let receipt: FeaturePublicationReceipt = serde_json::from_slice(&bytes)?;
+            anyhow::ensure!(
+                receipt.schema_version == 1,
+                "unsupported feature publication receipt"
+            );
+            return Ok(receipt.pull_request_url);
+        }
+        Err(crate::artifacts::planning_store::StoreError::Io { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
     }
     let pending: PendingFeaturePublication =
         serde_json::from_slice(&project.state.planning_store.read(&pending_path)?)?;
@@ -87,6 +96,7 @@ fn publish_using(
         pending.published_pin.repository_id.clone(),
         pending.published_pin.reference.clone(),
     )?;
+    reader.ensure_local_ref_unchanged(&pending.published_pin)?;
     validate_pending_changes(
         &pending,
         feature_id,
@@ -100,6 +110,16 @@ fn publish_using(
     anyhow::ensure!(
         snapshot.content_hash == snapshot_hash,
         "current feature no longer matches the reviewed snapshot"
+    );
+    anyhow::ensure!(
+        crate::core::lifecycle::plan_snapshot::has_current_user_confirmation(
+            &project.state.planning_store,
+            &snapshot
+        )? && crate::core::lifecycle::plan_snapshot::has_approved_review(
+            &project.state.planning_store,
+            &snapshot
+        )?,
+        "current feature snapshot is no longer confirmed and independently approved"
     );
     let pr = validate_document_set(
         &project.state.repo_root,
@@ -121,6 +141,31 @@ fn publish_using(
         .atomic_write(&receipt_path, &serde_json::to_vec_pretty(&receipt)?)?;
     project.state.planning_store.remove(&pending_path)?;
     Ok(pr.url)
+}
+
+#[cfg(test)]
+pub(crate) fn publish_with_test_injection(
+    project: &mut Project,
+    feature_id: &str,
+    feature_uid: &str,
+    snapshot_hash: &str,
+    markdown: &str,
+    publisher: impl FnOnce(
+        &std::path::Path,
+        &str,
+        &crate::core::published_specs::PublishedSpecPin,
+        &[crate::core::spec_publication::DocumentationChange],
+        &crate::core::spec_publication::PublicationConsent,
+    ) -> anyhow::Result<crate::core::spec_publication::PullRequest>,
+) -> anyhow::Result<String> {
+    publish_using(
+        project,
+        feature_id,
+        feature_uid,
+        snapshot_hash,
+        markdown,
+        publisher,
+    )
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@
 mod git;
 mod github;
 mod initial;
+mod prior_branch;
 mod publish;
 mod validation;
 
@@ -19,6 +20,7 @@ use git::ensure_existing_path_is_safe;
 #[cfg(test)]
 use github::github_repository_from_remote;
 pub use initial::initial_product_documents;
+pub(crate) use prior_branch::ensure_no_prior_publication_branch;
 pub(crate) use publish::publish_approved;
 #[cfg(test)]
 use publish::publish_with_gh;

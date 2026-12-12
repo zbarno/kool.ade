@@ -45,3 +45,6 @@ fn generation_retry_reuses_pending_consent_without_starting_tasks() {
     drop(app);
     remove_fixture_root(&root);
 }
+
+#[path = "publication_retry/renewal.rs"]
+mod renewal;

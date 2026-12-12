@@ -4,12 +4,17 @@
 mod generation;
 pub(crate) use generation::generation_blocker;
 
+#[path = "publication/lock.rs"]
+mod lock;
+
 #[path = "publication/model.rs"]
 mod model;
 #[path = "publication/navigation.rs"]
 mod navigation;
 #[path = "publication/publish.rs"]
 mod publish;
+#[path = "publication/renewal.rs"]
+mod renewal;
 #[path = "publication/simulate.rs"]
 mod simulate;
 #[path = "publication/stage.rs"]
@@ -25,6 +30,9 @@ pub(crate) use publish::publish;
 #[cfg(test)]
 pub(crate) use publish::publish_document_set_with_test_injection;
 #[cfg(test)]
+pub(crate) use publish::publish_with_test_injection;
+pub(crate) use renewal::{preview as renewal_preview, renew as renew_consent};
+#[cfg(test)]
 pub(crate) use simulate::simulate_merged_feature;
 pub(crate) use stage::stage;
 pub(crate) use validation::pin_is_published;
@@ -39,6 +47,14 @@ pub(crate) fn has_pending(
 ) -> bool {
     let (_, pending_path) = paths(feature_uid, snapshot_hash);
     store.read(&pending_path).is_ok()
+}
+
+#[cfg(test)]
+pub(crate) fn assert_publication_lock_held_in_another_process(
+    planning_root: &std::path::Path,
+    feature_uid: &str,
+) {
+    lock::assert_held_in_another_process(planning_root, feature_uid);
 }
 
 #[cfg(test)]
