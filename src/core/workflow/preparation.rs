@@ -1,5 +1,91 @@
 use super::*;
 
+/// A missing or stale link is treated as global. Only a durable link to a
+/// different active feature is enough evidence to exclude a blocker.
+fn blocker_in_scope(
+    state: &PlannerState,
+    feature_id: Option<&str>,
+    item: &crate::domain::OpenItem,
+) -> bool {
+    let Some(feature_id) = feature_id else {
+        return true;
+    };
+    let mut targets = state
+        .active_features
+        .iter()
+        .filter(|(id, _)| id == feature_id);
+    let Some((_, body)) = targets.next() else {
+        return true;
+    };
+    if targets.next().is_some() {
+        return true;
+    }
+    let Ok(Some(target)) = crate::domain::ArtifactIdentity::from_markdown(body) else {
+        return true;
+    };
+    if state
+        .active_features
+        .iter()
+        .filter(|(_, body)| {
+            crate::domain::ArtifactIdentity::from_markdown(body)
+                .is_ok_and(|identity| identity.is_some_and(|identity| identity.uid == target.uid))
+        })
+        .count()
+        != 1
+    {
+        return true;
+    }
+    if let Some(uid) = item.feature_uid.as_deref() {
+        if uid == target.uid {
+            return true;
+        }
+        let mut siblings = state.active_features.iter().filter(|(_, body)| {
+            crate::domain::ArtifactIdentity::from_markdown(body)
+                .is_ok_and(|identity| identity.is_some_and(|identity| identity.uid == uid))
+        });
+        let Some((sibling_id, _)) = siblings.next() else {
+            return true;
+        };
+        if siblings.next().is_some() || item.feature_id.as_deref() != Some(sibling_id.as_str()) {
+            return true;
+        }
+        return state
+            .active_features
+            .iter()
+            .filter(|(id, _)| id == sibling_id)
+            .count()
+            != 1;
+    }
+    // Slug-only links predate immutable feature identities and cannot safely
+    // prove that a blocker belongs to a different feature.
+    true
+}
+
+fn blockers_remain(state: &PlannerState, nt: &NormalizedTurn) -> bool {
+    let feature_id = state.active_feature.as_ref().map(|(id, _)| id.as_str());
+    state.items.iter().any(|item| {
+        item.priority == crate::domain::Priority::Blocking
+            && !nt.resolved.contains(&item.id)
+            && !nt.updates.iter().any(|(id, patch)| {
+                id == &item.id
+                    && patch
+                        .priority
+                        .is_some_and(|p| p != crate::domain::Priority::Blocking)
+            })
+            && blocker_in_scope(state, feature_id, item)
+    }) || nt.added.iter().any(|item| {
+        item.priority == crate::domain::Priority::Blocking
+            && blocker_in_scope(state, feature_id, item)
+    }) || nt.updates.iter().any(|(id, patch)| {
+        patch.priority == Some(crate::domain::Priority::Blocking)
+            && state
+                .items
+                .iter()
+                .find(|item| item.id == *id)
+                .is_none_or(|item| blocker_in_scope(state, feature_id, item))
+    })
+}
+
 impl TaskRoutingSnapshot {
     pub(crate) fn for_active_feature(state: &PlannerState) -> anyhow::Result<Self> {
         let Some((id, body)) = &state.active_feature else {
@@ -36,11 +122,7 @@ pub fn prepare(
         }
         let brief = workflow.brief.as_ref().unwrap().clone();
         validate_brief(&brief)?;
-        if state
-            .items
-            .iter()
-            .any(|i| i.priority == crate::domain::Priority::Blocking)
-        {
+        if blockers_remain(state, nt) {
             return Err(vec![
                 "Resolve blocking questions before task generation.".into(),
             ]);
@@ -126,24 +208,7 @@ pub fn prepare(
         if let Some(brief) = &env.interview {
             if brief.ready_for_tasks {
                 validate_brief(brief)?;
-                let blocking = state.items.iter().any(|item| {
-                    item.priority == crate::domain::Priority::Blocking
-                        && !nt.resolved.contains(&item.id)
-                        && !nt.updates.iter().any(|(id, patch)| {
-                            id == &item.id
-                                && patch
-                                    .priority
-                                    .is_some_and(|p| p != crate::domain::Priority::Blocking)
-                        })
-                }) || nt
-                    .added
-                    .iter()
-                    .any(|i| i.priority == crate::domain::Priority::Blocking)
-                    || nt
-                        .updates
-                        .iter()
-                        .any(|(_, p)| p.priority == Some(crate::domain::Priority::Blocking));
-                if blocking {
+                if blockers_remain(state, nt) {
                     return Err(vec![
                         "Resolve blocking questions before offering task generation.".into(),
                     ]);
