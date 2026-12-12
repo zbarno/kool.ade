@@ -83,9 +83,12 @@ pub(super) fn review_unable_action(
     payload: &PlanConfirmationV1,
 ) -> bool {
     matching_action(surface, work, payload)
+        .filter(|action| action.user_confirmed)
         .and_then(|action| action.review_verdict)
         .is_some_and(|verdict| {
-            verdict.outcome == Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable)
+            verdict.subject_hash == payload.snapshot_content_hash
+                && verdict.outcome
+                    == Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable)
         })
 }
 

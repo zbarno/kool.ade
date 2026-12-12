@@ -29,6 +29,14 @@ pub(crate) struct ScreenshotAccessV1 {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct PlannerReferenceAccessV1 {
+    pub binding: crate::artifacts::reference_selection::PlannerReferenceBinding,
+    pub sha256: String,
+    pub total_bytes: usize,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ComputerUseBridgeConfigV1 {
     pub socket_path: PathBuf,
     pub bridge_session_id: String,
@@ -58,6 +66,8 @@ pub(crate) struct ServerConfigV2 {
         Option<crate::core::investigation_broker::InvestigationAuthorizationV1>,
     #[serde(default)]
     pub computer_use: Option<ComputerUseBridgeConfigV1>,
+    #[serde(default)]
+    pub planner_reference: Option<PlannerReferenceAccessV1>,
 }
 
 pub(crate) type ServerConfig = ServerConfigV2;
@@ -81,6 +91,7 @@ impl ServerConfigV2 {
             screenshot_access: None,
             investigation_authorization: None,
             computer_use: None,
+            planner_reference: None,
         }
     }
 
@@ -102,6 +113,7 @@ impl ServerConfigV2 {
             screenshot_access: None,
             investigation_authorization: Some(authorization),
             computer_use: None,
+            planner_reference: None,
         }
     }
 
@@ -120,6 +132,7 @@ impl ServerConfigV2 {
             screenshot_access: None,
             investigation_authorization: None,
             computer_use: None,
+            planner_reference: None,
         }
     }
 
@@ -150,6 +163,7 @@ impl ServerConfigV2 {
             }),
             investigation_authorization: None,
             computer_use: None,
+            planner_reference: None,
         }
     }
 
@@ -168,6 +182,7 @@ impl ServerConfigV2 {
             screenshot_access: None,
             investigation_authorization: None,
             computer_use: Some(binding),
+            planner_reference: None,
         }
     }
 
@@ -183,6 +198,17 @@ impl ServerConfigV2 {
         );
         self.computer_use = Some(binding);
         Ok(())
+    }
+
+    pub(crate) fn attach_planner_reference(
+        &mut self,
+        lease: &crate::artifacts::reference_selection::PlannerReferenceLease,
+    ) {
+        self.planner_reference = Some(PlannerReferenceAccessV1 {
+            binding: lease.binding.clone(),
+            sha256: lease.sha256.clone(),
+            total_bytes: lease.total_bytes(),
+        });
     }
 
     fn validate(&self) -> anyhow::Result<()> {
@@ -228,6 +254,21 @@ impl ServerConfigV2 {
             anyhow::ensure!(
                 self.access != BoundaryAccess::ComputerUseOnly,
                 "Computer Use-only MCP requires its app-owned broker"
+            );
+        }
+        if let Some(reference) = &self.planner_reference {
+            anyhow::ensure!(
+                matches!(
+                    self.access,
+                    BoundaryAccess::ReadOnly | BoundaryAccess::Implementation
+                ) && reference.total_bytes
+                    <= crate::artifacts::reference_selection::MAX_IMPORTED_REFERENCE_BYTES
+                    && reference.sha256.len() == 64
+                    && reference
+                        .sha256
+                        .bytes()
+                        .all(|byte| byte.is_ascii_hexdigit()),
+                "Planner reference MCP binding is invalid"
             );
         }
         match self.access {

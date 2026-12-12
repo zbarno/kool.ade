@@ -117,6 +117,8 @@ pub(super) fn execute(inputs: ReviewInputs<'_>) -> Result<ReviewVerdictV1, Strin
         progress_tx,
         cancel: Arc::clone(&cancelled),
         review_identity: Some(identity.clone()),
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     let output = harness

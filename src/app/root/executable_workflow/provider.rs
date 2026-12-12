@@ -42,6 +42,8 @@ pub(super) fn invoke(
         progress_tx,
         cancel: call.cancel.clone(),
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
     };
     invoke_prepared(call.store, harness, request, attempt)

@@ -1,3 +1,4 @@
+use fs2::FileExt;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -78,4 +79,74 @@ pub(super) fn acquire_lock(common: &Path, root: &str) -> Result<std::fs::File, S
         source,
     })?;
     Ok(lock)
+}
+
+pub(super) fn acquire_lock_timeout(
+    common: &Path,
+    root: &str,
+    timeout: std::time::Duration,
+) -> Result<std::fs::File, StoreError> {
+    let lock_path = common.join(format!("{LOCK}-{:x}.lock", Sha256::digest(root.as_bytes())));
+    match std::fs::symlink_metadata(&lock_path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err(StoreError::InvalidPath(lock_path.display().to_string()));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(source) => {
+            return Err(StoreError::Io {
+                path: lock_path,
+                source,
+            });
+        }
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        return Err(StoreError::UnavailableStore(
+            "timed planning store locks require safe no-follow file opens".into(),
+        ));
+    }
+    let lock = options.open(&lock_path).map_err(|source| StoreError::Io {
+        path: lock_path.clone(),
+        source,
+    })?;
+    let metadata = lock.metadata().map_err(|source| StoreError::Io {
+        path: lock_path.clone(),
+        source,
+    })?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err(StoreError::InvalidPath(lock_path.display().to_string()));
+    }
+    let start = std::time::Instant::now();
+    loop {
+        match lock.try_lock_exclusive() {
+            Ok(()) => return Ok(lock),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if start.elapsed() >= timeout {
+                    return Err(StoreError::UnavailableStore(
+                        "planning store lock timed out".into(),
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(source) => {
+                return Err(StoreError::Io {
+                    path: lock_path,
+                    source,
+                });
+            }
+        }
+    }
 }

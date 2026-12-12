@@ -15,7 +15,6 @@ pub(super) fn validate(entries: &[ExecutionWorkspaceEntryV1]) -> Result<(), Stri
     if path_bytes.is_none_or(|bytes| bytes > 16 * 1024 * 1024) {
         return Err("execution workspace baseline paths exceed their limit".into());
     }
-    let mut seen = std::collections::BTreeSet::new();
     let mut kinds = std::collections::BTreeMap::new();
     for entry in entries {
         let path = std::path::Path::new(&entry.relative_path);
@@ -29,7 +28,6 @@ pub(super) fn validate(entries: &[ExecutionWorkspaceEntryV1]) -> Result<(), Stri
                 .all(|part| matches!(part, std::path::Component::Normal(_)))
             || entry.relative_path == ".git"
             || entry.relative_path.starts_with(".git/")
-            || !seen.insert(&entry.relative_path)
             || entry.mode > 0o777
             || match entry.kind {
                 ExecutionWorkspaceEntryKindV1::Directory => {
@@ -44,7 +42,12 @@ pub(super) fn validate(entries: &[ExecutionWorkspaceEntryV1]) -> Result<(), Stri
         {
             return Err("execution workspace baseline entry is invalid".into());
         }
-        kinds.insert(entry.relative_path.as_str(), entry.kind);
+        if kinds
+            .insert(entry.relative_path.as_str(), entry.kind)
+            .is_some()
+        {
+            return Err("execution workspace baseline entry is invalid".into());
+        }
     }
     for entry in entries {
         let path = std::path::Path::new(&entry.relative_path);

@@ -13,7 +13,7 @@ use crate::{
     harness::PlanningRequest,
 };
 
-mod assigned_access;
+pub(super) mod assigned_access;
 #[cfg(test)]
 #[path = "construction/tests.rs"]
 mod tests;
@@ -34,6 +34,18 @@ pub(super) fn new(request: &PlanningRequest) -> anyhow::Result<ApplicationBounda
     let scratch = super::PrivateDirectory::create("koolade-cli-session")?;
     let projects_root = crate::persistence::state_root().join("projects");
     let requested_access = assigned_access::requested_access(request, &projects_root)?;
+    let planner_reference = selected_planner_reference(request)?;
+    if planner_reference.is_some() {
+        anyhow::ensure!(
+            requested_access == ToolAccess::BoundedImplementation
+                && crate::execution::docker::backend::OwnedTaskWorkspaceResolver::is_task_clone_path(
+                    &projects_root,
+                    &request.repo_root,
+                ),
+            "Selected Planner reference requires the local app-owned task-clone Planner route; this route is unsupported"
+        );
+        target::ensure_local_planner_reference_route(request)?;
+    }
     if let Some(computer_use) = request.computer_use.as_ref() {
         validate_computer_use_invocation(
             computer_use,
@@ -163,8 +175,12 @@ pub(super) fn new(request: &PlanningRequest) -> anyhow::Result<ApplicationBounda
             "implementation".into(),
             request.cancel.clone(),
             Some(bridge.clone()),
+            planner_reference.clone(),
         )?;
-        let config = ServerConfig::implementation(&ipc.binding, &bridge);
+        let mut config = ServerConfig::implementation(&ipc.binding, &bridge);
+        if let Some(lease) = ipc.planner_reference() {
+            config.attach_planner_reference(lease);
+        }
         session_bridge = Some(ipc);
         resource_bridge = Some(bridge);
         access = ToolAccess::BoundedImplementation;
@@ -205,7 +221,7 @@ pub(super) fn new(request: &PlanningRequest) -> anyhow::Result<ApplicationBounda
                 &request.repo_root,
                 ExecutionModeV1::PlanningReadOnly,
                 runtime_profile(&request.repo_root),
-                read_only_resource_budget(request),
+                assigned_access::read_only_resource_budget(request),
             )
             .map_err(|error| {
                 anyhow::anyhow!(
@@ -219,8 +235,12 @@ pub(super) fn new(request: &PlanningRequest) -> anyhow::Result<ApplicationBounda
                 "read_only".into(),
                 request.cancel.clone(),
                 None,
+                planner_reference.clone(),
             )?;
-            let config = ServerConfig::read_only(&ipc.binding);
+            let mut config = ServerConfig::read_only(&ipc.binding);
+            if let Some(lease) = ipc.planner_reference() {
+                config.attach_planner_reference(lease);
+            }
             session_bridge = Some(ipc);
             access = ToolAccess::ReadOnly;
             Some(config)
@@ -269,6 +289,59 @@ pub(super) fn new(request: &PlanningRequest) -> anyhow::Result<ApplicationBounda
         approved_project_guidance,
         codex_auth_strategy: std::sync::Mutex::new(None),
     })
+}
+
+fn selected_planner_reference(
+    request: &PlanningRequest,
+) -> anyhow::Result<Option<Arc<crate::artifacts::reference_selection::PlannerReferenceLease>>> {
+    let planner_reference = request
+        .selected_reference
+        .as_ref()
+        .filter(|lease| {
+            request.mode == crate::harness::ExecutionMode::Planning
+                && request
+                    .prompt_manifest
+                    .as_ref()
+                    .is_some_and(|manifest| manifest.role_version == "planner/v8")
+                && request
+                    .execution_workspace
+                    .as_ref()
+                    .is_some_and(|workspace| {
+                        workspace.project_id == lease.binding.project_id.hyphenated().to_string()
+                            && workspace.task_id == lease.binding.task_id
+                            && lease.binding.workspace_id
+                                == format!(
+                                    "{}:{}:{}",
+                                    workspace.project_id, workspace.task_id, workspace.source_sha
+                                )
+                            && request.task_id.as_deref() == Some(lease.binding.task_id.as_str())
+                    })
+        })
+        .cloned();
+    if let Some(lease) = planner_reference.as_ref() {
+        let context = request.planner_reference_context.as_ref().ok_or_else(|| {
+            anyhow::anyhow!(
+                "Selected Planner reference has no independently prepared Planner context"
+            )
+        })?;
+        validate_planner_reference_binding(&lease.binding, context)?;
+    }
+    anyhow::ensure!(
+        request.selected_reference.is_none() || planner_reference.is_some(),
+        "Selected Planner reference does not match this Planner role, mode, or task workspace"
+    );
+    Ok(planner_reference)
+}
+
+fn validate_planner_reference_binding(
+    lease: &crate::artifacts::reference_selection::PlannerReferenceBinding,
+    context: &crate::artifacts::reference_selection::PlannerReferenceBinding,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        lease == context,
+        "Selected Planner reference does not match the current feature, specification, plan, or source workspace"
+    );
+    Ok(())
 }
 
 fn validate_computer_use_invocation(
@@ -337,17 +410,6 @@ fn runtime_profile(root: &std::path::Path) -> RuntimeProfile {
     } else {
         RuntimeProfile::General
     }
-}
-
-fn read_only_resource_budget(request: &PlanningRequest) -> ResourceBudgetV1 {
-    let mut budget = default_resource_budget(request.task_id.as_deref());
-    if request.review_identity.is_some() {
-        // Reviewers inspect source through the read-only broker. Reserve
-        // capacity for inspection, without changing the planning or build budget.
-        budget.cpu_millis = budget.cpu_millis.min(1_000);
-        budget.memory_bytes = budget.memory_bytes.min(1024 * 1024 * 1024);
-    }
-    budget
 }
 
 pub(super) fn default_resource_budget(task_id: Option<&str>) -> ResourceBudgetV1 {

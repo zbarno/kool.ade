@@ -24,6 +24,7 @@ pub(super) fn new_execution(
     container_name: String,
     lease_expires_at_unix_ms: u64,
     task_lock: std::fs::File,
+    admitted_at_unix_ms: u64,
 ) -> Result<RuntimeExecution, ExecutionError> {
     let mut execution = RuntimeExecution::new(
         request.clone(),
@@ -35,6 +36,7 @@ pub(super) fn new_execution(
             owner_instance_id: backend.identity.owner_instance_id.clone(),
             policy_version: backend.identity.policy_version.clone(),
             lease_expires_at_unix_ms,
+            started_at_unix_ms: admitted_at_unix_ms,
             task_lock,
             workspace_snapshot: Some(WorkspaceSnapshot {
                 archive: Vec::new(),
@@ -124,6 +126,7 @@ pub(super) async fn ensure_runtime_ready(
     lease_expires_at_unix_ms: u64,
     task_lock: std::fs::File,
     deadline: tokio::time::Instant,
+    admitted_at_unix_ms: u64,
 ) -> Result<
     (
         crate::execution::docker::discovery::EngineReadiness,
@@ -149,6 +152,7 @@ pub(super) async fn ensure_runtime_ready(
                 container_name.to_owned(),
                 lease_expires_at_unix_ms,
                 task_lock,
+                admitted_at_unix_ms,
             )?;
             Err(persist_runtime_wait_error(&mut execution, error)?)
         }
@@ -163,6 +167,7 @@ pub(super) async fn ensure_runtime_ready(
                 container_name.to_owned(),
                 lease_expires_at_unix_ms,
                 task_lock,
+                admitted_at_unix_ms,
             )?;
             Err(persist_runtime_wait_error(
                 &mut execution,

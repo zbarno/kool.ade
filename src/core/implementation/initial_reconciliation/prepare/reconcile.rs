@@ -75,6 +75,8 @@ pub(super) fn run(
 
             authorization_verifier: runner.authorization_verifier.clone(),
         review_identity: None,
+        selected_reference: None,
+        planner_reference_context: None,
         computer_use: None,
 };
         if automatically_verified {

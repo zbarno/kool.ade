@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn root_scoped_journal_validation_reads_the_supplied_state_root() {
+    let root = tempfile::tempdir().unwrap();
+    let task_id = uuid::Uuid::new_v4().hyphenated().to_string();
+    let execution_id = uuid::Uuid::new_v4().hyphenated().to_string();
+    let journal = root
+        .path()
+        .join("executions")
+        .join(&task_id)
+        .join(format!("{execution_id}.events"));
+    std::fs::create_dir_all(&journal).unwrap();
+    std::fs::write(journal.join("00000000000000000001.json"), b"invalid").unwrap();
+
+    let error =
+        super::super::journal::validate_journal_with_root(root.path(), &task_id, &execution_id)
+            .unwrap_err();
+    assert!(error.contains("malformed"), "{error}");
+}
+
+#[test]
 fn execution_event_journal_is_ordered_idempotent_and_resumable() {
     use crate::execution::contract::{
         EventPageRequestV1, ExecutionEventKindV1, ExecutionEventV1, ExecutionLifecycleV1,

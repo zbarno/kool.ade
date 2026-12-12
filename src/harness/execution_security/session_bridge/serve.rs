@@ -17,6 +17,7 @@ pub(super) fn serve_request(
     binding: &SessionBinding,
     cancel: &Arc<AtomicBool>,
     resource_bridge: Option<&crate::harness::resource_bridge::ResourceBridge>,
+    planner_reference: Option<&crate::artifacts::reference_selection::PlannerReferenceLease>,
 ) -> anyhow::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut line = Vec::new();
@@ -31,6 +32,52 @@ pub(super) fn serve_request(
     );
     let request: BridgeRequest = serde_json::from_slice(&line)?;
     let request = match request {
+        BridgeRequest::PlannerReference(request) => {
+            anyhow::ensure!(
+                line.len() <= MESSAGE_LIMIT,
+                "Planner reference request exceeds size limit"
+            );
+            verify_binding(
+                &request.session_id,
+                &request.capability_id,
+                &request.task_id,
+                &request.workspace_id,
+                &request.access,
+                binding,
+            )
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "Planner reference request does not match its application-owned session"
+                )
+            })?;
+            anyhow::ensure!(
+                matches!(request.access.as_str(), "read_only" | "implementation")
+                    && (request.access != "implementation"
+                        || planner_reference
+                            .is_some_and(|lease| lease.binding.task_id == binding.task_id)),
+                "Planner reference access requires its authorized Planner session"
+            );
+            let lease = planner_reference.ok_or_else(|| {
+                anyhow::anyhow!("No selected reference is attached to this Planner session")
+            })?;
+            anyhow::ensure!(
+                lease.binding == request.planner_binding
+                    && lease.binding.task_id == request.task_id
+                    && lease.binding.workspace_id == request.workspace_id,
+                "Planner reference does not belong to this sealed feature and workspace"
+            );
+            let chunk = lease
+                .chunk(
+                    &crate::artifacts::reference_selection::PlannerReferenceChunkRequest {
+                        offset: request.offset,
+                    },
+                )
+                .map_err(anyhow::Error::msg)?;
+            serde_json::to_writer(&mut stream, &chunk)?;
+            stream.write_all(b"\n")?;
+            stream.flush()?;
+            return Ok(());
+        }
         BridgeRequest::CacheStage(request) => {
             stream.set_read_timeout(Some(Duration::from_secs(1200)))?;
             anyhow::ensure!(

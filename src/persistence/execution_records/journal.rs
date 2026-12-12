@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeMap,
     fs,
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -105,7 +106,7 @@ fn append_event_locked(task_id: &str, event: &ExecutionEventV1) -> Result<(), St
     let event_path = path.join(event_filename(event.sequence));
     if let Some(existing) = entries.get(&event.sequence) {
         let saved: ExecutionEventV1 = serde_json::from_slice(
-            &fs::read(existing).map_err(|_| "execution journal event could not be read")?,
+            &read_event_bytes(existing).map_err(|_| "execution journal event could not be read")?,
         )
         .map_err(|_| "execution journal event is malformed")?;
         return if saved == *event {
@@ -190,7 +191,7 @@ pub(crate) fn load_events_with_root(
             return Err("execution journal sequence has a gap".into());
         }
         let event: ExecutionEventV1 = serde_json::from_slice(
-            &fs::read(file).map_err(|_| "execution journal event could not be read")?,
+            &read_event_bytes(file).map_err(|_| "execution journal event could not be read")?,
         )
         .map_err(|_| "execution journal event is malformed")?;
         event
@@ -209,8 +210,48 @@ pub(crate) fn load_events_with_root(
     Ok(events)
 }
 
+fn read_event_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path).map_err(|error| error.to_string())?;
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err("execution journal event is not a regular file".into());
+    }
+    if metadata.len() > MAX_EVENT_RECORD_BYTES as u64 {
+        return Err("execution journal event exceeds its size limit".into());
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(MAX_EVENT_RECORD_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() > MAX_EVENT_RECORD_BYTES {
+        return Err("execution journal event exceeds its size limit".into());
+    }
+    Ok(bytes)
+}
+
 pub(super) fn validate_journal(task_id: &str, execution_id: &str) -> Result<(), String> {
-    let _ = load_events(
+    validate_journal_with_root(&crate::persistence::state_root(), task_id, execution_id)
+}
+
+pub(super) fn validate_journal_with_root(
+    state_root: &Path,
+    task_id: &str,
+    execution_id: &str,
+) -> Result<(), String> {
+    let _ = load_events_with_root(
+        state_root,
         task_id,
         execution_id,
         EventPageRequestV1 {
