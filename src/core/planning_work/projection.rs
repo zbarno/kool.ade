@@ -138,15 +138,34 @@ pub fn cards(state: &crate::core::state::PlannerState, work: &[Work]) -> Vec<Wor
 }
 
 pub fn context(state: &crate::core::state::PlannerState, key: &str) -> Option<String> {
+    context_with_feature(state, key, true)
+}
+
+/// Avoid duplicating the canonical feature in scoped mutable task prompts.
+pub(crate) fn prompt_context(
+    state: &crate::core::state::PlannerState,
+    key: &str,
+) -> Option<String> {
+    context_with_feature(state, key, false)
+}
+
+fn context_with_feature(
+    state: &crate::core::state::PlannerState,
+    key: &str,
+    include_feature: bool,
+) -> Option<String> {
     let card = find_card(state, key)?;
-    let feature = card.feature_uid.as_ref().and_then(|uid| {
-        state.active_features.iter().find(|(_, body)| {
-            crate::domain::ArtifactIdentity::from_markdown(body)
-                .ok()
-                .flatten()
-                .is_some_and(|identity| &identity.uid == uid)
-        })
-    });
+    let feature = include_feature
+        .then_some(card.feature_uid.as_ref())
+        .flatten()
+        .and_then(|uid| {
+            state.active_features.iter().find(|(_, body)| {
+                crate::domain::ArtifactIdentity::from_markdown(body)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|identity| &identity.uid == uid)
+            })
+        });
     Some(format!(
         "Task type: {}\n{}\n{}\n{}\n{}",
         card.kind.label(),
@@ -155,7 +174,11 @@ pub fn context(state: &crate::core::state::PlannerState, key: &str) -> Option<St
         card.detail,
         feature
             .map(|(_, body)| body.as_str())
-            .unwrap_or("No feature specification recorded yet.")
+            .unwrap_or(if include_feature {
+                "No feature specification recorded yet."
+            } else {
+                "Feature specification is provided in the canonical linked feature section."
+            })
     ))
 }
 

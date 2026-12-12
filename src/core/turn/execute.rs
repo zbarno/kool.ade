@@ -125,11 +125,22 @@ pub(super) fn run_turn_mode(
             elapsed: started.elapsed(),
         };
     }
-    let prepared =
-        match request::prepare(inputs, harness, cancel, progress_tx, task, timeout, started) {
-            Ok(prepared) => prepared,
-            Err(outcome) => return *outcome,
-        };
+    let prepared = match request::prepare(
+        inputs,
+        harness,
+        cancel,
+        progress_tx,
+        request::PrepareContext {
+            task,
+            timeout,
+            started,
+            mutable_task_reply: task_reply_guard.is_some(),
+            include_linked_feature: !read_only,
+        },
+    ) {
+        Ok(prepared) => prepared,
+        Err(outcome) => return *outcome,
+    };
     let base_snapshot = prepared.base_snapshot;
     let user = prepared.user;
     let request = prepared.request;

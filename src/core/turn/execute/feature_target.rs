@@ -1,6 +1,7 @@
 use crate::core::{
     planning_work,
     state::PlannerState,
+    task_conversation::{MAX_LINKED_FEATURE_BYTES, canonical_feature_body},
     validation::{NormalizedTurn, TaskIntentWorkContext},
 };
 
@@ -138,6 +139,23 @@ pub(super) fn validate_updates(
                 .and_then(|target| target.feature_uid.as_deref())
         }) {
             Some(expected_uid) => {
+                if target.as_ref().is_some_and(|target| {
+                    target.feature_id.as_deref() == Some(feature_id)
+                        && target.feature_uid.as_deref() == Some(expected_uid)
+                }) && canonical_feature_body(
+                    &state.planning_store,
+                    feature_id,
+                    expected_uid,
+                    None,
+                    None,
+                )
+                .is_err()
+                {
+                    return Err(format!(
+                        "{STALE_LINK} cannot safely replace linked feature {feature_id}; its exact canonical source is unavailable, mismatched, or exceeds the {}-byte prompt cap. No planning changes were applied; the saved reply remains available for an internal retry.",
+                        MAX_LINKED_FEATURE_BYTES
+                    ));
+                }
                 let target_identity = state
                     .active_features
                     .iter()
