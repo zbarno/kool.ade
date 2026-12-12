@@ -81,7 +81,7 @@ impl KooladeApp {
         } else if !published {
             "Merge the consented feature documentation PR and refresh the published-spec pin before task generation."
         } else {
-            "The planning review did not produce a current, ready task plan. Resolve the reported issue, then use Prepare tasks to retry; the existing feature approval is retained."
+            "The planning review did not establish readiness. Reassess the current approved contract and preserve any concrete unresolved finding before using Prepare tasks to retry; this pause status is not itself a blocker and the existing feature approval is retained."
         };
         project.remember_chat(vec![ChatMessage::new(
             ChatRole::System,
