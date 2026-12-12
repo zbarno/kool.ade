@@ -2,7 +2,7 @@ use std::fs;
 
 use super::{
     MAX_EVENT_RECORD_BYTES, MAX_JOURNAL_BYTES, MAX_JOURNAL_EVENTS, inspect_journal_entry,
-    within_journal_limits,
+    read_event_bytes, within_journal_limits,
 };
 
 #[test]
@@ -37,4 +37,49 @@ fn removed_atomic_temp_entry_is_skipped_before_metadata_lookup() {
     assert!(inspect_journal_entry(&entry).unwrap().is_none());
 
     fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn journal_event_reader_rejects_a_file_over_its_read_bound() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("event.json");
+    fs::write(&path, vec![b' '; MAX_EVENT_RECORD_BYTES + 1]).unwrap();
+
+    assert!(read_event_bytes(&path).is_err());
+}
+
+#[test]
+fn journal_event_reader_rejects_non_regular_files() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("event.json");
+    fs::create_dir(&path).unwrap();
+
+    assert!(read_event_bytes(&path).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn journal_event_reader_rejects_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let root = tempfile::tempdir().unwrap();
+    let target = root.path().join("target.json");
+    fs::write(&target, b"{}").unwrap();
+    let path = root.path().join("event.json");
+    symlink(target, &path).unwrap();
+
+    assert!(read_event_bytes(&path).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn journal_event_reader_does_not_block_on_a_fifo() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("event.json");
+    let path_c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(path_c.as_ptr(), 0o600) }, 0);
+
+    assert!(read_event_bytes(&path).is_err());
 }
