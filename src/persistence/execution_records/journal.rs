@@ -242,7 +242,16 @@ fn read_event_bytes(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 pub(super) fn validate_journal(task_id: &str, execution_id: &str) -> Result<(), String> {
-    let _ = load_events(
+    validate_journal_with_root(&crate::persistence::state_root(), task_id, execution_id)
+}
+
+pub(super) fn validate_journal_with_root(
+    state_root: &Path,
+    task_id: &str,
+    execution_id: &str,
+) -> Result<(), String> {
+    let _ = load_events_with_root(
+        state_root,
         task_id,
         execution_id,
         EventPageRequestV1 {
