@@ -2,6 +2,9 @@
 //! [`Surface`] trait, so the app state machine (`crate::app`) stays
 //! decoupled from pixels.
 
+#[cfg(test)]
+#[path = "ui/task_chat/tests/card_support.rs"]
+pub(crate) mod card_test_support;
 pub mod chat_pane;
 pub(crate) mod decision_choice;
 pub mod feature_approval;
