@@ -30,6 +30,16 @@ cat >"$fixture/bin/dpkg" <<'EOF'
 [[ "${1:-}" == --print-architecture ]] || exit 2
 printf '%s\n' "${FIXTURE_ARCH:-amd64}"
 EOF
+cat >"$fixture/bin/dpkg-query" <<'EOF'
+#!/usr/bin/env bash
+[[ "${1:-}" == -W && "${2:-}" == "-f=\${db:Status-Status}" && $# == 3 ]] || exit 2
+if [[ " ${FIXTURE_INSTALLED:-} " == *" ${3} "* ]]; then
+  printf 'installed\n'
+  exit 0
+fi
+printf 'not-installed\n'
+exit 1
+EOF
 cat >"$fixture/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
 printf 'sudo' >>"$FIXTURE_LOG"
@@ -110,6 +120,22 @@ grep -F 'Acquire::https::Timeout=15' "$FIXTURE_LOG" >/dev/null
 grep -F 'Acquire::Retries=0' "$FIXTURE_LOG" >/dev/null
 grep -F 'timeout <--signal=TERM> <--kill-after=5s> <45s>' "$FIXTURE_LOG" >/dev/null
 grep -F "sudo <rm> <-rf> <--> <$RUNNER_TEMP/koolade-apt." "$FIXTURE_LOG" >/dev/null
+assert_temp_empty
+
+# Mixed state keeps the installed runner package out of apt-get install.
+: >"$FIXTURE_LOG"
+FIXTURE_INSTALLED=slirp4netns "$fixture/installer.sh" uidmap slirp4netns
+install_line="$(grep '^apt-get .*<install> <--yes>' "$FIXTURE_LOG")"
+if [[ "$install_line" != *'<install> <--yes> <uidmap>' ]]; then
+  echo "installer attempted to reinstall an installed package" >&2
+  exit 1
+fi
+assert_temp_empty
+
+# An all-installed request exits without invoking APT.
+: >"$FIXTURE_LOG"
+FIXTURE_INSTALLED='uidmap slirp4netns' "$fixture/installer.sh" uidmap slirp4netns
+[[ ! -s "$FIXTURE_LOG" ]]
 assert_temp_empty
 
 : >"$FIXTURE_LOG"
