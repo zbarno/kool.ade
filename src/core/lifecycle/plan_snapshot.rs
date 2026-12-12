@@ -11,6 +11,7 @@ pub(crate) use persistence::recorded_review_decision;
 #[cfg(test)]
 pub(crate) use persistence::review_change;
 pub(crate) use persistence::review_retry_available;
+pub(crate) use persistence::review_retry_exhausted;
 pub(crate) use persistence::{
     arbitration_change, from_feature_with_author, has_approved_review,
     has_current_user_confirmation, has_user_confirmation, is_persisted, load_persisted,

@@ -187,6 +187,7 @@ pub(super) fn paint_feature_approval(
                 surface.dispatch(crate::ui::ApplicationCommand::RequestFeatureChanges {
                     id,
                     candidate_hash,
+                    purpose: crate::ui::FeatureChangePurpose::UserRequested,
                 });
                 ui.ctx().data_mut(|data| {
                     data.insert_temp(egui::Id::new("koolade_task_details_close"), true);

@@ -1,15 +1,32 @@
 use super::super::{KooladeApp, Screen};
 
 impl KooladeApp {
-    pub(crate) fn request_feature_changes(&mut self, feature_id: &str, candidate_hash: &str) {
-        let (work_key, findings) = match request_work_key(&self.screen, feature_id, candidate_hash)
-        {
-            Ok(key) => key,
-            Err(error) => {
-                self.toasts.warning(error);
-                return;
-            }
-        };
+    pub(crate) fn request_feature_changes(
+        &mut self,
+        feature_id: &str,
+        candidate_hash: &str,
+        purpose: crate::ui::FeatureChangePurpose,
+    ) {
+        let (work_key, findings) =
+            match request_work_key(&self.screen, feature_id, candidate_hash, purpose) {
+                Ok(key) => key,
+                Err(error) => {
+                    self.toasts.warning(error);
+                    return;
+                }
+            };
+        if purpose == crate::ui::FeatureChangePurpose::ReviewUnableRecovery {
+            let request = format!(
+                "[KOOLADE_REVIEW_UNABLE_RECOVERY feature={feature_id} snapshot_hash={candidate_hash}] The operator asked Man.ager to produce a genuinely revised candidate for this feature after independent review could not complete its bounded attempts. The exact currently confirmed feature snapshot is {candidate_hash}. ReviewUnable means the reviewer did not complete its checks; it supplies no findings. Do not invent, imply, or convert review limitations into findings. Inspect this feature's existing goals, requirements, acceptance criteria, and recorded review limitations through the normal feature-scoped planning workflow. Produce a substantively revised feature specification only where the source supports a meaningful improvement; preserve the original goal, avoid cosmetic edits, and explain the change. If no justified revision can be made from available evidence, ask the operator a focused question and do not fabricate a candidate. A revised document is a new candidate and remains unapproved: the application must compute fresh readiness, obtain explicit user confirmation for the exact new snapshot, and run a fresh independent review before any task creation. Do not change, clear, or retry the prior review history, reuse its approval, or bypass any gate. Context recorded for this recovery request: {findings:?}"
+            );
+            self.start_turn_for_work(
+                &request,
+                crate::core::workflow::TurnPurpose::Interview,
+                Some(feature_id),
+                Some(work_key),
+            );
+            return;
+        }
         let Some(findings) = findings else {
             self.start_turn_for_work(
                 &format!(
@@ -37,6 +54,7 @@ fn request_work_key(
     screen: &Screen,
     feature_id: &str,
     candidate_hash: &str,
+    purpose: crate::ui::FeatureChangePurpose,
 ) -> Result<(String, Option<String>), String> {
     let Screen::Connected(project) = screen else {
         return Err("Connect a project before requesting plan changes.".into());
@@ -66,6 +84,21 @@ fn request_work_key(
             "This plan candidate changed. Reopen its confirmation card before requesting changes."
                 .into(),
         );
+    }
+    if purpose == crate::ui::FeatureChangePurpose::ReviewUnableRecovery {
+        let exhausted = crate::core::lifecycle::plan_snapshot::review_retry_exhausted(
+            &project.state.planning_store,
+            &snapshot,
+        )
+        .map_err(|error| error.to_string())?;
+        let confirmed = crate::core::lifecycle::plan_snapshot::has_current_user_confirmation(
+            &project.state.planning_store,
+            &snapshot,
+        )
+        .map_err(|error| error.to_string())?;
+        if !exhausted || !confirmed {
+            return Err("Plan revision recovery is available only after three ReviewUnable attempts on the currently confirmed snapshot.".into());
+        }
     }
     let work_key = project
         .planning_work
