@@ -35,8 +35,9 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
     lease: &WorkspaceLeaseV1,
     request: &ExecutionRequestV1,
 ) -> Result<ExecutionHandleV1, ExecutionError> {
+    let admitted_at_unix_ms = now_unix_ms().max(1);
     request
-        .validate_at(now_unix_ms())
+        .validate_at(admitted_at_unix_ms)
         .map_err(|_| invalid_request())?;
     if request.target != ExecutionTarget::local() {
         return Err(invalid_request());
@@ -126,6 +127,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
         identity.lease_expires_unix_ms,
         task_lock,
         deadline,
+        admitted_at_unix_ms,
     )
     .await?;
     let image_preparation_started = Instant::now();
@@ -162,6 +164,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
         name.clone(),
         identity.lease_expires_unix_ms,
         task_lock,
+        admitted_at_unix_ms,
     )?;
     execution.host_capacity_lease = admission.take_host_capacity_lease();
     execution.phase_timings.image_preparation_ms = Some(image_preparation_ms);
