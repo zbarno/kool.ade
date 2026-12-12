@@ -23,15 +23,28 @@ pub(super) struct PreparedTurn {
     pub user: crate::domain::CurrentUser,
 }
 
+pub(super) struct PrepareContext<'a> {
+    pub task: Option<&'a str>,
+    pub timeout: Duration,
+    pub started: Instant,
+    pub mutable_task_reply: bool,
+    pub include_linked_feature: bool,
+}
+
 pub(super) fn prepare(
     inputs: &TurnInputs,
     harness: &dyn AiHarness,
     cancel: &Arc<AtomicBool>,
     progress_tx: Sender<LiveProgress>,
-    task: Option<&str>,
-    timeout: Duration,
-    started: Instant,
+    context: PrepareContext<'_>,
 ) -> Result<PreparedTurn, Box<TurnOutcome>> {
+    let PrepareContext {
+        task,
+        timeout,
+        started,
+        mutable_task_reply,
+        include_linked_feature,
+    } = context;
     // Snapshot private application state AS FOUND ON DISK (one retry: a single
     // transient read hiccup should not silently disable the guard). Caller-side
     // in-memory staging (e.g. an investigated item appended before its reply
@@ -233,11 +246,13 @@ pub(super) fn prepare(
         }));
     }
     let mut prompt_body = if let Some(task) = task {
-        match crate::core::task_conversation::prompt(
+        match crate::core::task_conversation::prompt_with_reply_intent(
             &inputs.state,
             task,
             &inputs.user_message,
             &inputs.recent_chat,
+            mutable_task_reply,
+            include_linked_feature,
         ) {
             Ok(body) => body,
             Err(error) => {
