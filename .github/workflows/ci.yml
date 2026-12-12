@@ -656,6 +656,24 @@ jobs:
                /^\[options\]$/ { print "LocalFileSigLevel = Required TrustedOnly"; found = 1 }
                END { if (!found) exit 1 }' /etc/pacman.conf > pacman-ci.conf
           pacman --config "$PWD/pacman-ci.conf" --noconfirm -U "./$package"
+      - name: Install the pinned signed ncurses runtime
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          package=mingw-w64-ucrt-x86_64-ncurses-6.6-5-any.pkg.tar.zst
+          url="https://repo.msys2.org/mingw/ucrt64/$package"
+          staging=$(mktemp -d)
+          trap 'rm -rf -- "$staging"' EXIT
+          cd "$staging"
+          curl --fail --location --retry 3 --output "$package" "$url"
+          curl --fail --location --retry 3 --output "$package.sig" "$url.sig"
+          echo "1b06207bdd4fb14f9d227775d29527ffc06bb75d7457a4796e00c6480677c432  $package" | sha256sum --check --strict
+          # Require the MSYS2 keyring's trusted detached signature for the local archive.
+          awk '/^[[:space:]]*LocalFileSigLevel[[:space:]]*=/ { next }
+               { print }
+               /^\[options\]$/ { print "LocalFileSigLevel = Required TrustedOnly"; found = 1 }
+               END { if (!found) exit 1 }' /etc/pacman.conf > pacman-ci.conf
+          pacman --config "$PWD/pacman-ci.conf" --noconfirm -U "./$package"
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.98.1 --profile minimal
       - name: Verify installed QEMU and expose its absolute path
@@ -667,9 +685,17 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or ($package -join "`n").Trim() -ne 'mingw-w64-ucrt-x86_64-qemu 11.1.3-2') {
             throw "Unexpected signed MSYS2 QEMU package: $package"
           }
+          $ncurses = & msys2 -c 'pacman -Q mingw-w64-ucrt-x86_64-ncurses'
+          if ($LASTEXITCODE -ne 0 -or ($ncurses -join "`n").Trim() -ne 'mingw-w64-ucrt-x86_64-ncurses 6.6-5') {
+            throw "Unexpected signed MSYS2 ncurses package: $ncurses"
+          }
           $qemu = Join-Path $env:MSYS2_LOCATION 'ucrt64\bin\qemu-system-x86_64.exe'
           if (-not (Test-Path -LiteralPath $qemu -PathType Leaf)) {
             throw "Signed MSYS2 package did not install QEMU at $qemu"
+          }
+          $ncursesDll = Join-Path $env:MSYS2_LOCATION 'ucrt64\bin\libncursesw6.dll'
+          if (-not (Test-Path -LiteralPath $ncursesDll -PathType Leaf)) {
+            throw "Signed MSYS2 ncurses package did not install the required DLL at $ncursesDll"
           }
           $version = & $qemu --version | Select-Object -First 1
           if ($LASTEXITCODE -ne 0) { throw 'QEMU version probe failed' }
