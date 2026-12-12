@@ -61,6 +61,7 @@ fn action(verdict: Option<ReviewVerdictV1>, confirmed: bool) -> Action {
         retry_review: true,
         compare_plans: false,
         plan_comparison: None,
+        review_recovery: false,
     }
 }
 

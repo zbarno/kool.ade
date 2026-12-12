@@ -212,6 +212,18 @@ pub(crate) fn review_retry_available(
         && record.attempts.len() + 1 < MAX_REVIEW_ATTEMPTS)
 }
 
+pub(crate) fn review_retry_exhausted(
+    store: &PlanningStore,
+    snapshot: &PlanSnapshotV1,
+) -> Result<bool, StoreError> {
+    snapshot.validate().map_err(StoreError::MalformedState)?;
+    let Some(record) = read_review(store, &review_path(snapshot), snapshot)? else {
+        return Ok(false);
+    };
+    Ok(record.verdict.as_ref().is_some_and(is_review_unable)
+        && record.attempts.len() + 1 >= MAX_REVIEW_ATTEMPTS)
+}
+
 pub(crate) fn load_review_verdict(
     store: &PlanningStore,
     snapshot: &PlanSnapshotV1,

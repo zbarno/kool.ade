@@ -274,8 +274,8 @@ impl KooladeApp {
                 feature_uid,
                 snapshot_hash,
             } => self.reassess_feature_readiness(&feature_uid, &snapshot_hash),
-            ApplicationCommand::RequestFeatureChanges { id, candidate_hash } => {
-                self.request_feature_changes(&id, &candidate_hash)
+            ApplicationCommand::RequestFeatureChanges { id, candidate_hash, purpose } => {
+                self.request_feature_changes(&id, &candidate_hash, purpose)
             }
             ApplicationCommand::GenerateTasksForFeature {
                 work_key,

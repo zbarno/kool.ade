@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "tests/invalid_follow_up.rs"]
 mod invalid_follow_up;
+#[path = "tests/readiness_axes.rs"]
+mod readiness_axes;
 #[path = "tests/technical_decision_atomicity.rs"]
 mod technical_decision_atomicity;
 

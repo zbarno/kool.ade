@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "conversations/retry_identity.rs"]
 mod retry_identity;
+#[path = "conversations/scoped_plan_confirmation.rs"]
+mod scoped_plan_confirmation;
 
 fn private_draft_documents(
     store: &crate::artifacts::planning_store::PlanningStore,

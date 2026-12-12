@@ -125,17 +125,20 @@ pub(crate) fn persist(
         .as_ref()
         .map(|(checklist, record_revision)| (*record_revision, checklist.revision))
         .unwrap_or((0, 0));
+    let (assessed_axes, malformed_axis_count) =
+        normalize_assessed_axes(&output.readiness.assessed_axes);
+    let blocker_notes = readiness_blocker_notes(
+        output.readiness.blockers,
+        malformed_axis_count,
+        output.readiness.ready,
+        assessed_axes.is_empty(),
+    );
     let mut checklist = ReadinessChecklistV1 {
         feature_uid: feature_uid.to_owned(),
         plan_revision,
         spec_revision: Some(readiness_spec_revision),
         required_requirement_ids: Some(required_requirement_ids.clone()),
-        assessed_axes: output
-            .readiness
-            .assessed_axes
-            .iter()
-            .filter_map(|axis| parse_axis(axis))
-            .collect(),
+        assessed_axes,
         acceptance_tests: output
             .readiness
             .acceptance_tests
@@ -155,7 +158,7 @@ pub(crate) fn persist(
             })
             .map(|question| question.uid.clone())
             .collect(),
-        blocker_notes: output.readiness.blockers,
+        blocker_notes,
         ready: false,
         stalled: false,
         no_progress_count: existing
@@ -207,6 +210,40 @@ pub(crate) fn persist(
         )
         .map_err(|error| error.to_string())?;
     Ok(assessment)
+}
+
+fn normalize_assessed_axes(
+    values: &[String],
+) -> (Vec<crate::core::planning::ReadinessAxis>, usize) {
+    let mut axes = Vec::new();
+    let mut malformed = Vec::new();
+    for value in values {
+        match parse_axis(value) {
+            Some(axis) if !axes.contains(&axis) => axes.push(axis),
+            Some(_) => {}
+            None if !malformed.contains(value) => malformed.push(value.clone()),
+            None => {}
+        }
+    }
+    (axes, malformed.len())
+}
+
+fn readiness_blocker_notes(
+    mut notes: Vec<String>,
+    malformed_axis_count: usize,
+    reported_ready: bool,
+    assessed_axes_empty: bool,
+) -> Vec<String> {
+    if malformed_axis_count > 0 {
+        notes.push(format!(
+            "Planner returned {malformed_axis_count} unrecognized readiness axes; they were not counted as assessed."
+        ));
+    } else if reported_ready && assessed_axes_empty && notes.is_empty() {
+        notes.push(
+            "Planner reported ready without assessing any readiness axes or blockers.".into(),
+        );
+    }
+    notes
 }
 
 mod helpers;

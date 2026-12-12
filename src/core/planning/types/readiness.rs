@@ -80,7 +80,9 @@ impl ReadinessChecklistV1 {
                 .iter()
                 .any(|value| value.trim().is_empty() || value.len() > 128)
             || self.unresolved_blocker_ids.len() > 2048
-            || self.blocker_notes.len() > 128
+            // Planner output allows 128 notes; persistence may append one
+            // fixed application diagnostic without discarding valid notes.
+            || self.blocker_notes.len() > 129
             || self
                 .blocker_notes
                 .iter()

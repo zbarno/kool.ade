@@ -1,5 +1,8 @@
 use super::*;
 
+mod scoped_task;
+pub(super) use scoped_task::scoped_task_key;
+
 impl KooladeApp {
     pub(super) fn start_turn(&mut self, text: &str) {
         self.start_turn_with_purpose(text, crate::core::workflow::TurnPurpose::Interview);
@@ -162,6 +165,14 @@ impl KooladeApp {
         {
             match super::plan_confirmation_sync::assessed_feature(&state, card, feature_id) {
                 Ok(feature) => {
+                    if feature.1.len() > crate::core::task_conversation::MAX_LINKED_FEATURE_BYTES {
+                        self.toasts.warning(format!(
+                            "The assessed feature {} exceeds the {}-byte interview limit. Reopen this plan card and reduce the feature document before retrying.",
+                            feature.0,
+                            crate::core::task_conversation::MAX_LINKED_FEATURE_BYTES
+                        ));
+                        return;
+                    }
                     let heading = feature
                         .1
                         .lines()
@@ -204,10 +215,7 @@ impl KooladeApp {
             .as_ref()
             .map(|work| work.routing_overrides.clone())
             .unwrap_or_default();
-        let scoped_task = work
-            .as_ref()
-            .filter(|work| work.task_intent_root_uid().is_some())
-            .map(|_| key.clone());
+        let scoped_task = scoped_task_key(work.as_ref(), &key);
         let harness = selected.unwrap_or_else(|| {
             crate::app::root::configured_harness_for_project_task(
                 &mut self.task_harness,

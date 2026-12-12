@@ -11,6 +11,7 @@ pub struct Action {
     pub review_verdict: Option<crate::harness::prompt_catalog::ReviewVerdictV1>,
     pub prepare_tasks: bool,
     pub retry_review: bool,
+    pub review_recovery: bool,
     pub compare_plans: bool,
     pub plan_comparison: Option<crate::domain::PlanComparison>,
 }

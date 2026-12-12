@@ -252,6 +252,7 @@ pub enum ApplicationCommand {
     RequestFeatureChanges {
         id: String,
         candidate_hash: String,
+        purpose: FeatureChangePurpose,
     },
     GenerateTasksForFeature {
         work_key: String,
@@ -305,6 +306,12 @@ pub struct FeaturePublicationRenewal {
 pub struct FeaturePublicationRenewalCacheKey {
     pub baseline: crate::core::published_specs::PublishedSpecPin,
     pub store_revision: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeatureChangePurpose {
+    UserRequested,
+    ReviewUnableRecovery,
 }
 
 #[derive(Clone, Debug)]
