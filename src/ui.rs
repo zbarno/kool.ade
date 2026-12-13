@@ -258,6 +258,9 @@ pub enum ApplicationCommand {
         work_key: String,
         feature_id: String,
     },
+    RenewFeaturePublicationConsent {
+        authorization: FeaturePublicationRenewal,
+    },
     CompareFeaturePlans {
         id: String,
     },
@@ -281,6 +284,28 @@ pub enum ApplicationCommand {
     UserIntent(Intent),
     HeaderAction(HeaderAction),
     TaskDetail(task_detail::Command),
+}
+
+/// Typed, local snapshot shown to the operator before renewing publication consent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeaturePublicationRenewal {
+    pub feature_id: String,
+    pub feature_uid: String,
+    pub snapshot_sha256: String,
+    pub baseline: crate::core::published_specs::PublishedSpecPin,
+    pub prior_pending_sha256: String,
+    pub store_revision: String,
+    pub proposed_digest: String,
+    pub proposed_changes: Vec<crate::core::spec_publication::DocumentationChange>,
+    /// Present only for the narrowly scoped reconsent of an exact legacy v3 receipt.
+    pub supplemental_receipt_sha256: Option<String>,
+    pub supplemental_pull_request_url: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeaturePublicationRenewalCacheKey {
+    pub baseline: crate::core::published_specs::PublishedSpecPin,
+    pub store_revision: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -297,6 +297,7 @@ impl PlannerState {
 }
 
 mod mcp_config;
+mod published_refresh;
 #[cfg(test)]
 pub(crate) mod test_support;
 

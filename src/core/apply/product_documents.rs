@@ -2,6 +2,7 @@
 mod model;
 mod rebase;
 mod recovery;
+pub(crate) use rebase::recover_stale_current;
 pub(crate) use recovery::restore_missing_feature;
 #[cfg(test)]
 #[path = "product_documents/tests.rs"]

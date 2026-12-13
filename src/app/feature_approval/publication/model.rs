@@ -22,6 +22,23 @@ pub(in crate::app::root::feature_approval) struct FeaturePublicationReceipt {
     pub(in crate::app::root::feature_approval) branch: String,
     pub(in crate::app::root::feature_approval) base_commit: String,
     pub(in crate::app::root::feature_approval) head_commit: String,
+    #[serde(default)]
+    pub(in crate::app::root::feature_approval) feature_uid: String,
+    #[serde(default)]
+    pub(in crate::app::root::feature_approval) snapshot_sha256: String,
+    #[serde(default)]
+    pub(in crate::app::root::feature_approval) consent_sha256: String,
+    #[serde(default)]
+    pub(in crate::app::root::feature_approval) document_paths: Vec<String>,
+    #[serde(default)]
+    pub(in crate::app::root::feature_approval) document_sha256:
+        std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub(in crate::app::root::feature_approval) repository_id: String,
+    #[serde(default)]
+    pub(in crate::app::root::feature_approval) published_ref: String,
+    #[serde(default)]
+    pub(in crate::app::root::feature_approval) target_repository: String,
 }
 
 pub(in crate::app::root::feature_approval) fn paths(uid: &str, snapshot: &str) -> (String, String) {

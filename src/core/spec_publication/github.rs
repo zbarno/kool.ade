@@ -2,6 +2,7 @@ use super::git::*;
 use std::path::Path;
 
 mod pull_request;
+pub(crate) use pull_request::validate_pull_request_url;
 pub(super) use pull_request::{PullRequestTarget, create_pull_request};
 
 pub(super) fn branch_from_reference(reference: &str) -> anyhow::Result<String> {

@@ -6,6 +6,7 @@ mod git_intents;
 mod ownership;
 mod plan_confirmation;
 mod related_task;
+mod renewal_preview;
 mod task_intent;
 
 pub(super) fn paint(
@@ -94,6 +95,11 @@ pub(super) fn paint(
             let needs_attention =
                 work.status == crate::core::planning_work::WorkStatus::NeedsAttention;
             if can_generate {
+                if let Some(feature_id) = work.feature_id.as_deref()
+                    && let Some(authorization) = renewal_preview::get(ui, surface, feature_id)
+                {
+                    renewal_preview::paint(ui, surface, authorization);
+                }
                 if needs_attention {
                     ui.label("Resolve the issue above, then retry task generation.");
                 } else {

@@ -145,6 +145,111 @@ fn navigation_target(href: &str) -> anyhow::Result<String> {
     Ok(target.to_owned())
 }
 
+/// Reconstruct the legacy append-order index recorded by older publication receipts.
+pub fn append_legacy_feature_link(index: &str, uid: &str) -> anyhow::Result<String> {
+    let (after, end) = navigation_bounds(index)?;
+    anyhow::ensure!(
+        !index[after..end].contains(&format!("](./{uid}.md)")),
+        "legacy link already exists in baseline"
+    );
+    Ok(format!(
+        "{}\n- [{uid}.md](./{uid}.md) - Approved feature specification.\n{}",
+        &index[..end],
+        &index[end..]
+    ))
+}
+
+/// Insert a feature link in the same sorted order used by current publication consent.
+pub fn add_sorted_feature_link(index: &str, uid: &str) -> anyhow::Result<String> {
+    let (after, end) = navigation_bounds(index)?;
+    let section = &index[after..end];
+    if section.contains(&format!("](./{uid}.md)")) {
+        return Ok(index.to_owned());
+    }
+    let entry = (false, format!("{uid}.md"));
+    let mut section_offset = 0;
+    let mut last_entry_end = None;
+    let insertion = section
+        .split_inclusive('\n')
+        .find_map(|line| {
+            let parsed = parse_sorted_entry(line.trim_end_matches(['\r', '\n']));
+            if parsed.is_some() {
+                last_entry_end = Some(after + section_offset + line.len());
+            }
+            let before = parsed
+                .as_ref()
+                .is_some_and(|candidate| entry.cmp(candidate).is_lt());
+            let offset = before.then_some(after + section_offset);
+            section_offset += line.len();
+            offset
+        })
+        .unwrap_or_else(|| last_entry_end.unwrap_or(end));
+    let separator = if index[..insertion].ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    let link = format!("{separator}- [{uid}.md](./{uid}.md) - Approved feature specification.\n");
+    Ok(format!(
+        "{}{}{}",
+        &index[..insertion],
+        link,
+        &index[insertion..]
+    ))
+}
+
+fn navigation_bounds(index: &str) -> anyhow::Result<(usize, usize)> {
+    let start = index
+        .find("# Navigation")
+        .ok_or_else(|| anyhow::anyhow!("feature index has no Navigation section"))?;
+    let after = start + "# Navigation".len();
+    let end = index[after..]
+        .find("\n# ")
+        .map_or(index.len(), |offset| after + offset);
+    Ok((after, end))
+}
+
+fn parse_sorted_entry(line: &str) -> Option<(bool, String)> {
+    let link = line.strip_prefix("- [")?;
+    let (label, target) = link.split_once("](")?;
+    let path = target.split_once(')')?.0;
+    let directory = label.ends_with('/') || path.ends_with("/AGENTS.md");
+    let name = if directory {
+        label.trim_end_matches('/')
+    } else {
+        label
+    };
+    Some((directory, name.to_owned()))
+}
+
+#[cfg(test)]
+mod feature_link_tests {
+    use super::{add_sorted_feature_link, append_legacy_feature_link};
+
+    #[test]
+    fn reconstructs_legacy_append_and_sorted_feature_link() {
+        let baseline = "# Navigation\n\n- [zulu.md](./zulu.md) - Zulu.\n- [architecture/](./architecture/AGENTS.md) - Architecture.\n\n# Notes\nKeep.\n";
+        assert_eq!(
+            append_legacy_feature_link(baseline, "alpha").unwrap(),
+            "# Navigation\n\n- [zulu.md](./zulu.md) - Zulu.\n- [architecture/](./architecture/AGENTS.md) - Architecture.\n\n- [alpha.md](./alpha.md) - Approved feature specification.\n\n# Notes\nKeep.\n"
+        );
+        assert_eq!(
+            add_sorted_feature_link(baseline, "alpha").unwrap(),
+            "# Navigation\n\n- [alpha.md](./alpha.md) - Approved feature specification.\n- [zulu.md](./zulu.md) - Zulu.\n- [architecture/](./architecture/AGENTS.md) - Architecture.\n\n# Notes\nKeep.\n"
+        );
+    }
+
+    #[test]
+    fn rejects_a_duplicate_legacy_link_and_keeps_sorted_helper_idempotent() {
+        let baseline = "# Navigation\n\n- [alpha.md](./alpha.md) - Existing.\n";
+        assert!(append_legacy_feature_link(baseline, "alpha").is_err());
+        assert_eq!(
+            add_sorted_feature_link(baseline, "alpha").unwrap(),
+            baseline
+        );
+    }
+}
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

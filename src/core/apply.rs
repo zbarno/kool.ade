@@ -8,8 +8,8 @@ mod remediation_result;
 mod store_transaction;
 mod summary;
 
-pub(crate) use product_documents::load_current;
 pub use product_documents::{LocalSpecDraftChange, LocalSpecDraftV1};
+pub(crate) use product_documents::{load_current, recover_stale_current};
 
 use crate::artifacts::{items_io, spec_doc};
 use crate::core::state::PlannerState;

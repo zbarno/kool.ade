@@ -71,7 +71,6 @@ pub(in crate::app::root::feature_approval) fn validate_pending_changes(
         &pending.published_pin == current_pin,
         "pending feature publication baseline changed"
     );
-    reader.ensure_local_ref_unchanged(&pending.published_pin)?;
     crate::core::spec_publication::validate_changes(&pending.changes)?;
     let expected_feature_path = document_path(feature_uid);
     let index_path = "docs/koolade/features/AGENTS.md";

@@ -560,6 +560,18 @@ pub trait Surface {
     fn feature_approved(&self, _id: &str) -> bool {
         false
     }
+    fn feature_publication_renewal_preview(
+        &self,
+        _id: &str,
+    ) -> Option<crate::ui::FeaturePublicationRenewal> {
+        None
+    }
+    fn feature_publication_renewal_cache_key(
+        &self,
+        _id: &str,
+    ) -> Option<crate::ui::FeaturePublicationRenewalCacheKey> {
+        None
+    }
     fn feature_specification_status(
         &self,
         _feature_markdown: &str,
