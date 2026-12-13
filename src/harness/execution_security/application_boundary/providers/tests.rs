@@ -67,6 +67,25 @@ fn successful_provider_configuration_records_local_telemetry_attribution() {
 }
 
 #[test]
+fn codex_mcp_tool_timeout_covers_command_bridge_and_transport_budgets() {
+    let boundary = test_boundary(ToolAccess::BoundedImplementation);
+    let mut argv = Vec::new();
+    let mut env = Vec::new();
+
+    boundary
+        .configure(super::CliProvider::Codex, &mut argv, &mut env)
+        .unwrap();
+
+    assert!(argv.iter().any(|argument| {
+        argument == "mcp_servers.koolade_test_0123456789abcdef.tool_timeout_sec=1240"
+    }));
+    assert_eq!(
+        crate::harness::execution_security::codex_tool_timeout_seconds(),
+        1240
+    );
+}
+
+#[test]
 fn every_supported_provider_has_a_stable_telemetry_id() {
     for (provider, expected) in [
         (super::CliProvider::Codex, "codex"),

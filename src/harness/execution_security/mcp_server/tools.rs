@@ -80,17 +80,20 @@ fn repository_tools(config: &ServerConfig) -> Vec<Value> {
     let mut tools = vec![json!({
         "name": "koolade_bash",
         "description": match config.access {
-            BoundaryAccess::ReadOnly => "Run a read-only shell command in the application-selected workspace inside Kool.ad/e's Docker planning session.",
-            BoundaryAccess::InvestigationBroker => "Arbitrary commands are unavailable in Manager investigation sessions.",
-            BoundaryAccess::Implementation => "Run a shell command in the assigned task clone inside Kool.ad/e's Docker implementation session. Network and host credentials are unavailable.",
-            BoundaryAccess::RuntimeQaScreenshotReview => "Screenshot inspection is the only tool available in this runtime QA reviewer session.",
-            BoundaryAccess::ComputerUseOnly => "Computer Use tools are available for this task.",
+            BoundaryAccess::ReadOnly => "Run a read-only shell command in the application-selected workspace inside Kool.ad/e's Docker planning session.".to_owned(),
+            BoundaryAccess::InvestigationBroker => "Arbitrary commands are unavailable in Manager investigation sessions.".to_owned(),
+            BoundaryAccess::Implementation => format!(
+                "Run a shell command in the assigned task clone inside Kool.ad/e's Docker implementation session. timeout_seconds defaults to 300 seconds (maximum {}); Docker setup, command execution, and output collection all consume this budget. Omit it for short probes; batch related inspections and give long checks adequate time. If the response times out, the command outcome may be unknown: inspect state before retrying and never blindly replay writes. Network and host credentials are unavailable.",
+                crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS
+            ),
+            BoundaryAccess::RuntimeQaScreenshotReview => "Screenshot inspection is the only tool available in this runtime QA reviewer session.".to_owned(),
+            BoundaryAccess::ComputerUseOnly => "Computer Use tools are available for this task.".to_owned(),
         },
         "inputSchema": {
             "type": "object",
             "properties": {
                 "command": { "type": "string", "description": "The shell command to run inside the Docker execution session." },
-                "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 1200 },
+                "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS, "description": "Total seconds for Docker setup, command execution, and output collection; defaults to 300. Omit for short probes. Batch related inspections; allow adequate time for long checks." },
             },
             "required": ["command"],
             "additionalProperties": false,
@@ -113,7 +116,7 @@ fn repository_tools(config: &ServerConfig) -> Vec<Value> {
             }),
             json!({
                 "name": "koolade_dependency",
-                "description": "Submit a package need to Kool.ad/e Man.ager. The application owns task identity and authorization; this tool cannot grant access or change sandbox permissions.",
+                "description": "Submit a package need to Kool.ad/e Man.ager. Before Rust checks fail because locked packages are missing, request a cargo existing_restore using a supported offline command such as `cargo test --locked --offline`. Continue code editing while dependency checks are pending; report checks as unverified if packages remain unavailable. The application owns task identity and authorization; this tool cannot grant access or change sandbox permissions.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -207,10 +210,10 @@ fn bash(
     else {
         return Err("A non-empty shell command up to 64 KiB is required".into());
     };
-    let timeout = arguments["timeout_seconds"]
-        .as_u64()
-        .unwrap_or(300)
-        .clamp(1, 1200);
+    let timeout = arguments["timeout_seconds"].as_u64().unwrap_or(300).clamp(
+        1,
+        crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS,
+    );
     let binding = super::super::session_bridge::SessionBinding {
         session_id: config.session_id.clone(),
         capability_id: config.capability_id.clone(),
@@ -227,7 +230,7 @@ fn bash(
         },
     };
     let output = super::super::session_bridge::call(config_path, &binding, command, timeout)
-        .map_err(|error| format!("Docker execution session is unavailable: {error:#}"))?;
+        .map_err(|error| diagnose_session_error(error, timeout))?;
     let mut text = output.stdout;
     if !output.stderr.is_empty() {
         if !text.is_empty() {
@@ -242,6 +245,20 @@ fn bash(
         text.push_str(&format!("Exit code: {code}"));
     }
     Ok((text, output.is_error))
+}
+
+fn diagnose_session_error(error: anyhow::Error, timeout: u64) -> String {
+    if error
+        .downcast_ref::<super::super::SessionResponseReadTimeout>()
+        .is_some()
+    {
+        format!(
+            "Docker command response timed out after the {timeout}s command budget plus {}s bridge response grace. The command may have completed, so its outcome is unknown; inspect the task clone and command effects before deciding whether to retry. Never blindly replay a write. This timeout does not establish that Docker is unavailable.",
+            crate::harness::execution_security::BRIDGE_RESPONSE_GRACE_SECONDS
+        )
+    } else {
+        format!("Docker execution session is unavailable: {error:#}")
+    }
 }
 
 #[cfg(test)]
@@ -408,6 +425,56 @@ mod tests {
             names,
             ["koolade_bash", "koolade_resource", "koolade_dependency"]
         );
+        let bash = &listed[0];
+        assert!(
+            bash["description"]
+                .as_str()
+                .unwrap()
+                .contains("defaults to 300 seconds")
+        );
+        assert!(
+            bash["description"]
+                .as_str()
+                .unwrap()
+                .contains("output collection")
+        );
+        assert!(
+            bash["description"]
+                .as_str()
+                .unwrap()
+                .contains("never blindly replay writes")
+        );
+        assert!(
+            bash["inputSchema"]["properties"]["timeout_seconds"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("defaults to 300")
+        );
+    }
+
+    #[test]
+    fn response_timeout_is_reported_as_unknown_outcome_not_docker_unavailability() {
+        let diagnostic = diagnose_session_error(
+            anyhow::Error::new(
+                crate::harness::execution_security::SessionResponseReadTimeout(
+                    std::io::Error::from(std::io::ErrorKind::TimedOut),
+                ),
+            ),
+            300,
+        );
+        assert!(diagnostic.contains("outcome is unknown"));
+        assert!(diagnostic.contains("Never blindly replay a write"));
+        assert!(!diagnostic.contains("Docker execution session is unavailable"));
+    }
+
+    #[test]
+    fn connect_or_write_timeout_is_not_reported_as_a_response_timeout() {
+        let diagnostic = diagnose_session_error(
+            anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut)),
+            300,
+        );
+        assert!(diagnostic.contains("Docker execution session is unavailable"));
+        assert!(!diagnostic.contains("outcome is unknown"));
     }
 
     fn config(access: BoundaryAccess) -> ServerConfig {
