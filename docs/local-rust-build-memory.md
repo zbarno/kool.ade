@@ -20,7 +20,7 @@ still fail from disk, CPU, or compiler-specific pressure.
 
 ## Operator-supplied quality tools
 
-For local Docker `Implementation` requests only, an operator can set
+For local Docker `Implementation` and ordinary task `Verification` requests, an operator can set
 `KOOLADE_RUST_QUALITY_TOOLS_DIR` to an absolute directory containing bounded,
 non-symlink regular files named `rustfmt`, `cargo-fmt`, and `cargo-nextest`. The
 application accepts the opt-in only for the locked Rust `linux/amd64` image
@@ -37,6 +37,18 @@ from official rustup 1.98.1 `x86_64-unknown-linux-gnu`, plus `cargo-nextest`
 `e0db240fb291059e2b07f1b49beb9ebe9d36390c90b1a27e76af77cb231ff66c` from
 upstream 0.9.148 `x86_64-unknown-linux-musl` (release archive SHA-256
 `bf92cb81450872d960ffa13857a83084d557ec0cdc141663d263bb23ef756f97`). The
-staged `rustfmt` wrapper sets the locked toolchain library path only for
-`rustfmt`. This setting creates no host mount, changes no workspace file, and
-does not download or execute host tools. Its PATH is never added when disabled.
+operator may also provide both `cargo-clippy` and `clippy-driver` to enable
+`cargo +1.98.1 clippy`. They must be the official rustup 1.98.1
+`x86_64-unknown-linux-gnu` Linux amd64 files with SHA-256 values
+`56478e37c2bc0a09b7442cb975bad0f00cd16a9c80463daca022756a12ef1b93` and
+`ac4a71be2cb2df0f3947419e757a76dabb6110ce4196e1b0bde43296f702287b`,
+respectively. Supplying only one is rejected. All supplied tools share the
+existing total size bound. The staged `rustfmt` wrapper sets the locked
+toolchain library path only for `rustfmt`; the cargo-clippy wrapper preserves
+any existing `LD_LIBRARY_PATH` and stages its driver beside the executable.
+Verification tools are eligible only for ordinary task checks without approved
+recipes, scoped workspace writes, or private files. Verification staging only
+extracts pinned tools into the private runtime tmpfs; it does not add a
+workspace mount or synchronize workspace changes. The staged PATH is limited
+to this exact digest and Linux amd64 platform, and is never added when disabled.
+No network access or container capabilities are added.
