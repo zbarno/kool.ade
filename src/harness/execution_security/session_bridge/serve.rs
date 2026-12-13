@@ -175,7 +175,10 @@ pub(super) fn serve_request(
     .map_err(|_| {
         anyhow::anyhow!("Execution tool request does not match its application-owned session")
     })?;
-    let timeout = Duration::from_secs(request.timeout_seconds.clamp(1, 1200));
+    let timeout = Duration::from_secs(request.timeout_seconds.clamp(
+        1,
+        crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS,
+    ));
     let done = Arc::new(AtomicBool::new(false));
     let watcher_done = done.clone();
     let cancel_watcher = thread::spawn({

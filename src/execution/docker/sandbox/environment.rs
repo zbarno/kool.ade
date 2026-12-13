@@ -18,6 +18,10 @@ pub(super) fn variables(request: &ExecutionRequestV1, image: &SelectedImage) -> 
         // The approved Rust image sets CARGO_HOME to /usr/local/cargo. Broker
         // snapshots are staged under the executor's private home instead.
         environment.push("CARGO_HOME=/home/executor/.cargo".into());
+        // Cargo must use only the broker-staged cache inside the isolated
+        // implementation container. The broker retains its policy-controlled
+        // network path for preparing that cache.
+        environment.push("CARGO_NET_OFFLINE=true".into());
     }
     if image.profile == RuntimeProfile::Go {
         // /tmp intentionally stays noexec. Go creates temporary test and run

@@ -142,7 +142,7 @@ pub(super) fn configure(
         ),
         (
             format!("mcp_servers.{server}.tool_timeout_sec"),
-            "1200".into(),
+            crate::harness::execution_security::codex_tool_timeout_seconds().to_string(),
         ),
     ] {
         argv.extend(["--config".into(), format!("{key}={value}")]);

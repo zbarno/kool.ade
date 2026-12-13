@@ -11,11 +11,16 @@ fn rust_container_uses_the_staged_cargo_cache() {
     let mut request = request(ExecutionModeV1::Implementation);
     request.image_digest = image.digest.clone();
     let body = create_body(&request, &workspace, &identity(), &image).unwrap();
+    let environment = body.env.unwrap();
 
     assert!(
-        body.env
-            .unwrap()
+        environment
             .iter()
             .any(|value| value == "CARGO_HOME=/home/executor/.cargo")
+    );
+    assert!(
+        environment
+            .iter()
+            .any(|value| value == "CARGO_NET_OFFLINE=true")
     );
 }

@@ -20,6 +20,33 @@ mod session_bridge;
 #[cfg(windows)]
 #[path = "execution_security/session_bridge_windows.rs"]
 mod session_bridge;
+
+pub(crate) const MAX_COMMAND_TIMEOUT_SECONDS: u64 = 1200;
+pub(crate) const BRIDGE_RESPONSE_GRACE_SECONDS: u64 = 10;
+pub(crate) const MCP_TRANSPORT_MARGIN_SECONDS: u64 = 30;
+
+#[derive(Debug)]
+pub(super) struct SessionResponseReadTimeout(pub(super) std::io::Error);
+
+impl std::fmt::Display for SessionResponseReadTimeout {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "session bridge response read timed out: {}",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for SessionResponseReadTimeout {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+pub(crate) const fn codex_tool_timeout_seconds() -> u64 {
+    MAX_COMMAND_TIMEOUT_SECONDS + BRIDGE_RESPONSE_GRACE_SECONDS + MCP_TRANSPORT_MARGIN_SECONDS
+}
 #[cfg(test)]
 pub(crate) use application_boundary::auto_remote_session_for_retry_test;
 #[cfg(test)]
