@@ -27,6 +27,7 @@
 - [harness-role-matrix.md](./harness-role-matrix.md) - Read for Harness role matrix.
 - [kool-ad-e-redesign.md](./kool-ad-e-redesign.md) - Read for Kool.ad/e redesign and rebrand.
 - [living-specification-policy.md](./living-specification-policy.md) - Read for Published specification policy.
+- [local-rust-build-memory.md](./local-rust-build-memory.md) - Read for Local Rust build memory opt-in.
 - [machine-bootstrap.md](./machine-bootstrap.md) - Read for Machine bootstrap readiness and setup guidance.
 - [machine-setup-flow.md](./machine-setup-flow.md) - Read for Prepare this computer: the autonomous setup flow.
 - [manager-knowledge-evaluation.md](./manager-knowledge-evaluation.md) - Read for Manager knowledge integration and evaluation.
