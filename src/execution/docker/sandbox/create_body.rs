@@ -13,6 +13,15 @@ use super::{
 };
 use crate::execution::{contract::ExecutionRequestV1, errors::ExecutionError};
 
+mod staged_quality;
+#[cfg(test)]
+pub(crate) use staged_quality::create_body_with_private_files;
+pub(crate) use staged_quality::{
+    create_body_with_derived_approval, create_body_with_staged_quality_tools,
+};
+
+const STAGED_QUALITY_PATH: &str = "PATH=/run/koolade-runtime-qa/quality-tools:/usr/local/cargo/bin:/usr/local/rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
 /// Fixed Docker create body. There are deliberately no user-supplied mount, namespace, or security fields.
 pub fn create_body(
     request: &ExecutionRequestV1,
@@ -23,23 +32,14 @@ pub fn create_body(
     create_body_with_derived_approval(request, workspace, identity, image, None)
 }
 
-pub(crate) fn create_body_with_derived_approval(
-    request: &ExecutionRequestV1,
-    workspace: &ValidatedWorkspace,
-    identity: &SandboxIdentity,
-    image: &SelectedImage,
-    derived_approval: Option<&PreparedDerivedImage>,
-) -> Result<ContainerCreateBody, ExecutionError> {
-    create_body_with_private_files(request, workspace, identity, image, derived_approval, None)
-}
-
-pub(crate) fn create_body_with_private_files(
+pub(super) fn create_body_inner(
     request: &ExecutionRequestV1,
     workspace: &ValidatedWorkspace,
     identity: &SandboxIdentity,
     image: &SelectedImage,
     derived_approval: Option<&PreparedDerivedImage>,
     private_files_root: Option<&Path>,
+    stage_quality_tools: bool,
 ) -> Result<ContainerCreateBody, ExecutionError> {
     request
         .validate_at(now_unix_ms())
@@ -145,7 +145,10 @@ pub(crate) fn create_body_with_private_files(
         "/run/koolade-runtime-qa".into(),
         format!("rw,nosuid,nodev,exec,size={runtime_qa_bytes},uid=10001,gid=10001,mode=0700"),
     );
-    let environment = super::environment::variables(request, image, staged_rust_target);
+    let mut environment = super::environment::variables(request, image, staged_rust_target);
+    if stage_quality_tools {
+        environment.push(STAGED_QUALITY_PATH.into());
+    }
     // `/workspace/.git` is protected by a nested read-only mount, never by command filtering.
     Ok(ContainerCreateBody {
         user: Some("10001:10001".into()),

@@ -109,7 +109,9 @@ mod create_body;
 pub use create_body::create_body;
 #[cfg(test)]
 pub(super) use create_body::create_body_with_derived_approval;
+#[cfg(test)]
 pub(super) use create_body::create_body_with_private_files;
+pub(super) use create_body::create_body_with_staged_quality_tools;
 pub(crate) use create_body::uses_bounded_cargo_script;
 
 fn denied(message: &str) -> ExecutionError {

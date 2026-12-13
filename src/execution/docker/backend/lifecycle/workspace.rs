@@ -11,6 +11,7 @@ mod archive;
 mod cleanup;
 mod prepare;
 mod probe;
+mod quality_tools;
 mod start;
 
 pub(super) use archive::extract_archive;
