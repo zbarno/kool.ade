@@ -95,7 +95,11 @@ impl RuntimeExecution {
                 ExecutionCleanupStateV1::Pending
             },
         };
-        crate::persistence::execution_records::save(&record).map_err(|error| {
+        crate::persistence::execution_records::save_with_held_task_lock(
+            &record,
+            Some(&self._task_lock),
+        )
+        .map_err(|error| {
             let detail = if error.starts_with("cannot atomically write ") {
                 error
                     .rsplit_once(": ")

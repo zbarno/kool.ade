@@ -84,7 +84,7 @@ fn waiting_lifecycle_states_persist_and_restore_without_collapsing() {
             policy_version: "docker-sandbox-v1".into(),
             lease_expires_at_unix_ms,
             started_at_unix_ms: admitted_at_unix_ms,
-            task_lock: crate::persistence::execution_records::try_task_lock(&task_id)
+            task_lock: crate::persistence::execution_records::try_task_guard(&task_id)
                 .unwrap()
                 .unwrap(),
             workspace_snapshot: None,
@@ -112,7 +112,7 @@ fn waiting_lifecycle_states_persist_and_restore_without_collapsing() {
     let restored = RuntimeExecution::restore(
         &waiting_for_approval,
         workspace.clone(),
-        crate::persistence::execution_records::try_task_lock(&task_id)
+        crate::persistence::execution_records::try_task_guard(&task_id)
             .unwrap()
             .unwrap(),
     )
@@ -149,6 +149,9 @@ fn waiting_lifecycle_states_persist_and_restore_without_collapsing() {
     assert!(
         crate::execution::docker::backend::lifecycle::reconcile_missing_container_404(
             &mut recovered_after_404,
+            &crate::persistence::execution_records::try_task_guard(&task_id)
+                .unwrap()
+                .unwrap(),
             12,
         )
         .unwrap()
@@ -167,7 +170,7 @@ fn waiting_lifecycle_states_persist_and_restore_without_collapsing() {
     let restored = RuntimeExecution::restore(
         &waiting_for_runtime,
         workspace.clone(),
-        crate::persistence::execution_records::try_task_lock(&task_id)
+        crate::persistence::execution_records::try_task_guard(&task_id)
             .unwrap()
             .unwrap(),
     )
@@ -181,7 +184,7 @@ fn waiting_lifecycle_states_persist_and_restore_without_collapsing() {
     let mut failed_retry = RuntimeExecution::restore(
         &waiting_for_runtime,
         workspace,
-        crate::persistence::execution_records::try_task_lock(&task_id)
+        crate::persistence::execution_records::try_task_guard(&task_id)
             .unwrap()
             .unwrap(),
     )

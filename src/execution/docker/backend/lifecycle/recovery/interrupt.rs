@@ -6,11 +6,12 @@ use crate::execution::{
     errors::{ExecutionError, ExecutionErrorKind},
 };
 use crate::persistence::execution_records::{
-    self, ExecutionCleanupStateV1, ExecutionRecordStateV1, ExecutionRecordV1,
+    self, ExecutionCleanupStateV1, ExecutionRecordStateV1, ExecutionRecordV1, ExecutionTaskLock,
 };
 
 pub(in crate::execution::docker::backend::lifecycle) fn mark_interrupted(
     record: &mut ExecutionRecordV1,
+    task_lock: &ExecutionTaskLock,
     cleanup_complete: bool,
     cleanup_ms: Option<u64>,
     message: &'static str,
@@ -44,6 +45,7 @@ pub(in crate::execution::docker::backend::lifecycle) fn mark_interrupted(
             cleanup_complete,
             cleanup_ms,
             now,
+            task_lock,
         )?;
         return Ok(());
     }
@@ -131,7 +133,8 @@ pub(in crate::execution::docker::backend::lifecycle) fn mark_interrupted(
     } else {
         ExecutionCleanupStateV1::Pending
     };
-    execution_records::save(record).map_err(|_| interrupted_error())
+    execution_records::save_with_held_task_lock(record, Some(task_lock))
+        .map_err(|_| interrupted_error())
 }
 
 fn terminal_record_state(state: ExecutionLifecycleV1) -> Option<ExecutionRecordStateV1> {
@@ -156,6 +159,7 @@ fn reconcile_terminal_record(
     cleanup_complete: bool,
     cleanup_ms: Option<u64>,
     now: u64,
+    task_lock: &ExecutionTaskLock,
 ) -> Result<(), ExecutionError> {
     use crate::execution::errors::ExecutionErrorKind;
 
@@ -245,7 +249,8 @@ fn reconcile_terminal_record(
     } else {
         ExecutionCleanupStateV1::Pending
     };
-    execution_records::save(record).map_err(|_| interrupted_error())
+    execution_records::save_with_held_task_lock(record, Some(task_lock))
+        .map_err(|_| interrupted_error())
 }
 
 fn append_lifecycle(

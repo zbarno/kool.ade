@@ -13,7 +13,17 @@ fn record_path(record: &ExecutionRecordV1) -> PathBuf {
 
 /// Atomically save a validated execution record under application-owned state.
 pub fn save(record: &ExecutionRecordV1) -> Result<(), String> {
+    save_with_held_task_lock(record, None)
+}
+
+pub(crate) fn save_with_held_task_lock(
+    record: &ExecutionRecordV1,
+    held_task_lock: Option<&super::ExecutionTaskLock>,
+) -> Result<(), String> {
     record.validate()?;
+    if held_task_lock.is_some_and(|guard| guard.task_id() != record.task_id.as_str()) {
+        return Err("execution retention held task lock identity does not match record".into());
+    }
     let bytes = serde_json::to_vec(record).map_err(|error| error.to_string())?;
     if bytes.len() as u64 > MAX_RECORD_BYTES {
         return Err("execution record exceeds its size limit".into());
@@ -24,10 +34,11 @@ pub fn save(record: &ExecutionRecordV1) -> Result<(), String> {
     super::retention::with_retention_lock(|| {
         persist_record(record, &bytes)?;
         if let Some(owner) = owner {
-            super::retention::prune_completed_locked(
+            super::retention::prune_completed_locked_with_held_task(
                 &owner,
                 &record.task_id,
                 &record.execution_id,
+                held_task_lock,
             )?;
         }
         Ok(())

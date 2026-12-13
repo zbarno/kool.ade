@@ -139,7 +139,10 @@ fn recovery_reconciles_a_terminal_journal_without_appending_after_it() {
         .unwrap();
     }
 
-    mark_interrupted(&mut record, false, None, "recovery test").unwrap();
+    let task_lock = crate::persistence::execution_records::try_task_guard(&record.task_id)
+        .unwrap()
+        .unwrap();
+    mark_interrupted(&mut record, &task_lock, false, None, "recovery test").unwrap();
 
     assert_eq!(record.state, ExecutionRecordStateV1::Succeeded);
     assert_eq!(record.event_cursor, 5);
@@ -216,7 +219,10 @@ fn terminal_reconciliation_preserves_an_already_persisted_execution_result() {
     }
     let persisted_result = record.result.clone();
 
-    mark_interrupted(&mut record, true, Some(17), "recovery test").unwrap();
+    let task_lock = crate::persistence::execution_records::try_task_guard(&record.task_id)
+        .unwrap()
+        .unwrap();
+    mark_interrupted(&mut record, &task_lock, true, Some(17), "recovery test").unwrap();
 
     assert_eq!(record.result, persisted_result);
     assert_eq!(record.cleanup, ExecutionCleanupStateV1::Complete);

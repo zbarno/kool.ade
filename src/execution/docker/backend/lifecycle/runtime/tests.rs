@@ -124,7 +124,7 @@ fn lifecycle_updates_replace_the_durable_cursor_and_state() {
             policy_version: "docker-sandbox-v1".into(),
             lease_expires_at_unix_ms,
             started_at_unix_ms: crate::execution::docker::backend::now_unix_ms().max(1),
-            task_lock: crate::persistence::execution_records::try_task_lock(&task_id)
+            task_lock: crate::persistence::execution_records::try_task_guard(&task_id)
                 .unwrap()
                 .unwrap(),
             workspace_snapshot: None,

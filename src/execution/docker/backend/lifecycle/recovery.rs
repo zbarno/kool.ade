@@ -44,7 +44,7 @@ pub(super) async fn reconcile(backend: &DockerExecutionBackend) -> Result<(), Ex
         // Keep an orphaned mount's owner lock until the container and durable
         // execution record have both been reconciled.
         let _private_mount_recovery = private_mount_recovery;
-        let task_lock = execution_records::try_task_lock(&record.task_id)
+        let task_lock = execution_records::try_task_guard(&record.task_id)
             .map_err(|_| recovery_error("Task execution ownership could not be checked"))?;
         let Some(task_lock) = task_lock else {
             if private_mount_needs_recovery {
@@ -60,7 +60,13 @@ pub(super) async fn reconcile(backend: &DockerExecutionBackend) -> Result<(), Ex
             ));
         }
         if private_mount_needs_recovery || lease_expired(&record, now_unix_ms())? {
-            reconcile_record(backend, &mut record, private_mount_needs_recovery).await?;
+            reconcile_record(
+                backend,
+                &mut record,
+                &task_lock,
+                private_mount_needs_recovery,
+            )
+            .await?;
         } else {
             restore::restore_record(backend, &mut record, task_lock).await?;
         }
@@ -71,6 +77,7 @@ pub(super) async fn reconcile(backend: &DockerExecutionBackend) -> Result<(), Ex
 async fn reconcile_record(
     backend: &DockerExecutionBackend,
     record: &mut ExecutionRecordV1,
+    task_lock: &execution_records::ExecutionTaskLock,
     require_container_stopped: bool,
 ) -> Result<(), ExecutionError> {
     let cleanup_started = std::time::Instant::now();
@@ -131,6 +138,7 @@ async fn reconcile_record(
 
     mark_interrupted(
         record,
+        task_lock,
         removed,
         removed.then(|| {
             cleanup_started

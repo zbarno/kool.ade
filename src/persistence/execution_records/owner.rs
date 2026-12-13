@@ -7,6 +7,22 @@ use super::{
 const OWNER_FILE: &str = "owner-instance-id";
 const MAX_RECORD_COUNT: usize = 10_000;
 
+/// A live per-task lock acquired by `try_task_guard`.
+pub(crate) struct ExecutionTaskLock {
+    task_id: String,
+    file: fs::File,
+}
+
+impl ExecutionTaskLock {
+    pub(super) fn task_id(&self) -> &str {
+        &self.task_id
+    }
+    #[cfg(unix)]
+    pub(super) fn file(&self) -> &fs::File {
+        &self.file
+    }
+}
+
 /// Return the stable local owner identity used to reconcile this installation's containers.
 pub fn owner_instance_id() -> Result<String, String> {
     owner_instance_id_at(&crate::persistence::state_root())
@@ -63,7 +79,13 @@ pub(crate) fn owner_instance_id_at(state_root: &std::path::Path) -> Result<Strin
 }
 
 /// Acquire the per-task process lock; `None` means another app instance owns it.
+/// This public API intentionally returns the underlying file for compatibility.
 pub fn try_task_lock(task_id: &str) -> Result<Option<fs::File>, String> {
+    Ok(try_task_guard(task_id)?.map(|guard| guard.file))
+}
+
+/// Acquire a per-task lock with its task identity retained for internal fencing.
+pub(crate) fn try_task_guard(task_id: &str) -> Result<Option<ExecutionTaskLock>, String> {
     use std::fs::OpenOptions;
 
     if !is_canonical_uuid(task_id) {
@@ -85,7 +107,10 @@ pub fn try_task_lock(task_id: &str) -> Result<Option<fs::File>, String> {
         .open(directory.join("task.lock"))
         .map_err(|error| error.to_string())?;
     match fs2::FileExt::try_lock_exclusive(&file) {
-        Ok(()) => Ok(Some(file)),
+        Ok(()) => Ok(Some(ExecutionTaskLock {
+            task_id: task_id.to_owned(),
+            file,
+        })),
         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
         Err(error) => Err(error.to_string()),
     }

@@ -23,7 +23,7 @@ pub(super) fn new_execution(
     snapshot: &WorkspaceSnapshot,
     container_name: String,
     lease_expires_at_unix_ms: u64,
-    task_lock: std::fs::File,
+    task_lock: crate::persistence::execution_records::ExecutionTaskLock,
     admitted_at_unix_ms: u64,
 ) -> Result<RuntimeExecution, ExecutionError> {
     let mut execution = RuntimeExecution::new(
@@ -124,13 +124,13 @@ pub(super) async fn ensure_runtime_ready(
     snapshot: &WorkspaceSnapshot,
     container_name: &str,
     lease_expires_at_unix_ms: u64,
-    task_lock: std::fs::File,
+    task_lock: crate::persistence::execution_records::ExecutionTaskLock,
     deadline: tokio::time::Instant,
     admitted_at_unix_ms: u64,
 ) -> Result<
     (
         crate::execution::docker::discovery::EngineReadiness,
-        std::fs::File,
+        crate::persistence::execution_records::ExecutionTaskLock,
     ),
     ExecutionError,
 > {

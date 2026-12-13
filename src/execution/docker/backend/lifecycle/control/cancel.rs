@@ -22,7 +22,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn cancel_persisted(
     if record.lease_generation != generation {
         return Err(super::invalid_request());
     }
-    let _task_lock = execution_records::try_task_lock(&record.task_id)
+    let _task_lock = execution_records::try_task_guard(&record.task_id)
         .map_err(|_| {
             super::internal_error_with_context("acquiring the task lock for persisted cancellation")
         })?
@@ -40,6 +40,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn cancel_persisted(
     else {
         super::super::recovery::mark_interrupted(
             &mut record,
+            &_task_lock,
             false,
             None,
             "Execution container identity was lost before cancellation",
@@ -110,6 +111,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn cancel_persisted(
         Err(error) => {
             super::super::recovery::mark_interrupted(
                 &mut record,
+                &_task_lock,
                 false,
                 None,
                 "Cancellation could not preserve the workspace; task clone was retained",
@@ -118,7 +120,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn cancel_persisted(
         }
     };
     mark_cancelled(&mut record, artifacts)?;
-    execution_records::save(&record)
+    execution_records::save_with_held_task_lock(&record, Some(&_task_lock))
         .map_err(|_| super::internal_error_with_context("persisting cancelled execution state"))
 }
 
