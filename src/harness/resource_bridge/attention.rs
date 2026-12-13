@@ -12,11 +12,25 @@ pub(crate) fn resource_attention(
     }
     if let Some(request) = bridge.dependency_request() {
         let detail = request.summary();
+        let retry_failed = request.preparation.as_ref().is_some_and(|preparation| {
+            preparation.retry_result == Some(crate::harness::DependencyRetryResult::Failed)
+        });
         let _ = progress.send(LiveProgress {
-            activity: Some("Dependency request needs authorization".into()),
+            activity: Some(if retry_failed {
+                "Offline command failed after dependency preparation".into()
+            } else if request.status == DependencyRequestStatus::Prepared {
+                "Dependency prepared".into()
+            } else {
+                "Dependency request needs authorization".into()
+            }),
             dependency_requests: vec![request.clone()],
             ..Default::default()
         });
+        if retry_failed {
+            return Some(AppError::Other(format!(
+                "Needs Attention: offline command failed after preparation. {detail}"
+            )));
+        }
         if request.status != DependencyRequestStatus::Prepared {
             return Some(AppError::Other(format!(
                 "Needs Attention: a specific dependency request needs review. {detail}"

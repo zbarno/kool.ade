@@ -249,6 +249,14 @@ pub(crate) fn connect_local_with_image_selection(
             }
         },
     };
+    let local_rust_build_resources = if mode == ExecutionModeV1::Implementation
+        && image.profile == RuntimeProfile::Rust
+        && resources == ResourceBudgetV1::default()
+    {
+        super::rust_build::resources_from_environment()?
+    } else {
+        None
+    };
     let mut session = ExecutionSession::new_with_destination_authorization(
         backend,
         workspace,
@@ -260,6 +268,7 @@ pub(crate) fn connect_local_with_image_selection(
         authorization_verifier,
     )
     .map_err(|_| prerequisite_message())?;
+    session.local_rust_build_resources = local_rust_build_resources;
     if plan_binding.is_some() || recipe_digest.is_some() {
         session = session.with_runtime_provenance(Some(RuntimeProvenance {
             recipe_digest,

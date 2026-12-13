@@ -110,6 +110,7 @@ pub use create_body::create_body;
 #[cfg(test)]
 pub(super) use create_body::create_body_with_derived_approval;
 pub(super) use create_body::create_body_with_private_files;
+pub(crate) use create_body::uses_bounded_cargo_script;
 
 fn denied(message: &str) -> ExecutionError {
     ExecutionError::new(ExecutionErrorKind::PolicyDenied, message, false)

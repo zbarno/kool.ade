@@ -5,14 +5,12 @@ pub(super) fn build(
     state: &Implementation,
     runner: &Runner,
     prompt: String,
+    approved_reference: Option<&str>,
     attempt: usize,
     verification_corrections: usize,
     computer_use: Option<&crate::core::implementation::ComputerUseRunContext>,
 ) -> anyhow::Result<PlanningRequest> {
-    use crate::harness::prompt_catalog::{
-        EvidenceConfidentiality, EvidenceItem, EvidenceOrigin, PromptRole, RoleInputV1,
-        RolePayloadV1,
-    };
+    use crate::harness::prompt_catalog::{PromptRole, RoleInputV1, RolePayloadV1};
     use sha2::Digest;
 
     let role = if verification_corrections > 0 || attempt > 1 {
@@ -50,6 +48,7 @@ pub(super) fn build(
             allowed_execution_tools,
         },
     };
+    let evidence_manifest = evidence_manifest(&workspace_uid, prompt, approved_reference);
     let prompt_input = RoleInputV1 {
         role,
         workspace_uid: workspace_uid.clone(),
@@ -65,14 +64,7 @@ pub(super) fn build(
             .map(|_| "approved-task-specification".into()),
         approved_spec_hash,
         decision_refs: Vec::new(),
-        evidence_manifest: vec![EvidenceItem {
-            id: "implementation-request".into(),
-            workspace_uid,
-            origin: EvidenceOrigin::Application,
-            confidentiality: EvidenceConfidentiality::WorkspacePrivate,
-            source: "application-built implementation task context".into(),
-            content: prompt,
-        }],
+        evidence_manifest,
         execution_policy_ref: "implementation/task-clone/v1".into(),
         output_schema_version: role.output_schema_version().into(),
         payload,
@@ -125,6 +117,33 @@ pub(super) fn build(
         planner_reference_context: None,
         computer_use,
     })
+}
+
+fn evidence_manifest(
+    workspace_uid: &str,
+    prompt: String,
+    approved_reference: Option<&str>,
+) -> Vec<crate::harness::prompt_catalog::EvidenceItem> {
+    use crate::harness::prompt_catalog::{EvidenceConfidentiality, EvidenceItem, EvidenceOrigin};
+    let mut evidence = vec![EvidenceItem {
+        id: "implementation-request".into(),
+        workspace_uid: workspace_uid.into(),
+        origin: EvidenceOrigin::Application,
+        confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+        source: "application-built implementation task context".into(),
+        content: prompt,
+    }];
+    if let Some(reference) = approved_reference {
+        evidence.push(EvidenceItem {
+            id: "approved-product-reference".into(),
+            workspace_uid: workspace_uid.into(),
+            origin: EvidenceOrigin::Application,
+            confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+            source: "exact persisted approved product snapshot".into(),
+            content: reference.into(),
+        });
+    }
+    evidence
 }
 
 fn access_for_role(

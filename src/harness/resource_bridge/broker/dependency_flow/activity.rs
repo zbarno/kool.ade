@@ -59,29 +59,44 @@ pub(super) fn set_dependency_request(
         }
     }
     store_dependency_request(context, request);
-    let activity = match request.status {
-        crate::harness::DependencyRequestStatus::ManagerReviewing => {
-            "Man.ager is reviewing a dependency request"
-        }
-        crate::harness::DependencyRequestStatus::AwaitingUser => {
-            "Dependency authorization needs your decision"
-        }
-        crate::harness::DependencyRequestStatus::Authorized => {
-            "Dependency authorization was granted"
-        }
-        crate::harness::DependencyRequestStatus::Prepared => {
-            "Authorized dependency preparation completed"
-        }
-        crate::harness::DependencyRequestStatus::Denied => "Dependency authorization was denied",
-        crate::harness::DependencyRequestStatus::Pending => "Dependency request received",
-        crate::harness::DependencyRequestStatus::Failed => "Dependency preparation needs attention",
-    };
+    let activity = dependency_activity(request);
     let _ = context.progress.send(crate::harness::LiveProgress {
         activity: Some(activity.into()),
         dependency_requests: vec![request.clone()],
         ..Default::default()
     });
     Ok(())
+}
+
+fn dependency_activity(request: &DependencyRequest) -> &'static str {
+    let retry_failed = request.preparation.as_ref().is_some_and(|preparation| {
+        preparation.retry_result == Some(crate::harness::DependencyRetryResult::Failed)
+    });
+    if retry_failed {
+        "Offline command failed after dependency preparation"
+    } else {
+        match request.status {
+            crate::harness::DependencyRequestStatus::ManagerReviewing => {
+                "Man.ager is reviewing a dependency request"
+            }
+            crate::harness::DependencyRequestStatus::AwaitingUser => {
+                "Dependency authorization needs your decision"
+            }
+            crate::harness::DependencyRequestStatus::Authorized => {
+                "Dependency authorization was granted"
+            }
+            crate::harness::DependencyRequestStatus::Prepared => {
+                "Authorized dependency preparation completed"
+            }
+            crate::harness::DependencyRequestStatus::Denied => {
+                "Dependency authorization was denied"
+            }
+            crate::harness::DependencyRequestStatus::Pending => "Dependency request received",
+            crate::harness::DependencyRequestStatus::Failed => {
+                "Dependency preparation needs attention"
+            }
+        }
+    }
 }
 
 fn dependency_execution_waiting(status: crate::harness::DependencyRequestStatus) -> Option<bool> {
@@ -133,6 +148,39 @@ pub(super) fn authorization_source(
 mod tests {
     use super::dependency_execution_waiting;
     use crate::harness::DependencyRequestStatus as Status;
+
+    #[test]
+    fn failed_retry_progress_describes_the_offline_command() {
+        let request = crate::harness::DependencyRequest {
+            id: "dependency-test".into(),
+            task_id: "task-test".into(),
+            need: crate::harness::DependencyNeed {
+                ecosystem: crate::harness::PackageEcosystem::Npm,
+                package: Some("sample".into()),
+                version: None,
+                source: Some("https://registry.npmjs.org".into()),
+                command: "npm install".into(),
+                reason: "Add a package".into(),
+                kind: crate::harness::DependencyKind::NewProjectDependency,
+                lockfile_identity: None,
+                introduced_packages: Vec::new(),
+            },
+            category: crate::harness::DependencyFailureCategory::Unknown,
+            decision: crate::harness::DependencyDecision::AuthorizeForTask,
+            rationale: "Approved package".into(),
+            risk: "Low".into(),
+            status: Status::Failed,
+            preparation: Some(crate::harness::DependencyPreparationTelemetry {
+                retry_result: Some(crate::harness::DependencyRetryResult::Failed),
+                ..Default::default()
+            }),
+        };
+        let activity = super::dependency_activity(&request);
+        assert_eq!(
+            activity,
+            "Offline command failed after dependency preparation"
+        );
+    }
 
     #[test]
     fn dependency_broker_blocking_statuses_map_to_durable_execution_waits() {

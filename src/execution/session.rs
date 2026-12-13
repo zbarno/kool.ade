@@ -27,6 +27,7 @@ mod remote;
 mod remote_dependency;
 mod retry;
 mod run;
+mod rust_build;
 mod system_image;
 mod telemetry;
 
@@ -86,6 +87,7 @@ pub struct ExecutionSession {
     remote_retry_factory: Mutex<Option<Arc<RemoteRetryFactory>>>,
     retry_destination: Mutex<Option<Arc<ExecutionSession>>>,
     resources: ResourceBudgetV1,
+    local_rust_build_resources: Option<ResourceBudgetV1>,
     dependency_cache_refs: Mutex<Vec<DependencyCacheRefV1>>,
     prepared_dependency_ids: Mutex<BTreeSet<String>>,
     remote_dependency_requests: Mutex<
@@ -214,12 +216,19 @@ impl ExecutionSession {
             artifact_paths,
         } = parameters;
         let allowed_service_ports = BTreeSet::new();
+        let request_resources = rust_build::resources_for_request(
+            &self.resources,
+            self.local_rust_build_resources.as_ref(),
+            &argv,
+            stdin.as_deref(),
+            policy_override.is_none(),
+        );
         let mut policy = match policy_override {
             Some(policy) => policy,
             None => {
                 let policy = ExecutionPolicyV1::for_mode(
                     self.mode,
-                    self.resources.clone(),
+                    request_resources.clone(),
                     allowed_service_ports.clone(),
                 )
                 .map_err(|_| policy_error("Execution mode does not permit this command"))?;
@@ -250,7 +259,7 @@ impl ExecutionSession {
             working_directory_relative,
             stdin,
             environment_allowlist,
-            resource_budget: self.resources.clone(),
+            resource_budget: request_resources.clone(),
             deadline_unix_ms: now_unix_ms()
                 .saturating_add(timeout.as_millis().min(u64::MAX as u128) as u64),
             allowed_service_ports,

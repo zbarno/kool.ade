@@ -95,6 +95,7 @@ impl ExecutionSession {
             remote_retry_factory: Mutex::new(None),
             retry_destination: Mutex::new(None),
             resources,
+            local_rust_build_resources: None,
             dependency_cache_refs: Mutex::new(Vec::new()),
             prepared_dependency_ids: Mutex::new(BTreeSet::new()),
             remote_dependency_requests: Mutex::new(std::collections::BTreeMap::new()),

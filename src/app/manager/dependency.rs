@@ -148,11 +148,51 @@ fn run_review(
 }
 
 fn prompt(ticket: &str, task_description: &str, request: &DependencyRequest) -> String {
+    let request_json = manager_request_json(request);
+    let empty_introduced_packages_note = if should_include_empty_introduced_packages(request) {
+        "\nFor this lockfile-bound existing restore, introducedPackages is explicitly empty: no package identities were introduced relative to the task's starting commit. This is app-computed evidence of an empty set, not unverified evidence and not automatic approval."
+    } else {
+        ""
+    };
     format!(
-        "Classify the dependency request for task {ticket}.\n\n<task data>\n{}\n</task data>\n\n<worker request data>\n{}\n</worker request data>",
+        "Classify the dependency request for task {ticket}.\n\n<task data>\n{}\n</task data>\n\n<worker request data>\n{}\n</worker request data>{empty_introduced_packages_note}",
         crate::core::context_build::clip(task_description, 12_000),
-        serde_json::to_string(request).unwrap_or_else(|_| "{}".into()),
+        request_json,
     )
+}
+
+fn should_include_empty_introduced_packages(request: &DependencyRequest) -> bool {
+    request.need.kind == crate::harness::DependencyKind::ExistingRestore
+        && request
+            .need
+            .lockfile_identity
+            .as_deref()
+            .is_some_and(is_sha256_identity)
+        && request.need.introduced_packages.is_empty()
+}
+
+fn is_sha256_identity(identity: &str) -> bool {
+    identity.strip_prefix("sha256:").is_some_and(|digest| {
+        digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
+fn manager_request_json(request: &DependencyRequest) -> String {
+    let mut value = match serde_json::to_value(request) {
+        Ok(value) => value,
+        Err(_) => return "{}".into(),
+    };
+    if should_include_empty_introduced_packages(request)
+        && let Some(need) = value
+            .get_mut("need")
+            .and_then(serde_json::Value::as_object_mut)
+    {
+        need.insert(
+            "introducedPackages".into(),
+            serde_json::Value::Array(Vec::new()),
+        );
+    }
+    serde_json::to_string(&value).unwrap_or_else(|_| "{}".into())
 }
 
 /// Apply deterministic limits after the model recommends a decision.
@@ -174,3 +214,6 @@ pub(crate) fn enforce_policy(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

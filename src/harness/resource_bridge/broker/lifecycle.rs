@@ -2,6 +2,20 @@ use super::ResourceBridge;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::{fs, sync::atomic::Ordering};
 
+fn verified_preparation_status(
+    status: Option<crate::harness::DependencyPreparationStatus>,
+    ecosystem: crate::harness::PackageEcosystem,
+) -> bool {
+    matches!(
+        status,
+        Some(crate::harness::DependencyPreparationStatus::Prepared)
+    ) || (ecosystem == crate::harness::PackageEcosystem::Cargo
+        && status == Some(crate::harness::DependencyPreparationStatus::AlreadyAvailable))
+}
+
+#[cfg(test)]
+mod tests;
+
 impl ResourceBridge {
     pub(crate) fn validate_dependency_cache_ref(
         &self,
@@ -48,8 +62,9 @@ impl ResourceBridge {
         anyhow::ensure!(
             request.task_id == task_id
                 && request.status == crate::harness::DependencyRequestStatus::Prepared
-                && request.preparation.as_ref().is_some_and(|prep| prep.status
-                    == Some(crate::harness::DependencyPreparationStatus::Prepared))
+                && request.preparation.as_ref().is_some_and(|prep| {
+                    verified_preparation_status(prep.status, request.need.ecosystem)
+                })
                 && request.need.lockfile_identity.as_deref()
                     == Some(cache_ref.resolved_integrity.as_str())
                 && expected_ecosystem == cache_ref.ecosystem,
@@ -77,8 +92,7 @@ impl ResourceBridge {
             .get_or_insert_with(crate::harness::DependencyPreparationTelemetry::default);
         anyhow::ensure!(
             request.status == crate::harness::DependencyRequestStatus::Prepared
-                && preparation.status
-                    == Some(crate::harness::DependencyPreparationStatus::Prepared)
+                && verified_preparation_status(preparation.status, request.need.ecosystem)
                 && request.need.lockfile_identity.as_deref()
                     == Some(cache_ref.resolved_integrity.as_str()),
             "dependency cache request changed after preparation"

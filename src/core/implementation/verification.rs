@@ -2,11 +2,13 @@ use super::*;
 use crate::core::implementation::repository_cache::RepositoryCache;
 use std::collections::BTreeSet;
 
+mod approved_reference;
 mod catalog;
 mod commit;
 mod prompt;
 mod request;
 mod requirements;
+mod retry;
 mod scratch;
 mod workspace;
 pub(in crate::core::implementation) use scratch::ReportCheckClone;

@@ -124,10 +124,10 @@ impl RoutedHarness {
             .filter(|version| !version.trim().is_empty());
         if expired || expected.is_none() {
             crate::app::dialogs::request_cli_auto_refresh();
-            return Err(crate::error::AppError::Other(format!(
-                "CLI {} version or role-profile evidence expired or changed. Kool.ad/e is refreshing eligibility; retry when verification completes.",
-                self.harness_id
-            )));
+            return Err(crate::error::AppError::ProviderCapabilityMismatch {
+                provider: self.harness_id.clone(),
+                missing: vec!["current CLI version and role-profile evidence (eligibility refresh requested; Resume implementation after it completes)".into()],
+            });
         }
         let profile = self.provenance.role.harness_mode().profile();
         let authentication_mode = self.provenance.authentication_mode;
@@ -148,10 +148,10 @@ impl RoutedHarness {
         });
         if !profile_is_current {
             crate::app::dialogs::request_cli_auto_refresh();
-            return Err(crate::error::AppError::Other(format!(
-                "CLI {} authentication or role-profile evidence changed. Kool.ad/e is refreshing eligibility; retry when verification completes.",
-                self.harness_id
-            )));
+            return Err(crate::error::AppError::ProviderCapabilityMismatch {
+                provider: self.harness_id.clone(),
+                missing: vec!["current CLI authentication and role-profile evidence (eligibility refresh requested; Resume implementation after it completes)".into()],
+            });
         }
         let actual = match self.inner.check_available() {
             Ok(version) => version,
@@ -162,10 +162,10 @@ impl RoutedHarness {
         };
         if expected != Some(actual.trim()) {
             crate::app::dialogs::request_cli_auto_refresh();
-            return Err(crate::error::AppError::Other(format!(
-                "CLI {} version or role-profile evidence expired or changed. Kool.ad/e is refreshing eligibility; retry when verification completes.",
-                self.harness_id
-            )));
+            return Err(crate::error::AppError::ProviderCapabilityMismatch {
+                provider: self.harness_id.clone(),
+                missing: vec!["current CLI version and role-profile evidence (eligibility refresh requested; Resume implementation after it completes)".into()],
+            });
         }
         Ok(())
     }

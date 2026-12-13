@@ -80,6 +80,9 @@ pub(super) fn serve_request(
         }
         BridgeRequest::CacheStage(request) => {
             stream.set_read_timeout(Some(Duration::from_secs(1200)))?;
+            crate::execution::contract::validate_dependency_request_id(
+                &request.dependency_request_id,
+            )?;
             anyhow::ensure!(
                 request.session_id == binding.session_id
                     && request.capability_id == binding.capability_id
