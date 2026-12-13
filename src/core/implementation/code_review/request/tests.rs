@@ -28,14 +28,17 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
         session_id: "00000000-0000-4000-8000-000000000006".into(),
         runtime_qa_screenshot_review: None,
     };
-    let diff = "diff --git a/src/lib.rs b/src/lib.rs\n+fn behavior() {}\n";
+    let diff = format!(
+        "diff --git a/src/lib.rs b/src/lib.rs\n{}",
+        "x".repeat(60 * 1024)
+    );
     let requirements = ["AC-1".into()];
     let (request, manifest, evidence_ids) = build_request(CodeReviewRequestInput {
         target: (&state).into(),
         feature_uid: "00000000-0000-4000-8000-000000000001",
         subject_hash: &"c".repeat(64),
         approved_plan_hash: &"d".repeat(64),
-        diff,
+        diff: &diff,
         spec: "approved requirement",
         report: "{\"tests\":[\"cargo test\"]}",
         requirements: &requirements,
@@ -57,6 +60,14 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
     );
     assert!(request.prompt_body.contains(&"c".repeat(64)));
     assert!(request.prompt_body.contains("diff --git a/src/lib.rs"));
+    assert!(diff.len() > 48 * 1024);
+    assert_eq!(
+        evidence_ids
+            .iter()
+            .filter(|id| id.starts_with("diff-"))
+            .count(),
+        8
+    );
     assert!(request.prompt_body.contains("approved requirement"));
     assert!(request.prompt_body.contains("review-subject-v1"));
     assert!(evidence_ids.contains("verified-test-report-0"));

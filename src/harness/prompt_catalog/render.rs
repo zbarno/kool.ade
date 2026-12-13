@@ -15,6 +15,8 @@ pub(crate) const ASSIGNED_PLAN_REVIEW_PRIVILEGES: &str =
     "read_only_assigned_repository; isolated_fresh_review_context";
 
 const MAX_EVIDENCE_BYTES: usize = 64 * 1024;
+const MAX_IMPLEMENTATION_EVIDENCE_BYTES: usize = 128 * 1024;
+const MAX_LARGE_EVIDENCE_BYTES: usize = 384 * 1024;
 const MAX_TASK_REQUEST_BYTES: usize = 256 * 1024;
 const MAX_RENDERED_USER_BYTES: usize = 512 * 1024;
 
@@ -188,16 +190,28 @@ fn render_with_privileges(input: &RoleInputV1, privileges: &str) -> Result<Rende
         ));
     }
     let mut evidence = String::new();
-    let mut remaining = MAX_EVIDENCE_BYTES;
+    let evidence_limit = match input.role {
+        PromptRole::CodeReviewer | PromptRole::PrPreparer => MAX_LARGE_EVIDENCE_BYTES,
+        PromptRole::Implementer | PromptRole::RepairWorker => MAX_IMPLEMENTATION_EVIDENCE_BYTES,
+        _ => MAX_EVIDENCE_BYTES,
+    };
+    let mut remaining = evidence_limit;
     for item in &input.evidence_manifest {
         if remaining == 0 {
-            return Err("quoted evidence exceeds the 64 KiB prompt limit".into());
+            return Err(format!(
+                "quoted evidence exceeds the {} KiB prompt limit",
+                evidence_limit / 1024
+            ));
         }
-        let quoted = quote_evidence(item, remaining)?;
-        if quoted.len() > remaining {
-            return Err("quoted evidence exceeds the 64 KiB prompt limit".into());
+        let quoted = quote_evidence(item, remaining, evidence_limit)?;
+        let quoted_bytes = quoted.len().saturating_add(1);
+        if quoted_bytes > remaining {
+            return Err(format!(
+                "quoted evidence exceeds the {} KiB prompt limit",
+                evidence_limit / 1024
+            ));
         }
-        remaining = remaining.saturating_sub(quoted.len());
+        remaining = remaining.saturating_sub(quoted_bytes);
         evidence.push_str(&quoted);
         evidence.push('\n');
     }
@@ -227,7 +241,11 @@ fn render_with_privileges(input: &RoleInputV1, privileges: &str) -> Result<Rende
     })
 }
 
-fn quote_evidence(item: &EvidenceItem, max: usize) -> Result<String, String> {
+fn quote_evidence(
+    item: &EvidenceItem,
+    max: usize,
+    evidence_limit: usize,
+) -> Result<String, String> {
     #[derive(Serialize)]
     struct Quoted<'a> {
         id: &'a str,
@@ -244,7 +262,10 @@ fn quote_evidence(item: &EvidenceItem, max: usize) -> Result<String, String> {
     })
     .map_err(|error| error.to_string())?;
     if quoted.len() > max {
-        return Err("quoted evidence exceeds the 64 KiB prompt limit".into());
+        return Err(format!(
+            "quoted evidence exceeds the {} KiB prompt limit",
+            evidence_limit / 1024
+        ));
     }
     Ok(quoted)
 }

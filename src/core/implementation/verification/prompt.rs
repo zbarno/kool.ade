@@ -19,7 +19,12 @@ pub(super) fn build(c: Context<'_>) -> (String, PathBuf) {
         "Implement missing in-scope functionality required by this ticket in the CURRENT working directory, a dedicated full Git clone. Do not stop at diagnosis or report existing behavior as completion when the ticket requires implementation. This may be a RESUME: inspect git status, existing diffs, commits, untracked files, tests and repository instructions FIRST. Preserve and complete existing work; do not restart, reset, clean, discard or overwrite unrelated changes. Verify prerequisites and dependencies; report blocked if unavailable. Implement only this ticket's scope. Run the required checks and repair failures. Do not change branches, create task repositories, commit, push, create PRs or merge; Kool.ad/e owns those steps. Do not modify the original checkout.\n\nTICKET PATH: {ticket}\nTICKET CONTENT:\n{ticket_text}\n\nAPPROVED SPECIFICATION:\n{specification}\n\nAFFECTED PRODUCT MODULES (FROZEN AT TASK APPROVAL):\n{product_modules}\n\nCURRENT STATUS:\n{status}\nRECENT COMMITS:\n{log}\n\n{response_shape}\n\nComplete requires every ticket criterion met, meaningful checks passing, and remaining empty. Use actual finite commands without placeholder paths; do not report a raw long-running server launch such as `dotnet run` as a check. If runtime behavior must be checked, use a finite test harness that owns startup, readiness, and shutdown. koolade_bash commands are passed on stdin to `sh -s` inside the Docker task session; the tool does not set KOOLADE_TASK_REPOSITORY automatically. For ordinary Rust checks, use plain commands such as `cargo test --locked` or `cargo check --locked`; do not add shell wrappers, output redirects, or other command layers unless the task requires them. If a Rust test command's rustc process receives SIGKILL, do not repeat the identical cargo test with unchanged resources. Use `cargo check --locked --offline --tests` as a compile check and report that test execution remains unverified. If a command needs KOOLADE_TASK_REPOSITORY, export it explicitly to this task repository path. Before changing directories, capture paths or use \"$KOOLADE_TASK_REPOSITORY/Cargo.toml\"; $(pwd) after cd refers to the NEW directory. Do not use Bash-only syntax. Execute exactly the commands you report using /bin/sh. Assert expected outcomes and preserve command exit failures; do not mask a failed command with a successful pipeline or command substitution. Never claim success from an exit code alone or invent results. Do not include prose outside the JSON.",
         ticket = c.state.ticket,
         ticket_text = c.state.ticket_text,
-        specification = c.specification,
+        specification = if !c.state.ticket_text.is_empty() && c.state.ticket_text == c.specification
+        {
+            "See TICKET CONTENT above; it is the complete approved specification (byte-identical)."
+        } else {
+            c.specification
+        },
         product_modules = c
             .state
             .approved_product_context
@@ -105,7 +110,7 @@ mod tests {
 
     #[test]
     fn built_prompt_context_maps_every_value_and_requires_valid_status() {
-        let state = Implementation {
+        let mut state = Implementation {
             ticket: "TICKET_PATH_SENTINEL".into(),
             task_uid: None,
             ticket_text: "TICKET_CONTENT_SENTINEL".into(),
@@ -169,6 +174,55 @@ mod tests {
         assert!(prompt.contains(
             "The status value must be exactly `complete` or `blocked`; no other status is valid."
         ));
+
+        let realistic_ticket = format!(
+            "{}\n",
+            "A realistic approved implementation requirement.".repeat(100)
+        );
+        state.ticket_text = realistic_ticket.clone();
+        let feedback = "The previous report omitted retry feedback; preserve the implementation and correct the failed criterion.";
+        let previous_response = "Prior response with the full correction context.";
+        let (retry_prompt, _) = build(Context {
+            state: &state,
+            status: "retry status",
+            log: "retry log",
+            specification: &realistic_ticket,
+            history_evidence: "inline history facts",
+            user_context: Some("Validated task directions: preserve the approved change."),
+            prior_failure: "prior failure context",
+            feedback,
+            previous_response,
+            dir: Path::new("/task"),
+            stamp: 2,
+        });
+        assert_eq!(retry_prompt.matches(&realistic_ticket).count(), 1);
+        assert!(retry_prompt.contains(&format!(
+            "TICKET CONTENT:\n{realistic_ticket}\n\nAPPROVED SPECIFICATION:\nSee TICKET CONTENT above; it is the complete approved specification (byte-identical)."
+        )));
+        assert!(retry_prompt.contains("\n\nAPPROVED SPECIFICATION:\n"));
+        assert!(retry_prompt.contains("APPLICATION-VALIDATED TASK DECISIONS:"));
+        assert!(retry_prompt.contains(feedback));
+        assert!(retry_prompt.contains(previous_response));
+
+        let whitespace_distinct = format!(" {realistic_ticket}");
+        let (distinct_prompt, _) = build(Context {
+            state: &state,
+            status: "retry status",
+            log: "retry log",
+            specification: &whitespace_distinct,
+            history_evidence: "inline history facts",
+            user_context: None,
+            prior_failure: "",
+            feedback,
+            previous_response,
+            dir: Path::new("/task"),
+            stamp: 3,
+        });
+        assert!(distinct_prompt.contains(&format!(
+            "TICKET CONTENT:\n{realistic_ticket}\n\nAPPROVED SPECIFICATION:\n{whitespace_distinct}"
+        )));
+        assert!(distinct_prompt.contains(feedback));
+        assert!(distinct_prompt.contains(previous_response));
     }
 
     #[test]

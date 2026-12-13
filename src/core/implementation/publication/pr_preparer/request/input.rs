@@ -6,9 +6,7 @@ use crate::harness::prompt_catalog::{
 };
 use crate::harness::{ExecutionMode, PlanningRequest};
 
-// Keep quoted content below the catalog's 64 KiB rendered-evidence ceiling
-// while leaving room for source labels and per-chunk metadata.
-const MAX_EVIDENCE_BYTES: usize = 56 * 1024;
+const MAX_EVIDENCE_BYTES: usize = 320 * 1024;
 pub(in crate::core::implementation::publication::pr_preparer) fn build_request(
     state: &Implementation,
     task: &TaskRecord,
@@ -206,12 +204,12 @@ fn add_chunks(
     workspace_uid: &str,
     content: &str,
 ) -> anyhow::Result<()> {
+    let next_total = total_bytes.saturating_add(content.len());
+    anyhow::ensure!(
+        next_total <= MAX_EVIDENCE_BYTES,
+        "PR Preparer evidence exceeds the supported request size"
+    );
     for (index, chunk) in chunks(content).enumerate() {
-        *total_bytes = total_bytes.saturating_add(chunk.len());
-        anyhow::ensure!(
-            *total_bytes <= MAX_EVIDENCE_BYTES,
-            "PR Preparer evidence exceeds the supported request size"
-        );
         evidence.push(EvidenceItem {
             id: format!("{prefix}-{index}"),
             workspace_uid: workspace_uid.to_owned(),
@@ -221,5 +219,8 @@ fn add_chunks(
             content: chunk.to_owned(),
         });
     }
+    *total_bytes = next_total;
     Ok(())
 }
+#[cfg(test)]
+mod tests;
