@@ -8,6 +8,8 @@ pub(crate) mod staging;
 pub(crate) use staging::WorkspaceSnapshot;
 mod bounded_cargo;
 mod environment;
+#[cfg(target_os = "linux")]
+pub(crate) mod local_passwd;
 mod private_files;
 mod workspace_identity;
 
@@ -107,12 +109,18 @@ impl SandboxIdentity {
 }
 
 mod create_body;
-pub(crate) use bounded_cargo::{is_bounded_cargo_nextest_command, uses_bounded_cargo_script};
+pub(crate) use bounded_cargo::{
+    is_bounded_cargo_nextest_command, uses_bounded_cargo_script, uses_bounded_rust_build,
+    uses_locked_rust_verification_nextest,
+};
+pub(super) use create_body::LocalBuildOptions;
 pub use create_body::create_body;
 #[cfg(test)]
 pub(super) use create_body::create_body_with_derived_approval;
+pub(super) use create_body::create_body_with_local_verification_swap;
 #[cfg(test)]
 pub(super) use create_body::create_body_with_private_files;
+#[cfg(test)]
 pub(super) use create_body::create_body_with_staged_quality_tools;
 
 fn denied(message: &str) -> ExecutionError {

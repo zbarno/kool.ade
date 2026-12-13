@@ -232,6 +232,7 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
                 harness,
                 &runner,
                 ExecutionPolicy {
+                    activity_root: Some(code_root),
                     user_context,
                     publication_mode,
                     require_independent_checks,

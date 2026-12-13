@@ -5,6 +5,7 @@ mod checks;
 pub(in crate::core::implementation) fn prepare_verified(
     planning_store: Option<&crate::artifacts::planning_store::PlanningStore>,
     repo: &Path,
+    activity_root: Option<&Path>,
     dir: &Path,
     state: &mut Implementation,
     harness: &dyn AiHarness,
@@ -139,7 +140,7 @@ pub(in crate::core::implementation) fn prepare_verified(
                         harness_failures += 1;
                         feedback
                             .push_str(&format!("\nHarness failure {harness_failures}: {detail}\n"));
-                        state.detail = feedback.clone();
+                        state.detail = super::correction_context::bounded_diagnostic(&feedback);
                         save(dir, state)?;
                         if harness_failures >= 3 {
                             feedback.push_str("\nSELF-REPAIR REQUIRED: repeated harness failures. Diagnose their cause using the saved diagnostics, repair preventable causes in the task repository, and add a regression check. Do not repeat the same failed approach. Return the complete JSON report in your final response so Kool.ad/e can save it.\n");
@@ -231,7 +232,15 @@ pub(in crate::core::implementation) fn prepare_verified(
                             runner, state, dir,
                         )?;
                         let mut evidence = Vec::new();
-                        match checks::run(runner, state, dir, &plan, stamp, &mut evidence) {
+                        match checks::run(
+                            runner,
+                            activity_root,
+                            state,
+                            dir,
+                            &plan,
+                            stamp,
+                            &mut evidence,
+                        ) {
                             Ok(Some(error)) => {
                                 verification_failure = true;
                                 failure = Some(error);
@@ -286,7 +295,8 @@ pub(in crate::core::implementation) fn prepare_verified(
                     "Recovering reported blocker in the preserved task repository (attempt {attempt})…"
                 ));
             }
-            state.detail = feedback.clone();
+            let bounded_feedback = super::correction_context::bounded_diagnostic(&feedback);
+            state.detail = bounded_feedback.clone();
             save(dir, state)?;
             crate::artifacts::atomic_write(&dir.join(format!("{stamp}-correction.txt")), &failure)?;
             runner.remaining()?;
@@ -299,7 +309,7 @@ pub(in crate::core::implementation) fn prepare_verified(
             if *corrections > 3 {
                 anyhow::ensure!(
                     healing_attempts < 2,
-                    "Automatic correction limit and self-repair attempts exhausted for {phase} in this run ({attempt} attempts). Latest failure: {failure}\nFull correction evidence is preserved in {}. Resume implementation starts a fresh attempt budget.",
+                    "Automatic correction limit and self-repair attempts exhausted for {phase} in this run ({attempt} attempts). Latest failure: {bounded_feedback}\nFull correction evidence is preserved in {}. Resume implementation starts a fresh attempt budget.",
                     dir.display()
                 );
                 healing_attempts += 1;
@@ -311,7 +321,7 @@ pub(in crate::core::implementation) fn prepare_verified(
             previous_response.clear();
             append_tail(&mut previous_response, &outcome.final_text);
             runner.update(format!(
-                "Automatically correcting attempt {attempt}: {feedback}"
+                "Automatically correcting attempt {attempt}: {bounded_feedback}"
             ));
         };
         return commit::finalize_verified(planning_store, dir, state, runner, report, &head);

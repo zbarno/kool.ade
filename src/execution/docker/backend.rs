@@ -25,6 +25,7 @@ mod diagnostics;
 mod lifecycle;
 mod prepared_image;
 mod qa;
+mod rust_build;
 mod starting_guard;
 mod system_image;
 #[cfg(test)]
@@ -71,6 +72,7 @@ pub struct DockerExecutionBackend {
             crate::harness::resource_bridge::CacheSnapshot,
         >,
     >,
+    local_rust_build_swap: Mutex<Option<(crate::execution::contract::ResourceBudgetV1, u64)>>,
     derived_images: Mutex<HashMap<String, system_image::RegisteredDerivedImage>>,
 }
 
@@ -112,6 +114,7 @@ impl DockerExecutionBackend {
             executions: Mutex::new(HashMap::new()),
             starting: Mutex::new(HashMap::new()),
             dependency_caches: Mutex::new(HashMap::new()),
+            local_rust_build_swap: Mutex::new(None),
             derived_images: Mutex::new(HashMap::new()),
         })
     }

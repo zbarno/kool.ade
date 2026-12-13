@@ -22,6 +22,8 @@ mod cargo_cache;
 mod derived_image;
 #[path = "tests/git_safety.rs"]
 mod git_safety;
+#[path = "tests/local_passwd.rs"]
+mod local_passwd_tests;
 #[path = "tests/pip_environment.rs"]
 mod pip_environment;
 #[path = "tests/private_files.rs"]

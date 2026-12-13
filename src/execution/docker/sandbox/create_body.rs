@@ -6,7 +6,7 @@ use super::super::{
     backend::PreparedDerivedImage,
     images::{ImageLock, SelectedImage},
 };
-use super::bounded_cargo::uses_bounded_cargo_test_or_check;
+use super::bounded_cargo::uses_locked_rust_verification_doc;
 use super::{
     EXECUTION_LABEL, LEASE_LABEL, OWNER_LABEL, POLICY_LABEL, PRIVATE_FILES_TARGET, SandboxIdentity,
     TASK_LABEL, ValidatedWorkspace, WORKSPACE_LABEL, WORKSPACE_TARGET, denied, now_unix_ms,
@@ -15,11 +15,18 @@ use super::{
 use crate::execution::{contract::ExecutionRequestV1, errors::ExecutionError};
 
 mod staged_quality;
+pub(crate) use staged_quality::create_body_with_derived_approval;
+pub(crate) use staged_quality::create_body_with_local_verification_swap;
 #[cfg(test)]
 pub(crate) use staged_quality::create_body_with_private_files;
-pub(crate) use staged_quality::{
-    create_body_with_derived_approval, create_body_with_staged_quality_tools,
-};
+#[cfg(test)]
+pub(crate) use staged_quality::create_body_with_staged_quality_tools;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct LocalBuildOptions<'a> {
+    pub(crate) stage_quality_tools: bool,
+    pub(crate) local_swap: Option<(&'a crate::execution::contract::ResourceBudgetV1, u64)>,
+}
 
 const STAGED_QUALITY_PATH: &str = "PATH=/run/koolade-runtime-qa/quality-tools:/usr/local/cargo/bin:/usr/local/rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -40,7 +47,7 @@ pub(super) fn create_body_inner(
     image: &SelectedImage,
     derived_approval: Option<&PreparedDerivedImage>,
     private_files_root: Option<&Path>,
-    stage_quality_tools: bool,
+    local_build: LocalBuildOptions<'_>,
 ) -> Result<ContainerCreateBody, ExecutionError> {
     request
         .validate_at(now_unix_ms())
@@ -99,18 +106,46 @@ pub(super) fn create_body_inner(
             true,
         )?);
     }
-    let rust_implementation = request.mode
-        == crate::execution::contract::ExecutionModeV1::Implementation
-        && image.profile == super::super::images::RuntimeProfile::Rust;
-    let staged_rust_target = rust_implementation
+    let bounded_rust_build = image.profile == super::super::images::RuntimeProfile::Rust
+        && super::bounded_cargo::uses_bounded_rust_build(
+            request.mode,
+            &request.argv,
+            request.stdin.as_deref(),
+        );
+    let staged_rust_target = bounded_rust_build
         && request.policy.approved_recipe_command().is_none()
         && request.policy.workspace_write_scope().is_none()
         && !request.private_files_attached
-        && private_files_root.is_none()
-        && uses_bounded_cargo_test_or_check(request);
+        && private_files_root.is_none();
+    let swap_bytes =
+        eligible_local_verification_swap(request, staged_rust_target, local_build.local_swap)?;
     let temporary_bytes = request.resource_budget.temporary_disk_bytes / 5;
-    let rust_mount_sizes = staged_rust_target
-        .then(|| rust_implementation_mount_sizes(request.resource_budget.temporary_disk_bytes));
+    let staged_rust_nextest = staged_rust_target
+        && request.mode == crate::execution::contract::ExecutionModeV1::Verification
+        && request.argv == ["sh", "-s"]
+        && request.resource_budget.temporary_disk_bytes == 8192 * 1024 * 1024
+        && request
+            .stdin
+            .as_deref()
+            .is_some_and(super::uses_locked_rust_verification_nextest);
+    let staged_rust_doc = staged_rust_target
+        && request.mode == crate::execution::contract::ExecutionModeV1::Verification
+        && request.argv == ["sh", "-s"]
+        && request
+            .stdin
+            .as_deref()
+            .is_some_and(uses_locked_rust_verification_doc);
+    let nextest_mount_sizes = staged_rust_nextest.then(|| {
+        rust_verification_nextest_mount_sizes(request.resource_budget.temporary_disk_bytes)
+    });
+    let rust_mount_sizes = nextest_mount_sizes
+        .as_ref()
+        .map(|sizes| [sizes[0], sizes[1], sizes[2], sizes[3], sizes[4]])
+        .or_else(|| {
+            staged_rust_target.then(|| {
+                rust_implementation_mount_sizes(request.resource_budget.temporary_disk_bytes)
+            })
+        });
     let mut tmpfs = HashMap::new();
     // The staged snapshot is materialized after container start. Planning mode
     // is sealed before any user command runs, while the image rootfs and .git
@@ -134,9 +169,14 @@ pub(super) fn create_body_inner(
         let size = rust_mount_sizes
             .as_ref()
             .map_or(temporary_bytes, |sizes| sizes[index + 1]);
+        let ownership = if staged_rust_nextest && target == "/home/executor" {
+            ",uid=10001,gid=10001,mode=0700"
+        } else {
+            ""
+        };
         tmpfs.insert(
             target.to_owned(),
-            format!("rw,nosuid,nodev,noexec,size={size}"),
+            format!("rw,nosuid,nodev,noexec,size={size}{ownership}"),
         );
     }
     let runtime_qa_bytes = rust_mount_sizes
@@ -146,8 +186,23 @@ pub(super) fn create_body_inner(
         "/run/koolade-runtime-qa".into(),
         format!("rw,nosuid,nodev,exec,size={runtime_qa_bytes},uid=10001,gid=10001,mode=0700"),
     );
-    let mut environment = super::environment::variables(request, image, staged_rust_target);
-    if stage_quality_tools {
+    if let (true, Some(sizes)) = (staged_rust_nextest, nextest_mount_sizes.as_ref()) {
+        tmpfs.insert(
+            "/t".into(),
+            format!(
+                "rw,nosuid,nodev,exec,size={},uid=10001,gid=10001,mode=0700",
+                sizes[5]
+            ),
+        );
+    }
+    let mut environment = super::environment::variables(
+        request,
+        image,
+        staged_rust_target,
+        staged_rust_nextest,
+        staged_rust_doc,
+    );
+    if local_build.stage_quality_tools {
         environment.push(STAGED_QUALITY_PATH.into());
     }
     // `/workspace/.git` is protected by a nested read-only mount, never by command filtering.
@@ -184,10 +239,14 @@ pub(super) fn create_body_inner(
                 i64::try_from(request.resource_budget.memory_bytes)
                     .map_err(|_| denied("Memory limit is out of range"))?,
             ),
-            memory_swap: Some(
-                i64::try_from(request.resource_budget.memory_bytes)
-                    .map_err(|_| denied("Memory limit is out of range"))?,
-            ),
+            memory_swap: Some(i64::try_from(
+                request
+                    .resource_budget
+                    .memory_bytes
+                    .checked_add(swap_bytes)
+                    .ok_or_else(|| denied("Memory plus swap limit is out of range"))?,
+            )
+            .map_err(|_| denied("Memory plus swap limit is out of range"))?),
             cpu_period: Some(100_000),
             cpu_quota: Some(i64::from(request.resource_budget.cpu_millis) * 100),
             pids_limit: Some(i64::from(request.resource_budget.process_count)),
@@ -203,6 +262,38 @@ pub(super) fn create_body_inner(
         }),
         ..Default::default()
     })
+}
+
+fn eligible_local_verification_swap(
+    request: &ExecutionRequestV1,
+    staged_rust_target: bool,
+    local_swap: Option<(&crate::execution::contract::ResourceBudgetV1, u64)>,
+) -> Result<u64, ExecutionError> {
+    let Some((configured_budget, swap_bytes)) = local_swap else {
+        return Ok(0);
+    };
+    let default_policy = crate::execution::policy::ExecutionPolicyV1::for_mode(
+        crate::execution::contract::ExecutionModeV1::Verification,
+        request.resource_budget.clone(),
+        Default::default(),
+    )
+    .map_err(|_| denied("Verification resource policy is invalid"))?
+    .without_scoped_workspace_write();
+    let total = request
+        .resource_budget
+        .memory_bytes
+        .checked_add(swap_bytes)
+        .ok_or_else(|| denied("Memory plus swap limit is out of range"))?;
+    if !staged_rust_target
+        || request.mode != crate::execution::contract::ExecutionModeV1::Verification
+        || &request.resource_budget != configured_budget
+        || request.policy != default_policy
+        || !(1..=4096 * 1024 * 1024).contains(&swap_bytes)
+        || total > 12_288 * 1024 * 1024
+    {
+        return Ok(0);
+    }
+    Ok(swap_bytes)
 }
 
 fn rust_implementation_mount_sizes(budget: u64) -> [u64; 5] {
@@ -221,4 +312,16 @@ fn rust_implementation_mount_sizes(budget: u64) -> [u64; 5] {
         home * PAGE,
         runtime_qa * PAGE,
     ]
+}
+
+fn rust_verification_nextest_mount_sizes(budget: u64) -> [u64; 6] {
+    const PAGE: u64 = 65_536;
+    let pages = budget / PAGE;
+    let target = pages * 52 / 100;
+    let workspace = pages * 4 / 100;
+    let home = pages * 15 / 100;
+    let run = pages / 100;
+    let temp = pages / 100;
+    let scratch = pages * 27 / 100;
+    [workspace, temp, run, home, target, scratch].map(|mount_pages| mount_pages * PAGE)
 }

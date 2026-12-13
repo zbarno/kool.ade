@@ -64,11 +64,20 @@ fn parameters_host_and_os_version_are_revalidated() {
 #[test]
 fn request_requires_verified_current_host_and_os_version() {
     let request = image_request();
-    assert!(
-        request
-            .validate_for_identity(&HostIdentity::current().unwrap())
-            .is_err()
-    );
+    if let Ok(current) = HostIdentity::current() {
+        assert!(request.validate_for_identity(&current).is_err());
+    }
+    let matching =
+        HostIdentity::from_facts(Host::Linux, "6.12.1", "fixture-machine", "1000").unwrap();
+    assert!(request.validate_for_identity(&matching).is_ok());
+
+    let different_os =
+        HostIdentity::from_facts(Host::Linux, "6.12.2", "fixture-machine", "1000").unwrap();
+    assert!(request.validate_for_identity(&different_os).is_err());
+
+    let different_host =
+        HostIdentity::from_facts(Host::MacOs, "6.12.1", "fixture-machine", "1000").unwrap();
+    assert!(request.validate_for_identity(&different_host).is_err());
 }
 
 #[test]

@@ -1,28 +1,45 @@
 use crate::execution::{
-    contract::ResourceBudgetV1,
+    contract::{ExecutionModeV1, ResourceBudgetV1},
     errors::{ExecutionError, ExecutionErrorKind},
 };
 
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, Debug)]
+pub(super) struct LocalRustBuildResources {
+    pub budget: ResourceBudgetV1,
+    pub verification_swap_bytes: Option<u64>,
+}
+
 pub(super) fn resources_for_request<'a>(
     default: &'a ResourceBudgetV1,
-    opted_in: Option<&'a ResourceBudgetV1>,
+    opted_in: Option<&'a LocalRustBuildResources>,
     argv: &[String],
     stdin: Option<&str>,
+    mode: ExecutionModeV1,
     no_policy_override: bool,
 ) -> &'a ResourceBudgetV1 {
     if no_policy_override
-        && matches!(argv, [shell, flag] if shell == "sh" && flag == "-s")
-        && super::super::docker::sandbox::uses_bounded_cargo_script(stdin)
+        && super::super::docker::sandbox::uses_bounded_rust_build(mode, argv, stdin)
     {
-        opted_in.unwrap_or(default)
+        opted_in.map_or(default, |resources| &resources.budget)
     } else {
         default
     }
 }
 
-pub(super) fn resources_from_environment() -> Result<Option<ResourceBudgetV1>, ExecutionError> {
+pub(super) fn resources_from_environment() -> Result<Option<LocalRustBuildResources>, ExecutionError>
+{
     const NAME: &str = "KOOLADE_LOCAL_RUST_BUILD_MEMORY_MIB";
+    const DISK_NAME: &str = "KOOLADE_LOCAL_RUST_BUILD_DISK_MIB";
+    const SWAP_NAME: &str = "KOOLADE_LOCAL_RUST_BUILD_SWAP_MIB";
     let Some(value) = std::env::var_os(NAME) else {
+        if std::env::var_os(DISK_NAME).is_some() || std::env::var_os(SWAP_NAME).is_some() {
+            return Err(invalid_setting(format!(
+                "{DISK_NAME} and {SWAP_NAME} require {NAME} to be explicitly set"
+            )));
+        }
         return Ok(None);
     };
     let value = value.to_str().ok_or_else(|| {
@@ -34,7 +51,53 @@ pub(super) fn resources_from_environment() -> Result<Option<ResourceBudgetV1>, E
             false,
         )
     })?;
-    resources_from_value(Some(value))
+    let mut budget = resources_from_value(Some(value))?.expect("memory value is present");
+    if let Some(value) = std::env::var_os(DISK_NAME) {
+        let value = value.to_str().ok_or_else(|| {
+            invalid_setting(format!(
+                "{DISK_NAME} must be valid Unicode containing an integer from 4096 through 8192 MiB"
+            ))
+        })?;
+        budget.temporary_disk_bytes = disk_bytes_from_value(Some(value))?;
+    }
+    let verification_swap_bytes = std::env::var_os(SWAP_NAME)
+        .map(|value| {
+            let value = value.to_str().ok_or_else(|| {
+                invalid_setting(format!(
+                    "{SWAP_NAME} must be valid Unicode containing an integer from 1 through 4096 MiB"
+                ))
+            })?;
+            verification_swap_bytes(budget.memory_bytes, Some(value))
+        })
+        .transpose()?;
+    Ok(Some(LocalRustBuildResources {
+        budget,
+        verification_swap_bytes,
+    }))
+}
+
+fn swap_bytes_from_value(value: Option<&str>) -> Result<u64, ExecutionError> {
+    const NAME: &str = "KOOLADE_LOCAL_RUST_BUILD_SWAP_MIB";
+    let value = value
+        .filter(|value| value.bytes().all(|byte| byte.is_ascii_digit()))
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| (1..=4096).contains(value))
+        .ok_or_else(|| {
+            invalid_setting(format!("{NAME} must be an integer from 1 through 4096 MiB"))
+        })?;
+    Ok(value * 1024 * 1024)
+}
+
+fn verification_swap_bytes(memory_bytes: u64, value: Option<&str>) -> Result<u64, ExecutionError> {
+    const NAME: &str = "KOOLADE_LOCAL_RUST_BUILD_MEMORY_MIB plus KOOLADE_LOCAL_RUST_BUILD_SWAP_MIB";
+    let swap_bytes = swap_bytes_from_value(value)?;
+    let total = memory_bytes
+        .checked_add(swap_bytes)
+        .ok_or_else(|| invalid_setting(format!("{NAME} exceeds 12288 MiB")))?;
+    if total > 12_288 * 1024 * 1024 {
+        return Err(invalid_setting(format!("{NAME} must not exceed 12288 MiB")));
+    }
+    Ok(swap_bytes)
 }
 
 fn resources_from_value(value: Option<&str>) -> Result<Option<ResourceBudgetV1>, ExecutionError> {
@@ -61,65 +124,20 @@ fn resources_from_value(value: Option<&str>) -> Result<Option<ResourceBudgetV1>,
     }))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{resources_for_request, resources_from_value};
-    use crate::execution::{contract::ResourceBudgetV1, errors::ExecutionError};
+fn disk_bytes_from_value(value: Option<&str>) -> Result<u64, ExecutionError> {
+    const NAME: &str = "KOOLADE_LOCAL_RUST_BUILD_DISK_MIB";
+    let value = value
+        .filter(|value| value.bytes().all(|byte| byte.is_ascii_digit()))
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| (4096..=8192).contains(value))
+        .ok_or_else(|| {
+            invalid_setting(format!(
+                "{NAME} must be an integer from 4096 through 8192 MiB"
+            ))
+        })?;
+    Ok(value * 1024 * 1024)
+}
 
-    #[test]
-    fn local_rust_build_budget_applies_only_to_exact_unoverridden_shell_request() {
-        let default = ResourceBudgetV1::default();
-        let opted_in = ResourceBudgetV1 {
-            memory_bytes: 8192 * 1024 * 1024,
-            ..ResourceBudgetV1::default()
-        };
-        let argv = vec!["sh".to_owned(), "-s".to_owned()];
-        let exact_build = "export KOOLADE_TASK_REPOSITORY=/workspace; export CARGO_BUILD_JOBS=1; /bin/sh -c 'cargo test --locked --offline --lib issue_source'";
-        let exact_nextest = "export KOOLADE_TASK_REPOSITORY=/workspace; export CARGO_BUILD_JOBS=1; /bin/sh -c 'cargo nextest run --locked --offline --lib issue_intake'";
-
-        assert_eq!(
-            resources_for_request(&default, Some(&opted_in), &argv, Some(exact_build), true),
-            &opted_in
-        );
-        assert_eq!(
-            resources_for_request(&default, Some(&opted_in), &argv, Some(exact_nextest), true),
-            &opted_in
-        );
-        assert_eq!(
-            resources_for_request(&default, None, &argv, Some(exact_build), true),
-            &default
-        );
-        assert_eq!(
-            resources_for_request(&default, Some(&opted_in), &argv, Some("git status"), true,),
-            &default
-        );
-        assert_eq!(
-            resources_for_request(&default, Some(&opted_in), &argv, Some(exact_build), false),
-            &default
-        );
-        for argv in [
-            vec!["/bin/sh".to_owned(), "-s".to_owned()],
-            vec!["sh".to_owned(), "-c".to_owned()],
-            vec!["cargo".to_owned(), "test".to_owned()],
-        ] {
-            assert_eq!(
-                resources_for_request(&default, Some(&opted_in), &argv, Some(exact_build), true),
-                &default
-            );
-        }
-    }
-
-    #[test]
-    fn local_rust_build_setting_accepts_only_bounded_ascii_decimal_values() {
-        let resources = resources_from_value(Some("8192")).unwrap().unwrap();
-        assert_eq!(resources.memory_bytes, 8192 * 1024 * 1024);
-        assert!(resources_from_value(None).unwrap().is_none());
-        let upper_bound = resources_from_value(Some("12288")).unwrap().unwrap();
-        assert_eq!(upper_bound.memory_bytes, 12288 * 1024 * 1024);
-        for invalid in ["", "4095", "12289", "4GiB", " 4096", "+4096", "٤٠٩٦"] {
-            let result: Result<Option<ResourceBudgetV1>, ExecutionError> =
-                resources_from_value(Some(invalid));
-            assert!(result.is_err(), "accepted {invalid:?}");
-        }
-    }
+fn invalid_setting(message: String) -> ExecutionError {
+    ExecutionError::new(ExecutionErrorKind::PolicyDenied, message, false)
 }

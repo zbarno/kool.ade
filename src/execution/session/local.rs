@@ -249,14 +249,23 @@ pub(crate) fn connect_local_with_image_selection(
             }
         },
     };
-    let local_rust_build_resources = if mode == ExecutionModeV1::Implementation
-        && image.profile == RuntimeProfile::Rust
+    let local_rust_build_resources = if matches!(
+        mode,
+        ExecutionModeV1::Implementation | ExecutionModeV1::Verification
+    ) && image.profile == RuntimeProfile::Rust
         && resources == ResourceBudgetV1::default()
     {
         super::rust_build::resources_from_environment()?
     } else {
         None
     };
+    if let Some(resources) = &local_rust_build_resources
+        && mode == ExecutionModeV1::Verification
+        && required_tools.is_empty()
+        && let Some(swap_bytes) = resources.verification_swap_bytes
+    {
+        backend.configure_local_rust_build_swap(resources.budget.clone(), swap_bytes)?;
+    }
     let mut session = ExecutionSession::new_with_destination_authorization(
         backend,
         workspace,

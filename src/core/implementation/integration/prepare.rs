@@ -163,6 +163,7 @@ pub(super) fn prepare_integration(
                 let result = if verification_plan.application_owned.contains(command) {
                     initial_reconciliation::support::generated::verify(
                         runner,
+                        policy.verification_activity_root(repo),
                         &integration,
                         &integration_dir,
                         command,
@@ -215,6 +216,7 @@ pub(super) fn prepare_integration(
             let verification_result = verification::prepare_verified(
                 None,
                 repo,
+                policy.verification_activity_root(repo),
                 &integration_dir,
                 &mut integration,
                 harness,

@@ -48,6 +48,7 @@ pub(super) fn execute(
     verification::prepare_verified(
         Some(planning_store),
         repo,
+        policy.verification_activity_root(repo),
         dir,
         state,
         harness,

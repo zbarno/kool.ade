@@ -8,6 +8,72 @@ use crate::{
 };
 use sha2::Digest as _;
 
+pub(super) struct LocalGitTransport {
+    _environment: crate::test_support::ProcessEnvironmentGuard,
+    _config_dir: tempfile::TempDir,
+}
+
+pub(super) fn install_local_git_transport(repo: &std::path::Path) -> LocalGitTransport {
+    const CANONICAL_REMOTE: &str = "https://github.com/zbarno/kool.ade";
+    let mut environment = crate::test_support::ProcessEnvironmentGuard::new();
+    let config_dir = tempfile::tempdir().unwrap();
+    let remote = std::process::Command::new("git")
+        .args(["remote", "add", "origin", CANONICAL_REMOTE])
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(remote.status.success());
+
+    let git_config = config_dir.path().join("gitconfig");
+    std::fs::write(
+        &git_config,
+        format!(
+            "[url \"file://{}\"]\n\tinsteadOf = {CANONICAL_REMOTE}\n",
+            repo.display()
+        ),
+    )
+    .unwrap();
+    environment.set("GIT_CONFIG_GLOBAL", &git_config);
+
+    let canonical_remote = std::process::Command::new("git")
+        .args(["config", "--local", "--get", "remote.origin.url"])
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(canonical_remote.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&canonical_remote.stdout).trim(),
+        CANONICAL_REMOTE
+    );
+
+    let resolved_remote = std::process::Command::new("git")
+        .args(["remote", "get-url", "origin"])
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(resolved_remote.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&resolved_remote.stdout).trim(),
+        format!("file://{}", repo.display())
+    );
+
+    let local_transport = std::process::Command::new("git")
+        .args(["ls-remote", "origin", "HEAD"])
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(
+        local_transport.status.success(),
+        "fixture Git transport resolves locally: {}",
+        String::from_utf8_lossy(&local_transport.stderr)
+    );
+
+    LocalGitTransport {
+        _environment: environment,
+        _config_dir: config_dir,
+    }
+}
+
 pub(super) fn prepare_reviewable_plan(project: &mut Project, feature_id: &str) {
     let store = &project.state.planning_store;
     let prior = project

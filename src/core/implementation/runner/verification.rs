@@ -3,10 +3,50 @@ use crate::core::implementation::repository_cache::RepositoryCache;
 use crate::core::implementation::{Implementation, TaskRepositoryKind};
 use std::{path::Path, time::Duration};
 
+mod cargo_cache;
 mod result_failure;
 use result_failure::{classify_execution_error, classify_result_failure};
 
+#[cfg(test)]
+pub(crate) fn stage_selected_cargo_cache_for_test(
+    session: &crate::execution::session::ExecutionSession,
+    repo: &Path,
+    state: &Implementation,
+    cwd: &Path,
+    workspace: &crate::execution::contract::WorkspaceRef,
+    request_id: &str,
+    task_id: &str,
+) -> anyhow::Result<()> {
+    cargo_cache::stage_selected_with_selection(
+        session,
+        Some(repo),
+        state,
+        cwd,
+        workspace,
+        Some(request_id),
+        Some(task_id),
+    )
+}
+
 impl Runner {
+    pub(in crate::core::implementation) fn verify_with_dependency_cache(
+        &self,
+        repo: Option<&Path>,
+        state: &Implementation,
+        cwd: &Path,
+        command: &str,
+        workspace: &crate::execution::contract::WorkspaceRef,
+        destination_sha: Option<String>,
+    ) -> anyhow::Result<String> {
+        self.verify_inner(
+            cwd,
+            command,
+            workspace,
+            destination_sha,
+            Some((repo, state)),
+        )
+    }
+
     pub(in crate::core::implementation) fn check_storage(
         &self,
         _path: &Path,
@@ -48,12 +88,29 @@ impl Runner {
         workspace: &crate::execution::contract::WorkspaceRef,
         destination_sha: Option<String>,
     ) -> anyhow::Result<String> {
+        self.verify_inner(cwd, command, workspace, destination_sha, None)
+    }
+
+    fn verify_inner(
+        &self,
+        cwd: &Path,
+        command: &str,
+        workspace: &crate::execution::contract::WorkspaceRef,
+        destination_sha: Option<String>,
+        cache_context: Option<(Option<&Path>, &Implementation)>,
+    ) -> anyhow::Result<String> {
         verification_command::validate(command)?;
         self.check_storage(cwd)?;
         workspace.validate().map_err(|_| {
             anyhow::anyhow!("Verification workspace identity is invalid; refusing host execution")
         })?;
-        match self.verify_once(cwd, command, workspace, destination_sha.clone()) {
+        match self.verify_once(
+            cwd,
+            command,
+            workspace,
+            destination_sha.clone(),
+            cache_context,
+        ) {
             Ok(output) => Ok(output),
             Err(error) if is_nuget_audit_failure(&error) => {
                 self.update(
@@ -63,7 +120,7 @@ impl Runner {
                 crate::harness::refresh_nuget_audit_cache(timeout).map_err(|refresh_error| {
                     anyhow::anyhow!("{error}\nKool.ad/e could not refresh the public NuGet audit cache: {refresh_error:#}")
                 })?;
-                self.verify_once(cwd, command, workspace, destination_sha).map_err(|retry_error| {
+                self.verify_once(cwd, command, workspace, destination_sha, cache_context).map_err(|retry_error| {
                     if is_nuget_audit_failure(&retry_error) {
                         anyhow::anyhow!("{retry_error}\nKool.ad/e refreshed the public NuGet audit cache and retried verification, but the feed error remains.")
                     } else {
@@ -81,6 +138,7 @@ impl Runner {
         command: &str,
         workspace: &crate::execution::contract::WorkspaceRef,
         destination_sha: Option<String>,
+        cache_context: Option<(Option<&Path>, &Implementation)>,
     ) -> anyhow::Result<String> {
         #[cfg(test)]
         if let Some(executor) = super::test_verification_executor() {
@@ -118,7 +176,14 @@ impl Runner {
                 self.authorization_verifier.clone(),
             )
             .map_err(classify_execution_error)?;
+        if cargo_cache::is_reuse_command(command)
+            && let Some((repo, state)) = cache_context
+        {
+            self.remaining()?;
+            cargo_cache::stage_selected(&session, repo, state, cwd, workspace)?;
+        }
         let mut announced_capacity_wait = false;
+        self.remaining()?;
         let output = loop {
             match session
                 .run_tool_command(command, self.remaining()?.min(Duration::from_secs(1200)))

@@ -5,6 +5,8 @@ pub(super) fn variables(
     request: &ExecutionRequestV1,
     image: &SelectedImage,
     staged_rust_target: bool,
+    staged_rust_nextest: bool,
+    staged_rust_doc: bool,
 ) -> Vec<String> {
     let mut environment = vec![
         "HOME=/home/executor".into(),
@@ -32,9 +34,19 @@ pub(super) fn variables(
             "CARGO_PROFILE_DEV_DEBUG=0".into(),
             "CARGO_PROFILE_TEST_DEBUG=0".into(),
             "CARGO_INCREMENTAL=0".into(),
-            "CARGO_BUILD_JOBS=2".into(),
         ]);
+        let jobs = if request.mode == crate::execution::contract::ExecutionModeV1::Verification {
+            1
+        } else {
+            2
+        };
+        environment.push(format!("CARGO_BUILD_JOBS={jobs}"));
         environment.push("CARGO_TARGET_DIR=/run/koolade-runtime-qa/cargo-target".into());
+    }
+    if staged_rust_nextest {
+        environment.push("TMPDIR=/t".into());
+    } else if staged_rust_doc {
+        environment.push("TMPDIR=/run/koolade-runtime-qa".into());
     }
     if image.profile == RuntimeProfile::Go {
         // /tmp intentionally stays noexec. Go creates temporary test and run

@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) fn run(
     runner: &Runner,
+    activity_root: Option<&Path>,
     state: &Implementation,
     dir: &Path,
     plan: &VerificationPlan,
@@ -12,7 +13,13 @@ pub(super) fn run(
     for command in &plan.commands {
         runner.update(format!("Verifying: {command}"));
         let result = if plan.application_owned.contains(command) {
-            initial_reconciliation::support::generated::verify(runner, state, dir, command)
+            initial_reconciliation::support::generated::verify(
+                runner,
+                activity_root,
+                state,
+                dir,
+                command,
+            )
         } else {
             if report_check_clone.is_none() {
                 report_check_clone = Some(ReportCheckClone::create(state, dir, runner)?);
