@@ -5,7 +5,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const MAX_DIFF_BYTES: u64 = 48 * 1024;
 #[derive(PartialEq, Eq)]
 pub(crate) struct GitChanges {
     pub commits: Vec<String>,
@@ -63,7 +62,7 @@ pub(in crate::core::implementation) fn collect(
             "--",
         ],
         &dir.join("pr-preparer-diff.tmp"),
-        Some(MAX_DIFF_BYTES),
+        Some(crate::core::implementation::MAX_REVIEW_DIFF_BYTES),
     )?;
     let diff = String::from_utf8(diff)
         .map_err(|_| anyhow::anyhow!("PR Preparer requires a UTF-8 integrated diff"))?;

@@ -229,7 +229,6 @@ fn reopen_if_publication_head_changed(
         return Ok(false);
     }
 
-    const MAX_REVIEW_DIFF_BYTES: u64 = 48 * 1024;
     let patch_path = dir.join("publication-head-change.patch");
     runner.git_to_file_bounded(
         &state.task_repository,
@@ -239,7 +238,7 @@ fn reopen_if_publication_head_changed(
             &format!("{}...{head_sha}", state.base_commit),
         ],
         &patch_path,
-        MAX_REVIEW_DIFF_BYTES,
+        super::MAX_REVIEW_DIFF_BYTES,
     )?;
     let code_sha256 = format!("{:x}", Sha256::digest(std::fs::read(patch_path)?));
     lifecycle.apply_task_event(

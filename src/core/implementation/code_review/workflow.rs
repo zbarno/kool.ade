@@ -86,7 +86,7 @@ pub(crate) fn review_aggregate(
         scratch.path(),
         &["diff", "--binary", &changes],
         patch.path(),
-        MAX_DIFF_BYTES,
+        super::super::MAX_REVIEW_DIFF_BYTES,
     )?;
     let diff = fs::read_to_string(patch.path())?;
     let paths = runner.git_nul_records(scratch.path(), &["diff", "--name-only", "-z", &changes])?;

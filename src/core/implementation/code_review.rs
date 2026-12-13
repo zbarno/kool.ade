@@ -7,7 +7,6 @@ use std::{
     sync::{Arc, atomic::AtomicBool, mpsc},
 };
 
-const MAX_DIFF_BYTES: u64 = 48 * 1024;
 const MAX_EVIDENCE_ITEM: usize = 12 * 1024;
 const RECEIPT_FILE: &str = "code-review-v1.json";
 

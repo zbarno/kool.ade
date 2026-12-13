@@ -64,7 +64,7 @@ pub(super) fn review_verified_inner(
             &format!("{}...{}", state.base_commit, head),
         ],
         &diff_path,
-        MAX_DIFF_BYTES,
+        super::super::MAX_REVIEW_DIFF_BYTES,
     )?;
     let diff = fs::read(&diff_path)?;
     let diff_text = String::from_utf8(diff.clone()).map_err(|_| {

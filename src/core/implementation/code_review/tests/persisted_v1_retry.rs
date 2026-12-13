@@ -176,7 +176,7 @@ fn failed_v1_receipt(
                 ),
             ],
             &diff_path,
-            MAX_DIFF_BYTES,
+            crate::core::implementation::MAX_REVIEW_DIFF_BYTES,
         )
         .unwrap();
     let diff = std::fs::read(diff_path).unwrap();

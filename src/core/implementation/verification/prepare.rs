@@ -36,6 +36,7 @@ pub(in crate::core::implementation) fn prepare_verified(
         state.detail =
             "Starting a fresh attempt budget; previous work and evidence are preserved.".into();
         let mut previous_response = String::new();
+        let mut machine_repair_assignment = false;
         let specification = state.approved_specification.clone().unwrap_or_default();
         let specification = if specification_matches_task(&state.ticket_text, &specification) {
             specification
@@ -100,10 +101,14 @@ pub(in crate::core::implementation) fn prepare_verified(
                 runner,
                 prompt,
                 approved_reference.as_deref(),
-                attempt,
-                verification_corrections,
+                request::DispatchContext {
+                    attempt,
+                    verification_corrections,
+                    machine_repair_assignment,
+                },
                 computer_use,
             )?;
+            machine_repair_assignment = false;
             // F7 accrual (AD-4): charge exactly the agent process lifetime.
             // The guard settles the workspace interval on every escape route
             // (Ok, Err-return, budget expiry, cancellation); the normal
@@ -187,6 +192,7 @@ pub(in crate::core::implementation) fn prepare_verified(
                         request.prompt_manifest.as_ref(),
                     )
                 });
+            machine_repair_assignment = parsed.as_ref().is_ok_and(request::machine_repair_report);
             // A blocked report is a recovery checkpoint, not an immediate
             // terminal state. Feed its evidence and remaining work through the
             // same bounded correction loop used for report and verification

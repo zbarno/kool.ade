@@ -82,7 +82,7 @@ pub(super) fn record_lifecycle_review(
             &format!("{}...{}", state.base_commit, verified_head),
         ],
         &diff_path,
-        super::MAX_DIFF_BYTES,
+        super::super::MAX_REVIEW_DIFF_BYTES,
     )?;
     let diff_sha = digest(&fs::read(diff_path)?);
     anyhow::ensure!(
