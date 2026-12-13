@@ -8,11 +8,11 @@ rejects an otherwise applicable session.
 
 The setting applies only when the local Rust implementation session uses the
 default resource profile. Elevated memory is requested only for the exact
-single-command locked `cargo test` or `cargo check` forms recognized by the
-execution policy. Inspection commands keep the default budget. CPU, process,
-disk, network, capability, isolation, cleanup, and session admission rules do
-not change. Remote, planning, review, and custom-resource sessions do not use
-the setting.
+single-command locked `cargo test`, `cargo check`, or bounded `cargo nextest run`
+forms recognized by the execution policy. Inspection commands keep the default
+budget. CPU, process, disk, network, capability, isolation, cleanup, and session
+admission rules do not change. Remote, planning, review, and custom-resource
+sessions do not use the setting.
 
 The opt-in cannot guarantee that Docker or the host has the requested memory
 available; normal capacity enforcement still applies. Larger Rust builds may

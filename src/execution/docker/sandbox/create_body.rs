@@ -6,6 +6,7 @@ use super::super::{
     backend::PreparedDerivedImage,
     images::{ImageLock, SelectedImage},
 };
+use super::bounded_cargo::uses_bounded_cargo_test_or_check;
 use super::{
     EXECUTION_LABEL, LEASE_LABEL, OWNER_LABEL, POLICY_LABEL, PRIVATE_FILES_TARGET, SandboxIdentity,
     TASK_LABEL, ValidatedWorkspace, WORKSPACE_LABEL, WORKSPACE_TARGET, denied, now_unix_ms,
@@ -202,85 +203,6 @@ pub(super) fn create_body_inner(
         }),
         ..Default::default()
     })
-}
-
-pub(crate) fn uses_bounded_cargo_test_or_check(request: &ExecutionRequestV1) -> bool {
-    if !matches!(request.argv.as_slice(), [shell, flag] if shell == "sh" && flag == "-s") {
-        return false;
-    }
-    uses_bounded_cargo_script(request.stdin.as_deref())
-}
-
-pub(crate) fn uses_bounded_cargo_script(script: Option<&str>) -> bool {
-    let Some(script) = script else {
-        return false;
-    };
-    for wrapper_prefix in [
-        "export KOOLADE_TASK_REPOSITORY=/workspace; export CARGO_BUILD_JOBS=1; /bin/sh -c '",
-        "export KOOLADE_TASK_REPOSITORY=/workspace; /bin/sh -c '",
-    ] {
-        if let Some(command) = script
-            .strip_prefix(wrapper_prefix)
-            .and_then(|script| script.strip_suffix('\''))
-        {
-            return uses_bounded_cargo_command(command);
-        }
-    }
-    uses_bounded_cargo_command(script)
-}
-
-fn uses_bounded_cargo_command(script: &str) -> bool {
-    if script.is_empty()
-        || script.lines().count() != 1
-        || script.contains(['\n', '\r', '\0'])
-        || script.contains([';', '|', '&', '>', '<', '$', '`', '\\', '"', '\'', '(', ')'])
-    {
-        return false;
-    }
-    let args = script.split_ascii_whitespace().collect::<Vec<_>>();
-    if args.join(" ") != script {
-        return false;
-    }
-    let mut index = 1;
-    if args.first() != Some(&"cargo") {
-        return false;
-    }
-    if args.get(index) == Some(&"+1.98.1") {
-        index += 1;
-    }
-    let Some(&subcommand @ ("test" | "check")) = args.get(index) else {
-        return false;
-    };
-    index += 1;
-    if args.get(index) != Some(&"--locked") {
-        return false;
-    }
-    index += 1;
-    if args.get(index) == Some(&"--offline") {
-        index += 1;
-    }
-    if subcommand == "check" && args[index..] == ["--tests"] {
-        return true;
-    }
-    let mut saw_lib = false;
-    let mut saw_filter = false;
-    for arg in &args[index..] {
-        if *arg == "--lib" && !saw_lib {
-            saw_lib = true;
-        } else if subcommand == "test" && saw_lib && !saw_filter && is_test_filter(arg) {
-            saw_filter = true;
-        } else {
-            return false;
-        }
-    }
-    true
-}
-
-fn is_test_filter(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b':'))
 }
 
 fn rust_implementation_mount_sizes(budget: u64) -> [u64; 5] {

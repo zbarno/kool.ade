@@ -75,9 +75,14 @@ mod tests {
         };
         let argv = vec!["sh".to_owned(), "-s".to_owned()];
         let exact_build = "export KOOLADE_TASK_REPOSITORY=/workspace; export CARGO_BUILD_JOBS=1; /bin/sh -c 'cargo test --locked --offline --lib issue_source'";
+        let exact_nextest = "export KOOLADE_TASK_REPOSITORY=/workspace; export CARGO_BUILD_JOBS=1; /bin/sh -c 'cargo nextest run --locked --offline --lib issue_intake'";
 
         assert_eq!(
             resources_for_request(&default, Some(&opted_in), &argv, Some(exact_build), true),
+            &opted_in
+        );
+        assert_eq!(
+            resources_for_request(&default, Some(&opted_in), &argv, Some(exact_nextest), true),
             &opted_in
         );
         assert_eq!(

@@ -6,6 +6,7 @@ use crate::execution::errors::{ExecutionError, ExecutionErrorKind};
 
 pub(crate) mod staging;
 pub(crate) use staging::WorkspaceSnapshot;
+mod bounded_cargo;
 mod environment;
 mod private_files;
 mod workspace_identity;
@@ -106,13 +107,13 @@ impl SandboxIdentity {
 }
 
 mod create_body;
+pub(crate) use bounded_cargo::{is_bounded_cargo_nextest_command, uses_bounded_cargo_script};
 pub use create_body::create_body;
 #[cfg(test)]
 pub(super) use create_body::create_body_with_derived_approval;
 #[cfg(test)]
 pub(super) use create_body::create_body_with_private_files;
 pub(super) use create_body::create_body_with_staged_quality_tools;
-pub(crate) use create_body::uses_bounded_cargo_script;
 
 fn denied(message: &str) -> ExecutionError {
     ExecutionError::new(ExecutionErrorKind::PolicyDenied, message, false)

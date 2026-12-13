@@ -30,6 +30,14 @@ mod tests {
             ),
             crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS
         );
+        assert_eq!(
+            dependency_retry_timeout(
+                "local",
+                DependencyCacheEcosystemV1::Cargo,
+                "cargo nextest run --locked --offline --lib issue_intake",
+            ),
+            crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS
+        );
         for (target, ecosystem, command) in [
             (
                 "worker-1",
