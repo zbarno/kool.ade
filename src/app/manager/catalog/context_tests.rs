@@ -86,6 +86,45 @@ fn manager_context_enforces_aggregate_evidence_byte_budget() {
 }
 
 #[test]
+fn manager_context_budget_keeps_whole_task_direction_and_reports_omission() {
+    let mut direction_a = item("authorized-task-direction:task-a");
+    direction_a.content = format!("{}task-a-last-sentinel", "a".repeat(30 * 1024));
+    let mut direction_b = item("authorized-task-direction:task-b");
+    direction_b.content = format!("{}task-b-last-sentinel", "b".repeat(30 * 1024));
+
+    let (selected, selection) = resolve_sources(
+        vec![item("workspace-summary"), direction_a, direction_b],
+        "task status",
+    );
+
+    assert!(selected.iter().any(|item| item.id == "workspace-summary"));
+    let retained = selected
+        .iter()
+        .find(|item| item.id.starts_with("authorized-task-direction:"))
+        .expect("one complete task direction should fit with the workspace summary");
+    assert!(retained.content.ends_with("task-a-last-sentinel"));
+    assert!(
+        !selected
+            .iter()
+            .any(|item| item.id == "authorized-task-direction:task-b")
+    );
+    assert!(selection.last().unwrap().contains("omitted_sources=1"));
+    assert!(
+        selection
+            .last()
+            .unwrap()
+            .contains("omitted_ids=authorized-task-direction:task-b")
+    );
+
+    let telemetry = telemetry(&selected, &selection, std::time::Duration::ZERO);
+    assert_eq!(telemetry.omitted_source_count, 1);
+    assert_eq!(
+        telemetry.omitted_source_ids,
+        "authorized-task-direction:task-b"
+    );
+}
+
+#[test]
 fn manager_context_budget_accounts_for_json_escaping() {
     let mut escaped_a = item("evidence-escaped-a");
     escaped_a.content = "\\".repeat(20 * 1024);

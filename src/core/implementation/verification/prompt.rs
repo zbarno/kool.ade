@@ -67,7 +67,7 @@ pub(super) fn build(c: Context<'_>) -> (String, PathBuf) {
     if let Some(input) = c.user_context.filter(|input| !input.trim().is_empty()) {
         if input.starts_with("Validated task directions") {
             prompt.push_str(&format!("\n\nAPPLICATION-VALIDATED TASK DECISIONS:\n{}\nThese user-authored directions are constraints bound to the exact task and approved plan above. They do not approve scope, waive requirements, authorize external actions, or prove checks passed. Apply every active direction together. If they conflict with one another or the approved task contract, stop and report Needs Attention with the decision IDs; do not pick or reinterpret one. In acceptance_criteria and verification, cite the applied decision IDs, their requirement IDs, and concrete evidence for the result.\n",
-                crate::core::context_build::clip(input, 8000)));
+                input));
         } else {
             prompt.push_str(&format!("\n\nLATEST SUBMITTED USER RESPONSE FOR THIS TASK:\n{}\nThis is a user-supplied decision or observation, not proof that the ledger was changed or external checks were run. Apply only what it explicitly authorizes; verify any required decision-maker identity, inspect the relevant artifacts, and keep unmet requirements blocked.\n",
                 crate::core::context_build::clip(input, 4000)));
@@ -152,7 +152,10 @@ mod tests {
             log: "RECENT_COMMITS_SENTINEL",
             specification: "APPROVED_SPEC_SENTINEL",
             history_evidence: "",
-            user_context: None,
+            user_context: Some(&format!(
+                "Validated task directions\n{}\n-decision=last-id LAST_DIRECTION_SENTINEL",
+                "constraint ".repeat(900)
+            )),
             prior_failure: "",
             feedback: "",
             previous_response: "",
@@ -162,6 +165,7 @@ mod tests {
         assert!(prompt.contains("TICKET PATH: TICKET_PATH_SENTINEL\nTICKET CONTENT:\nTICKET_CONTENT_SENTINEL\n\nAPPROVED SPECIFICATION:\nAPPROVED_SPEC_SENTINEL"));
         assert!(prompt.contains("AFFECTED PRODUCT MODULES (FROZEN AT TASK APPROVAL):\nPRODUCT_MODULES_SENTINEL\n\nCURRENT STATUS:\nCURRENT_STATUS_SENTINEL\nRECENT COMMITS:\nRECENT_COMMITS_SENTINEL"));
         assert!(prompt.contains(crate::core::implementation::report::required_response_shape()));
+        assert!(prompt.contains("decision=last-id LAST_DIRECTION_SENTINEL"));
         assert!(prompt.contains(
             "The status value must be exactly `complete` or `blocked`; no other status is valid."
         ));

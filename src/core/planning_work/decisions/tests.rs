@@ -124,6 +124,71 @@ fn serialized_decisions_reconstruct_the_same_worker_context() {
 }
 
 #[test]
+fn aggregate_context_supports_multiple_directions_but_keeps_item_and_total_bounds() {
+    let task = "00000000-0000-4000-8000-000000000003";
+    let first = record(
+        task,
+        "00000000-0000-4000-8000-000000000005",
+        1,
+        &"a".repeat(MAX_TASK_DECISION_BYTES),
+    );
+    let mut last = record(
+        task,
+        "00000000-0000-4000-8000-000000000006",
+        2,
+        &"b".repeat(MAX_TASK_DECISION_BYTES - 80),
+    );
+    last.text.push_str("LAST_DIRECTION_SENTINEL");
+    last.authorization_receipt.subject_sha256 =
+        format!("{:x}", sha2::Sha256::digest(last.text.as_bytes()));
+    let context = task_decision_context(
+        &[first, last.clone()],
+        task,
+        "00000000-0000-4000-8000-000000000001",
+        None,
+        "00000000-0000-4000-8000-000000000002",
+        &"a".repeat(64),
+        &"b".repeat(64),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(context.len() > 8_000);
+    assert!(context.contains(&last.decision_uid));
+    assert!(context.contains("LAST_DIRECTION_SENTINEL"));
+
+    let too_large = record(
+        task,
+        "00000000-0000-4000-8000-000000000007",
+        3,
+        &"x".repeat(MAX_TASK_DECISION_BYTES + 1),
+    );
+    assert!(too_large.validate().is_err());
+
+    let many = (0..5)
+        .map(|index| {
+            record(
+                task,
+                &format!("00000000-0000-4000-8000-{:012}", index + 20),
+                index + 3,
+                &"c".repeat(MAX_TASK_DECISION_BYTES),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        task_decision_context(
+            &many,
+            task,
+            "00000000-0000-4000-8000-000000000001",
+            None,
+            "00000000-0000-4000-8000-000000000002",
+            &"a".repeat(64),
+            &"b".repeat(64),
+        )
+        .is_err()
+    );
+}
+
+#[test]
 // Production boundary: private PlanningStore record writes, serialization, and reopen.
 // This proves superseding and independent answers survive a process restart; the context
 // formatter unit test cannot establish durable store behavior. Uses only a temporary local
