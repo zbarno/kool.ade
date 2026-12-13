@@ -14,6 +14,31 @@ fn locked_cargo_test_accepts_one_safe_filter() {
 }
 
 #[test]
+fn locked_cargo_nextest_restore_accepts_only_bounded_shapes() {
+    for command in [
+        "cargo nextest run --locked --offline --lib issue_intake",
+        "cargo +1.98.1 nextest run --locked --lib",
+        "cargo nextest run --locked --all-targets --no-fail-fast",
+        "cargo +1.98.1 nextest run --locked --offline --all-targets --no-fail-fast",
+    ] {
+        assert!(safe_cargo_restore_command(command), "{command}");
+    }
+    for command in [
+        "cargo nextest run --offline --locked --lib issue_intake",
+        "cargo nextest run --locked --lib issue::intake",
+        "cargo nextest run --locked --lib issue-intake",
+        "cargo nextest run --locked --lib issue_intake other",
+        "cargo nextest run --locked --all-targets",
+        "cargo nextest run --locked --all-targets --no-fail-fast --offline",
+        "cargo +stable nextest run --locked --offline --lib issue_intake",
+        "cargo nextest run --locked --offline --lib issue_intake --config net.offline=false",
+        "export KOOLADE_TASK_REPOSITORY=/workspace; /bin/sh -c 'cargo nextest run --locked --offline --lib issue_intake'",
+    ] {
+        assert!(!safe_cargo_restore_command(command), "{command}");
+    }
+}
+
+#[test]
 fn cargo_restore_accepts_normal_and_repo_pinned_toolchain_forms() {
     assert!(safe_cargo_restore_command(
         "cargo test --locked --offline --no-run"

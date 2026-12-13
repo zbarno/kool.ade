@@ -1,0 +1,133 @@
+use crate::execution::contract::ExecutionRequestV1;
+
+pub(crate) fn uses_bounded_cargo_test_or_check(request: &ExecutionRequestV1) -> bool {
+    if !matches!(request.argv.as_slice(), [shell, flag] if shell == "sh" && flag == "-s") {
+        return false;
+    }
+    uses_bounded_cargo_script(request.stdin.as_deref())
+}
+
+pub(crate) fn uses_bounded_cargo_script(script: Option<&str>) -> bool {
+    let Some(script) = script else {
+        return false;
+    };
+    for wrapper_prefix in [
+        "export KOOLADE_TASK_REPOSITORY=/workspace; export CARGO_BUILD_JOBS=1; /bin/sh -c '",
+        "export KOOLADE_TASK_REPOSITORY=/workspace; /bin/sh -c '",
+    ] {
+        if let Some(command) = script
+            .strip_prefix(wrapper_prefix)
+            .and_then(|script| script.strip_suffix('\''))
+        {
+            return uses_bounded_cargo_command(command);
+        }
+    }
+    uses_bounded_cargo_command(script)
+}
+
+fn uses_bounded_cargo_command(script: &str) -> bool {
+    if script.is_empty()
+        || script.lines().count() != 1
+        || script.contains(['\n', '\r', '\0'])
+        || script.contains([';', '|', '&', '>', '<', '$', '`', '\\', '"', '\'', '(', ')'])
+    {
+        return false;
+    }
+    let args = script.split_ascii_whitespace().collect::<Vec<_>>();
+    if args.join(" ") != script {
+        return false;
+    }
+    let mut index = 1;
+    if args.first() != Some(&"cargo") {
+        return false;
+    }
+    if args.get(index) == Some(&"+1.98.1") {
+        index += 1;
+    }
+    if args.get(index) == Some(&"nextest") {
+        return is_bounded_cargo_nextest_command(script);
+    }
+    let Some(&subcommand @ ("test" | "check")) = args.get(index) else {
+        return false;
+    };
+    index += 1;
+    if args.get(index) != Some(&"--locked") {
+        return false;
+    }
+    index += 1;
+    if args.get(index) == Some(&"--offline") {
+        index += 1;
+    }
+    if subcommand == "check" && args[index..] == ["--tests"] {
+        return true;
+    }
+    let mut saw_lib = false;
+    let mut saw_filter = false;
+    for arg in &args[index..] {
+        if *arg == "--lib" && !saw_lib {
+            saw_lib = true;
+        } else if subcommand == "test" && saw_lib && !saw_filter && is_test_filter(arg) {
+            saw_filter = true;
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+pub(crate) fn is_bounded_cargo_nextest_command(command: &str) -> bool {
+    if command.contains([
+        '\n', '\r', '\0', ';', '|', '&', '>', '<', '$', '`', '\\', '"', '\'', '(', ')',
+    ]) {
+        return false;
+    }
+    let tokens = command.split_ascii_whitespace().collect::<Vec<_>>();
+    if tokens.join(" ") != command || tokens.first() != Some(&"cargo") {
+        return false;
+    }
+    let mut index = 1;
+    if tokens.get(index) == Some(&"+1.98.1") {
+        index += 1;
+    }
+    if !tokens
+        .get(index..)
+        .is_some_and(|tail| tail.starts_with(&["nextest", "run"]))
+    {
+        return false;
+    }
+    index += 2;
+    let args = &tokens[index..];
+    if args.first() != Some(&"--locked") {
+        return false;
+    }
+    let args = args.get(1..).unwrap_or_default();
+    let args = if args.first() == Some(&"--offline") {
+        &args[1..]
+    } else {
+        args
+    };
+    match args {
+        ["--lib"] => true,
+        ["--lib", filter] => is_simple_test_filter(filter),
+        ["--all-targets", "--no-fail-fast"] => true,
+        _ => false,
+    }
+}
+
+fn is_simple_test_filter(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+fn is_test_filter(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b':'))
+}
