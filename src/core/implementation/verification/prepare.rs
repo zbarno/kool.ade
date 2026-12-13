@@ -94,8 +94,7 @@ pub(in crate::core::implementation) fn prepare_verified(
                 dir,
                 stamp,
             });
-            let approved_reference =
-                super::approved_reference::for_task(planning_store, state, prompt.len())?;
+            let approved_reference = super::approved_reference::for_task(planning_store, state)?;
             let request = request::build(
                 state,
                 runner,
