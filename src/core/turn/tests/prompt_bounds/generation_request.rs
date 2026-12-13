@@ -190,8 +190,8 @@ fn git(root: &std::path::Path, args: &[&str]) -> String {
         .unwrap();
     assert!(
         output.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        "git fixture command failed (exit status: {})",
+        output.status
     );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
 }

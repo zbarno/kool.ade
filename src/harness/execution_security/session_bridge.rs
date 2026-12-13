@@ -215,14 +215,33 @@ pub(super) fn call(
     command: &str,
     timeout_seconds: u64,
 ) -> anyhow::Result<ToolResponse> {
+    call_with_read_timeout(
+        config_path,
+        binding,
+        command,
+        timeout_seconds,
+        Duration::from_secs(
+            timeout_seconds.clamp(
+                1,
+                crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS,
+            ) + crate::harness::execution_security::BRIDGE_RESPONSE_GRACE_SECONDS,
+        ),
+    )
+}
+
+fn call_with_read_timeout(
+    config_path: &Path,
+    binding: &SessionBinding,
+    command: &str,
+    timeout_seconds: u64,
+    read_timeout: Duration,
+) -> anyhow::Result<ToolResponse> {
     let socket_path = config_path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("MCP config has no private parent directory"))?
         .join("e.sock");
     let mut stream = UnixStream::connect(socket_path)?;
-    stream.set_read_timeout(Some(Duration::from_secs(
-        timeout_seconds.clamp(1, 1200) + 10,
-    )))?;
+    stream.set_read_timeout(Some(read_timeout))?;
     let request = ToolRequest {
         session_id: binding.session_id.clone(),
         capability_id: binding.capability_id.clone(),
@@ -238,7 +257,17 @@ pub(super) fn call(
     let mut line = Vec::new();
     BufReader::new(stream)
         .take((MESSAGE_LIMIT + 1) as u64)
-        .read_until(b'\n', &mut line)?;
+        .read_until(b'\n', &mut line)
+        .map_err(|error| {
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            ) {
+                anyhow::Error::new(super::SessionResponseReadTimeout(error))
+            } else {
+                anyhow::Error::new(error)
+            }
+        })?;
     anyhow::ensure!(
         line.len() <= MESSAGE_LIMIT,
         "Execution tool response exceeds size limit"
@@ -316,3 +345,7 @@ pub(super) fn request_planner_reference(
 #[cfg(test)]
 #[path = "session_bridge/teardown_tests.rs"]
 mod teardown_tests;
+
+#[cfg(test)]
+#[path = "session_bridge/response_timeout_tests.rs"]
+mod response_timeout_tests;

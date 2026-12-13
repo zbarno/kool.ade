@@ -14,6 +14,24 @@ fn report_migration_and_blocker_classification_use_typed_cause() {
 }
 
 #[test]
+fn implementation_prompt_contract_matches_exact_parser_keys_and_ticket_evidence() {
+    let contract = required_response_shape();
+    assert!(contract.contains("exactly these top-level keys: schemaVersion, status, blocker_disposition, summary, acceptance_criteria, verification, remaining, human_choices"));
+    assert!(contract.contains("exactly these keys: criterion and evidence"));
+    assert!(contract.contains("Copy criterion text verbatim from the ticket"));
+
+    let ticket = "## Acceptance criteria\n- Keep command deadlines unchanged";
+    let report = parse_report(
+        r#"{"schemaVersion":2,"status":"complete","blocker_disposition":"none","summary":"The timeout contract is preserved.","acceptance_criteria":[{"criterion":"Keep command deadlines unchanged","evidence":"The command request keeps the supplied timeout_seconds value."}],"verification":["cargo test --locked"],"remaining":[],"human_choices":[]}"#,
+    )
+    .unwrap();
+    validate_report(&report, ticket).unwrap();
+
+    let wrong_item_keys = r#"{"schemaVersion":2,"status":"complete","blocker_disposition":"none","summary":"Done.","acceptance_criteria":[{"criterion":"Keep command deadlines unchanged","proof":"deadline retained"}],"verification":["cargo test"],"remaining":[],"human_choices":[]}"#;
+    assert!(parse_report(wrong_item_keys).is_err());
+}
+
+#[test]
 fn report_v2_carries_dynamic_issue_choices_and_v1_defaults_empty() {
     let current = r#"{"schemaVersion":2,"status":"blocked","blocker_disposition":"human_action","summary":"Published history conflicts with this task's footprint.","acceptance_criteria":[],"verification":[],"remaining":["Adjudicator: select the policy."],"human_choices":[{"id":"effective-base","label":"Use the published base","meaning":"Compare against the actual branch starting point.","consequence":"The counted files include earlier published work."},{"id":"rewrite-rule","label":"Correct the footprint rule","meaning":"Measure only files added for this task.","consequence":"The written acceptance rule changes."}]}"#;
     let parsed = parse_report(current).unwrap();
