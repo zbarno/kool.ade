@@ -7,8 +7,6 @@ use crate::{
 };
 
 const MAX_REFERENCE_BYTES: usize = 48 * 1024;
-const MAX_RENDERED_EVIDENCE_BYTES: usize = 64 * 1024;
-const RENDER_METADATA_RESERVE: usize = 2 * 1024;
 
 struct TaskBinding<'a> {
     planning_item_uid: Option<&'a str>,
@@ -99,7 +97,6 @@ fn render(requirements: &[(String, String)], criteria: &[String]) -> String {
 pub(super) fn for_task(
     store: Option<&PlanningStore>,
     state: &Implementation,
-    existing_prompt_bytes: usize,
 ) -> anyhow::Result<Option<String>> {
     let (Some(store), Some(planning_uid)) = (store, state.task_uid.as_deref()) else {
         return Ok(None);
@@ -162,14 +159,6 @@ pub(super) fn for_task(
         "approved product reference is {} bytes; the bounded reference limit is {} bytes",
         context.len(),
         MAX_REFERENCE_BYTES
-    );
-    anyhow::ensure!(
-        existing_prompt_bytes
-            .saturating_add(2)
-            .saturating_add(context.len())
-            .saturating_add(RENDER_METADATA_RESERVE)
-            <= MAX_RENDERED_EVIDENCE_BYTES,
-        "approved product reference cannot fit the 64 KiB rendered evidence limit without truncation"
     );
     Ok(Some(context))
 }

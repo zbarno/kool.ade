@@ -35,6 +35,69 @@ fn approved_product_reference_is_a_distinct_item_in_the_rendered_worker_request(
     assert!(rendered.user.contains("REQ-7: approved"));
 }
 
+fn worker_input(
+    role: crate::harness::prompt_catalog::PromptRole,
+    prompt: String,
+    approved_reference: &str,
+) -> crate::harness::prompt_catalog::RoleInputV1 {
+    use crate::harness::prompt_catalog::{PromptRole, RolePayloadV1};
+    let payload = match role {
+        PromptRole::Implementer => RolePayloadV1::Worker {
+            assigned_task: "Implement task".into(),
+            assigned_subtasks: Vec::new(),
+            immutable_baseline: "0123456789abcdef".into(),
+            allowed_execution_tools: vec!["koolade_bash".into()],
+        },
+        PromptRole::RepairWorker => RolePayloadV1::Repair {
+            assigned_blocking_findings: vec![REPAIR_ASSIGNMENT.into()],
+            approved_task_baseline: "0123456789abcdef".into(),
+            allowed_execution_tools: vec!["koolade_bash".into()],
+        },
+        _ => unreachable!(),
+    };
+    crate::harness::prompt_catalog::RoleInputV1 {
+        role,
+        workspace_uid: "workspace-1".into(),
+        feature_uid: "feature-1".into(),
+        task_uid: None,
+        original_goal: "Implement task".into(),
+        approved_spec_ref: None,
+        approved_spec_hash: None,
+        decision_refs: Vec::new(),
+        evidence_manifest: evidence_manifest("workspace-1", prompt, Some(approved_reference)),
+        execution_policy_ref: "implementation/task-clone/v1".into(),
+        output_schema_version: role.output_schema_version().into(),
+        payload,
+    }
+}
+
+#[test]
+// Production boundary: the real renderer must enforce aggregate quoted evidence limits after
+// JSON escaping for both worker roles. This cannot be proven by checking raw manifest lengths.
+// No external dependencies; constructing and rendering the bounded request has negligible cost.
+fn worker_renderer_accepts_combined_evidence_over_64_kib_and_rejects_escaped_overflow() {
+    use crate::harness::prompt_catalog::{PromptRole, render};
+
+    for role in [PromptRole::Implementer, PromptRole::RepairWorker] {
+        let combined_over_64k = worker_input(role, "p".repeat(40 * 1024), &"r".repeat(30 * 1024));
+        assert!(
+            combined_over_64k.evidence_manifest[0].content.len()
+                + combined_over_64k.evidence_manifest[1].content.len()
+                > 64 * 1024
+        );
+        assert!(render(&combined_over_64k).is_ok(), "{}", role.id());
+
+        let escape_heavy = worker_input(role, "\\".repeat(60 * 1024), &"\\".repeat(20 * 1024));
+        let raw_bytes: usize = escape_heavy
+            .evidence_manifest
+            .iter()
+            .map(|item| item.content.len())
+            .sum();
+        assert!(raw_bytes < 128 * 1024);
+        assert!(render(&escape_heavy).is_err(), "{}", role.id());
+    }
+}
+
 #[test]
 fn machine_repair_work_is_scoped_and_report_items_remain_untrusted_evidence() {
     use crate::harness::prompt_catalog::{PromptRole, RoleInputV1, RolePayloadV1, render};
