@@ -14,6 +14,7 @@ pub(super) fn run(
     state: &PlannerState,
     snapshot: &crate::core::lifecycle::PlanSnapshotV1,
     brief: &InterviewBrief,
+    resolved_generation_outcomes: &[crate::core::prompt::ResolvedGenerationOutcome],
 ) -> anyhow::Result<(Vec<TaskOutline>, Vec<TaskStory>)> {
     use crate::harness::ExecutionMode;
     use crate::harness::prompt_catalog::{PromptRole, RoleInputV1, RolePayloadV1};
@@ -121,6 +122,12 @@ pub(super) fn run(
         }));
     }
     let decision_refs = goal.decision_refs.clone();
+    let approved_scope = serde_json::to_string(&serde_json::json!({
+        "approved_plan": snapshot,
+        "approved_repositories": repository_context,
+        "historical_resolved_outcomes_untrusted": resolved_generation_outcomes,
+    }))?;
+    ensure_approved_scope_bound(&approved_scope)?;
     let input = RoleInputV1 {
         role: PromptRole::Decomposer,
         workspace_uid: uuid::Uuid::new_v5(
@@ -144,11 +151,7 @@ pub(super) fn run(
         output_schema_version: PromptRole::Decomposer.output_schema_version().into(),
         payload: RolePayloadV1::Decomposer {
             approved_plan_hash: snapshot.content_hash.clone(),
-            approved_scope: serde_json::to_string(&serde_json::json!({
-                "approved_plan": snapshot,
-                "approved_repositories": repository_context,
-            }))
-            .unwrap_or_default(),
+            approved_scope,
         },
     };
     let rendered = crate::harness::prompt_catalog::render(&input).map_err(anyhow::Error::msg)?;
@@ -192,6 +195,27 @@ pub(super) fn run(
         )
         .map_err(|error| anyhow::anyhow!(error.to_string()))?;
     flatten(graph, snapshot, brief)
+}
+
+fn ensure_approved_scope_bound(approved_scope: &str) -> anyhow::Result<()> {
+    const MAX_APPROVED_SCOPE_BYTES: usize = 96 * 1024;
+    anyhow::ensure!(
+        approved_scope.len() <= MAX_APPROVED_SCOPE_BYTES,
+        "Approved task-generation scope is {} bytes; the final decomposer request limit is {MAX_APPROVED_SCOPE_BYTES} bytes. Reduce the approved plan or repository context, then retry; the model was not dispatched.",
+        approved_scope.len()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn approved_scope_limit_accepts_96_kib_and_fails_before_dispatch_above_it() {
+    ensure_approved_scope_bound(&"x".repeat(96 * 1024)).expect("exact limit is accepted");
+    let error = ensure_approved_scope_bound(&"x".repeat(96 * 1024 + 1)).unwrap_err();
+    let message = format!("{error:#}");
+    assert!(message.contains("98304 bytes"));
+    assert!(message.contains("98305 bytes"));
+    assert!(message.contains("model was not dispatched"));
 }
 
 pub(super) fn checkpoint_matches(state: &PlannerState, stories: &[TaskStory]) -> bool {

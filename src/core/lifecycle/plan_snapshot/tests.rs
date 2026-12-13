@@ -5,6 +5,8 @@ use crate::domain::ArtifactIdentity;
 mod confirmation_concurrency;
 #[path = "tests/deferred_context.rs"]
 mod deferred_context;
+#[path = "tests/persistence.rs"]
+mod persistence;
 #[path = "tests/review_evidence.rs"]
 mod review_evidence;
 #[path = "tests/review_gate.rs"]

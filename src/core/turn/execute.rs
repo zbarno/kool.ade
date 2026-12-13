@@ -143,6 +143,7 @@ pub(super) fn run_turn_mode(
     };
     let base_snapshot = prepared.base_snapshot;
     let user = prepared.user;
+    let resolved_generation_outcomes = prepared.resolved_generation_outcomes;
     let request = prepared.request;
     let result = generation::execute(
         inputs.purpose == crate::core::workflow::TurnPurpose::GenerateTasks,
@@ -150,6 +151,7 @@ pub(super) fn run_turn_mode(
         &request,
         &inputs.state,
         started,
+        &resolved_generation_outcomes,
     );
     let (outcome, generation_revision) = match result {
         Ok(outcome) => outcome,

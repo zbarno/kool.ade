@@ -147,6 +147,27 @@ fn decomposer_output_rejects_unowned_requirements_parallel_path_conflicts_and_ba
 }
 
 #[test]
+fn decomposer_path_diagnostics_identify_field_and_safe_entry_reason() {
+    let mut value = valid_graph();
+    value.tasks[0].relevant_files = vec!["src/".into()];
+    let error = value.validate().unwrap_err();
+    assert!(error.contains("relevantFiles entry 1 must not end with a slash"));
+    assert!(!error.contains("src/"));
+
+    let mut value = valid_graph();
+    value.tasks[0].relevant_files = vec!["src//secret".into()];
+    let error = value.validate().unwrap_err();
+    assert!(error.contains("relevantFiles entry 1 contains an empty path segment"));
+    assert!(!error.contains("secret"));
+
+    let mut value = valid_graph();
+    value.tasks[0].subtasks[0].affected_paths = vec!["tests/".into()];
+    let error = value.validate().unwrap_err();
+    assert!(error.contains("affectedPaths entry 1 must not end with a slash"));
+    assert!(!error.contains("tests/"));
+}
+
+#[test]
 fn role_output_validation_binds_feature_requirements_and_repository_context() {
     let value = valid_graph();
     let encoded = serde_json::to_string(&value).unwrap();

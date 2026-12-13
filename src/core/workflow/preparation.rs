@@ -2,7 +2,7 @@ use super::*;
 
 /// A missing or stale link is treated as global. Only a durable link to a
 /// different active feature is enough evidence to exclude a blocker.
-fn blocker_in_scope(
+pub(super) fn blocker_in_scope(
     state: &PlannerState,
     feature_id: Option<&str>,
     item: &crate::domain::OpenItem,

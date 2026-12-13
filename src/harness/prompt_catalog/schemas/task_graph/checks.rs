@@ -138,17 +138,32 @@ pub(super) fn unique_texts(values: &[String], item_limit: usize) -> bool {
         && values.iter().collect::<HashSet<_>>().len() == values.len()
 }
 
-pub(super) fn bounded_paths(paths: &[String], max_items: usize) -> bool {
-    paths.len() <= max_items
-        && paths.iter().all(|path| {
-            bounded_text(path, 512)
-                && !path.starts_with('/')
-                && !path.contains('\\')
-                && !path
-                    .split('/')
-                    .any(|part| part.is_empty() || part == "." || part == "..")
-        })
-        && paths.iter().collect::<HashSet<_>>().len() == paths.len()
+pub(super) fn path_list_problem(paths: &[String], max_items: usize) -> Option<String> {
+    if paths.len() > max_items {
+        return Some(format!("must contain at most {max_items} paths"));
+    }
+    let mut seen = HashSet::new();
+    for (index, path) in paths.iter().enumerate() {
+        let issue = if !bounded_text(path, 512) {
+            "is empty, contains control characters, or exceeds 512 characters"
+        } else if path.starts_with('/') {
+            "must be repository-relative"
+        } else if path.contains('\\') {
+            "must not contain backslashes"
+        } else if path.ends_with('/') {
+            "must not end with a slash"
+        } else if path.split('/').any(|part| part.is_empty()) {
+            "contains an empty path segment"
+        } else if path.split('/').any(|part| part == "." || part == "..") {
+            "contains a forbidden dot path segment"
+        } else if !seen.insert(path) {
+            "duplicates an earlier path"
+        } else {
+            continue;
+        };
+        return Some(format!("entry {} {issue}", index + 1));
+    }
+    None
 }
 
 pub(super) fn canonical_uuid(value: &str) -> bool {

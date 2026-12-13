@@ -39,6 +39,7 @@ impl Run {
         request: &PlanningRequest,
         state: &PlannerState,
         started: Instant,
+        resolved_generation_outcomes: &[crate::core::prompt::ResolvedGenerationOutcome],
     ) -> anyhow::Result<Self> {
         // The planning-work board is operational UI state, not evidence used
         // to author a story. Saving retry/failure status must preserve a run.
@@ -49,7 +50,8 @@ impl Run {
             "working_tree":delta, "system":SYSTEM, "configuration":crate::artifacts::config_io::serialize(&state.config),
             "story_contract":STORY_CONTRACT, "batch_contract":batch_contract,
             "decomposer_role":"decomposer/v2", "decomposer_system":include_str!("../../../prompts/v2/decomposer.system.md"),
-            "decomposer_user":include_str!("../../../prompts/v2/decomposer.user.md"), "task_graph_schema":"TaskGraphV1"});
+            "decomposer_user":include_str!("../../../prompts/v2/decomposer.user.md"), "task_graph_schema":"TaskGraphV1",
+            "scoped_resolved_outcomes":resolved_generation_outcomes});
         let encoded = serde_json::to_vec(&identity).map_err(|e| AppError::Other(e.to_string()))?;
         let repo = state
             .repo_root

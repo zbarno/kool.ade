@@ -1,4 +1,40 @@
 use super::{action_context, compare_plans};
+#[path = "workflow/generation_context.rs"]
+mod generation_context;
+pub use generation_context::generation_context;
+pub(crate) use generation_context::{ResolvedGenerationOutcome, scoped_resolved_outcomes};
+
+pub(super) const REVIEW_RESPONSE_CONTRACT: &str = r#"For this review, return exactly one schema_version 2 planning envelope and include the complete `interview` object shown below. Do not update documents or specifications, do not edit lifecycle status, and do not request approval again. Reconstruct every brief field from the active contract; set `featureName` to the exact active feature ID. Set `readyForTasks` false only for a real unresolved blocker supported by the contract or a genuine open item. Do not invent operational or process prerequisites. Preserve any real blocker without resolving it, and add or update an open item only when the evidence warrants it. Do not include task stories.
+{
+  "schema_version": 2,
+  "assistant_message": "Concise review result.",
+  "change_summary": "Review readiness",
+  "document_updates": [],
+  "open_items_added": [],
+  "open_items_updated": [],
+  "open_items_resolved": [],
+  "next_question_id": null,
+  "requested_action": null,
+  "interview": {
+    "featureName": "<ACTIVE_FEATURE_ID>",
+    "problem": "Complete problem from the active contract.",
+    "goal": "Complete goal from the active contract.",
+    "targetUsers": "Complete target users from the active contract.",
+    "intendedOutcome": "Complete intended outcome from the active contract.",
+    "successCriteria": ["All criteria from the active contract."],
+    "inScope": ["All agreed scope from the active contract."],
+    "outOfScope": ["All explicit exclusions from the active contract."],
+    "constraints": ["All constraints from the active contract."],
+    "readyForTasks": true
+  }
+}"#;
+
+pub(super) fn review_response_contract(feature_id: Option<&str>) -> String {
+    REVIEW_RESPONSE_CONTRACT.replace(
+        "<ACTIVE_FEATURE_ID>",
+        feature_id.unwrap_or("<ACTIVE_FEATURE_ID>"),
+    )
+}
 
 /// Workflow-specific instructions are added to the standing planning contract.
 pub const WORKFLOW_INSTRUCTIONS: &str = r#"
@@ -143,6 +179,8 @@ pub fn workflow_context_for_turn(
     purpose: crate::core::workflow::TurnPurpose,
     comparison_feature: Option<&str>,
 ) -> String {
+    let current_feature_id =
+        comparison_feature.or_else(|| state.active_feature.as_ref().map(|(id, _)| id.as_str()));
     let mode = match purpose {
         crate::core::workflow::TurnPurpose::ReviewForGeneration => {
             "REVIEW FOR AUTHORIZED TASK GENERATION. Make a fresh assessment from the exact current approved feature contract and its settled decisions supplied in this request. Reconstruct the complete interview brief from that contract. Treat any prior interview readiness value, generic pause, or task-generation operational status as stale bookkeeping, never as evidence or a required input. Set ready_for_tasks=false only when a concrete unresolved blocker is supported by the current contract or a genuine open item; preserve that finding and do not resolve it automatically. Do not create Agent blockers about a prior generic pause or missing review detail. Do not ask for approval again. Return no task stories in this review; the application generates them after checking the review and approved contract."
@@ -164,8 +202,11 @@ pub fn workflow_context_for_turn(
             "READINESS EVALUATION. From the current plan documents, update the persisted readiness assessment for the supplied feature: evaluate every required axis, record each unresolved blocker with its exact reason, and record whether the plan is ready. Ask no new questions, request no approvals, and make no document edits beyond the readiness record itself."
         }
     };
-    let current_feature_id =
-        comparison_feature.or_else(|| state.active_feature.as_ref().map(|(id, _)| id.as_str()));
+    let mode = if purpose == crate::core::workflow::TurnPurpose::ReviewForGeneration {
+        format!("{mode}\n\n{}", review_response_contract(current_feature_id))
+    } else {
+        mode.to_owned()
+    };
     let selected_features = state
         .active_features
         .iter()

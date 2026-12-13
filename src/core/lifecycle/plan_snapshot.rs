@@ -16,7 +16,7 @@ pub(crate) use persistence::{
     arbitration_change, from_feature_with_author, has_approved_review,
     has_current_user_confirmation, has_user_confirmation, is_persisted, load_persisted,
     plan_review_receipt, record_author, record_change, review_change_with_verdict,
-    user_confirmation_change, user_confirmation_receipt,
+    reviewed_snapshot, user_confirmation_change, user_confirmation_receipt,
 };
 pub(crate) use persistence::{latest_plan_arbitration, plan_review_verdict};
 pub(crate) use readiness::require_current_readiness;

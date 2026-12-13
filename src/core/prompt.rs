@@ -17,7 +17,10 @@ mod workflow;
 pub use task_conversation::{
     OPPORTUNITY_TASK_MODE_NOTE, QUESTION_TASK_MODE_NOTE, TASK_CONVERSATION_MODE_NOTE,
 };
-pub use workflow::{WORKFLOW_INSTRUCTIONS, workflow_context, workflow_context_for_turn};
+pub(crate) use workflow::{ResolvedGenerationOutcome, scoped_resolved_outcomes};
+pub use workflow::{
+    WORKFLOW_INSTRUCTIONS, generation_context, workflow_context, workflow_context_for_turn,
+};
 
 /// Canonical authoring contract injected into every planning turn.
 /// Standing instructions injected into EVERY planning turn.

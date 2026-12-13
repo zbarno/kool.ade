@@ -10,10 +10,17 @@ pub(super) fn execute(
     request: &PlanningRequest,
     state: &PlannerState,
     started: Instant,
+    resolved_generation_outcomes: &[crate::core::prompt::ResolvedGenerationOutcome],
 ) -> Result<(HarnessOutcome, Option<String>), AppError> {
     if generate_tasks {
-        return crate::core::task_generation::generate(harness, request, state, started)
-            .map(|generated| (generated.outcome, Some(generated.planning_revision)));
+        return crate::core::task_generation::generate_with_outcomes(
+            harness,
+            request,
+            state,
+            started,
+            resolved_generation_outcomes,
+        )
+        .map(|generated| (generated.outcome, Some(generated.planning_revision)));
     }
 
     harness.execute(request).map(|outcome| (outcome, None))

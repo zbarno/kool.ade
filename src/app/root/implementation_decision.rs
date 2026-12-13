@@ -12,7 +12,7 @@ pub(super) fn task_context(
     let Some(task_intent_uid) = metadata.task_intent_uid.as_deref() else {
         return Ok(None);
     };
-    let task = crate::core::lifecycle::LifecycleStore::new(planning).load_task(&metadata.uid)?;
+    let task = task_for_document(planning, &metadata.uid)?;
     let work = crate::core::planning_work::load(planning)?;
     let root = work
         .iter()
@@ -42,6 +42,15 @@ pub(super) fn task_context(
         task.task_spec_sha256.as_deref().unwrap_or_default(),
         &task.approved_plan_sha256,
     )
+}
+
+fn task_for_document(
+    planning: &crate::artifacts::planning_store::PlanningStore,
+    planning_item_uid: &str,
+) -> anyhow::Result<crate::core::lifecycle::TaskRecord> {
+    crate::core::lifecycle::LifecycleStore::new(planning)
+        .task_for_planning_item(planning_item_uid)?
+        .ok_or_else(|| anyhow::anyhow!("saved task record missing"))
 }
 
 #[cfg(test)]
@@ -211,8 +220,7 @@ impl KooladeApp {
                 .warning("This implementation direction is too large to save safely.");
             return false;
         }
-        let lifecycle = crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store);
-        let task = match lifecycle.load_task(&metadata.uid) {
+        let task = match task_for_document(&project.state.planning_store, &metadata.uid) {
             Ok(task) => task,
             Err(error) => {
                 self.toasts

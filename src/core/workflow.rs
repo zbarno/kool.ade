@@ -17,6 +17,14 @@ pub use outline_validation::validate_outline;
 use story_validation::validate_stories;
 pub use story_validation::{descriptive_title, story_detail_errors};
 
+pub(crate) fn task_generation_blocker_in_scope(
+    state: &PlannerState,
+    feature_id: Option<&str>,
+    item: &crate::domain::OpenItem,
+) -> bool {
+    preparation::blocker_in_scope(state, feature_id, item)
+}
+
 pub const WORKFLOW_FILE: &str = crate::artifacts::layout::store::WORKFLOW;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

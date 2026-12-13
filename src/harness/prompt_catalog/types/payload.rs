@@ -155,7 +155,7 @@ pub(crate) fn validate_payload(payload: &RolePayloadV1) -> Result<(), String> {
                 && approved_plan_hash
                     .bytes()
                     .all(|byte| byte.is_ascii_hexdigit())
-                && text(approved_scope, 16 * 1024)
+                && text(approved_scope, 96 * 1024)
         }
         RolePayloadV1::Worker {
             assigned_task,
