@@ -87,6 +87,18 @@ fn select_active_feature(
     let Some(brief) = workflow.brief.as_ref() else {
         return features.first().cloned();
     };
+    let display_id_matches = features
+        .iter()
+        .filter(|(id, _)| id == &brief.feature_name)
+        .collect::<Vec<_>>();
+    if !display_id_matches.is_empty() {
+        if display_id_matches.len() != 1 {
+            return None;
+        }
+        let (id, body) = display_id_matches[0];
+        return (workflow.reviewed_specification.as_deref() == Some(body.as_str()))
+            .then(|| (id.clone(), body.clone()));
+    }
     let wanted = normalize_title(&brief.feature_name);
     let matches = features
         .iter()
@@ -294,6 +306,58 @@ mod tests {
                 feature_name: "Duplicate".into(),
                 ..Default::default()
             }),
+            ..Default::default()
+        };
+        assert_eq!(select_active_feature(&features, &workflow), None);
+    }
+
+    #[test]
+    fn exact_display_id_selects_reviewed_feature_among_multiple_active_features() {
+        let features: Vec<(String, String)> = vec![
+            ("F7".into(), "# F7: First Feature\nbody\n".into()),
+            ("F8".into(), "# F8: Second Feature\nbody\n".into()),
+        ];
+        let workflow = crate::core::workflow::Workflow {
+            brief: Some(crate::core::workflow::InterviewBrief {
+                feature_name: "F8".into(),
+                ..Default::default()
+            }),
+            reviewed_specification: Some(features[1].1.clone()),
+            ..Default::default()
+        };
+        assert_eq!(
+            select_active_feature(&features, &workflow),
+            Some(features[1].clone())
+        );
+    }
+
+    #[test]
+    fn exact_display_id_does_not_select_when_reviewed_specification_is_stale() {
+        let features: Vec<(String, String)> =
+            vec![("F8".into(), "# F8: Second Feature\ncurrent\n".into())];
+        let workflow = crate::core::workflow::Workflow {
+            brief: Some(crate::core::workflow::InterviewBrief {
+                feature_name: "F8".into(),
+                ..Default::default()
+            }),
+            reviewed_specification: Some("# F8: Second Feature\nstale\n".into()),
+            ..Default::default()
+        };
+        assert_eq!(select_active_feature(&features, &workflow), None);
+    }
+
+    #[test]
+    fn duplicate_exact_display_ids_remain_ambiguous() {
+        let features: Vec<(String, String)> = vec![
+            ("F8".into(), "# F8: Second Feature\nfirst\n".into()),
+            ("F8".into(), "# F8: Second Feature\nsecond\n".into()),
+        ];
+        let workflow = crate::core::workflow::Workflow {
+            brief: Some(crate::core::workflow::InterviewBrief {
+                feature_name: "F8".into(),
+                ..Default::default()
+            }),
+            reviewed_specification: Some(features[0].1.clone()),
             ..Default::default()
         };
         assert_eq!(select_active_feature(&features, &workflow), None);

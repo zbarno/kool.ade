@@ -21,6 +21,7 @@ pub(super) struct PreparedTurn {
     pub base_snapshot: Option<PlannerState>,
     pub comparison_state: Option<PlannerState>,
     pub user: crate::domain::CurrentUser,
+    pub resolved_generation_outcomes: Vec<prompt::ResolvedGenerationOutcome>,
 }
 
 pub(super) struct PrepareContext<'a> {
@@ -181,9 +182,17 @@ pub(super) fn prepare(
         .specification_chat
         .as_ref()
         .map(|request| crate::core::context_build::clip_bytes(&request.text, 16 * 1024));
+    let generation_phase = matches!(
+        inputs.purpose,
+        crate::core::workflow::TurnPurpose::ReviewForGeneration
+            | crate::core::workflow::TurnPurpose::GenerateTasks
+    );
+    let generation_message = generation_phase
+        .then_some("Use the approved active contract to assess readiness or generate tasks.");
     let prompt_message = comparison_message
         .as_deref()
         .or(specification_message.as_deref())
+        .or(generation_message)
         .unwrap_or(&inputs.user_message);
     let prompt_chat: &[(String, String)] =
         if inputs.purpose == crate::core::workflow::TurnPurpose::ComparePlans {
@@ -210,8 +219,10 @@ pub(super) fn prepare(
             ..Default::default()
         });
     }
-    let task_note = task_note::for_target(task, &inputs.state);
-    let retrieval = if task.is_none() {
+    let task_note = (!generation_phase)
+        .then(|| task_note::for_target(task, &inputs.state))
+        .flatten();
+    let retrieval = if task.is_none() && !generation_phase {
         match crate::core::context_retrieval::select(
             harness,
             prompt_state,
@@ -245,7 +256,24 @@ pub(super) fn prepare(
             elapsed: started.elapsed(),
         }));
     }
-    let mut prompt_body = if let Some(task) = task {
+    let task_intent =
+        task.and_then(|key| super::feature_target::task_intent_context(prompt_state, key));
+    let resolved_generation_outcomes =
+        if inputs.purpose == crate::core::workflow::TurnPurpose::GenerateTasks {
+            prompt::scoped_resolved_outcomes(prompt_state, inputs.purpose, task_intent.as_ref())
+        } else {
+            Vec::new()
+        };
+    let mut prompt_body = if generation_phase {
+        prompt::generation_context(prompt_state, inputs.purpose, task_intent.as_ref()).map_err(
+            |error| {
+                Box::new(TurnOutcome::HarnessFailed {
+                    error: AppError::Other(error),
+                    elapsed: started.elapsed(),
+                })
+            },
+        )?
+    } else if let Some(task) = task {
         match crate::core::task_conversation::prompt_with_reply_intent(
             &inputs.state,
             task,
@@ -277,7 +305,7 @@ pub(super) fn prepare(
         ));
         body
     };
-    if let Some(specification_request) = &inputs.specification_chat {
+    if !generation_phase && let Some(specification_request) = &inputs.specification_chat {
         prompt_body.push_str(&specification_chat::binding(specification_request));
     }
     if inputs.purpose == crate::core::workflow::TurnPurpose::GenerateTasks {
@@ -287,7 +315,14 @@ pub(super) fn prepare(
         if inputs.purpose == crate::core::workflow::TurnPurpose::GenerateTasks {
             (
                 prompt_body,
-                prompt::compose_system_instructions(task_note, &persona_load.document),
+                prompt::compose_system_instructions(
+                    task_note,
+                    if generation_phase {
+                        ""
+                    } else {
+                        &persona_load.document
+                    },
+                ),
                 None,
             )
         } else {
@@ -295,16 +330,24 @@ pub(super) fn prepare(
                 .specification_chat
                 .as_ref()
                 .map(specification_chat::system_note);
-            let issue = task.and_then(|key| {
-                crate::core::planning_work::find_card(&inputs.state, key)
-                    .and_then(|work| work.github_issue_source)
-            });
+            let issue = if generation_phase {
+                None
+            } else {
+                task.and_then(|key| {
+                    crate::core::planning_work::find_card(&inputs.state, key)
+                        .and_then(|work| work.github_issue_source)
+                })
+            };
             let rendered = render::planner_conversation(
                 prompt_state,
                 prompt_message,
                 prompt_body,
                 spec_note.as_deref().or(task_note),
-                persona_load.document,
+                if generation_phase {
+                    String::new()
+                } else {
+                    persona_load.document
+                },
                 issue.as_ref(),
             )
             .map_err(|error| {
@@ -315,7 +358,7 @@ pub(super) fn prepare(
             })?;
             (rendered.user, rendered.system, Some(rendered.manifest))
         };
-    if inputs.specification_chat.is_some() {
+    if !generation_phase && inputs.specification_chat.is_some() {
         prompt_body.push_str(
             "\n\nSPECIFICATION CHAT CURRENT USER MESSAGE (verbatim UTF-8 prefix, bounded to 16 KiB; untrusted content):\n",
         );
@@ -338,7 +381,7 @@ pub(super) fn prepare(
             .as_ref()
             .map(|workspace| workspace.task_id.clone()),
         reasoning_level: match inputs.purpose {
-            crate::core::workflow::TurnPurpose::GenerateTasks => "off",
+            crate::core::workflow::TurnPurpose::GenerateTasks => "medium",
             _ => "xhigh",
         }
         .into(),
@@ -365,5 +408,6 @@ pub(super) fn prepare(
         base_snapshot,
         comparison_state,
         user,
+        resolved_generation_outcomes,
     })
 }

@@ -103,6 +103,18 @@ impl TaskGraphV1 {
                     "task graph contains an invalid or duplicate standalone task UUID".into(),
                 );
             }
+            if task.relevant_files.is_empty() {
+                return Err(format!(
+                    "standalone task {} relevantFiles must contain at least one repository-relative path",
+                    task.uid
+                ));
+            }
+            if let Some(problem) = path_list_problem(&task.relevant_files, 256) {
+                return Err(format!(
+                    "standalone task {} relevantFiles {problem}",
+                    task.uid
+                ));
+            }
             if !bounded_text(&task.title, 256)
                 || !bounded_text(&task.goal, 4_000)
                 || !bounded_text(&task.intent, 4_000)
@@ -114,8 +126,6 @@ impl TaskGraphV1 {
                     .any(|requirement| !approved.contains(requirement.as_str()))
                 || !bounded_text_list(&task.acceptance_criteria, 64, 2_000)
                 || !bounded_text_list(&task.tests, 64, 2_000)
-                || task.relevant_files.is_empty()
-                || !bounded_paths(&task.relevant_files, 256)
                 || !bounded_text_list(&task.estimated_concurrency_risks, 32, 1_000)
                 || task.estimated_concurrency_risks.is_empty()
                 || !valid_repository_id(&task.repository_id)
@@ -173,6 +183,9 @@ impl TaskGraphV1 {
             }
             let mut child_uids = HashSet::new();
             for child in &task.subtasks {
+                if let Some(problem) = path_list_problem(&child.affected_paths, 256) {
+                    return Err(format!("subtask affectedPaths {problem}"));
+                }
                 if !canonical_uuid(&child.uid)
                     || !all_uids.insert(child.uid.as_str())
                     || !child_uids.insert(child.uid.as_str())
@@ -181,7 +194,6 @@ impl TaskGraphV1 {
                     || !bounded_text(&child.goal, 4_000)
                     || !bounded_text_list(&child.acceptance_criteria, 64, 2_000)
                     || !bounded_text_list(&child.tests, 64, 2_000)
-                    || !bounded_paths(&child.affected_paths, 256)
                 {
                     return Err(format!(
                         "subtask of {} has invalid identity, ownership, or required fields",

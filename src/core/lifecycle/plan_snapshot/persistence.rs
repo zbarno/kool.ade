@@ -1,6 +1,8 @@
 use crate::domain::ArtifactIdentity;
 
 use super::{PlanAuthorProvenanceV1, PlanSnapshotV1, author, confirmation, store};
+mod reviewed_snapshot;
+pub(crate) use reviewed_snapshot::reviewed_snapshot;
 
 pub(crate) fn record_author(
     planning_store: &crate::artifacts::planning_store::PlanningStore,
@@ -22,16 +24,28 @@ pub(crate) fn from_feature_with_author(
             None => {
                 let workflow = crate::artifacts::task_docs::load_workflow(planning_store)
                     .map_err(|error| error.to_string())?;
-                match workflow
-                    .brief
-                    .map(|brief| brief.goal.trim().to_owned())
-                    .filter(|goal| !goal.is_empty())
-                {
-                    Some(goal) => (format!("workflow:brief.goal:{feature_id}"), goal),
-                    None => (
-                        format!("feature:{feature_id}#Intent"),
-                        super::content::section(markdown, "Intent"),
-                    ),
+                match reviewed_snapshot::reviewed_original_goal(
+                    planning_store,
+                    &workflow,
+                    feature_id,
+                    identity,
+                    markdown,
+                    approval_contract,
+                )? {
+                    Some(goal) => goal,
+                    None => {
+                        match workflow
+                            .brief
+                            .map(|brief| brief.goal.trim().to_owned())
+                            .filter(|goal| !goal.is_empty())
+                        {
+                            Some(goal) => (format!("workflow:brief.goal:{feature_id}"), goal),
+                            None => (
+                                format!("feature:{feature_id}#Intent"),
+                                super::content::section(markdown, "Intent"),
+                            ),
+                        }
+                    }
                 }
             }
         };

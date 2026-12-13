@@ -24,8 +24,8 @@ pub(crate) fn validated_decisions(project: &Project, workspace_uid: &str) -> Vec
             let metadata = document.metadata.as_ref()?;
             let intent_uid = metadata.task_intent_uid.as_deref()?;
             let task = crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
-                .load_task(&metadata.uid)
-                .ok()?;
+                .task_for_planning_item(&metadata.uid)
+                .ok()??;
             if task.feature_uid != active_feature {
                 return None;
             }

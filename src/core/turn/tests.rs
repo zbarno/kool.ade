@@ -398,8 +398,14 @@ impl AiHarness for CaptureHarness {
     }
     fn execute(&self, req: &PlanningRequest) -> Result<HarnessOutcome, AppError> {
         *self.sink.lock().unwrap() = Some(format!(
-            "SYSTEM\n{}\nUSER\n{}",
-            req.system_instructions, req.prompt_body
+            "SYSTEM\n{}\nREQUEST MODE: {:?}\nREASONING LEVEL: {}\nPROMPT SCHEMA: {:?}\n--- MODEL REQUEST ---\nUSER\n{}",
+            req.system_instructions,
+            req.mode,
+            req.reasoning_level,
+            req.prompt_manifest
+                .as_ref()
+                .map(|manifest| manifest.role_version.as_str()),
+            req.prompt_body,
         ));
         Ok(HarnessOutcome {
             final_text: self.raw.clone(),

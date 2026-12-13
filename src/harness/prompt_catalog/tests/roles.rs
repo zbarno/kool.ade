@@ -134,7 +134,7 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         (
             PromptRole::Decomposer,
             "040a4eab7d50059451e225a663aaeb91bc23e2bba53a4e7ef1b3096862d65ea5",
-            "1ae951c4f159942dab8658c57bb5d109cddbbf256993abd9b7986fac8ef23788",
+            "8a3a4f5e5b6571b4ad9b0abbf7c1148954eb929f18b48990c9fecab027a35571",
         ),
         (
             PromptRole::Implementer,
@@ -246,6 +246,32 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
             role.id()
         );
     }
+}
+
+#[test]
+fn decomposer_user_prompt_matches_task_graph_contract() {
+    let user = PromptRole::Decomposer.user();
+    for contract in [
+        "strict `TaskGraphV1` JSON",
+        "`approvedRequirementIds`",
+        "owned by exactly one standalone task",
+        "`repositoryId` to the exact allowed repository ID",
+        "literal string `root`, not a UUID",
+        "historical context only",
+        "a recommendation is not approval",
+        "one cohesive delivery",
+        "Do not force a task or subtask count",
+        "without trailing slashes or empty segments",
+        "not `src/` or `src//tests`",
+    ] {
+        assert!(
+            user.contains(contract),
+            "decomposer prompt missing {contract}"
+        );
+    }
+    assert!(user.contains("`featureUid`"));
+    assert!(user.contains("`parentUid`"));
+    assert!(user.contains("`dependsOn`"));
 }
 
 #[test]

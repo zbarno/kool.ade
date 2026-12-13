@@ -204,6 +204,35 @@ fn planner_rejects_question_context_over_the_expanded_limit() {
 }
 
 #[test]
+fn decomposer_scope_accepts_complete_large_plan_and_enforces_its_own_bound() {
+    let payload = RolePayloadV1::Decomposer {
+        approved_plan_hash: "a".repeat(64),
+        approved_scope: "{\"approved_plan\":\"".to_owned() + &"x".repeat(35 * 1024) + "\"}",
+    };
+    validate_payload(&payload).expect("the complete 35 KiB approved plan scope is accepted");
+
+    let oversized = RolePayloadV1::Decomposer {
+        approved_plan_hash: "a".repeat(64),
+        approved_scope: "x".repeat(96 * 1024 + 1),
+    };
+    assert!(validate_payload(&oversized).is_err());
+
+    let planner_scope = RolePayloadV1::PlannerOpportunity {
+        open_questions: vec![],
+        previous_answers: vec![],
+        research_evidence: vec![],
+        requested_scope: "x".repeat(16 * 1024 + 1),
+        opportunity_origin: None,
+        existing_support_evidence: vec![],
+        workaround: None,
+        user_value: None,
+        confidentiality_class: EvidenceConfidentiality::WorkspacePrivate,
+        concrete_target_repo: None,
+    };
+    assert!(validate_payload(&planner_scope).is_err());
+}
+
+#[test]
 fn planner_v8_uses_the_same_typed_readiness_contract() {
     let output = validate_output_with_context(
         PromptRole::PlannerV8,

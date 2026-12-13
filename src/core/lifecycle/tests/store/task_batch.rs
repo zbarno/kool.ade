@@ -130,9 +130,11 @@ fn task_batch_retries_resume_partial_writes_and_reject_changed_bindings() {
     // The existing temp-store fixture proves persisted identity/revision checks beyond a pure unit test;
     // it needs no external services and adds no setup beyond this lifecycle store test.
     assert_eq!(reopened.list_tasks().unwrap().len(), 3);
+    let planning_item_uid = first.planning_item_uid.as_deref().unwrap();
+    assert_ne!(first.task_uid, planning_item_uid);
     assert_eq!(
         reopened
-            .task_for_planning_item(first.planning_item_uid.as_deref().unwrap())
+            .task_for_planning_item(planning_item_uid)
             .unwrap()
             .unwrap()
             .task_uid,

@@ -56,6 +56,9 @@ impl KooladeApp {
                 )
             {
                 p.queue.last_error = format!("{id} needs explicit approval before implementation");
+                if manual {
+                    self.toasts.warning(p.queue.last_error.clone());
+                }
                 return;
             }
             let target_repo = match crate::core::implementation::target_repository_with_store(

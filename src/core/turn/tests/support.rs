@@ -133,6 +133,73 @@ impl AiHarness for RetrievalPipelineHarness {
     }
 }
 
+/// Generation phases can have no task key while reviewing or creating tasks,
+/// but must never invoke context selection on stale chat history.
+#[test]
+fn generation_phase_without_task_key_skips_context_retrieval() {
+    struct NoRetrievalHarness {
+        execute_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        retrieval_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl AiHarness for NoRetrievalHarness {
+        fn label(&self) -> String {
+            "no-retrieval-test".into()
+        }
+
+        fn check_available(&self) -> Result<String, AppError> {
+            Ok(self.label())
+        }
+
+        fn supports_context_retrieval(&self) -> bool {
+            true
+        }
+
+        fn plan_retrieval(
+            &self,
+            _request: &PlanningRequest,
+        ) -> Result<Option<RetrievalPlan>, AppError> {
+            self.retrieval_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(None)
+        }
+
+        fn execute(&self, _request: &PlanningRequest) -> Result<HarnessOutcome, AppError> {
+            self.execute_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(HarnessOutcome {
+                final_text: serde_json::json!({
+                    "schema_version": 1,
+                    "assistant_message": "I will review the approved plan.",
+                    "open_items_added": [],
+                    "open_items_updated": [],
+                    "open_items_resolved": []
+                })
+                .to_string(),
+                envelope: None,
+                stderr_tail: String::new(),
+            })
+        }
+    }
+
+    let (mut inputs, dir) = inputs_for("generation_no_retrieval", "stale chat");
+    inputs.purpose = crate::core::workflow::TurnPurpose::ReviewForGeneration;
+    inputs.recent_chat = vec![("Assistant".into(), "stale chat history".into())];
+    let execute_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let retrieval_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let controller = TurnController::start(
+        inputs,
+        Box::new(NoRetrievalHarness {
+            execute_calls: execute_calls.clone(),
+            retrieval_calls: retrieval_calls.clone(),
+        }),
+    );
+    let _ = drain(&controller);
+    assert_eq!(execute_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(retrieval_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 pub(super) fn head_count(dir: &std::path::Path) -> usize {
     let out = std::process::Command::new("git")
         .args(["rev-list", "--count", "HEAD"])
