@@ -19,6 +19,9 @@ mod daemon_restart;
 mod deadlines;
 #[path = "docker_engine/planning_read_only.rs"]
 mod planning_read_only;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "docker_engine/quality_tools.rs"]
+mod quality_tools;
 #[path = "docker_engine/recovery.rs"]
 mod recovery;
 #[path = "docker_engine/stack_recipes.rs"]

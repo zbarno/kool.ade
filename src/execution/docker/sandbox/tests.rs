@@ -26,6 +26,8 @@ mod git_safety;
 mod pip_environment;
 #[path = "tests/private_files.rs"]
 mod private_files_tests;
+#[path = "tests/quality_tools.rs"]
+mod quality_tools_tests;
 #[path = "tests/rust_budget.rs"]
 mod rust_budget;
 

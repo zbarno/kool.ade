@@ -11,7 +11,7 @@ use crate::execution::{
             DockerExecutionBackend, internal_error_with_context, invalid_request, now_unix_ms,
             selected_image,
         },
-        sandbox::{create_body_with_private_files, staging},
+        sandbox::{create_body_with_staged_quality_tools, staging},
     },
     errors::ExecutionError,
 };
@@ -22,6 +22,7 @@ use reservation::WorkspaceStartReservation;
 mod cache;
 mod execution;
 mod lock;
+mod quality_stage;
 mod reservation;
 mod start_helpers;
 #[cfg(test)]
@@ -147,13 +148,15 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
     let private_files_root = backend
         .resolver
         .private_files_mount_root(&request.execution_id)?;
-    let body = create_body_with_private_files(
+    let quality_tools = super::quality_tools::load_if_enabled(request, &image)?;
+    let body = create_body_with_staged_quality_tools(
         request,
         &workspace,
         &identity,
         &image,
         derived_approval.as_ref(),
         private_files_root.as_deref(),
+        quality_tools.is_some(),
     )?;
     let mut execution = execution::new_execution(
         backend,
@@ -221,6 +224,15 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
             return Err(error);
         }
     }
+    quality_stage::stage_if_enabled(
+        quality_tools.as_ref(),
+        backend,
+        &created.id,
+        &request.execution_id,
+        deadline,
+        &mut execution,
+    )
+    .await?;
     let dependency_cache_started = Instant::now();
     let dependency_cache = tokio::time::timeout_at(
         deadline,
