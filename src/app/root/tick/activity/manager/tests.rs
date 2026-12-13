@@ -94,6 +94,69 @@ fn repeated_manager_failure_does_not_duplicate_activity() {
     assert_eq!(project.activity.last_manager_error.as_deref(), Some(error));
 }
 
+/// Production boundary: session event recording must sequence a completion
+/// against durable history after ordinary in-memory activity has rolled past
+/// its 300-message window. Persistence-only tests cannot prove the Project
+/// validation and append path agree. Synthetic local state; no Docker, SSH,
+/// provider, or network; moderate app fixture setup.
+#[test]
+fn manager_completion_after_history_window_uses_durable_start_event() {
+    let mut environment = crate::test_support::ProcessEnvironmentGuard::new();
+    let home = std::env::temp_dir().join(format!("manager-window-home-{}", uuid::Uuid::new_v4()));
+    environment.set("KOOLADE_HOME", &home);
+    let mut app = crate::app::root::board_tests::fixture();
+    let crate::app::root::Screen::Connected(project) = &mut app.screen else {
+        unreachable!()
+    };
+    project.chat_slug = format!("manager-window-{}", uuid::Uuid::new_v4());
+    let checkpoint = crate::domain::ManagerEventCheckpointV1::from_messages(
+        &["synthetic queued event".into()],
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let run_id = uuid::Uuid::new_v4().hyphenated().to_string();
+    let mut started = ChatMessage::new(ChatRole::System, "Manager started", None);
+    started.manager_run_event = Some(crate::domain::ManagerRunEventV1 {
+        run_id: run_id.clone(),
+        sequence: 1,
+        outcome: crate::domain::ManagerRunOutcomeV1::Started,
+        checkpoint: Some(checkpoint.clone()),
+        checkpoint_cursor: checkpoint.cursor,
+        checkpoint_sha256: checkpoint.sha256.clone(),
+        retry_after_unix_ms: None,
+    });
+    crate::persistence::manager_activity::append(&project.chat_slug, &[started.clone()]).unwrap();
+    project.activity.manager_history = (0..300)
+        .map(|index| ChatMessage::new(ChatRole::System, format!("recent {index}"), None))
+        .collect();
+
+    project
+        .persist_manager_run_event(
+            crate::domain::ManagerRunEventV1 {
+                run_id,
+                sequence: 2,
+                outcome: crate::domain::ManagerRunOutcomeV1::Completed,
+                checkpoint: None,
+                checkpoint_cursor: checkpoint.cursor,
+                checkpoint_sha256: checkpoint.sha256,
+                retry_after_unix_ms: None,
+            },
+            "Manager completed",
+        )
+        .unwrap();
+
+    let restored = crate::persistence::manager_activity::load(&project.chat_slug);
+    let events = restored
+        .iter()
+        .filter_map(|message| message.manager_run_event.as_ref())
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 2);
+    events[1].validate_after(Some(events[0])).unwrap();
+    assert_eq!(restored[0].id, started.id);
+}
+
 #[path = "tests/duplicate_output.rs"]
 mod duplicate_output;
 #[path = "tests/liveness_independence.rs"]

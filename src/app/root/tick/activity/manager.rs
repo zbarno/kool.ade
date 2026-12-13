@@ -76,9 +76,10 @@ pub(super) fn advance(
                             ));
                             project.activity.pending.extend(source_events.clone());
                             project.activity.manager_history.push(message);
-                            if project.activity.manager_history.len() > 300 {
-                                project.activity.manager_history.remove(0);
-                            }
+                            project.activity.manager_history =
+                                crate::persistence::manager_activity::retain_recent_and_pending(
+                                    std::mem::take(&mut project.activity.manager_history),
+                                );
                         }
                     } else {
                         project.remember_manager_activity(message);
@@ -93,7 +94,7 @@ pub(super) fn advance(
                 if run_saved && let Some(event) = failed_event {
                     let checkpoint_hash = event.checkpoint_sha256.clone();
                     let attempts = crate::domain::chatlog::checkpoint_attempts(
-                        &project.activity.manager_history,
+                        &crate::persistence::manager_activity::load(&project.chat_slug),
                         &checkpoint_hash,
                     );
                     let saved = project
