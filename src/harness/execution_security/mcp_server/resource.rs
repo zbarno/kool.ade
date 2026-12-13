@@ -8,6 +8,8 @@ use std::{
 
 use crate::harness::resource_bridge::{CacheSnapshot, CacheSnapshotRequest, CacheSnapshotResponse};
 
+mod retry_timeout;
+
 pub(super) fn fetch(config: &ServerConfig, args: &Value) -> Result<(String, bool), String> {
     let Some(url) = args["url"].as_str().filter(|value| value.len() <= 4096) else {
         return Err("A valid HTTPS URL is required".into());
@@ -113,7 +115,9 @@ pub(super) fn dependency(
     let cache_snapshot = fetch_cache_snapshot(config, request_id, ecosystem, project_id)?;
     super::super::session_bridge::stage_cache(config_path, &binding, request_id, cache_snapshot)
         .map_err(|error| format!("Authorized package cache could not be staged: {error:#}"))?;
-    let retry = super::super::session_bridge::call(config_path, &binding, command, 300)
+    let retry_timeout =
+        retry_timeout::dependency_retry_timeout(&binding.target_id, ecosystem, command);
+    let retry = super::super::session_bridge::call(config_path, &binding, command, retry_timeout)
         .map_err(|error| format!("Authorized offline Docker retry failed: {error:#}"))?;
     let retry_text = [retry.stdout, retry.stderr]
         .into_iter()

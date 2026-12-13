@@ -1,7 +1,11 @@
 use super::super::images::{RuntimeProfile, SelectedImage};
 use crate::execution::contract::{DependencyCacheEcosystemV1, ExecutionRequestV1};
 
-pub(super) fn variables(request: &ExecutionRequestV1, image: &SelectedImage) -> Vec<String> {
+pub(super) fn variables(
+    request: &ExecutionRequestV1,
+    image: &SelectedImage,
+    staged_rust_target: bool,
+) -> Vec<String> {
     let mut environment = vec![
         "HOME=/home/executor".into(),
         "CI=true".into(),
@@ -22,6 +26,15 @@ pub(super) fn variables(request: &ExecutionRequestV1, image: &SelectedImage) -> 
         // implementation container. The broker retains its policy-controlled
         // network path for preparing that cache.
         environment.push("CARGO_NET_OFFLINE=true".into());
+    }
+    if staged_rust_target {
+        environment.extend([
+            "CARGO_PROFILE_DEV_DEBUG=0".into(),
+            "CARGO_PROFILE_TEST_DEBUG=0".into(),
+            "CARGO_INCREMENTAL=0".into(),
+            "CARGO_BUILD_JOBS=2".into(),
+        ]);
+        environment.push("CARGO_TARGET_DIR=/run/koolade-runtime-qa/cargo-target".into());
     }
     if image.profile == RuntimeProfile::Go {
         // /tmp intentionally stays noexec. Go creates temporary test and run

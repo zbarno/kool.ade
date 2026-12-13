@@ -138,8 +138,20 @@ fn authorized_broker_request_prepares_a_verified_npm_cache_hit() {
             .iter()
             .any(|entry| entry.path.ends_with(&hex(&digest[2..])))
     );
-    let (progress, _) = mpsc::channel();
+    let (progress, progress_updates) = mpsc::channel();
     assert!(super::super::resource_attention(Some(&bridge), &progress).is_none());
+    let attention_update = progress_updates.try_recv().unwrap();
+    assert_eq!(
+        attention_update.activity.as_deref(),
+        Some("Dependency prepared")
+    );
+    assert!(
+        !attention_update
+            .activity
+            .as_deref()
+            .unwrap()
+            .contains("authorization")
+    );
 
     drop(bridge);
     fs::remove_file(archive_path).unwrap();

@@ -57,6 +57,26 @@ fn missing_sandbox_dependencies_are_environment_blockers() {
 }
 
 #[test]
+fn strict_report_validation_and_guidance_require_string_arrays() {
+    let contract = response_contract();
+    for guidance in [
+        "`verification` and `remaining` must each be JSON arrays of plain strings",
+        "do not use objects, maps, or command/result records",
+        r#""verification": ["cargo test --locked"]"#,
+    ] {
+        assert!(contract.contains(guidance), "missing guidance: {guidance}");
+    }
+
+    let valid = r#"{"schemaVersion":2,"status":"blocked","blocker_disposition":"machine_repair","summary":"A test failed.","acceptance_criteria":[],"verification":["cargo test --locked"],"remaining":["Fix the failing test."],"human_choices":[]}"#;
+    let report = parse_report(valid).unwrap();
+    assert_eq!(report.verification, ["cargo test --locked"]);
+    assert_eq!(report.remaining, ["Fix the failing test."]);
+
+    let object_entry = r#"{"schemaVersion":2,"status":"blocked","blocker_disposition":"machine_repair","summary":"A test failed.","acceptance_criteria":[],"verification":[{"command":"cargo test --locked","result":"failed"}],"remaining":[],"human_choices":[]}"#;
+    assert!(parse_report(object_entry).is_err());
+}
+
+#[test]
 fn blocker_guidance_does_not_seed_issue_specific_remedies() {
     let instructions = feasibility_preflight().to_ascii_lowercase();
     for unrelated_remedy in [

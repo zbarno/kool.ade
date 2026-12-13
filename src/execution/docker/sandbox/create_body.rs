@@ -98,7 +98,18 @@ pub(crate) fn create_body_with_private_files(
             true,
         )?);
     }
+    let rust_implementation = request.mode
+        == crate::execution::contract::ExecutionModeV1::Implementation
+        && image.profile == super::super::images::RuntimeProfile::Rust;
+    let staged_rust_target = rust_implementation
+        && request.policy.approved_recipe_command().is_none()
+        && request.policy.workspace_write_scope().is_none()
+        && !request.private_files_attached
+        && private_files_root.is_none()
+        && uses_bounded_cargo_test_or_check(request);
     let temporary_bytes = request.resource_budget.temporary_disk_bytes / 5;
+    let rust_mount_sizes = staged_rust_target
+        .then(|| rust_implementation_mount_sizes(request.resource_budget.temporary_disk_bytes));
     let mut tmpfs = HashMap::new();
     // The staged snapshot is materialized after container start. Planning mode
     // is sealed before any user command runs, while the image rootfs and .git
@@ -111,21 +122,30 @@ pub(crate) fn create_body_with_private_files(
         } else {
             "exec"
         };
+    let workspace_bytes = rust_mount_sizes
+        .as_ref()
+        .map_or(temporary_bytes, |sizes| sizes[0]);
     tmpfs.insert(
         WORKSPACE_TARGET.into(),
-        format!("{workspace_access},{workspace_exec},nosuid,nodev,size={temporary_bytes},mode={workspace_mode}"),
+        format!("{workspace_access},{workspace_exec},nosuid,nodev,size={workspace_bytes},mode={workspace_mode}"),
     );
-    for target in ["/tmp", "/run", "/home/executor"] {
+    for (index, target) in ["/tmp", "/run", "/home/executor"].into_iter().enumerate() {
+        let size = rust_mount_sizes
+            .as_ref()
+            .map_or(temporary_bytes, |sizes| sizes[index + 1]);
         tmpfs.insert(
             target.to_owned(),
-            format!("rw,nosuid,nodev,noexec,size={temporary_bytes}"),
+            format!("rw,nosuid,nodev,noexec,size={size}"),
         );
     }
+    let runtime_qa_bytes = rust_mount_sizes
+        .as_ref()
+        .map_or(temporary_bytes, |sizes| sizes[4]);
     tmpfs.insert(
         "/run/koolade-runtime-qa".into(),
-        format!("rw,nosuid,nodev,exec,size={temporary_bytes},uid=10001,gid=10001,mode=0700"),
+        format!("rw,nosuid,nodev,exec,size={runtime_qa_bytes},uid=10001,gid=10001,mode=0700"),
     );
-    let environment = super::environment::variables(request, image);
+    let environment = super::environment::variables(request, image, staged_rust_target);
     // `/workspace/.git` is protected by a nested read-only mount, never by command filtering.
     Ok(ContainerCreateBody {
         user: Some("10001:10001".into()),
@@ -179,4 +199,101 @@ pub(crate) fn create_body_with_private_files(
         }),
         ..Default::default()
     })
+}
+
+pub(crate) fn uses_bounded_cargo_test_or_check(request: &ExecutionRequestV1) -> bool {
+    if !matches!(request.argv.as_slice(), [shell, flag] if shell == "sh" && flag == "-s") {
+        return false;
+    }
+    uses_bounded_cargo_script(request.stdin.as_deref())
+}
+
+pub(crate) fn uses_bounded_cargo_script(script: Option<&str>) -> bool {
+    let Some(script) = script else {
+        return false;
+    };
+    for wrapper_prefix in [
+        "export KOOLADE_TASK_REPOSITORY=/workspace; export CARGO_BUILD_JOBS=1; /bin/sh -c '",
+        "export KOOLADE_TASK_REPOSITORY=/workspace; /bin/sh -c '",
+    ] {
+        if let Some(command) = script
+            .strip_prefix(wrapper_prefix)
+            .and_then(|script| script.strip_suffix('\''))
+        {
+            return uses_bounded_cargo_command(command);
+        }
+    }
+    uses_bounded_cargo_command(script)
+}
+
+fn uses_bounded_cargo_command(script: &str) -> bool {
+    if script.is_empty()
+        || script.lines().count() != 1
+        || script.contains(['\n', '\r', '\0'])
+        || script.contains([';', '|', '&', '>', '<', '$', '`', '\\', '"', '\'', '(', ')'])
+    {
+        return false;
+    }
+    let args = script.split_ascii_whitespace().collect::<Vec<_>>();
+    if args.join(" ") != script {
+        return false;
+    }
+    let mut index = 1;
+    if args.first() != Some(&"cargo") {
+        return false;
+    }
+    if args.get(index) == Some(&"+1.98.1") {
+        index += 1;
+    }
+    let Some(&subcommand @ ("test" | "check")) = args.get(index) else {
+        return false;
+    };
+    index += 1;
+    if args.get(index) != Some(&"--locked") {
+        return false;
+    }
+    index += 1;
+    if args.get(index) == Some(&"--offline") {
+        index += 1;
+    }
+    if subcommand == "check" && args[index..] == ["--tests"] {
+        return true;
+    }
+    let mut saw_lib = false;
+    let mut saw_filter = false;
+    for arg in &args[index..] {
+        if *arg == "--lib" && !saw_lib {
+            saw_lib = true;
+        } else if subcommand == "test" && saw_lib && !saw_filter && is_test_filter(arg) {
+            saw_filter = true;
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_test_filter(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b':'))
+}
+
+fn rust_implementation_mount_sizes(budget: u64) -> [u64; 5] {
+    const PAGE: u64 = 65_536;
+    let pages = budget / PAGE;
+    let runtime_qa = pages * 60 / 100;
+    let home = pages * 20 / 100;
+    let workspace = pages * 16 / 100;
+    let remaining = pages - runtime_qa - home - workspace;
+    let each_other = remaining / 2;
+    let extra = remaining % 2;
+    [
+        workspace * PAGE,
+        each_other * PAGE,
+        (each_other + extra) * PAGE,
+        home * PAGE,
+        runtime_qa * PAGE,
+    ]
 }

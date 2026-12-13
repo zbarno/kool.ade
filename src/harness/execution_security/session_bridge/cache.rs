@@ -12,7 +12,7 @@ pub(crate) fn stage_cache(
     dependency_request_id: &str,
     snapshot: crate::harness::resource_bridge::CacheSnapshot,
 ) -> anyhow::Result<()> {
-    crate::execution::contract::validate_identifier(dependency_request_id)?;
+    crate::execution::contract::validate_dependency_request_id(dependency_request_id)?;
     snapshot
         .manifest
         .validate_ref(&snapshot.cache_ref, &snapshot.archive)?;
@@ -55,3 +55,7 @@ pub(crate) fn stage_cache(
     anyhow::ensure!(!response.is_error, "{}", response.stderr);
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "cache/tests.rs"]
+mod tests;

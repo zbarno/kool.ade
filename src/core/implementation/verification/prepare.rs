@@ -85,7 +85,6 @@ pub(in crate::core::implementation) fn prepare_verified(
                 status: &status,
                 log: &log,
                 specification: &specification,
-                history_path: &history_evidence_path,
                 history_evidence: &history_evidence,
                 user_context,
                 prior_failure: &prior_failure,
@@ -94,10 +93,13 @@ pub(in crate::core::implementation) fn prepare_verified(
                 dir,
                 stamp,
             });
+            let approved_reference =
+                super::approved_reference::for_task(planning_store, state, prompt.len())?;
             let request = request::build(
                 state,
                 runner,
                 prompt,
+                approved_reference.as_deref(),
                 attempt,
                 verification_corrections,
                 computer_use,
@@ -113,8 +115,16 @@ pub(in crate::core::implementation) fn prepare_verified(
                 Err(error) => {
                     runner.remaining()?;
                     let detail = error.detail();
-                    crate::artifacts::atomic_write(&dir.join(format!("{stamp}-harness-error.txt")), &detail)
-                        .map_err(|write_error| anyhow::anyhow!("Harness failed: {detail}\nCould not save diagnostics at {}: {write_error}. Check available disk space and permissions before resuming.", dir.display()))?;
+                    crate::artifacts::atomic_write(
+                        &dir.join(format!("{stamp}-harness-error.txt")),
+                        &detail,
+                    )
+                    .map_err(|write_error| anyhow::anyhow!("Harness failed: {detail}\nCould not save diagnostics at {}: {write_error}. Check available disk space and permissions before resuming.", dir.display()))?;
+                    if let Some(failure) = retry::terminal_harness_failure(&error) {
+                        state.detail = failure.message.clone();
+                        save(dir, state)?;
+                        return Err(anyhow::Error::new(status::FailureCause(failure)));
+                    }
                     if let Ok(report) = fs::read_to_string(&report_path) {
                         crate::harness::HarnessOutcome {
                             final_text: report,

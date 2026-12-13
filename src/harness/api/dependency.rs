@@ -205,15 +205,22 @@ impl DependencyRequest {
             .source
             .as_deref()
             .unwrap_or("source not specified");
-        let state = match self.status {
-            DependencyRequestStatus::Pending | DependencyRequestStatus::ManagerReviewing => {
-                "Dependency request"
+        let retry_failed = self.preparation.as_ref().is_some_and(|preparation| {
+            preparation.retry_result == Some(DependencyRetryResult::Failed)
+        });
+        let state = if retry_failed {
+            "Offline command failed after dependency preparation"
+        } else {
+            match self.status {
+                DependencyRequestStatus::Pending | DependencyRequestStatus::ManagerReviewing => {
+                    "Dependency request"
+                }
+                DependencyRequestStatus::AwaitingUser => "Dependency authorization required",
+                DependencyRequestStatus::Authorized => "Dependency authorized",
+                DependencyRequestStatus::Prepared => "Dependency prepared",
+                DependencyRequestStatus::Denied => "Dependency request denied",
+                DependencyRequestStatus::Failed => "Dependency preparation failed",
             }
-            DependencyRequestStatus::AwaitingUser => "Dependency authorization required",
-            DependencyRequestStatus::Authorized => "Dependency authorized",
-            DependencyRequestStatus::Prepared => "Dependency prepared",
-            DependencyRequestStatus::Denied => "Dependency request denied",
-            DependencyRequestStatus::Failed => "Dependency preparation failed",
         };
         let ecosystem = match self.need.ecosystem {
             PackageEcosystem::Npm => "npm",
@@ -237,7 +244,44 @@ impl DependencyRequest {
 
 #[cfg(test)]
 mod tests {
-    use super::DependencyRequestStatus as Status;
+    use super::{
+        DependencyDecision, DependencyFailureCategory, DependencyKind, DependencyNeed,
+        DependencyPreparationTelemetry, DependencyRequest, DependencyRequestStatus as Status,
+        DependencyRetryResult, PackageEcosystem,
+    };
+
+    #[test]
+    fn failed_retry_summary_describes_the_offline_command_failure() {
+        let request = DependencyRequest {
+            id: "dependency-test".into(),
+            task_id: "task-test".into(),
+            need: DependencyNeed {
+                ecosystem: PackageEcosystem::Npm,
+                package: Some("sample".into()),
+                version: None,
+                source: Some("https://registry.npmjs.org".into()),
+                command: "npm install".into(),
+                reason: "Add a package".into(),
+                kind: DependencyKind::NewProjectDependency,
+                lockfile_identity: None,
+                introduced_packages: Vec::new(),
+            },
+            category: DependencyFailureCategory::Unknown,
+            decision: DependencyDecision::AuthorizeForTask,
+            rationale: "Approved package".into(),
+            risk: "Low".into(),
+            status: Status::Failed,
+            preparation: Some(DependencyPreparationTelemetry {
+                retry_result: Some(DependencyRetryResult::Failed),
+                ..Default::default()
+            }),
+        };
+        assert!(
+            request.summary().starts_with(
+                "Offline command failed after dependency preparation for sample (npm)"
+            )
+        );
+    }
 
     #[test]
     fn dependency_activity_only_keeps_nonterminal_requests_actionable() {

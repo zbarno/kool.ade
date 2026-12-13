@@ -1,5 +1,40 @@
 use super::*;
 
+#[test]
+// Covers the evidence-manifest-to-prompt-render boundary: a manifest-only unit check cannot
+// prove the request passes renderer validation. No external services; negligible setup cost.
+fn approved_product_reference_is_a_distinct_item_in_the_rendered_worker_request() {
+    use crate::harness::prompt_catalog::{PromptRole, RoleInputV1, RolePayloadV1, render};
+    let evidence = evidence_manifest(
+        "workspace-1",
+        "Implement the approved task.".into(),
+        Some("REQ-7: approved"),
+    );
+    assert_eq!(evidence.len(), 2);
+    assert_ne!(evidence[0].id, evidence[1].id);
+    let rendered = render(&RoleInputV1 {
+        role: PromptRole::Implementer,
+        workspace_uid: "workspace-1".into(),
+        feature_uid: "00000000-0000-4000-8000-000000000001".into(),
+        task_uid: Some("00000000-0000-4000-8000-000000000002".into()),
+        original_goal: "Implement the approved task.".into(),
+        approved_spec_ref: None,
+        approved_spec_hash: None,
+        decision_refs: Vec::new(),
+        evidence_manifest: evidence,
+        execution_policy_ref: "implementation/task-clone/v1".into(),
+        output_schema_version: PromptRole::Implementer.output_schema_version().into(),
+        payload: RolePayloadV1::Worker {
+            assigned_task: "Implement the approved task.".into(),
+            assigned_subtasks: Vec::new(),
+            immutable_baseline: "0123456789abcdef".into(),
+            allowed_execution_tools: vec!["koolade_bash".into()],
+        },
+    })
+    .unwrap();
+    assert!(rendered.user.contains("REQ-7: approved"));
+}
+
 struct Host;
 
 impl crate::computer_use::mcp::ComputerUseMcpHostV1 for Host {

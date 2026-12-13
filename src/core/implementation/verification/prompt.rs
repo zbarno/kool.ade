@@ -5,7 +5,6 @@ pub(super) struct Context<'a> {
     pub(super) status: &'a str,
     pub(super) log: &'a str,
     pub(super) specification: &'a str,
-    pub(super) history_path: &'a Path,
     pub(super) history_evidence: &'a str,
     pub(super) user_context: Option<&'a str>,
     pub(super) prior_failure: &'a str,
@@ -17,25 +16,23 @@ pub(super) struct Context<'a> {
 
 pub(super) fn build(c: Context<'_>) -> (String, PathBuf) {
     let mut prompt = format!(
-        "Implement missing in-scope functionality required by this ticket in the CURRENT working directory, a dedicated full Git clone. Do not stop at diagnosis or report existing behavior as completion when the ticket requires implementation. This may be a RESUME: inspect git status, existing diffs, commits, untracked files, tests and repository instructions FIRST. Preserve and complete existing work; do not restart, reset, clean, discard or overwrite unrelated changes. Verify prerequisites and dependencies; report blocked if unavailable. Implement only this ticket's scope. Run the required checks and repair failures. Do not change branches, create task repositories, commit, push, create PRs or merge; Kool.ad/e owns those steps. Do not modify the original checkout.\n\nTICKET PATH: {}\nTICKET CONTENT:\n{}\n\nAPPROVED SPECIFICATION:\n{}\n\nAFFECTED PRODUCT MODULES (FROZEN AT TASK APPROVAL):\n{}\n\nCURRENT STATUS:\n{}\nRECENT COMMITS:\n{}\n\n{} Complete requires every ticket criterion met, meaningful checks passing, and remaining empty. Use actual finite commands without placeholder paths; do not report a raw long-running server launch such as `dotnet run` as a check. If runtime behavior must be checked, use a finite test harness that owns startup, readiness, and shutdown. Before changing directories, capture paths or use \"$KOOLADE_TASK_REPOSITORY/Cargo.toml\"; $(pwd) after cd refers to the NEW directory. Do not use Bash-only syntax. When testing commands yourself, export KOOLADE_TASK_REPOSITORY to this task repository path before invoking /bin/sh. Execute exactly the commands you report using /bin/sh. Assert expected outcomes and preserve command exit failures: capture output to a file, then check it, rather than masking a failed command with a successful pipeline or command substitution. Never claim success from an exit code alone or invent results. Do not include prose outside the JSON.",
-        crate::core::implementation::report::required_response_shape(),
-        c.state.ticket,
-        c.state.ticket_text,
-        c.specification,
-        c.state
+        "Implement missing in-scope functionality required by this ticket in the CURRENT working directory, a dedicated full Git clone. Do not stop at diagnosis or report existing behavior as completion when the ticket requires implementation. This may be a RESUME: inspect git status, existing diffs, commits, untracked files, tests and repository instructions FIRST. Preserve and complete existing work; do not restart, reset, clean, discard or overwrite unrelated changes. Verify prerequisites and dependencies; report blocked if unavailable. Implement only this ticket's scope. Run the required checks and repair failures. Do not change branches, create task repositories, commit, push, create PRs or merge; Kool.ad/e owns those steps. Do not modify the original checkout.\n\nTICKET PATH: {ticket}\nTICKET CONTENT:\n{ticket_text}\n\nAPPROVED SPECIFICATION:\n{specification}\n\nAFFECTED PRODUCT MODULES (FROZEN AT TASK APPROVAL):\n{product_modules}\n\nCURRENT STATUS:\n{status}\nRECENT COMMITS:\n{log}\n\n{response_shape}\n\nComplete requires every ticket criterion met, meaningful checks passing, and remaining empty. Use actual finite commands without placeholder paths; do not report a raw long-running server launch such as `dotnet run` as a check. If runtime behavior must be checked, use a finite test harness that owns startup, readiness, and shutdown. koolade_bash commands are passed on stdin to `sh -s` inside the Docker task session; the tool does not set KOOLADE_TASK_REPOSITORY automatically. For ordinary Rust checks, use plain commands such as `cargo test --locked` or `cargo check --locked`; do not add shell wrappers, output redirects, or other command layers unless the task requires them. If a Rust test command's rustc process receives SIGKILL, do not repeat the identical cargo test with unchanged resources. Use `cargo check --locked --offline --tests` as a compile check and report that test execution remains unverified. If a command needs KOOLADE_TASK_REPOSITORY, export it explicitly to this task repository path. Before changing directories, capture paths or use \"$KOOLADE_TASK_REPOSITORY/Cargo.toml\"; $(pwd) after cd refers to the NEW directory. Do not use Bash-only syntax. Execute exactly the commands you report using /bin/sh. Assert expected outcomes and preserve command exit failures; do not mask a failed command with a successful pipeline or command substitution. Never claim success from an exit code alone or invent results. Do not include prose outside the JSON.",
+        ticket = c.state.ticket,
+        ticket_text = c.state.ticket_text,
+        specification = c.specification,
+        product_modules = c
+            .state
             .approved_product_context
             .as_deref()
             .unwrap_or("Legacy task: no scoped product snapshot."),
-        c.status,
-        c.log
+        status = c.status,
+        log = c.log,
+        response_shape = crate::core::implementation::report::required_response_shape(),
     );
     prompt.push_str(report::response_contract());
     prompt.insert_str(0, report::feasibility_preflight());
     prompt.push_str("\n\nLIVE TASK CHECKLIST: Report checklist progress while implementing by adding a complete snapshot on its own line in an assistant message: `<!-- koolade-checklist: 0,2 -->`. Use zero-based indexes in the exact order of the ticket's acceptance criteria. Include only criteria you have completed; use an empty value to clear all items. Emit a new snapshot whenever progress changes. This updates the task card immediately and survives reconnects. Do not claim a criterion is complete until its outcome is implemented; final verification still determines whether the task can finish.\n");
-    prompt.push_str(&format!(
-        "\n\nMECHANICALLY COLLECTED HISTORY PREFLIGHT (also saved at {}):\n{}\nCompare any ticket-stated exact footprint with these reachable-history facts before editing. Explicitly say whether the expected table describes cumulative feature history or this ticket's changes from its task base.\n",
-        c.history_path.display(), c.history_evidence
-    ));
+    prompt.push_str(&history_section(c.history_evidence));
     if let Some(repair) = &c.state.manager_repair_context {
         if let Err(error) = repair.validate() {
             prompt.push_str(&format!(
@@ -90,4 +87,96 @@ pub(super) fn build(c: Context<'_>) -> (String, PathBuf) {
     let report_path = c.dir.join(format!("{}-report.json", c.stamp));
     prompt.push_str("\n\nAfter verification, return the complete JSON report as your final response. Kool.ad/e saves that report outside the sandbox. Do not write a report file with koolade_bash.\nYou may fix the root cause of encountered failures and add regression coverage in this task repository when necessary. Keep repairs focused, preserve checks, and do not commit them yourself: Kool.ad/e verifies and commits the task and its recovery fixes together atomically.\n");
     (prompt, report_path)
+}
+
+fn history_section(history_evidence: &str) -> String {
+    format!(
+        "\n\nMECHANICALLY COLLECTED HISTORY PREFLIGHT (all history facts are inline below):\n{history_evidence}\nUse these inline reachable-history facts before editing. Do not try to read any host paths; this prompt contains the history facts you need. Compare any ticket-stated exact footprint with these facts. Explicitly say whether the expected table describes cumulative feature history or this ticket's changes from its task base. Save edits in a separate tool call before building or testing. Oversized build output can prevent workspace synchronization and discard edits made in the same call.\n"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, build, history_section};
+    use crate::core::implementation::{
+        Implementation, TaskRepositoryKind, status::ImplementationStatus,
+    };
+    use std::path::Path;
+
+    #[test]
+    fn built_prompt_context_maps_every_value_and_requires_valid_status() {
+        let state = Implementation {
+            ticket: "TICKET_PATH_SENTINEL".into(),
+            task_uid: None,
+            ticket_text: "TICKET_CONTENT_SENTINEL".into(),
+            approved_specification: None,
+            approved_product_context: Some("PRODUCT_MODULES_SENTINEL".into()),
+            completed_dependency_context: None,
+            manager_repair_context: None,
+            branch: "topic/test".into(),
+            source_branch: None,
+            destination_branch: None,
+            source_ref: None,
+            source_commit: None,
+            repository_id: None,
+            project_id: None,
+            workspace_uid: None,
+            repository_identity: None,
+            push_repository: None,
+            repository_cache: None,
+            task_repository_allocation_key: None,
+            base: "main".into(),
+            base_commit: "base".into(),
+            task_repository: Path::new("/task").into(),
+            task_repository_kind: TaskRepositoryKind::Clone,
+            task_repository_ready: false,
+            task_repositories: vec![],
+            task_repository_commits: Default::default(),
+            status: ImplementationStatus::Implementing,
+            detail: String::new(),
+            pr_url: None,
+            verified_head: None,
+            auto_merge: false,
+            merged_commit: None,
+            pr_state: None,
+            pr_details: None,
+            pr_checked_at: None,
+            pr_check_attempted_at: None,
+            pr_check_error: None,
+            independent_check: None,
+            cleanup: Default::default(),
+        };
+        let (prompt, _) = build(Context {
+            state: &state,
+            status: "CURRENT_STATUS_SENTINEL",
+            log: "RECENT_COMMITS_SENTINEL",
+            specification: "APPROVED_SPEC_SENTINEL",
+            history_evidence: "",
+            user_context: None,
+            prior_failure: "",
+            feedback: "",
+            previous_response: "",
+            dir: Path::new("/task"),
+            stamp: 1,
+        });
+        assert!(prompt.contains("TICKET PATH: TICKET_PATH_SENTINEL\nTICKET CONTENT:\nTICKET_CONTENT_SENTINEL\n\nAPPROVED SPECIFICATION:\nAPPROVED_SPEC_SENTINEL"));
+        assert!(prompt.contains("AFFECTED PRODUCT MODULES (FROZEN AT TASK APPROVAL):\nPRODUCT_MODULES_SENTINEL\n\nCURRENT STATUS:\nCURRENT_STATUS_SENTINEL\nRECENT COMMITS:\nRECENT_COMMITS_SENTINEL"));
+        assert!(prompt.contains(crate::core::implementation::report::required_response_shape()));
+        assert!(prompt.contains(
+            "The status value must be exactly `complete` or `blocked`; no other status is valid."
+        ));
+    }
+
+    #[test]
+    fn history_prompt_keeps_facts_inline_without_advertising_host_path() {
+        let section = history_section("reachable files: src/lib.rs (2 commits)");
+
+        assert!(section.contains("all history facts are inline below"));
+        assert!(section.contains("reachable files: src/lib.rs (2 commits)"));
+        assert!(section.contains("Do not try to read any host paths"));
+        assert!(section.contains("Save edits in a separate tool call before building or testing"));
+        assert!(section.contains("Oversized build output can prevent workspace synchronization and discard edits made in the same call"));
+        assert!(!section.contains("history-preflight.txt"));
+        assert!(!section.contains("also saved at"));
+    }
 }
