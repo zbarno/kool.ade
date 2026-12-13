@@ -66,7 +66,7 @@ pub(crate) fn validated_decisions(project: &Project, workspace_uid: &str) -> Vec
                     task.task_uid,
                     metadata.task_intent_cycle_uid.as_deref().unwrap_or("none")
                 ),
-                content: crate::core::context_build::clip(&context, 4_000),
+                content: context,
             })
         })
         .take(MAX_DECISIONS)

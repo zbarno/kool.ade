@@ -26,7 +26,7 @@ pub(super) fn build(
         if input.starts_with("Validated task directions") {
             prompt.push_str(&format!(
                 "\nAPPLICATION-VALIDATED TASK DECISIONS:\n{}\nThese directions are constraints bound to the exact task and approved plan. They do not authorize scope changes or prove reconciliation succeeded. Apply them together; if they conflict with one another or the approved task contract, report blocked for human action and do not choose one. Cite decision IDs, requirement IDs, and preservation evidence in the report.\n",
-                clipped(input, 8000)
+                input
             ));
         } else {
             prompt.push_str(&format!(
@@ -57,5 +57,31 @@ fn clipped(text: &str, limit: usize) -> String {
             end -= 1;
         }
         format!("{}\n[truncated]", &text[..end])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Plan, build};
+
+    #[test]
+    fn initial_reconciliation_prompt_keeps_full_validated_decision_context() {
+        let plan = Plan {
+            schema_version: 1,
+            base: "main".into(),
+            local_commit: "local".into(),
+            remote_commit: "remote".into(),
+            common_base: "base".into(),
+            required_verification: Vec::new(),
+            verified_commit: None,
+            verification: Vec::new(),
+            clone_repository: None,
+        };
+        let context = format!(
+            "Validated task directions\n{}\n-decision=last-id LAST_DIRECTION_SENTINEL",
+            "constraint ".repeat(900)
+        );
+        let prompt = build(&plan, "", &[], "", Some(&context), "", "");
+        assert!(prompt.contains("decision=last-id LAST_DIRECTION_SENTINEL"));
     }
 }

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
 pub const MAX_TASK_DECISION_BYTES: usize = 8_000;
+pub const MAX_TASK_DECISION_CONTEXT_BYTES: usize = 32 * 1024;
 
 /// Atomically append a decision and supersede only its previous answer to the same blocker.
 pub fn save_task_decision(
@@ -235,7 +236,7 @@ pub fn task_decision_context(
         )
         .expect("writing to string cannot fail");
         anyhow::ensure!(
-            context.len() <= MAX_TASK_DECISION_BYTES,
+            context.len() <= MAX_TASK_DECISION_CONTEXT_BYTES,
             "Applicable task decisions exceed the worker context limit"
         );
     }
