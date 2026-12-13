@@ -9,7 +9,7 @@ fn execution_records_validate_and_round_trip_outside_the_repository() {
     let owner = owner_instance_id().unwrap();
     assert_eq!(owner, owner_instance_id().unwrap());
     record.owner_instance_id = owner.clone();
-    let task_lock = try_task_lock(&record.task_id).unwrap().unwrap();
+    let task_lock: fs::File = try_task_lock(&record.task_id).unwrap().unwrap();
     assert!(try_task_lock(&record.task_id).unwrap().is_none());
     drop(task_lock);
     assert!(try_task_lock(&record.task_id).unwrap().is_some());

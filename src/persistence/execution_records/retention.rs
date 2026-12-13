@@ -4,6 +4,8 @@ use fs2::FileExt;
 
 use super::{ExecutionCleanupStateV1, ExecutionRecordStateV1, record::is_canonical_uuid};
 
+mod locks;
+
 const MAX_COMPLETED_RECORDS: usize = 500;
 const MAX_COMPLETED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
@@ -80,26 +82,47 @@ fn open_regular_file(path: &Path, create: bool) -> Result<Option<fs::File>, Stri
     Ok(Some(file))
 }
 
-pub(super) fn prune_completed_locked(
+pub(super) fn prune_completed_locked_with_held_task(
     owner_instance_id: &str,
     protected_task: &str,
     protected_execution: &str,
+    held_task: Option<&super::ExecutionTaskLock>,
 ) -> Result<(), String> {
-    prune_completed_with_limits(
+    prune_completed_with_limits_and_held_task(
         &crate::persistence::state_root().join("executions"),
         MAX_COMPLETED_RECORDS,
         MAX_COMPLETED_BYTES,
         owner_instance_id,
         Some((protected_task, protected_execution)),
+        held_task,
     )
 }
 
+#[cfg(test)]
 pub(super) fn prune_completed_with_limits(
     root: &Path,
     max_records: usize,
     max_bytes: u64,
     owner_instance_id: &str,
     protected: Option<(&str, &str)>,
+) -> Result<(), String> {
+    prune_completed_with_limits_and_held_task(
+        root,
+        max_records,
+        max_bytes,
+        owner_instance_id,
+        protected,
+        None,
+    )
+}
+
+pub(super) fn prune_completed_with_limits_and_held_task(
+    root: &Path,
+    max_records: usize,
+    max_bytes: u64,
+    owner_instance_id: &str,
+    protected: Option<(&str, &str)>,
+    held_task: Option<&super::ExecutionTaskLock>,
 ) -> Result<(), String> {
     let metadata = fs::symlink_metadata(root).map_err(|error| error.to_string())?;
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
@@ -201,8 +224,17 @@ pub(super) fn prune_completed_with_limits(
             return Err("execution completed-history quota cannot be met safely".into());
         };
         let record = completed.remove(index);
-        let Some(_task_lock) = try_candidate_task_lock(&record.task_id)? else {
-            continue;
+        let _candidate_lock = if let Some(guard) = held_task
+            && guard.task_id() == record.task_id.as_str()
+        {
+            #[cfg(unix)]
+            locks::validate_held_task_lock(root, guard)?;
+            None
+        } else {
+            let Some(lock) = locks::try_candidate_task_lock(root, &record.task_id)? else {
+                continue;
+            };
+            Some(lock)
         };
         let Some(current) = super::load(&record.task_id, &record.execution_id)? else {
             retained_count = retained_count.saturating_sub(1);
@@ -235,24 +267,6 @@ fn is_terminal_and_clean(record: &super::ExecutionRecordV1) -> bool {
             | ExecutionRecordStateV1::Cancelled
             | ExecutionRecordStateV1::Interrupted
     ) && record.cleanup == ExecutionCleanupStateV1::Complete
-}
-
-fn try_candidate_task_lock(task_id: &str) -> Result<Option<fs::File>, String> {
-    if !is_canonical_uuid(task_id) {
-        return Err("execution retention task identity is invalid".into());
-    }
-    let task_lock = crate::persistence::state_root()
-        .join("executions")
-        .join(task_id)
-        .join("task.lock");
-    let Some(file) = open_regular_file(&task_lock, true)? else {
-        return Ok(None);
-    };
-    match FileExt::try_lock_exclusive(&file) {
-        Ok(()) => Ok(Some(file)),
-        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
-        Err(error) => Err(error.to_string()),
-    }
 }
 
 fn journal_size(path: &Path) -> Result<u64, String> {

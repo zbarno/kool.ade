@@ -18,7 +18,7 @@ use super::verify_record_labels;
 pub(super) async fn restore_record(
     backend: &DockerExecutionBackend,
     record: &mut ExecutionRecordV1,
-    task_lock: std::fs::File,
+    task_lock: crate::persistence::execution_records::ExecutionTaskLock,
 ) -> Result<(), ExecutionError> {
     let name = record
         .container_id
@@ -32,7 +32,13 @@ pub(super) async fn restore_record(
         ) {
             return Ok(());
         }
-        mark_interrupted(record, false, None, "Execution container identity was lost")?;
+        mark_interrupted(
+            record,
+            &task_lock,
+            false,
+            None,
+            "Execution container identity was lost",
+        )?;
         return Ok(());
     };
     let cleanup_started = std::time::Instant::now();
@@ -56,6 +62,7 @@ pub(super) async fn restore_record(
         }) => {
             reconcile_missing_container_404(
                 record,
+                &task_lock,
                 cleanup_started
                     .elapsed()
                     .as_millis()
@@ -79,14 +86,14 @@ pub(super) async fn restore_record(
     // it to Interrupted and remove only the container whose complete ownership
     // labels were just verified.
     if record.command_started && !is_terminal(record.state) {
-        super::reconcile_record(backend, record, false).await?;
+        super::reconcile_record(backend, record, &task_lock, false).await?;
         return Ok(());
     }
     // The v1 writer recorded Running only after dependency setup and workspace
     // upload completed. Older records therefore have no stage-in timing but
     // are complete. New incomplete starts remain Preparing and are discarded.
     if should_reconcile_before_command(record.command_started, record.state) {
-        super::reconcile_record(backend, record, false).await?;
+        super::reconcile_record(backend, record, &task_lock, false).await?;
         return Ok(());
     }
     let request = record
@@ -99,6 +106,7 @@ pub(super) async fn restore_record(
     if !container_running && !is_terminal(record.state) {
         mark_interrupted(
             record,
+            &task_lock,
             false,
             None,
             "Execution worker stopped before its result was saved",
@@ -171,6 +179,7 @@ pub(super) fn preserve_missing_runtime_wait(
 /// A pre-command runtime wait has no container to recover and remains retryable.
 pub(in crate::execution::docker::backend::lifecycle) fn reconcile_missing_container_404(
     record: &mut ExecutionRecordV1,
+    task_lock: &crate::persistence::execution_records::ExecutionTaskLock,
     cleanup_ms: u64,
 ) -> Result<bool, ExecutionError> {
     if preserve_missing_runtime_wait(
@@ -182,6 +191,7 @@ pub(in crate::execution::docker::backend::lifecycle) fn reconcile_missing_contai
     }
     mark_interrupted(
         record,
+        task_lock,
         true,
         Some(cleanup_ms),
         "Execution container no longer exists",

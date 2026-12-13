@@ -39,7 +39,7 @@ pub(in crate::execution::docker::backend) struct RuntimeExecution {
     lease_expires_at_unix_ms: u64,
     started_at_unix_ms: u64,
     pub(super) cleanup_complete: bool,
-    _task_lock: std::fs::File,
+    _task_lock: crate::persistence::execution_records::ExecutionTaskLock,
     pub(super) host_capacity_lease: Option<crate::execution::remote::WorkerCapacityLease>,
 }
 
@@ -52,7 +52,7 @@ pub(super) struct RuntimeExecutionContext {
     pub policy_version: String,
     pub lease_expires_at_unix_ms: u64,
     pub started_at_unix_ms: u64,
-    pub task_lock: std::fs::File,
+    pub task_lock: crate::persistence::execution_records::ExecutionTaskLock,
     pub workspace_snapshot: Option<WorkspaceSnapshot>,
 }
 
@@ -101,7 +101,7 @@ impl RuntimeExecution {
     pub(super) fn restore(
         record: &crate::persistence::execution_records::ExecutionRecordV1,
         workspace: ValidatedWorkspace,
-        task_lock: std::fs::File,
+        task_lock: crate::persistence::execution_records::ExecutionTaskLock,
     ) -> Result<Self, crate::execution::errors::ExecutionError> {
         use crate::persistence::execution_records::ExecutionRecordStateV1;
 

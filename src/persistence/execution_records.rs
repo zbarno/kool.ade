@@ -17,8 +17,10 @@ mod tests;
 #[cfg(test)]
 pub(crate) use journal::load_events_with_root as load_events_at;
 pub use journal::{append_event, journal_cursor, load_events};
+pub(crate) use owner::{
+    ExecutionTaskLock, owner_instance_id_at, try_task_guard, unfinished_for_owner_at,
+};
 pub use owner::{owner_instance_id, try_task_lock, unfinished_for_owner};
-pub(crate) use owner::{owner_instance_id_at, unfinished_for_owner_at};
 pub use record::{
     DockerResourceUsageV1, ExecutionArtifactV1, ExecutionCleanupStateV1, ExecutionPhaseTimingsV1,
     ExecutionRecordStateV1, ExecutionRecordV1, ExecutionWorkspaceEntryKindV1,
@@ -26,4 +28,5 @@ pub use record::{
 };
 #[cfg(test)]
 pub(crate) use store::save_at;
+pub(crate) use store::save_with_held_task_lock;
 pub use store::{latest_for_task, load, save};

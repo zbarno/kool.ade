@@ -146,53 +146,8 @@ fn retention_is_owner_scoped_and_ties_prune_by_execution_identity() {
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn retention_does_not_prune_a_task_while_its_task_lock_is_held() {
-    let root = std::env::temp_dir().join(format!(
-        "koolade-execution-retention-task-lock-{}",
-        uuid::Uuid::new_v4()
-    ));
-    let _home = crate::test_support::KooladeHomeGuard::set(&root);
-    let owner = owner_instance_id().unwrap();
-    let mut completed = record();
-    completed.owner_instance_id = owner.clone();
-    completed.ended_at_unix_ms = Some(completed.updated_at_unix_ms);
-    completed.state = ExecutionRecordStateV1::Succeeded;
-    completed.cleanup = ExecutionCleanupStateV1::Complete;
-    save(&completed).unwrap();
-    let task_lock = try_task_lock(&completed.task_id).unwrap().unwrap();
-
-    assert!(
-        super::super::super::retention::prune_completed_with_limits(
-            &root.join("executions"),
-            0,
-            u64::MAX,
-            &owner,
-            None,
-        )
-        .is_err()
-    );
-    assert!(
-        load(&completed.task_id, &completed.execution_id)
-            .unwrap()
-            .is_some()
-    );
-    drop(task_lock);
-    super::super::super::retention::prune_completed_with_limits(
-        &root.join("executions"),
-        0,
-        u64::MAX,
-        &owner,
-        None,
-    )
-    .unwrap();
-    assert!(
-        load(&completed.task_id, &completed.execution_id)
-            .unwrap()
-            .is_none()
-    );
-    let _ = fs::remove_dir_all(root);
-}
+#[path = "retention/held_lock.rs"]
+mod held_lock;
 
 #[test]
 fn completed_record_write_and_prune_share_one_retention_lock() {
