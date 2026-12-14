@@ -62,7 +62,7 @@ pub(crate) fn next_arbitration(project: &mut Project) -> Option<CodeReviewArbitr
         );
     }
     let summary = match implementation::manager_findings_for_task(
-        &project.state.repo_root,
+        &project.state.planning_store.root,
         &state.ticket,
         task_uid,
     ) {

@@ -24,6 +24,7 @@ pub struct WorkspaceActivity {
     pub conversations: BTreeMap<String, LiveProgress>,
     pub tasks: BTreeMap<String, LiveProgress>,
     pub manager: Option<Manager>,
+    pub(crate) manager_recovery_replay: bool,
     #[cfg(target_os = "linux")]
     pub(crate) planning_workflow: crate::app::root::executable_workflow::Controller,
     pub manager_progress: LiveProgress,

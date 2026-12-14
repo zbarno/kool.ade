@@ -42,28 +42,35 @@ pub(in crate::app::root) fn advance_spec_reconciliation(
             }
         };
     for mut task in candidates {
-        match crate::app::manager::has_unpromoted_nonblocking_findings(project, &task.task_uid) {
+        let Some(planning_item_uid) = task.planning_item_uid.as_deref() else {
+            project.activity.pending.push(format!(
+                "Task {} has no planning item identity for code-review disposition checks.",
+                task.task_uid
+            ));
+            continue;
+        };
+        match crate::app::manager::has_unpromoted_nonblocking_findings(
+            project,
+            &task.task_uid,
+            planning_item_uid,
+        ) {
             Ok(false) => {}
             Ok(true) => {
                 let message = format!(
                     "Task {} is waiting for Man.ager to promote each current nonblocking code-review finding before completion.",
                     task.planning_item_uid.as_deref().unwrap_or(&task.task_uid)
                 );
-                if !project
-                    .activity
-                    .pending
-                    .iter()
-                    .any(|event| event == &message)
-                {
-                    project.activity.pending.push(message);
-                }
+                queue_pending_once(project, message);
                 continue;
             }
             Err(error) => {
-                project.activity.pending.push(format!(
-                    "Task {} code-review dispositions could not be checked before specification reconciliation: {error}",
-                    task.planning_item_uid.as_deref().unwrap_or(&task.task_uid)
-                ));
+                queue_pending_once(
+                    project,
+                    format!(
+                        "Task {} code-review dispositions could not be checked before specification reconciliation: {error}",
+                        task.planning_item_uid.as_deref().unwrap_or(&task.task_uid)
+                    ),
+                );
                 continue;
             }
         }
@@ -152,6 +159,17 @@ pub(in crate::app::root) fn advance_spec_reconciliation(
     }
 }
 
+fn queue_pending_once(project: &mut Project, message: String) {
+    if !project
+        .activity
+        .pending
+        .iter()
+        .any(|pending| pending == &message)
+    {
+        project.activity.pending.push(message);
+    }
+}
+
 pub(crate) mod finish;
 use finish::{finish, record_blocker};
 
@@ -181,3 +199,23 @@ fn now_ms() -> u64 {
 #[cfg(test)]
 #[path = "spec_reconciliation/review_regressions.rs"]
 mod review_regressions;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identical_code_review_disposition_errors_are_queued_once() {
+        let mut app = crate::app::root::board_tests::fixture();
+        let crate::app::root::Screen::Connected(project) = &mut app.screen else {
+            unreachable!()
+        };
+        project.activity.pending.clear();
+        let message = "Task task:synthetic code-review dispositions could not be checked before specification reconciliation: store unavailable";
+
+        queue_pending_once(project, message.into());
+        queue_pending_once(project, message.into());
+
+        assert_eq!(project.activity.pending, [message]);
+    }
+}

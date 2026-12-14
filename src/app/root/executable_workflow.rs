@@ -43,6 +43,16 @@ struct Worker {
     handle: Option<JoinHandle<anyhow::Result<PlanningStage>>>,
 }
 
+#[cfg(target_os = "linux")]
+pub(super) fn runtime_qa_worker_matches(
+    project: &Project,
+    task: Uuid,
+    execution: Uuid,
+    run_id: &str,
+) -> bool {
+    runtime_qa::worker_matches(project, task, execution, run_id)
+}
+
 impl Drop for Worker {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);

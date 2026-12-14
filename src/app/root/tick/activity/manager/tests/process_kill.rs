@@ -157,8 +157,8 @@ fn manager_crash_after_durable_start_replays_checkpoint_on_restart() {
         let checkpoint = ManagerEventCheckpointV1::from_messages(
             &["process-crash event".into()],
             Some(binding),
-            None,
-            None,
+            Some("saved-review".into()),
+            Some("saved-repository".into()),
         )
         .unwrap();
         let mut message = ChatMessage::new(ChatRole::System, "Manager check started", None);
@@ -232,7 +232,11 @@ fn manager_crash_after_durable_start_replays_checkpoint_on_restart() {
         unreachable!()
     };
     project.chat_slug = slug.clone();
-    project.activity.manager_history = before_restart;
+    project.activity.pending = vec!["newer unrelated pending event".into()];
+    project.activity.pending_baseline_review = Some(crate::app::manager::BaselineReviewRequest {
+        review_id: "newer-review".into(),
+        repository_id: "newer-repository".into(),
+    });
     let binding = CapabilityRefreshBindingV1 {
         provider_id: "pi".into(),
         role: HarnessRole::Manager,
@@ -241,8 +245,57 @@ fn manager_crash_after_durable_start_replays_checkpoint_on_restart() {
         requested_model: Some("synthetic-manager".into()),
         observed_at_unix_ms: crate::persistence::harness_settings::current_unix_ms(),
     };
+    let target_checkpoint = before_restart[0]
+        .manager_run_event
+        .as_ref()
+        .unwrap()
+        .checkpoint
+        .clone()
+        .unwrap();
+    let other_checkpoint = (0..)
+        .map(|index| {
+            ManagerEventCheckpointV1::from_messages(
+                &[format!("other unresolved checkpoint {index}")],
+                Some(binding.clone()),
+                None,
+                None,
+            )
+            .unwrap()
+        })
+        .find(|checkpoint| checkpoint.sha256 > target_checkpoint.sha256)
+        .expect("a synthetic digest sorts after the checkpoint being replayed");
+    let mut other_queued = ChatMessage::new(ChatRole::System, "Other checkpoint queued", None);
+    other_queued.manager_run_event = Some(ManagerRunEventV1 {
+        run_id: uuid::Uuid::new_v4().hyphenated().to_string(),
+        sequence: 1,
+        outcome: Outcome::Queued,
+        checkpoint: Some(other_checkpoint.clone()),
+        checkpoint_cursor: other_checkpoint.cursor,
+        checkpoint_sha256: other_checkpoint.sha256.clone(),
+        retry_after_unix_ms: None,
+    });
+    crate::persistence::manager_activity::append(&slug, &[other_queued]).unwrap();
+    project.activity.manager_history = crate::persistence::manager_activity::load(&slug);
     let mut harness =
         Some(Box::new(ReplayedManagerHarness(binding)) as Box<dyn crate::harness::AiHarness>);
+    project.active_turn = Some(std::rc::Rc::new(crate::core::turn::TurnController::start(
+        crate::core::turn::TurnInputs {
+            state: project.state.clone(),
+            user_message: "Synthetic active turn".into(),
+            recent_chat: Vec::new(),
+            purpose: crate::core::workflow::TurnPurpose::Interview,
+            comparison_feature: None,
+            specification_chat: None,
+        },
+        Box::new(board_tests::HangingTurnHarness),
+    )));
+    super::super::advance(project, &mut harness);
+    assert!(
+        project.activity.manager.is_none(),
+        "checkpoint replay waits until the user turn finishes"
+    );
+    assert_eq!(project.activity.pending, ["newer unrelated pending event"]);
+    project.active_turn = None;
     super::super::advance(project, &mut harness);
     let restarted_manager = project
         .activity
@@ -250,7 +303,22 @@ fn manager_crash_after_durable_start_replays_checkpoint_on_restart() {
         .as_ref()
         .expect("app recovery dispatches the requeued checkpoint to Manager");
     assert_eq!(restarted_manager.source_events(), ["process-crash event"]);
+    assert_eq!(restarted_manager.baseline_review_id(), Some("saved-review"));
     assert!(restarted_manager.run_event_saved());
+    assert_eq!(
+        project.activity.pending,
+        ["newer unrelated pending event"],
+        "dispatch replays only the saved checkpoint and leaves newer work queued"
+    );
+    assert_eq!(
+        project
+            .activity
+            .pending_baseline_review
+            .as_ref()
+            .map(|request| (request.review_id.as_str(), request.repository_id.as_str())),
+        Some(("newer-review", "newer-repository")),
+        "recovery does not consume or replace the newer baseline request"
+    );
     let after_restart = crate::persistence::manager_activity::load(&slug);
     let outcomes = after_restart
         .iter()
@@ -259,8 +327,36 @@ fn manager_crash_after_durable_start_replays_checkpoint_on_restart() {
         .collect::<Vec<_>>();
     assert_eq!(
         outcomes,
-        [Outcome::Started, Outcome::Retried, Outcome::Started]
+        [
+            Outcome::Started,
+            Outcome::Queued,
+            Outcome::Retried,
+            Outcome::Started
+        ]
     );
+    assert_eq!(
+        after_restart
+            .last()
+            .and_then(|message| message.manager_run_event.as_ref())
+            .and_then(|event| event.checkpoint.as_ref())
+            .unwrap()
+            .baseline_review_id
+            .as_deref(),
+        Some("saved-review")
+    );
+    assert_eq!(
+        after_restart
+            .last()
+            .and_then(|message| message.manager_run_event.as_ref())
+            .and_then(|event| event.checkpoint.as_ref()),
+        Some(&target_checkpoint),
+        "replay dispatches the exact checkpoint, including route and baseline, at the full cap"
+    );
+    assert!(after_restart.iter().any(|message| {
+        message.manager_run_event.as_ref().is_some_and(|event| {
+            event.checkpoint_sha256 == other_checkpoint.sha256 && event.outcome == Outcome::Queued
+        })
+    }));
     assert_eq!(
         after_restart
             .iter()

@@ -31,10 +31,21 @@ macro_rules! executable_workflow_surface_methods {
             )
             .ok()?;
             let revision = request.workflow_subject.as_ref()?.manifest_revision;
+            let active_worker = crate::app::root::executable_workflow::runtime_qa_worker_matches(
+                project,
+                task,
+                execution,
+                &request.qa_run_id,
+            );
             Some((
                 format!("workflow-run/{task}/{}", request.qa_run_id),
                 details::runtime_qa_scenario_proposal::for_request(
-                    project, &request, revision, false,
+                    project,
+                    &request,
+                    revision,
+                    None,
+                    false,
+                    active_worker,
                 )?,
             ))
         }

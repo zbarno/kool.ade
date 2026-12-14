@@ -116,7 +116,7 @@ pub(crate) fn finish_repair(project: &mut Project, ticket: &str) {
         "\nThe Manager-assigned code-review repair needs renewed Manager triage after fresh review."
     });
     let state_dir = match implementation::state_dir_for_task(
-        &project.state.repo_root,
+        &project.state.planning_store.root,
         ticket,
         Some(&context.task_uid),
     ) {

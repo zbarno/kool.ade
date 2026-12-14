@@ -40,8 +40,10 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaSce
         project,
         request,
         task.revision,
+        Some(execution),
         execution.has_blocked_infrastructure_report()
             || execution.has_dispatched_block_without_report(),
+        false,
     )?;
     proposal.prepare_empty_desktop_fixture = execution.status
         == crate::core::lifecycle::QaExecutionStatusV1::Pending
@@ -61,7 +63,9 @@ pub(in crate::app::root::surface) fn for_request(
     project: &Project,
     request: &crate::runtime_qa::QaRunRequestV1,
     revision: u64,
+    execution: Option<&crate::core::lifecycle::QaExecutionStateV1>,
     infrastructure_retry: bool,
+    active_workflow_worker: bool,
 ) -> Option<RuntimeQaScenarioProposal> {
     request.require_runnable().ok()?;
     let store = crate::runtime_qa::RuntimeQaStore::new(
@@ -71,9 +75,28 @@ pub(in crate::app::root::surface) fn for_request(
         .ok()?,
     );
     let proposal = store.load_scenario_proposal(request).ok();
-    let stale = proposal
-        .as_ref()
-        .is_some_and(|proposal| proposal.task_revision != revision);
+    let running = proposal.as_ref().is_some_and(|proposal| {
+        let approval_matches = store
+            .load_approved_scenario_proposal(request, proposal.task_revision)
+            .is_ok_and(|approved| {
+                approved.proposal_sha256.as_deref() == proposal.proposal_sha256().ok().as_deref()
+                    && approved.task_revision == Some(proposal.task_revision)
+            });
+        is_approved_active_workflow_worker(active_workflow_worker, approval_matches)
+            || execution.is_some_and(|execution| {
+                is_same_running_dispatch(
+                    execution.status == crate::core::lifecycle::QaExecutionStatusV1::Running,
+                    execution.dispatch_task_revision,
+                    proposal.task_revision,
+                    revision,
+                    approval_matches,
+                )
+            })
+    });
+    let stale = !running
+        && proposal
+            .as_ref()
+            .is_some_and(|proposal| proposal.task_revision != revision);
     let approved = store
         .load_approved_scenario_proposal(request, revision)
         .ok();
@@ -145,10 +168,49 @@ pub(in crate::app::root::surface) fn for_request(
             crate::app::root::tick::activity::runtime_qa::scenario_status::for_request(
                 project, request,
             ),
+        running,
         approved: approved.is_some(),
         approved_execution_target: approved.map(|approved| approved.execution_target),
         computer_qa_available: request.relevant_platforms
             == [crate::runtime_qa::QaPlatform::LinuxDesktop],
         stale,
     })
+}
+
+fn is_same_running_dispatch(
+    running: bool,
+    dispatch_revision: Option<u64>,
+    proposal_revision: u64,
+    current_revision: u64,
+    approval_matches: bool,
+) -> bool {
+    running
+        && dispatch_revision == Some(proposal_revision)
+        && proposal_revision.checked_add(1) == Some(current_revision)
+        && approval_matches
+}
+
+fn is_approved_active_workflow_worker(active_worker: bool, approval_matches: bool) -> bool {
+    active_worker && approval_matches
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_approved_active_workflow_worker, is_same_running_dispatch};
+
+    #[test]
+    fn recognizes_only_exact_running_dispatch_after_its_revision_advance() {
+        assert!(is_same_running_dispatch(true, Some(8), 8, 9, true));
+        assert!(!is_same_running_dispatch(false, Some(8), 8, 9, true));
+        assert!(!is_same_running_dispatch(true, Some(7), 8, 9, true));
+        assert!(!is_same_running_dispatch(true, Some(8), 8, 10, true));
+        assert!(!is_same_running_dispatch(true, Some(8), 8, 9, false));
+    }
+
+    #[test]
+    fn recognizes_active_workflow_worker_only_for_its_approved_proposal() {
+        assert!(is_approved_active_workflow_worker(true, true));
+        assert!(!is_approved_active_workflow_worker(false, true));
+        assert!(!is_approved_active_workflow_worker(true, false));
+    }
 }
