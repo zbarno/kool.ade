@@ -88,14 +88,13 @@ fn assert_string_map_type_error(
     value: &serde_json::Value,
     context: &super::schemas::OutputValidationContext<'_>,
 ) {
-    let error = super::schemas::validate_output_with_context(
+    let result = super::schemas::validate_output_with_context(
         PromptRole::CodeReviewer,
         &value.to_string(),
         context,
-    )
-    .unwrap_err();
+    );
     assert!(
-        error.contains("invalid type: map, expected a string"),
-        "expected string/map deserialization error, got: {error}"
+        matches!(result, Err(error) if error.contains("invalid type: map, expected a string")),
+        "expected string/map deserialization error"
     );
 }
