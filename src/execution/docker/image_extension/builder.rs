@@ -5,7 +5,25 @@ use std::io::Cursor;
 
 const MAX_PACKAGE_COUNT: usize = 256;
 const MAX_PACKAGE_BYTES: usize = 512 * 1024 * 1024;
-const DOCKERFILE: &str = "FROM __BASE__\nLABEL io.koolade.content=__CONTENT__ io.koolade.base-digest=__BASE_DIGEST__\nCOPY packages/ /opt/koolade-packages/\nRUN --network=none dpkg --force-confold -i /opt/koolade-packages/*.deb && rm -rf /opt/koolade-packages\n";
+// Bookworm APT needs its acquisition step even for local .deb paths. --no-download breaks that step. Empty sources and fresh caches confine it to the verified files.
+const DOCKERFILE: &str = r#"FROM __BASE__
+LABEL io.koolade.content=__CONTENT__ io.koolade.base-digest=__BASE_DIGEST__
+RUN --network=none mkdir -p /opt && mkdir /opt/koolade-packages
+COPY packages/ /opt/koolade-packages/
+RUN --network=none \
+    mkdir /tmp/koolade-apt && \
+    mkdir -p /tmp/koolade-apt/lists/partial /tmp/koolade-apt/archives/partial && \
+    DEBIAN_FRONTEND=noninteractive apt-get \
+        -o Dir::Etc::sourcelist= \
+        -o Dir::Etc::sourceparts= \
+        -o Dir::State::lists=/tmp/koolade-apt/lists \
+        -o Dir::Cache::archives=/tmp/koolade-apt/archives \
+        -o Dpkg::Options::=--force-confold \
+        --no-install-recommends \
+        --no-remove \
+        -y install /opt/koolade-packages/*.deb && \
+    rm -rf /opt/koolade-packages /tmp/koolade-apt
+"#;
 
 /// Exact repository identity bound to the bytes admitted by the trusted broker.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -100,7 +118,7 @@ pub(crate) fn generate_context(
         .map(|artifact| artifact.identity.clone())
         .collect::<Vec<_>>();
     let identity = serde_json::to_vec(&(
-        "koolade-debian-image-v1",
+        "koolade-debian-image-v2-offline-apt",
         &request.base_digest,
         &request.target_platform,
         &manifest,

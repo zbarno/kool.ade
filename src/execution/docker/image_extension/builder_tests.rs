@@ -46,7 +46,23 @@ fn generated_context_pins_base_and_contains_only_verified_artifacts() {
     let dockerfile = String::from_utf8(entries[0].1.clone()).unwrap();
     assert!(dockerfile.contains(&request().base_reference));
     assert!(dockerfile.contains("RUN --network=none"));
-    assert!(dockerfile.contains("dpkg --force-confold -i"));
+    assert!(dockerfile.contains("RUN --network=none mkdir -p /opt && mkdir /opt/koolade-packages"));
+    assert!(
+        dockerfile.find("mkdir /opt/koolade-packages").unwrap()
+            < dockerfile.find("COPY packages/").unwrap()
+    );
+    assert!(dockerfile.contains("mkdir /tmp/koolade-apt &&"));
+    assert!(dockerfile.contains("DEBIAN_FRONTEND=noninteractive apt-get"));
+    assert!(dockerfile.contains("Dir::Etc::sourcelist="));
+    assert!(dockerfile.contains("-o Dir::Etc::sourceparts= \\"));
+    assert!(dockerfile.contains("mkdir -p /tmp/koolade-apt/lists/partial"));
+    assert!(dockerfile.contains("Dir::State::lists=/tmp/koolade-apt/lists"));
+    assert!(dockerfile.contains("Dir::Cache::archives=/tmp/koolade-apt/archives"));
+    assert!(dockerfile.contains("-o Dpkg::Options::=--force-confold"));
+    assert!(dockerfile.contains("--no-install-recommends"));
+    assert!(dockerfile.contains("--no-remove"));
+    assert!(dockerfile.contains("-y install /opt/koolade-packages/*.deb"));
+    assert!(!dockerfile.contains("--no-download"));
     assert_eq!(
         entries[1],
         ("packages/0000.deb".into(), b"synthetic deb".to_vec())
