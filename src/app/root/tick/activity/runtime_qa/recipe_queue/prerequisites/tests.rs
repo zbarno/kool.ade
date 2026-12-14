@@ -18,7 +18,28 @@ fn recipe_tool_ids_map_to_sorted_bounded_debian_package_requests() {
     );
     assert_eq!(
         system_packages_for_requirements(&["xvfb-run".into(), "xauth".into()]).unwrap(),
-        ["xauth", "xvfb"]
+        [
+            "libegl-mesa0",
+            "libegl1",
+            "libgl1-mesa-dri",
+            "libvulkan1",
+            "libx11-xcb1",
+            "libxcursor1",
+            "libxi6",
+            "libxkbcommon-x11-0",
+            "libxrandr2",
+            "mesa-vulkan-drivers",
+            "xauth",
+            "xvfb"
+        ]
+    );
+    assert_eq!(
+        system_packages_for_requirements(&["xvfb-run".into()]).unwrap(),
+        ["xvfb"]
+    );
+    assert_eq!(
+        system_packages_for_requirements(&["xauth".into()]).unwrap(),
+        ["xauth"]
     );
     assert!(system_packages_for_requirements(&["dotnet".into()]).is_err());
     assert!(system_packages_for_requirements(&["../escape".into()]).is_err());
