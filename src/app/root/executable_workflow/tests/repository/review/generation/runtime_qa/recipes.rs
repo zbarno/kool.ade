@@ -19,6 +19,7 @@ pub(super) fn verify(
         executable_id: "python".to_owned(),
         argv_lines: args.into(),
         allowed_env_keys_lines: String::new(),
+        ..Default::default()
     };
     app.dispatch(crate::ui::ApplicationCommand::TaskDetail(
         Command::AddRuntimeTarget {

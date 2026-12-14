@@ -44,4 +44,6 @@ pub struct RuntimeRecipeInput {
     pub executable_id: String,
     pub argv_lines: String,
     pub allowed_env_keys_lines: String,
+    /// Optional stage-out paths for an explicitly approved custom Build recipe.
+    pub additional_build_output_paths_lines: String,
 }

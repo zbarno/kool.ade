@@ -23,7 +23,20 @@ pub(super) fn append_recipe(
         .allowed_env_keys_lines
         .lines()
         .any(|line| !line.trim().is_empty());
+    let additional_paths = input
+        .additional_build_output_paths_lines
+        .lines()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    if operation != "build" && !additional_paths.is_empty() {
+        return Err("Additional build output paths are only valid for a Build recipe.".into());
+    }
     if executable_id.is_empty() && argv.is_empty() && !has_selected_env_keys {
+        if !additional_paths.is_empty() {
+            return Err("Additional build output paths require a Build recipe.".into());
+        }
         return Ok(None);
     }
     if executable_id.is_empty() {
@@ -81,6 +94,15 @@ pub(super) fn append_recipe(
             ));
         }
     }
+    let mut allowed_output_paths = if operation == "build" {
+        artifact_paths.to_vec()
+    } else {
+        Vec::new()
+    };
+    if operation == "build" {
+        validate_additional_build_paths(artifact_paths, &additional_paths)?;
+        allowed_output_paths.extend(additional_paths);
+    }
     let recipe = ExecutionRecipeV1 {
         schema_version: 1,
         recipe_id: recipe_id.clone(),
@@ -89,11 +111,7 @@ pub(super) fn append_recipe(
         executable_id: executable_id.to_owned(),
         argv,
         allowed_env_keys,
-        allowed_output_paths: if operation == "build" {
-            artifact_paths.to_vec()
-        } else {
-            Vec::new()
-        },
+        allowed_output_paths,
         timeout_seconds: 1200,
         expected_exit_codes: vec![0],
         expected_artifacts: Vec::new(),
@@ -111,6 +129,32 @@ pub(super) fn append_recipe(
         .map_err(|error| format!("The {operation} recipe is invalid: {error}."))?;
     recipes.push(recipe);
     Ok(Some(recipe_id))
+}
+
+fn validate_additional_build_paths(artifacts: &[String], paths: &[String]) -> Result<(), String> {
+    if artifacts.len() + paths.len() > 128 {
+        return Err(
+            "Combined artifact and additional build output paths exceed 128 entries.".into(),
+        );
+    }
+    let mut all = artifacts.to_vec();
+    for path in paths {
+        crate::project_runtime::validate_custom_artifact_paths(std::slice::from_ref(path))
+            .map_err(|_| "Additional build output paths must be canonical safe relative paths.")?;
+        if all.iter().any(|existing| {
+            existing == path
+                || existing
+                    .strip_prefix(path)
+                    .is_some_and(|tail| tail.starts_with('/'))
+                || path
+                    .strip_prefix(existing)
+                    .is_some_and(|tail| tail.starts_with('/'))
+        }) {
+            return Err("Additional build output paths must be unique and cannot overlap artifacts or each other.".into());
+        }
+        all.push(path.clone());
+    }
+    Ok(())
 }
 
 fn recipe_prerequisite_tools(
