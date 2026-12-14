@@ -3,12 +3,16 @@ use crate::{
     ui::{Surface, task_detail},
 };
 
+mod cargo_template;
+mod recipe_fields;
+
 #[derive(Clone)]
 struct Draft {
     surface: AppSurface,
     root: String,
     fixture_ref: String,
     artifact_paths: String,
+    cargo_binary_name: String,
     build: task_detail::RuntimeRecipeInput,
     test: task_detail::RuntimeRecipeInput,
     start: task_detail::RuntimeRecipeInput,
@@ -24,6 +28,7 @@ impl Default for Draft {
             root: ".".into(),
             fixture_ref: String::new(),
             artifact_paths: String::new(),
+            cargo_binary_name: String::new(),
             build: Default::default(),
             test: Default::default(),
             start: Default::default(),
@@ -62,9 +67,8 @@ fn paint_with_dispatch(
                 .ctx()
                 .data_mut(|data| data.get_temp::<Draft>(id))
                 .unwrap_or_default();
-            egui::ComboBox::from_id_salt(("runtime_target_surface", ticket))
-                .selected_text(surface_label(draft.surface))
-                .show_ui(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.push_id(("runtime_target_surface", ticket), |ui| {
                     for choice in [
                         AppSurface::Web,
                         AppSurface::LinuxDesktop,
@@ -73,6 +77,7 @@ fn paint_with_dispatch(
                         ui.selectable_value(&mut draft.surface, choice, surface_label(choice));
                     }
                 });
+            });
             ui.horizontal(|ui| {
                 ui.label("App root relative to repository");
                 ui.text_edit_singleline(&mut draft.root);
@@ -83,6 +88,38 @@ fn paint_with_dispatch(
             });
             if draft.surface == AppSurface::LinuxDesktop {
                 ui.label("For an offline Git fixture, enter git-bundle-v1: followed by the bundle's repository-relative build artifact path.");
+                ui.horizontal(|ui| {
+                    ui.label("Cargo binary name");
+                    ui.text_edit_singleline(&mut draft.cargo_binary_name);
+                });
+                let binary_name = draft.cargo_binary_name.trim().to_owned();
+                let cargo_name_valid = !binary_name.is_empty()
+                    && !binary_name.starts_with('-')
+                    && binary_name != "examples"
+                    && binary_name.len() <= 128
+                    && binary_name.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+                    });
+                let has_recipe_draft = [&draft.build, &draft.test, &draft.start]
+                    .iter()
+                    .any(|recipe| {
+                        !recipe.executable_id.is_empty()
+                            || !recipe.argv_lines.is_empty()
+                            || !recipe.allowed_env_keys_lines.is_empty()
+                            || !recipe.additional_build_output_paths_lines.is_empty()
+                    });
+                if ui
+                    .add_enabled(
+                        cargo_name_valid
+                            && !has_recipe_draft
+                            && draft.artifact_paths.is_empty()
+                            && draft.root.trim() == ".",
+                        egui::Button::new("Fill offline Cargo desktop recipes"),
+                    )
+                    .clicked()
+                {
+                    cargo_template::fill(&mut draft, &binary_name);
+                }
             }
             ui.label("Choose which environment variable names each recipe may read.");
             let repository_root_error =
@@ -90,11 +127,11 @@ fn paint_with_dispatch(
             if let Some(message) = repository_root_error {
                 ui.colored_label(egui::Color32::LIGHT_RED, message);
             }
-            recipe_fields(ui, "Build recipe", &mut draft.build);
+            recipe_fields::paint(ui, "Build recipe", &mut draft.build, true);
             ui.label("Build artifact paths relative to the app root, one per line (leave empty for Test-only targets)");
             ui.text_edit_multiline(&mut draft.artifact_paths);
-            recipe_fields(ui, "Test recipe", &mut draft.test);
-            recipe_fields(ui, "Start recipe", &mut draft.start);
+            recipe_fields::paint(ui, "Test recipe", &mut draft.test, false);
+            recipe_fields::paint(ui, "Start recipe", &mut draft.start, false);
             if draft.surface == AppSurface::LinuxDesktop {
                 ui.label("Start checks the app process on a private display. Kool.ad/e may request to prepare Xvfb.");
             }
@@ -197,11 +234,13 @@ pub(super) fn seed_test_repository_root_draft(
             executable_id: "node".into(),
             argv_lines: "build.js\n--release".into(),
             allowed_env_keys_lines: "APP_BUILD_MODE".into(),
+            ..Default::default()
         },
         start: task_detail::RuntimeRecipeInput {
             executable_id: "node".into(),
             argv_lines: "server.js".into(),
             allowed_env_keys_lines: "APP_RUNTIME_MODE".into(),
+            ..Default::default()
         },
         fixture_ref: "fixture-web-smoke".into(),
         readiness_port: "8080".into(),
@@ -227,19 +266,6 @@ pub(super) fn seed_test_only_target_draft(context: &egui::Context, ticket: &str)
     };
     context.data_mut(|data| {
         data.insert_temp(egui::Id::new(("runtime_target_draft", ticket)), draft);
-    });
-}
-
-fn recipe_fields(ui: &mut egui::Ui, label: &str, recipe: &mut task_detail::RuntimeRecipeInput) {
-    ui.collapsing(label, |ui| {
-        ui.horizontal(|ui| {
-            ui.label("Executable ID or path");
-            ui.text_edit_singleline(&mut recipe.executable_id);
-        });
-        ui.label("Arguments, one per line");
-        ui.text_edit_multiline(&mut recipe.argv_lines);
-        ui.label("Allowed environment variable names, one per line");
-        ui.text_edit_multiline(&mut recipe.allowed_env_keys_lines);
     });
 }
 
