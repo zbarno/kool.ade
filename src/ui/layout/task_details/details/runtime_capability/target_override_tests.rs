@@ -6,7 +6,7 @@ fn offline_cargo_template_fills_reviewable_linux_desktop_recipes() {
         root: "apps/desktop".into(),
         ..Draft::default()
     };
-    cargo_template::fill(&mut draft, "fixture_app");
+    cargo_template::fill(&mut draft, "fixture_app", None);
     assert_eq!(
         draft.surface,
         crate::project_runtime::AppSurface::LinuxDesktop
@@ -19,7 +19,7 @@ fn offline_cargo_template_fills_reviewable_linux_desktop_recipes() {
     );
     assert_eq!(
         draft.test.argv_lines,
-        "--config\nprofile.test.debug=0\n--config\nprofile.test.incremental=false\ntest\n--lib\n--locked\n--offline\n-j1\n--target-dir\n/run/koolade-runtime-qa/cargo-test"
+        "--config\nprofile.test.debug=0\n--config\nprofile.test.incremental=false\n--config\nbuild.target-dir=\"/run/koolade-runtime-qa/cargo-test\"\ntest\n--lib\n--locked\n--offline\n-j1"
     );
     assert_eq!(draft.start.executable_id, "target/debug/fixture_app");
     assert_eq!(
@@ -41,6 +41,9 @@ fn offline_cargo_template_fills_reviewable_linux_desktop_recipes() {
         ]
     );
 }
+
+#[path = "target_override_tests/cargo_template.rs"]
+mod cargo_template_tests;
 
 #[test]
 // Production boundary: the rendered checkbox selection is serialized into the

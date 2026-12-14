@@ -13,6 +13,7 @@ struct Draft {
     fixture_ref: String,
     artifact_paths: String,
     cargo_binary_name: String,
+    cargo_test_filter: String,
     build: task_detail::RuntimeRecipeInput,
     test: task_detail::RuntimeRecipeInput,
     start: task_detail::RuntimeRecipeInput,
@@ -29,6 +30,7 @@ impl Default for Draft {
             fixture_ref: String::new(),
             artifact_paths: String::new(),
             cargo_binary_name: String::new(),
+            cargo_test_filter: String::new(),
             build: Default::default(),
             test: Default::default(),
             start: Default::default(),
@@ -88,18 +90,6 @@ fn paint_with_dispatch(
             });
             if draft.surface == AppSurface::LinuxDesktop {
                 ui.label("For an offline Git fixture, enter git-bundle-v1: followed by the bundle's repository-relative build artifact path.");
-                ui.horizontal(|ui| {
-                    ui.label("Cargo binary name");
-                    ui.text_edit_singleline(&mut draft.cargo_binary_name);
-                });
-                let binary_name = draft.cargo_binary_name.trim().to_owned();
-                let cargo_name_valid = !binary_name.is_empty()
-                    && !binary_name.starts_with('-')
-                    && binary_name != "examples"
-                    && binary_name.len() <= 128
-                    && binary_name.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
-                    });
                 let has_recipe_draft = [&draft.build, &draft.test, &draft.start]
                     .iter()
                     .any(|recipe| {
@@ -108,6 +98,30 @@ fn paint_with_dispatch(
                             || !recipe.allowed_env_keys_lines.is_empty()
                             || !recipe.additional_build_output_paths_lines.is_empty()
                     });
+                ui.add_enabled_ui(!has_recipe_draft, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Cargo binary name");
+                        ui.text_edit_singleline(&mut draft.cargo_binary_name);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Cargo test name filter (optional)");
+                        ui.text_edit_singleline(&mut draft.cargo_test_filter);
+                    });
+                });
+                if has_recipe_draft {
+                    ui.label("Cargo template inputs are locked after filling.");
+                }
+                let binary_name = draft.cargo_binary_name.trim().to_owned();
+                let test_filter = draft.cargo_test_filter.trim().to_owned();
+                let cargo_name_valid = !binary_name.is_empty()
+                    && !binary_name.starts_with('-')
+                    && binary_name != "examples"
+                    && binary_name.len() <= 128
+                    && binary_name.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+                    })
+                    && (test_filter.is_empty()
+                        || cargo_template::valid_test_filter(&test_filter));
                 if ui
                     .add_enabled(
                         cargo_name_valid
@@ -118,7 +132,11 @@ fn paint_with_dispatch(
                     )
                     .clicked()
                 {
-                    cargo_template::fill(&mut draft, &binary_name);
+                    cargo_template::fill(
+                        &mut draft,
+                        &binary_name,
+                        (!test_filter.is_empty()).then_some(test_filter.as_str()),
+                    );
                 }
             }
             ui.label("Choose which environment variable names each recipe may read.");
