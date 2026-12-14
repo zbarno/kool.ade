@@ -5,6 +5,7 @@ pub(super) use unavailable::UnavailableHarness;
 
 mod contained_lane;
 mod contained_worker;
+mod routed;
 pub(super) use contained_worker::ContainedWorkerHarness;
 
 pub(super) struct RoutedHarness {
@@ -24,6 +25,10 @@ impl AiHarness for RoutedHarness {
             requested_model: self.provenance.requested_model.clone(),
             observed_at_unix_ms: crate::persistence::harness_settings::current_unix_ms(),
         })
+    }
+
+    fn capability_refresh_proof(&self) -> Option<crate::harness::CapabilityRefreshProofV1> {
+        self.provenance.capability_refresh_proof()
     }
 
     fn supports_context_retrieval(&self) -> bool {
@@ -81,93 +86,10 @@ impl AiHarness for RoutedHarness {
         ) {
             return Err(crate::error::AppError::Other(reason.into()));
         }
-        self.validate_capability_evidence()?;
+        self.validate_capability_evidence(request)?;
         self.inner
             .plan_retrieval_with_model(request, self.model.as_deref())
             .map_err(|error| self.normalize_failure(request, error))
-    }
-}
-
-impl RoutedHarness {
-    fn normalize_failure(
-        &self,
-        request: &PlanningRequest,
-        error: crate::error::AppError,
-    ) -> crate::error::AppError {
-        crate::harness::normalize_provider_error(
-            &self.harness_id,
-            self.provenance.role,
-            request,
-            error,
-        )
-    }
-
-    fn ensure_mediated_implementation(
-        &self,
-        request: &PlanningRequest,
-    ) -> Result<(), crate::error::AppError> {
-        crate::harness::require_application_implementation_boundary(&self.harness_id, request)?;
-        self.validate_capability_evidence()
-    }
-
-    fn validate_capability_evidence(&self) -> Result<(), crate::error::AppError> {
-        let expired = self
-            .provenance
-            .capability_expires_at_unix_ms
-            .is_none_or(|expires| {
-                crate::persistence::harness_settings::current_unix_ms() > expires
-            });
-        let expected = self
-            .provenance
-            .cli_version
-            .as_deref()
-            .filter(|version| !version.trim().is_empty());
-        if expired || expected.is_none() {
-            crate::app::dialogs::request_cli_auto_refresh();
-            return Err(crate::error::AppError::ProviderCapabilityMismatch {
-                provider: self.harness_id.clone(),
-                missing: vec!["current CLI version and role-profile evidence (eligibility refresh requested; Resume implementation after it completes)".into()],
-            });
-        }
-        let profile = self.provenance.role.harness_mode().profile();
-        let authentication_mode = self.provenance.authentication_mode;
-        let expected_profile = authentication_mode.map(|mode| {
-            crate::execution::contract::profile_evidence_id_for_snapshot(
-                &self.harness_id,
-                expected,
-                mode,
-                profile,
-            )
-        });
-        let profile_is_current = authentication_mode.is_some_and(|mode| {
-            mode != crate::execution::contract::AuthenticationModeV1::Unknown
-                && mode == crate::execution::contract::current_authentication_mode(&self.harness_id)
-                && expected_profile.as_deref().is_some_and(|id| {
-                    !id.is_empty() && self.provenance.profile_evidence_id.as_deref() == Some(id)
-                })
-        });
-        if !profile_is_current {
-            crate::app::dialogs::request_cli_auto_refresh();
-            return Err(crate::error::AppError::ProviderCapabilityMismatch {
-                provider: self.harness_id.clone(),
-                missing: vec!["current CLI authentication and role-profile evidence (eligibility refresh requested; Resume implementation after it completes)".into()],
-            });
-        }
-        let actual = match self.inner.check_available() {
-            Ok(version) => version,
-            Err(error) => {
-                crate::app::dialogs::request_cli_auto_refresh();
-                return Err(error);
-            }
-        };
-        if expected != Some(actual.trim()) {
-            crate::app::dialogs::request_cli_auto_refresh();
-            return Err(crate::error::AppError::ProviderCapabilityMismatch {
-                provider: self.harness_id.clone(),
-                missing: vec!["current CLI version and role-profile evidence (eligibility refresh requested; Resume implementation after it completes)".into()],
-            });
-        }
-        Ok(())
     }
 }
 
@@ -180,6 +102,10 @@ pub(super) struct ImplementationQaHarness {
 impl AiHarness for ImplementationQaHarness {
     fn capability_refresh_binding(&self) -> Option<crate::harness::CapabilityRefreshBindingV1> {
         self.implementation.capability_refresh_binding()
+    }
+
+    fn capability_refresh_proof(&self) -> Option<crate::harness::CapabilityRefreshProofV1> {
+        self.implementation.capability_refresh_proof()
     }
 
     fn route_blocker(&self) -> Option<String> {

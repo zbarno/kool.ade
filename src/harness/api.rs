@@ -45,7 +45,7 @@ pub(crate) use execution_failure::normalize_provider_error;
 pub use execution_failure::{HarnessExecutionFailure, HarnessFailureCategory};
 pub use planning::*;
 pub(crate) use reasoning::validate_reasoning_level;
-pub use route::{CapabilityRefreshBindingV1, HarnessRouteProvenance};
+pub use route::{CapabilityRefreshBindingV1, CapabilityRefreshProofV1, HarnessRouteProvenance};
 
 /// A brand-new open item proposed by the agent.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -148,6 +148,10 @@ pub trait AiHarness: Send + Sync {
 
     /// Route identity that is waiting only for refreshed capability proof.
     fn capability_refresh_binding(&self) -> Option<CapabilityRefreshBindingV1> {
+        None
+    }
+
+    fn capability_refresh_proof(&self) -> Option<CapabilityRefreshProofV1> {
         None
     }
 

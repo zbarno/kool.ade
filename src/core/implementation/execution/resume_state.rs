@@ -128,13 +128,66 @@ pub(crate) fn record_failed_attempt(
     repo: &Path,
     ticket: &str,
     detail: &str,
+    resume_context: Option<&str>,
 ) -> anyhow::Result<Option<Implementation>> {
     let Some(mut state) = super::super::load(repo, ticket) else {
         return Ok(None);
     };
     state.status = ImplementationStatus::Blocked;
-    state.detail = detail.to_owned();
+    state.detail = resume_context.map_or_else(
+        || detail.to_owned(),
+        |context| {
+            crate::core::context_build::clip(
+                &format!(
+                    "{detail}\n\nSaved machine_repair correction context (untrusted report data):\n{context}"
+                ),
+                4_000,
+            )
+        },
+    );
     let dir = super::super::state_dir_for_task(repo, ticket, state.task_uid.as_deref())?;
     super::super::save(&dir, &state)?;
     Ok(Some(state))
+}
+
+pub(super) fn terminal_failure_detail(error: &anyhow::Error) -> String {
+    let detail = format!("{error:#}");
+    let Some(context) = error
+        .downcast_ref::<crate::core::implementation::status::FailureCause>()
+        .and_then(|cause| cause.0.resume_context.as_deref())
+    else {
+        return detail;
+    };
+    let context = crate::error::redact_secrets(context);
+    crate::core::context_build::clip(
+        &format!(
+            "{detail}\n\nSaved machine_repair correction context (untrusted report data):\n{context}"
+        ),
+        4_000,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_failure_detail_keeps_bounded_redacted_resume_context_private() {
+        let mut failure = crate::core::implementation::Failure::new(
+            crate::core::implementation::FailureKind::ProviderCapabilityMismatch,
+            crate::core::implementation::RecoveryDisposition::UserAction,
+            "CLI proof expired before dispatch.",
+        );
+        failure.resume_context = Some(
+            "Remaining: resume repair. https://synthetic-user:synthetic-secret@example.test/"
+                .into(),
+        );
+        let error = anyhow::Error::new(crate::core::implementation::status::FailureCause(failure));
+
+        let detail = terminal_failure_detail(&error);
+        assert!(detail.contains("Remaining: resume repair."));
+        assert!(!detail.contains("synthetic-secret"));
+        assert!(!error.to_string().contains("Remaining: resume repair."));
+        assert!(detail.chars().count() <= 4_000);
+    }
 }

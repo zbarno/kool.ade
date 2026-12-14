@@ -1,11 +1,33 @@
 use std::sync::mpsc::{self, Sender};
 
+#[path = "tests/capacity_wait.rs"]
+mod capacity_wait;
 #[path = "tests/failure.rs"]
 mod failure;
 
 struct ExactResumeHarness(Sender<String>);
 
 impl crate::harness::AiHarness for ExactResumeHarness {
+    fn capability_refresh_binding(&self) -> Option<crate::harness::CapabilityRefreshBindingV1> {
+        Some(crate::harness::CapabilityRefreshBindingV1 {
+            provider_id: "pi".into(),
+            role: crate::execution::contract::HarnessRole::Implementer,
+            work_category: crate::persistence::harness_settings::IMPLEMENTATION.into(),
+            selected_model: "pinned-model".into(),
+            requested_model: Some("pinned-model".into()),
+            observed_at_unix_ms: 1,
+        })
+    }
+
+    fn capability_refresh_proof(&self) -> Option<crate::harness::CapabilityRefreshProofV1> {
+        let snapshot = ready_snapshot();
+        Some(crate::harness::CapabilityRefreshProofV1 {
+            cli_version: snapshot.cli_version.unwrap(),
+            authentication_mode: snapshot.authentication_mode,
+            profile_evidence_id: snapshot.worker_profile_id,
+        })
+    }
+
     fn label(&self) -> String {
         "synthetic exact-resume worker".into()
     }
@@ -200,7 +222,15 @@ fn fresh_capability_proof_resumes_the_exact_persisted_ticket_after_restart() {
         project.queue.auto_build = true;
         project.queue.blocked.insert(
             ticket.clone(),
-            Failure::awaiting_capability_refresh("refreshing selected proof", binding),
+            Failure::awaiting_capability_refresh_with_proof(
+                "refreshing selected proof",
+                binding,
+                crate::harness::CapabilityRefreshProofV1 {
+                    cli_version: "1.0.0".into(),
+                    authentication_mode: ready_snapshot().authentication_mode,
+                    profile_evidence_id: ready_snapshot().worker_profile_id,
+                },
+            ),
         );
         project
             .queue

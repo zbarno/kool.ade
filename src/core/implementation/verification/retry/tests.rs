@@ -86,3 +86,34 @@ fn ordinary_harness_failures_keep_bounded_recovery() {
         .is_none()
     );
 }
+
+#[test]
+fn pre_dispatch_expiry_enters_bounded_refresh_for_the_exact_implementation_route() {
+    let binding = crate::harness::CapabilityRefreshBindingV1 {
+        provider_id: "pi".into(),
+        role: crate::execution::contract::HarnessRole::Implementer,
+        work_category: "implementation".into(),
+        selected_model: "worker-model".into(),
+        requested_model: Some("worker-model".into()),
+        observed_at_unix_ms: 42,
+    };
+    let proof = crate::harness::CapabilityRefreshProofV1 {
+        cli_version: "1.0.0".into(),
+        authentication_mode: crate::execution::contract::current_authentication_mode("pi"),
+        profile_evidence_id: "profile-proof".into(),
+    };
+    let error = crate::error::AppError::ProviderCapabilityEvidenceExpired {
+        binding: Box::new(binding.clone()),
+        proof: Box::new(proof.clone()),
+    };
+
+    let failure = terminal_harness_failure(&error).unwrap();
+    assert_eq!(failure.kind, FailureKind::ProviderCapabilityMismatch);
+    assert_eq!(
+        failure.recovery,
+        RecoveryDisposition::AwaitCapabilityRefresh
+    );
+    assert_eq!(failure.capability_refresh_binding, Some(binding));
+    assert_eq!(failure.capability_refresh_proof, Some(proof));
+    assert!(failure.retry_after_unix_ms.is_some());
+}

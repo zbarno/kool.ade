@@ -42,6 +42,14 @@ pub(super) fn begin(project: &mut Project, ticket: &str, manual: bool) -> Option
     if manual {
         project.queue.recovery_attempts.remove(ticket);
         project.queue.recovery_paused = false;
+    } else if project.queue.blocked.get(ticket).is_some_and(|failure| {
+        failure.recovery == crate::core::implementation::RecoveryDisposition::AwaitCapabilityRefresh
+    }) {
+        *project
+            .queue
+            .recovery_attempts
+            .entry(ticket.to_owned())
+            .or_default() += 1;
     }
     project.queue.in_flight.insert(ticket.to_owned());
     project.queue.blocked.remove(ticket);

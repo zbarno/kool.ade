@@ -229,6 +229,7 @@ impl KooladeApp {
                                     &project.state.planning_store.root,
                                     &ticket,
                                     &error.message,
+                                    error.resume_context.as_deref(),
                                 ) {
                                     Ok(Some(record)) => {
                                         project

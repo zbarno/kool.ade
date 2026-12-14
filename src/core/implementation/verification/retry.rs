@@ -6,6 +6,13 @@ pub(super) fn terminal_harness_failure(error: &crate::error::AppError) -> Option
     if let Some(failure) = dependency_review_failure(error) {
         return Some(failure);
     }
+    if let crate::error::AppError::ProviderCapabilityEvidenceExpired { binding, proof } = error {
+        return Some(Failure::awaiting_capability_refresh_with_proof(
+            "The selected CLI proof expired before provider dispatch. Refreshing eligibility; the unchanged bound route may resume after newer fresh proof arrives.",
+            binding.as_ref().clone(),
+            proof.as_ref().clone(),
+        ));
+    }
     let failure = match error {
         crate::error::AppError::HarnessExecutionFailed { failure }
             if matches!(

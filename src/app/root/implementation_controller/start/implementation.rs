@@ -193,7 +193,7 @@ impl KooladeApp {
                 }
             };
             let Some(harness) =
-                capability_refresh::select_for_ticket(p, &ticket, &mut self.task_harness)
+                capability_refresh::select_for_ticket(p, &ticket, &mut self.task_harness, manual)
             else {
                 return;
             };
