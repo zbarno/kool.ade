@@ -3,6 +3,7 @@ use crate::ui::{Surface, task_detail};
 mod empty_state;
 mod recipe_adapter;
 mod target_override;
+mod target_picker;
 
 #[derive(Clone, Default)]
 struct RecipeDraft {
@@ -72,36 +73,9 @@ pub(in crate::ui::layout::task_details) fn paint_runtime(
             .iter()
             .find(|target| target.selected)
             .or_else(|| (runtime.targets.len() == 1).then(|| &runtime.targets[0]));
-        let mut selected_id = current.map(|target| target.target_id.clone());
-        egui::ComboBox::from_id_salt(("project_runtime_target", ticket))
-            .selected_text(
-                current
-                    .map(|target| target.label.as_str())
-                    .unwrap_or("Select a project target"),
-            )
-            .show_ui(ui, |ui| {
-                for target in &runtime.targets {
-                    if ui
-                        .selectable_value(
-                            &mut selected_id,
-                            Some(target.target_id.clone()),
-                            &target.label,
-                        )
-                        .clicked()
-                    {
-                        dispatch(
-                            surface,
-                            task_detail::Command::SelectRuntimeTarget {
-                                ticket: ticket.to_owned(),
-                                target_id: target.target_id.clone(),
-                                expected_manifest_revision: revision,
-                            },
-                        );
-                    }
-                }
-            });
+        target_picker::paint(ui, surface, ticket, runtime, revision);
+        let selected_id = current.map(|target| target.target_id.as_str());
         if let Some(target) = selected_id
-            .as_deref()
             .and_then(|id| runtime.targets.iter().find(|target| target.target_id == id))
         {
             ui.label(format!("Capability: {}", target.state));

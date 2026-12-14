@@ -102,11 +102,14 @@ fn paint_with_dispatch(
                 ui.label("No retained package cache preparations are available for this task.");
             } else {
                 ui.collapsing("Prepared dependencies for this target", |ui| {
-                    for dependency in prepared_dependencies {
+                    let labels = super::target_picker::disambiguated_dependency_labels(
+                        prepared_dependencies,
+                    );
+                    for (dependency, label) in prepared_dependencies.iter().zip(labels) {
                         let mut selected = draft
                             .required_dependencies
                             .contains(&dependency.request_id);
-                        if ui.checkbox(&mut selected, &dependency.label).changed() {
+                        if ui.checkbox(&mut selected, label).changed() {
                             if selected {
                                 draft.required_dependencies
                                     .push(dependency.request_id.clone());
