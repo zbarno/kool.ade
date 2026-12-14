@@ -90,6 +90,7 @@ pub(super) fn validate_receipt(receipt: &CodeReviewReceiptV1) -> anyhow::Result<
         matches!(
             reviewer_role,
             crate::harness::prompt_catalog::PromptRole::CodeReviewer
+                | crate::harness::prompt_catalog::PromptRole::CodeReviewerV3
                 | crate::harness::prompt_catalog::PromptRole::CodeReviewerV2
                 | crate::harness::prompt_catalog::PromptRole::CodeReviewerV1
         ),

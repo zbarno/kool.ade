@@ -100,7 +100,10 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
             PromptRole::PlanReviewer | PromptRole::PlanReviewerV2,
             RolePayloadV1::Review { .. }
         ) | (
-            PromptRole::CodeReviewer | PromptRole::CodeReviewerV2 | PromptRole::CodeReviewerV1,
+            PromptRole::CodeReviewer
+                | PromptRole::CodeReviewerV3
+                | PromptRole::CodeReviewerV2
+                | PromptRole::CodeReviewerV1,
             RolePayloadV1::Review { .. }
         ) | (
             PromptRole::RuntimeQaReviewer

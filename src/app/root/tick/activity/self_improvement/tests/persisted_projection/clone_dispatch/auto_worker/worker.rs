@@ -51,7 +51,7 @@ impl crate::harness::AiHarness for LocalImplementationWorker {
         } else if request
             .prompt_manifest
             .as_ref()
-            .is_some_and(|manifest| manifest.role_version == "code_review/v3")
+            .is_some_and(|manifest| manifest.role_version == "code_review/v4")
         {
             self.review_started
                 .send(())
