@@ -1,5 +1,15 @@
 # Runtime QA records and gate
 
+## Desktop executable input and evidence output limits
+
+This applies only to an isolated Linux desktop app with one approved startup
+ELF and no fixtures or workflow subject. The controller can stage that
+receipt-verified ELF offline as container input up to 384 MiB. An existing
+higher request budget remains honored up to 512 MiB. Scenario synthesis sends
+only receipt-verified size and SHA-256 metadata to the model, never executable
+bytes. The input allowance is separate from the existing 64 MiB report and
+screenshot output evidence limits.
+
 Runtime QA records are versioned and bound to one task, approved specification,
 source SHA, execution session, platform, and bounded driver profile. A request
 names every approved requirement and acceptance criterion. Scenario sets must

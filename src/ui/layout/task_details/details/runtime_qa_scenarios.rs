@@ -50,8 +50,8 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
         ui.label(crate::ui::theme::section_heading("Runtime QA scenarios"));
         if proposal.scenarios.is_empty() {
             ui.label("Scenarios are synthesized from the approved criteria and finished build evidence. Review and approve before any QA run.");
-            ui.label("Generating sends up to 256 KiB of receipt-verified target artifact text to the selected QA model. Check the build outputs for secrets or personal data first.");
-            if ui.button("Send selected build text and generate scenarios").clicked() {
+            ui.label("Generating sends up to 256 KiB of receipt-verified build evidence to the selected QA model. Evidence may include approved build text or bounded startup executable metadata; executable bytes are never sent. Check build outputs for secrets or personal data first.");
+            if ui.button("Send approved build evidence and generate scenarios").clicked() {
                 surface.dispatch(crate::ui::ApplicationCommand::GenerateRuntimeQaScenarios { ticket: ticket.to_owned() });
             }
             return;
@@ -102,6 +102,7 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
             });
             }
             if proposal.infrastructure_retry { return; }
+            ui.label("This applies only to an isolated Linux desktop app with one approved startup ELF and no fixtures or workflow subject. Approval stages that receipt-verified ELF offline as container input, up to 384 MiB. An existing higher request budget is honored up to 512 MiB. Only verified size and SHA-256 metadata can be sent to the model, never executable bytes. The separate report and screenshot output evidence limit remains 64 MiB.");
             if ui.button("Approve these exact scenarios in the isolated QA container").clicked() {
                 surface.dispatch(crate::ui::ApplicationCommand::ApproveRuntimeQaScenarios {
                     ticket: ticket.to_owned(),

@@ -11,6 +11,7 @@ mod gate;
 pub(crate) mod orchestrator;
 mod recipe_queue_handle;
 pub(crate) mod scenario_synthesis;
+pub(crate) const MAX_VERIFIED_DESKTOP_EXECUTABLE_BYTES: usize = 384 * 1024 * 1024;
 mod store;
 #[cfg(test)]
 mod tests;

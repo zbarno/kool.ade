@@ -28,10 +28,30 @@ fn debian_package_for_tool(tool: &str) -> Result<String, String> {
 }
 
 pub(super) fn system_packages_for_requirements(tools: &[String]) -> Result<Vec<String>, String> {
-    let packages = tools
+    let private_display =
+        tools.iter().any(|tool| tool == "xvfb-run") && tools.iter().any(|tool| tool == "xauth");
+    let mut packages = tools
         .iter()
         .map(|tool| debian_package_for_tool(tool))
         .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+    if private_display {
+        packages.extend(
+            [
+                "libxcursor1",
+                "libxi6",
+                "libxkbcommon-x11-0",
+                "libx11-xcb1",
+                "libxrandr2",
+                "libegl1",
+                "libegl-mesa0",
+                "libgl1-mesa-dri",
+                "libvulkan1",
+                "mesa-vulkan-drivers",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+        );
+    }
     let packages = packages.into_iter().collect::<Vec<_>>();
     if packages.len() > 16 {
         return Err(

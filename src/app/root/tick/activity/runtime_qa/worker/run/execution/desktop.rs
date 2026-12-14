@@ -1,4 +1,4 @@
-pub(super) fn desktop_artifact_executable(
+pub(in crate::app::root::tick::activity::runtime_qa) fn desktop_artifact_executable(
     working_directory: &str,
     executable_id: &str,
     artifact_paths: &[String],
@@ -40,9 +40,45 @@ pub(super) fn desktop_artifact_executable(
     Ok(format!("/workspace/{}", matches[0]))
 }
 
+pub(crate) struct LargeDesktopElfInputEligibility<'a> {
+    pub execution_target: crate::runtime_qa::QaExecutionTargetV1,
+    pub workflow_subject_is_none: bool,
+    pub runtime_image_profile: Option<crate::execution::docker::images::RuntimeProfile>,
+    pub request_fixture_ref: Option<&'a str>,
+    pub surface: crate::project_runtime::AppSurface,
+    pub fixture_ref: Option<&'a str>,
+    pub platforms: &'a [crate::runtime_qa::QaPlatform],
+    pub working_directory: &'a str,
+    pub executable_id: &'a str,
+    pub artifact_paths: &'a [String],
+}
+
+pub(crate) fn allows_large_desktop_elf_input(
+    eligibility: LargeDesktopElfInputEligibility<'_>,
+) -> bool {
+    eligibility.execution_target == crate::runtime_qa::QaExecutionTargetV1::IsolatedContainer
+        && eligibility.workflow_subject_is_none
+        && eligibility.runtime_image_profile
+            == Some(crate::execution::docker::images::RuntimeProfile::DesktopQa)
+        && eligibility.request_fixture_ref.is_none()
+        && eligibility.surface == crate::project_runtime::AppSurface::LinuxDesktop
+        && eligibility.fixture_ref.is_none()
+        && eligibility.platforms == [crate::runtime_qa::QaPlatform::LinuxDesktop]
+        && eligibility.artifact_paths.len() == 1
+        && desktop_artifact_executable(
+            eligibility.working_directory,
+            eligibility.executable_id,
+            eligibility.artifact_paths,
+        )
+        .is_ok()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::desktop_artifact_executable;
+    use super::{
+        LargeDesktopElfInputEligibility, allows_large_desktop_elf_input,
+        desktop_artifact_executable,
+    };
 
     #[test]
     fn desktop_target_path_selects_exact_receipt_approved_executable() {
@@ -64,5 +100,71 @@ mod tests {
             desktop_artifact_executable("apps/web", "approved-app", &artifacts).unwrap(),
             "/workspace/apps/web/dist/approved-app"
         );
+    }
+
+    #[test]
+    fn large_input_budget_is_only_available_for_single_fixture_free_desktop_target() {
+        use crate::{execution::docker::images::RuntimeProfile, runtime_qa::QaExecutionTargetV1};
+        use crate::{project_runtime::AppSurface, runtime_qa::QaPlatform};
+
+        let artifacts = vec!["apps/desktop/bin/app".to_owned()];
+        let eligible = || {
+            allows_large_desktop_elf_input(LargeDesktopElfInputEligibility {
+                execution_target: QaExecutionTargetV1::IsolatedContainer,
+                workflow_subject_is_none: true,
+                runtime_image_profile: Some(RuntimeProfile::DesktopQa),
+                request_fixture_ref: None,
+                surface: AppSurface::LinuxDesktop,
+                fixture_ref: None,
+                platforms: &[QaPlatform::LinuxDesktop],
+                working_directory: "apps/desktop",
+                executable_id: "bin/app",
+                artifact_paths: &artifacts,
+            })
+        };
+        assert!(eligible());
+        const { assert!(crate::runtime_qa::MAX_VERIFIED_DESKTOP_EXECUTABLE_BYTES >= 320 * 1024 * 1024) };
+        let rejected = |eligibility: LargeDesktopElfInputEligibility<'_>| {
+            !allows_large_desktop_elf_input(eligibility)
+        };
+        let base = || LargeDesktopElfInputEligibility {
+            execution_target: QaExecutionTargetV1::IsolatedContainer,
+            workflow_subject_is_none: true,
+            runtime_image_profile: Some(RuntimeProfile::DesktopQa),
+            request_fixture_ref: None,
+            surface: AppSurface::LinuxDesktop,
+            fixture_ref: None,
+            platforms: &[QaPlatform::LinuxDesktop],
+            working_directory: "apps/desktop",
+            executable_id: "bin/app",
+            artifact_paths: &artifacts,
+        };
+        assert!(rejected(LargeDesktopElfInputEligibility {
+            fixture_ref: Some("fixture"),
+            ..base()
+        }));
+        assert!(rejected(LargeDesktopElfInputEligibility {
+            runtime_image_profile: Some(RuntimeProfile::BrowserQa),
+            ..base()
+        }));
+        assert!(rejected(LargeDesktopElfInputEligibility {
+            request_fixture_ref: Some("fixture"),
+            ..base()
+        }));
+        let multiple_artifacts = [artifacts[0].clone(), "another/file".into()];
+        assert!(!allows_large_desktop_elf_input(
+            LargeDesktopElfInputEligibility {
+                artifact_paths: &multiple_artifacts,
+                ..base()
+            }
+        ));
+        assert!(rejected(LargeDesktopElfInputEligibility {
+            execution_target: QaExecutionTargetV1::ComputerUseGuest,
+            ..base()
+        }));
+        assert!(rejected(LargeDesktopElfInputEligibility {
+            workflow_subject_is_none: false,
+            ..base()
+        }));
     }
 }

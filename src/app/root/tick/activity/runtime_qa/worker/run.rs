@@ -6,8 +6,6 @@ use std::{
     },
 };
 
-use sha2::Digest as _;
-
 use super::super::request::PreparedRequest;
 use super::reviewer;
 use crate::{
@@ -15,19 +13,21 @@ use crate::{
         contract::{ExecutionModeV1, ResourceBudgetV1},
         docker::{
             images::{ImageLock, RuntimeProfile},
-            qa_container::{QaArtifactMount, QaContainerUpload, snapshot_selected_files},
+            qa_container::QaArtifactMount,
         },
         session::ExecutionSession,
     },
     runtime_qa::{
-        QaPlatform, QaRunRequestV1, QaScenarioV1, QaTargetAuthorization, RuntimeQaOrchestrator,
-        RuntimeQaStore,
+        QaPlatform, QaScenarioV1, QaTargetAuthorization, RuntimeQaOrchestrator, RuntimeQaStore,
     },
 };
 
+mod artifacts;
 #[cfg(target_os = "linux")]
 mod computer_guest;
 mod execution;
+use artifacts::prepare_dispatch_artifacts;
+pub(in crate::app::root::tick::activity::runtime_qa) use execution::desktop_artifact_executable;
 #[cfg(test)]
 mod rootless_dispatch;
 
@@ -36,60 +36,6 @@ pub(crate) use rootless_dispatch::{
     RootlessDesktopDispatch, RootlessTaskQaDispatch, prepare_rootless_desktop_dispatch,
     prepare_rootless_task_qa_dispatch,
 };
-
-fn prepare_dispatch_artifacts(
-    prepared: &PreparedRequest,
-) -> Result<(QaRunRequestV1, QaContainerUpload), String> {
-    let request = prepared.request.clone();
-    request.require_runnable()?;
-    let recipe_bytes = serde_json::to_vec(&prepared.startup_recipe)
-        .map_err(|error| format!("approved QA startup recipe could not be encoded: {error}"))?;
-    let recipe_sha = format!("{:x}", sha2::Sha256::digest(recipe_bytes));
-    if recipe_sha != request.startup_recipe_sha256
-        || prepared.startup_recipe.recipe_id != request.startup_recipe_ref
-    {
-        return Err(
-            "the approved startup recipe changed after the QA request was persisted".into(),
-        );
-    }
-    let runtime = crate::project_runtime::ProjectRuntimeStore::new(&prepared.planning_store);
-    let manifest = runtime
-        .load_manifest()
-        .map_err(|error| format!("project runtime manifest could not be revalidated: {error}"))?
-        .ok_or_else(|| "project runtime manifest disappeared before QA dispatch".to_owned())?;
-    super::super::request::verify_prepared_candidate(
-        &runtime,
-        &manifest,
-        &request,
-        super::super::request::PreparedCandidate {
-            workspace: &prepared.workspace,
-            target: &prepared.target,
-            startup_recipe: &prepared.startup_recipe,
-            readiness_probe: prepared.readiness_probe.as_ref(),
-            artifact_paths: &prepared.artifact_paths,
-        },
-    )?;
-    let artifact_bundle_sha = super::super::request::artifact_bundle_sha256(
-        &prepared.artifact_paths,
-        &prepared.build_receipt.artifact_hashes,
-    )?;
-    if artifact_bundle_sha != request.build_artifact_sha256 {
-        return Err(
-            "prepared Runtime QA request no longer matches its approved build receipt".into(),
-        );
-    }
-    let (artifact_upload, _snapshot_sha) = snapshot_selected_files(
-        &prepared.task_clone,
-        &prepared.artifact_paths,
-        &prepared.build_receipt.artifact_hashes,
-        request
-            .bounded_limits
-            .max_evidence_bytes
-            .min(512 * 1024 * 1024) as usize,
-    )
-    .map_err(|error| error.message)?;
-    Ok((request, artifact_upload))
-}
 
 #[allow(clippy::too_many_arguments)] // Keep the request, task claim, reviewer, cancellation, and optional host capability explicit at the worker boundary.
 pub(super) fn run(
@@ -107,7 +53,7 @@ pub(super) fn run(
 ) -> Result<(), String> {
     #[cfg(not(target_os = "linux"))]
     let _ = (approval_task_revision, claimed_task_revision);
-    let (request, artifact_upload) = prepare_dispatch_artifacts(&prepared)?;
+    let (request, artifact_upload) = prepare_dispatch_artifacts(&prepared, execution_target)?;
     if execution_target == crate::runtime_qa::QaExecutionTargetV1::ComputerUseGuest {
         #[cfg(target_os = "linux")]
         {
