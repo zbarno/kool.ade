@@ -127,10 +127,19 @@ impl QaExecutionStateV1 {
     }
 
     pub(super) fn record_unavailable(&mut self, reason: String) -> Result<(), String> {
+        let pre_request_without_evidence = self.request.is_none()
+            && self.request_task_revision.is_none()
+            && self.scenario_feedback.is_none()
+            && self.dispatch_task_revision.is_none()
+            && self.result_sha256.is_none()
+            && self.evidence_manifest_sha256.is_none()
+            && self.reviewer_execution_id.is_none()
+            && self.reviewer_session_id.is_none()
+            && self.applicability.is_none();
         if !matches!(
             self.status,
-            QaExecutionStatusV1::Pending | QaExecutionStatusV1::Running
-        ) || self.request.is_some()
+            QaExecutionStatusV1::Pending | QaExecutionStatusV1::Blocked
+        ) || !pre_request_without_evidence
             || reason.trim().is_empty()
             || reason.len() > 2048
         {
@@ -228,4 +237,60 @@ impl QaExecutionStateV1 {
 
 pub(super) fn is_uuid(value: &str) -> bool {
     uuid::Uuid::parse_str(value).is_ok_and(|id| id.hyphenated().to_string() == value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{QaExecutionStateV1, QaExecutionStatusV1};
+
+    #[test]
+    fn pre_request_unavailability_can_be_refreshed_without_qa_evidence() {
+        let mut state = QaExecutionStateV1::pending();
+        state
+            .record_unavailable("old prerequisite reason".into())
+            .unwrap();
+        state
+            .record_unavailable("new prerequisite reason".into())
+            .unwrap();
+
+        assert_eq!(state.status, QaExecutionStatusV1::Blocked);
+        assert_eq!(
+            state.blocked_reason.as_deref(),
+            Some("new prerequisite reason")
+        );
+        assert!(state.request.is_none());
+        assert!(state.request_task_revision.is_none());
+        assert!(state.scenario_feedback.is_none());
+        assert!(state.dispatch_task_revision.is_none());
+        assert!(state.result_sha256.is_none());
+        assert!(state.evidence_manifest_sha256.is_none());
+    }
+
+    #[test]
+    fn pre_request_unavailability_cannot_replace_dispatched_or_evidenced_state() {
+        let mut dispatched = QaExecutionStateV1::pending();
+        dispatched.status = QaExecutionStatusV1::Blocked;
+        dispatched.blocked_reason = Some("old reason".into());
+        dispatched.dispatch_task_revision = Some(4);
+        assert!(dispatched.record_unavailable("new reason".into()).is_err());
+
+        let mut requested = QaExecutionStateV1::pending();
+        requested.status = QaExecutionStatusV1::Blocked;
+        requested.blocked_reason = Some("old reason".into());
+        requested.request_task_revision = Some(3);
+        assert!(requested.record_unavailable("new reason".into()).is_err());
+
+        let mut revised = QaExecutionStateV1::pending();
+        revised.status = QaExecutionStatusV1::Blocked;
+        revised.blocked_reason = Some("old reason".into());
+        revised.scenario_feedback = Some("revise this scenario".into());
+        assert!(revised.record_unavailable("new reason".into()).is_err());
+
+        let mut evidenced = QaExecutionStateV1::pending();
+        evidenced.status = QaExecutionStatusV1::Blocked;
+        evidenced.blocked_reason = Some("old reason".into());
+        evidenced.result_sha256 = Some("a".repeat(64));
+        evidenced.evidence_manifest_sha256 = Some("b".repeat(64));
+        assert!(evidenced.record_unavailable("new reason".into()).is_err());
+    }
 }
