@@ -108,6 +108,7 @@ impl TaskRecord {
                     return Err("completed or running runtime QA cannot be replaced".into());
                 }
                 qa.scenario_feedback = None;
+                qa.scenario_observations = None;
                 qa.request = Some(request);
                 qa.applicability = None;
                 qa.status = QaExecutionStatusV1::Pending;
@@ -131,6 +132,35 @@ impl TaskRecord {
                     feedback,
                     expected_revision,
                 )?;
+            }
+            TaskEvent::RuntimeQaScenarioObservationsProvided {
+                request_id,
+                observations,
+            } if self.phase == TaskPhase::AwaitingRuntimeQa => {
+                let qa = self
+                    .qa_execution
+                    .as_mut()
+                    .ok_or("runtime QA state is missing")?;
+                let request = qa.request.as_ref().ok_or("runtime QA request is missing")?;
+                let note = observations.trim();
+                if qa.status != QaExecutionStatusV1::Pending
+                    || qa.dispatch_task_revision.is_some()
+                    || request.workflow_subject.is_some()
+                    || request.qa_run_id != request_id
+                    || note.len() > 4096
+                    || note.contains('\0')
+                {
+                    return Err("scenario observations require a pending non-workflow request and at most 4096 bytes".into());
+                }
+                qa.scenario_observations = if note.is_empty() {
+                    None
+                } else {
+                    Some(super::BoundScenarioObservationsV1 {
+                        task_revision: expected_revision,
+                        request_id,
+                        text: note.to_owned(),
+                    })
+                };
             }
             TaskEvent::RuntimeQaWorkerStarted { request_id }
                 if self.phase == TaskPhase::AwaitingRuntimeQa =>

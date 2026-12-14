@@ -71,7 +71,8 @@ pub(super) fn execute(inputs: ReviewInputs<'_>) -> Result<ReviewVerdictV1, Strin
         "Call koolade_runtime_qa_screenshot for each screenshot you use to assess visual or functional appearance; the tool returns only validated images from this run and records the IDs inspected."
     };
     let screenshot_review =
-        screenshot_review(request, evidence, screenshots, &workspace.project_id)?;
+        screenshot_review(request, evidence, screenshots, &workspace.project_id)
+            .map_err(|_| "review_failure:inspection")?;
     let rendered = render(&role_input(
         request,
         reviewer_run,
@@ -123,8 +124,12 @@ pub(super) fn execute(inputs: ReviewInputs<'_>) -> Result<ReviewVerdictV1, Strin
     };
     let output = harness
         .execute_review(&plan, &identity)
-        .map_err(|error| error.detail())?;
-    let evidence_ids = reviewer_evidence_ids(&evidence.screenshots, &evidence.actions);
+        .map_err(|_| "review_failure:provider")?;
+    let evidence_ids = reviewer_evidence_ids(
+        &evidence.screenshots,
+        &evidence.actions,
+        &evidence.functional_test_evidence,
+    );
     let context = crate::harness::prompt_catalog::OutputValidationContext {
         expected_subject_hash: Some(&subject_sha),
         evidence_ids,
@@ -135,14 +140,16 @@ pub(super) fn execute(inputs: ReviewInputs<'_>) -> Result<ReviewVerdictV1, Strin
         PromptRole::RuntimeQaReviewerV3,
         &output.final_text,
         &context,
-    )? {
+    )
+    .map_err(|_| "review_failure:contract_validation")?
+    {
         crate::harness::prompt_catalog::RoleOutputV1::Review(verdict) => verdict,
-        _ => return Err("runtime QA reviewer returned the wrong output schema".into()),
+        _ => return Err("review_failure:contract_validation".into()),
     };
     verdict.tested_evidence_ids = screenshot_review
         .inspected_screenshot_ids
         .lock()
-        .map_err(|_| "runtime QA screenshot inspection audit is unavailable".to_owned())?
+        .map_err(|_| "review_failure:inspection".to_owned())?
         .iter()
         .cloned()
         .collect();
@@ -197,10 +204,12 @@ fn screenshot_review(
 fn reviewer_evidence_ids(
     screenshots: &[crate::runtime_qa::QaScreenshotV1],
     actions: &[crate::runtime_qa::QaActionEvidenceV1],
+    functional_tests: &[crate::runtime_qa::QaFunctionalTestEvidenceV1],
 ) -> HashSet<String> {
     screenshots
         .iter()
         .map(|screenshot| screenshot.id.clone())
+        .chain(functional_tests.iter().map(|item| item.evidence_id()))
         .chain(actions.iter().map(|action| action.index.to_string()))
         .chain(
             actions

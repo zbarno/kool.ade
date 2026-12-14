@@ -38,6 +38,22 @@ pub(super) fn prepare_dispatch_artifacts(
             artifact_paths: &prepared.artifact_paths,
         },
     )?;
+    let test_workspace = crate::execution::contract::WorkspaceRef {
+        project_id: prepared.workspace.project_id.clone(),
+        task_id: request
+            .planning_item_uid
+            .clone()
+            .unwrap_or_else(|| request.parent_task_uid.clone()),
+        source_sha: request.code_head_sha.clone(),
+    };
+    crate::app::root::tick::activity::runtime_qa::request::verify_functional_test_evidence(
+        &runtime,
+        &manifest,
+        &prepared.target,
+        &test_workspace,
+        &request,
+        &prepared.functional_test_evidence,
+    )?;
     let artifact_bundle_sha = super::super::super::request::artifact_bundle_sha256(
         &prepared.artifact_paths,
         &prepared.build_receipt.artifact_hashes,

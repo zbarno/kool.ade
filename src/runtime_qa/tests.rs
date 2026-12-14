@@ -82,6 +82,22 @@ fn scenario_sets_must_cover_every_approved_requirement() {
 }
 
 #[test]
+fn empty_and_excess_scenario_sets_have_distinct_actionable_errors() {
+    let request = request();
+    assert_eq!(
+        validate_scenario_set(&request, &[]).unwrap_err(),
+        "runtime QA synthesis returned no scenarios"
+    );
+    let scenarios = (0..=request.bounded_limits.max_scenarios)
+        .map(|_| scenario(&request))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        validate_scenario_set(&request, &scenarios).unwrap_err(),
+        "runtime QA scenario count exceeds the request bounds"
+    );
+}
+
+#[test]
 fn invalid_assessment_cannot_claim_unsupported_without_evidence() {
     let request = request();
     let assessment = QaApplicabilityAssessmentV1 {

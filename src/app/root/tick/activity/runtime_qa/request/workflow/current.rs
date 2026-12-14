@@ -148,8 +148,13 @@ pub(in crate::app::root::tick::activity::runtime_qa) fn prepare(
         task_id: request.parent_task_uid.clone(),
         source_sha: assignment.head,
     };
+    let functional_test_evidence = super::super::functional_test_evidence::collect(
+        &runtime, &manifest, target, &workspace, &request,
+    )
+    .map_err(anyhow::Error::msg)?;
     let prepared = PreparedRequest {
         request,
+        functional_test_evidence,
         task_clone,
         planning_store: scoped,
         workspace,

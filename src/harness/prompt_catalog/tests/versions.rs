@@ -228,6 +228,24 @@ fn runtime_qa_v1_identity_remains_readable_beside_the_v2_evidence_role() {
 
 #[test]
 fn runtime_qa_scenario_synthesizer_has_a_distinct_versioned_proposal_role() {
+    let legacy = render(&base(
+        PromptRole::RuntimeQaScenarioSynthesizerV1,
+        RolePayloadV1::QaScenarioSynthesis {
+            immutable_request_json: "{}".into(),
+        },
+    ))
+    .unwrap()
+    .manifest;
+    assert_eq!(legacy.role_version, "runtime_qa_scenarios/v1");
+    assert_eq!(
+        legacy.system_template_sha256,
+        "0e0641361405db2ed9226cef79b26a6f553ce84c6e2cd0b2f6b34e97a8a01a80"
+    );
+    assert_eq!(
+        validate_prompt_manifest(&legacy).unwrap(),
+        PromptRole::RuntimeQaScenarioSynthesizerV1
+    );
+
     let prompt = base(
         PromptRole::RuntimeQaScenarioSynthesizer,
         RolePayloadV1::QaScenarioSynthesis {
@@ -235,8 +253,16 @@ fn runtime_qa_scenario_synthesizer_has_a_distinct_versioned_proposal_role() {
         },
     );
     let manifest = render(&prompt).unwrap().manifest;
-    assert_eq!(manifest.role_version, "runtime_qa_scenarios/v1");
+    assert_eq!(manifest.role_version, "runtime_qa_scenarios/v2");
     assert_eq!(manifest.output_schema_version, "QaScenarioDraftV1");
+    assert_eq!(
+        manifest.system_template_sha256,
+        "db1ca2a7a417968171771b334aa0fba4a6f942e373e199c8fff0bfb70edb4315"
+    );
+    assert_ne!(
+        manifest.system_template_sha256,
+        legacy.system_template_sha256
+    );
     assert_eq!(
         validate_prompt_manifest(&manifest).unwrap(),
         PromptRole::RuntimeQaScenarioSynthesizer

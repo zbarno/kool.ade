@@ -56,7 +56,10 @@ fn codex_registration(
     use crate::harness::ToolAccess;
     let review_repository_calls = matches!(
         access,
-        ToolAccess::ReadOnly | ToolAccess::InvestigationBroker | ToolAccess::BoundedImplementation
+        ToolAccess::ReadOnly
+            | ToolAccess::InvestigationBroker
+            | ToolAccess::BoundedImplementation
+            | ToolAccess::RuntimeQaScreenshots
     );
     if expected.is_none() || !review_repository_calls {
         assert!(

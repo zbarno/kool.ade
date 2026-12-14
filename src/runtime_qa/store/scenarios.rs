@@ -132,7 +132,7 @@ fn validate_approval(
 ) -> Result<(), String> {
     approval.validate()?;
     if execution_target == QaExecutionTargetV1::ComputerUseGuest
-        && request.desktop_git_bundle_path()?.is_some()
+        && request.desktop_git_fixture()?.is_some()
     {
         return Err("Git bundle fixtures require the isolated desktop container".into());
     }

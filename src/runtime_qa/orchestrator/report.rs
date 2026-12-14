@@ -238,6 +238,7 @@ pub(super) fn assemble_report(
         code_sha: request.code_head_sha.clone(),
         approved_spec_hash: request.approved_spec_hash.clone(),
         build_hash: request.build_artifact_sha256.clone(),
+        functional_test_evidence: Vec::new(),
         platform,
         computer_qa_target,
         driver_version: request.driver_profile_version.clone(),

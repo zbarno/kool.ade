@@ -2,6 +2,16 @@ use super::scenarios::ApprovedQaScenarioSetV1;
 use super::*;
 
 impl RuntimeQaStore {
+    pub fn scenario_proposal_exists(&self, request: &QaRunRequestV1) -> Result<bool, String> {
+        let run = safe_uuid(&request.qa_run_id)?;
+        exists_without_following_links(&self.root.join(run).join("scenario-proposal-v2.json"))
+    }
+
+    pub fn approved_scenarios_exist(&self, request: &QaRunRequestV1) -> Result<bool, String> {
+        let run = safe_uuid(&request.qa_run_id)?;
+        exists_without_following_links(&self.root.join(run).join("approved-scenarios-v2.json"))
+    }
+
     /// Save a validated proposal without granting execution permission.
     pub fn save_scenario_proposal(
         &self,
@@ -173,5 +183,15 @@ impl RuntimeQaStore {
         };
         record.validate_for(request, task_revision, approved.execution_target)?;
         Ok(record)
+    }
+}
+
+fn exists_without_following_links(path: &std::path::Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(format!(
+            "cannot inspect existing QA proposal record: {error}"
+        )),
     }
 }

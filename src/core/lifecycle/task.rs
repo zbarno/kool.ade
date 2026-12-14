@@ -6,7 +6,7 @@ mod events;
 mod qa;
 mod transitions;
 pub use events::TaskEvent;
-pub use qa::{QaExecutionStateV1, QaExecutionStatusV1};
+pub use qa::{BoundScenarioObservationsV1, QaExecutionStateV1, QaExecutionStatusV1};
 
 const MAX_REVIEW_ATTEMPTS: usize = 8;
 const MAX_REPAIR_ATTEMPTS: u8 = 3;

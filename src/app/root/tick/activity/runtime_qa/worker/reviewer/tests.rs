@@ -102,7 +102,7 @@ fn headless_reviewer_context_accepts_action_evidence_references() {
     let hash = "a".repeat(64);
     let context = crate::harness::prompt_catalog::OutputValidationContext {
         expected_subject_hash: Some(&hash),
-        evidence_ids: super::reviewer_evidence_ids(&[], &actions)
+        evidence_ids: super::reviewer_evidence_ids(&[], &actions, &[])
             .into_iter()
             .collect(),
         required_requirements: vec!["REQ-1".into()],
@@ -131,4 +131,15 @@ fn headless_reviewer_context_accepts_action_evidence_references() {
         &context,
     )
     .expect("reviewer citations may reference observed headless action evidence");
+
+    let mut forged = serde_json::from_str::<serde_json::Value>(&output).unwrap();
+    forged["coverage"][0]["evidence"] = serde_json::json!(["unlisted-action"]);
+    assert!(
+        crate::harness::prompt_catalog::validate_output_with_context(
+            crate::harness::prompt_catalog::PromptRole::RuntimeQaReviewerV3,
+            &forged.to_string(),
+            &context,
+        )
+        .is_err()
+    );
 }

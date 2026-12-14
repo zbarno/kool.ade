@@ -35,22 +35,7 @@ pub(in crate::app::root::tick::activity) fn advance_runtime_qa(
         };
         project.activity.pending.push(notice);
     }
-    let synthesis_result = project
-        .activity
-        .runtime_qa_scenario_synthesis
-        .as_ref()
-        .and_then(|worker| worker.take_result());
-    if let Some(result) = synthesis_result {
-        project.activity.runtime_qa_scenario_synthesis = None;
-        let notice = match result {
-            Ok((request, proposal)) => match super::persist_synthesized_proposal(project, &request, &proposal) {
-                Ok(()) => "Runtime QA scenario proposal was saved. Review the exact scenarios in Task Details and approve them before execution.".into(),
-                Err(error) => format!("Runtime QA scenario proposal was discarded because its request or task revision changed: {error}"),
-            },
-            Err(error) => format!("Runtime QA scenario synthesis failed: {error}"),
-        };
-        project.activity.pending.push(notice);
-    }
+    scenario_status::finish_completed_synthesis(project);
     recipe::record_recipe_worker_completion(project);
     let completed_worker = worker_completion::completed_worker_state(project);
     let completed_worker_identity = completed_worker.identity;
@@ -205,12 +190,12 @@ pub(in crate::app::root::tick::activity) fn advance_runtime_qa(
             .and_then(|state| state.dispatch_task_revision)
             .unwrap_or(task.revision);
         if runnable.is_ok()
-            && let Err(error) = qa_store.load_approved_scenario_proposal(request, approval_revision)
+            && qa_store
+                .load_approved_scenario_proposal(request, approval_revision)
+                .is_err()
         {
-            notices.push(format!(
-                "Runtime QA for task {} is waiting for explicit approval of its current synthesized scenario proposal ({error}). No scenarios have been executed.",
-                task.planning_item_uid.as_deref().unwrap_or(task.task_uid.as_str())
-            ));
+            // Task Details distinguishes generation-needed from a valid
+            // proposal awaiting approval. Avoid emitting a repeated chat item.
             continue;
         }
         let prepared = match runnable.and_then(|()| request::prepare(project, &task)) {

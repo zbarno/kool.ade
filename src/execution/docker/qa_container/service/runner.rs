@@ -89,7 +89,7 @@ pub(crate) async fn create_driver_container_with_fixture(
     uploads: &[QaContainerUpload],
     timeout: Duration,
     max_output_bytes: usize,
-    git_bundle: Option<&str>,
+    git_fixture: Option<crate::runtime_qa::desktop_git_fixture::DesktopGitFixture<'_>>,
     cancel: &mut tokio::sync::watch::Receiver<bool>,
 ) -> Result<String, ExecutionError> {
     let scoped = container_name
@@ -116,7 +116,7 @@ pub(crate) async fn create_driver_container_with_fixture(
     let requested_args = body.cmd.take().unwrap_or_default();
     let mode = approved_driver_mode(driver, &requested_args)
         .ok_or_else(|| denied("QA driver command is not an approved fixed mode"))?;
-    if git_bundle.is_some()
+    if git_fixture.is_some()
         && (driver != "desktop"
             || mode != "default"
             || body
@@ -159,9 +159,9 @@ pub(crate) async fn create_driver_container_with_fixture(
         let _ = cleanup_driver_container(docker, &container_id).await;
         return Err(error);
     }
-    if let Some(git_bundle) = git_bundle
+    if let Some(git_fixture) = git_fixture
         && let Err(error) =
-            git_fixture::materialize(docker, &container_id, git_bundle, timeout, cancel).await
+            git_fixture::materialize(docker, &container_id, git_fixture, timeout, cancel).await
     {
         let _ = cleanup_driver_container(docker, &container_id).await;
         return Err(error);

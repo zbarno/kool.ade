@@ -68,6 +68,7 @@ fn run_reviewer(
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),
@@ -155,6 +156,7 @@ fn independent_reviewer_rejection_prevents_driver_candidate_pass() {
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),
@@ -204,6 +206,7 @@ fn author_session_cannot_execute_qa_or_invoke_the_driver() {
     assert!(
         RuntimeQaOrchestrator::new(&store)
             .execute(QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),
@@ -263,6 +266,7 @@ fn failed_reviewer_persists_observed_driver_evidence_as_blocked() {
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),
@@ -289,8 +293,15 @@ fn failed_reviewer_persists_observed_driver_evidence_as_blocked() {
     assert_eq!(
         evidence.logs.last().map(String::as_str),
         Some(
-            "independent runtime QA review could not be completed; result is infrastructure blocked"
+            "independent runtime QA review failed; category=provider; result is infrastructure blocked"
         )
+    );
+    assert!(
+        !evidence
+            .logs
+            .iter()
+            .any(|line| line.contains("synthetic reviewer transport failure")),
+        "raw reviewer detail must not be persisted"
     );
     result
         .validate(&saved_request, &saved_scenarios, &evidence)

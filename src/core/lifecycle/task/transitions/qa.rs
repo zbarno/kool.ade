@@ -16,10 +16,14 @@ impl TaskRecord {
             || feedback.len() > 4096
             || feedback.contains('\0')
             || !((qa.status == QaExecutionStatusV1::Pending && qa.dispatch_task_revision.is_none())
-                || qa.has_blocked_infrastructure_report())
+                || qa.has_blocked_infrastructure_report()
+                || qa.has_dispatched_block_without_report())
             || request.target_id.is_none()
-            || old.qa_run_id == request.qa_run_id
-            || old.execution_session_id == request.execution_session_id
+            || request.qa_run_id == request.execution_session_id
+            || request.qa_run_id == old.qa_run_id
+            || request.qa_run_id == old.execution_session_id
+            || request.execution_session_id == old.qa_run_id
+            || request.execution_session_id == old.execution_session_id
         {
             return Err("scenario revision requires an undispatched proposal or a recorded infrastructure failure and bounded feedback".into());
         }
@@ -31,12 +35,13 @@ impl TaskRecord {
         if &comparable != old {
             return Err("reviewed QA inputs changed before scenario revision".into());
         }
-        if qa.has_blocked_infrastructure_report() {
+        if qa.has_blocked_infrastructure_report() || qa.has_dispatched_block_without_report() {
             *qa = crate::core::lifecycle::QaExecutionStateV1::pending();
         }
         qa.request = Some(request);
         qa.request_task_revision = Some(expected_revision);
         qa.scenario_feedback = Some(feedback);
+        qa.scenario_observations = None;
         Ok(())
     }
 

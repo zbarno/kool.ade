@@ -56,6 +56,9 @@ pub struct WorkspaceActivity {
     pub(crate) runtime_qa_worker: Option<crate::runtime_qa::QaWorkerHandle>,
     pub(crate) runtime_qa_scenario_synthesis:
         Option<crate::runtime_qa::scenario_synthesis::ScenarioSynthesisHandle>,
+    /// Latest safe synthesis failure for each task; keyed again by run in the
+    /// Task Details projection so activity from another request cannot leak.
+    pub(crate) runtime_qa_scenario_status: BTreeMap<String, RuntimeQaScenarioStatus>,
     pub(crate) runtime_qa_applicability_review:
         Option<crate::runtime_qa::applicability_review::ApplicabilityReviewHandle>,
     pub(crate) runtime_recipe_worker: Option<crate::runtime_qa::RuntimeRecipeWorkerHandle>,
@@ -79,6 +82,12 @@ pub struct WorkspaceActivity {
     /// When the last synthetic stalled-worker patrol note was surfaced
     /// (subject to [`PATROL_COOLDOWN`]).
     pub last_patrol_note: Option<Instant>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RuntimeQaScenarioStatus {
+    pub run_uid: String,
+    pub message: &'static str,
 }
 
 /// Pure gate: should a "worker still running" patrol note be surfaced?

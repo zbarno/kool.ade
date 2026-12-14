@@ -5,11 +5,14 @@ use sha2::{Digest, Sha256};
 use super::*;
 use crate::runtime_qa::{QaPlatform, desktop_git_fixture::PRIVATE_CHECKOUT};
 
-// The receipt-verified artifact is streamed into the same rootless driver
-// tmpfs used in production, then materialized as the unprivileged runtime
-// identity. A unit test cannot exercise Docker's mounts or Git clone there.
-// Requires Git and a rootless Docker CLI with the Desktop QA image loaded.
-// Setup is one synthetic commit and two short idle containers.
+// Production boundary: the host runner stages either a receipt-verified bundle
+// or the fixed empty repository into the disposable, network-disabled Desktop
+// QA container before target launch. The invariant is main at PRIVATE_CHECKOUT,
+// with either the pinned bundle content or exactly one empty commit and no
+// remotes. A unit test cannot prove container mounts and pre-launch staging.
+// Requires Git and rootless Docker with the Desktop QA image loaded. Setup is
+// one bundle and two short idle containers; the third invalid-bundle attempt
+// verifies cleanup.
 #[tokio::test]
 #[ignore = "requires rootless Docker and the loaded desktop QA candidate"]
 async fn rootless_desktop_stages_the_approved_git_bundle_before_launch() {
@@ -97,7 +100,7 @@ async fn rootless_desktop_stages_the_approved_git_bundle_before_launch() {
         std::slice::from_ref(&upload),
         Duration::from_secs(30),
         1024,
-        request.desktop_git_bundle_path().unwrap(),
+        request.desktop_git_fixture().unwrap(),
         &mut cancel,
     )
     .await
@@ -131,6 +134,69 @@ async fn rootless_desktop_stages_the_approved_git_bundle_before_launch() {
     assert_eq!(checkout_pin.stdout, pin);
     assert_eq!(checkout_spec.stdout, spec);
 
+    let mut empty_request = request.clone();
+    empty_request.qa_run_id = uuid::Uuid::new_v4().hyphenated().to_string();
+    empty_request.execution_session_id = uuid::Uuid::new_v4().hyphenated().to_string();
+    empty_request.test_data_fixture_ref =
+        Some(crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE.into());
+    let empty_inputs = QaDriverContainerSpec {
+        owner_id: &empty_request.execution_session_id,
+        request: &empty_request,
+        task_uid: &empty_request.parent_task_uid,
+        driver: "desktop",
+        image: &image,
+        artifacts: &mounts,
+        dependency_caches: &[],
+        network: QaDriverNetwork::Disabled,
+        service_lease: None,
+        relay_binding: None,
+        resources: &resources(),
+    };
+    let empty_name = format!("koolade-qa-{}", empty_request.qa_run_id);
+    let empty_container = create_driver_container_with_fixture(
+        &docker,
+        &empty_name,
+        empty_inputs.create_body_with_lock(&lock).unwrap(),
+        std::slice::from_ref(&upload),
+        Duration::from_secs(30),
+        1024,
+        empty_request.desktop_git_fixture().unwrap(),
+        &mut cancel,
+    )
+    .await
+    .unwrap();
+    let branch = docker_exec(
+        &empty_container,
+        &["git", "-C", PRIVATE_CHECKOUT, "branch", "--show-current"],
+    );
+    let commits = docker_exec(
+        &empty_container,
+        &["git", "-C", PRIVATE_CHECKOUT, "rev-list", "--count", "HEAD"],
+    );
+    let identity = docker_exec(
+        &empty_container,
+        &[
+            "git",
+            "-C",
+            PRIVATE_CHECKOUT,
+            "show",
+            "-s",
+            "--format=%at:%ct:%an:%ae:%cn:%ce",
+            "HEAD",
+        ],
+    );
+    let remotes = docker_exec(&empty_container, &["git", "-C", PRIVATE_CHECKOUT, "remote"]);
+    cleanup_driver_container(&docker, &empty_container)
+        .await
+        .unwrap();
+    assert_eq!(branch, b"main\n");
+    assert_eq!(commits, b"1\n");
+    assert_eq!(
+        identity,
+        b"946684800:946684800:Koolade QA Fixture:qa-fixture@example.invalid:Koolade QA Fixture:qa-fixture@example.invalid\n"
+    );
+    assert!(remotes.is_empty());
+
     let result = create_driver_container_with_fixture(
         &docker,
         &name,
@@ -138,7 +204,7 @@ async fn rootless_desktop_stages_the_approved_git_bundle_before_launch() {
         &[upload],
         Duration::from_secs(30),
         1024,
-        Some("missing.bundle"),
+        Some(crate::runtime_qa::desktop_git_fixture::DesktopGitFixture::Bundle("missing.bundle")),
         &mut cancel,
     )
     .await;
@@ -150,6 +216,20 @@ async fn rootless_desktop_stages_the_approved_git_bundle_before_launch() {
             ..
         })
     ));
+}
+
+fn docker_exec(container: &str, args: &[&str]) -> Vec<u8> {
+    let result = Command::new("docker")
+        .args(["exec", container])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    result.stdout
 }
 
 fn git(root: &Path, args: &[&str]) -> Vec<u8> {

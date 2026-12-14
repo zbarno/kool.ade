@@ -69,7 +69,9 @@ fn trigger_for_event(event: &LifecycleEventRecord) -> (SpecSyncTriggerKindV1, Op
             }
             TaskEvent::CodeReview { .. } => (SpecSyncTriggerKindV1::CodeReview, None),
             TaskEvent::BeginRepair => (SpecSyncTriggerKindV1::Repair, None),
-            TaskEvent::RuntimeQaScenarioRevisionRequested { .. } | TaskEvent::RuntimeQaRequested(_)
+            TaskEvent::RuntimeQaScenarioRevisionRequested { .. }
+            | TaskEvent::RuntimeQaScenarioObservationsProvided { .. }
+            | TaskEvent::RuntimeQaRequested(_)
             | TaskEvent::RuntimeQaWorkerStarted { .. }
             | TaskEvent::RuntimeQaBlocked { .. }
             | TaskEvent::RuntimeQaUnavailable { .. }

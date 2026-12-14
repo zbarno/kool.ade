@@ -120,6 +120,7 @@ fn headless_service_pass_uses_action_evidence_without_screenshots() {
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::HeadlessService(&lease),

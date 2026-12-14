@@ -115,6 +115,7 @@ pub(crate) fn review_expected_outcome_and_persist(
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             crate::runtime_qa::QaExecutionContext {
+                functional_test_evidence: &[],
                 request,
                 scenarios: std::slice::from_ref(&scenario),
                 authorization,
@@ -134,9 +135,9 @@ pub(crate) fn review_expected_outcome_and_persist(
         .evidence
         .logs
         .iter()
-        .find(|line| line.starts_with("test-only reviewer failure detail: "))
+        .find(|line| line.starts_with("independent runtime QA review failed; category="))
         .map(String::as_str)
-        .unwrap_or("no test-only reviewer failure detail recorded");
+        .unwrap_or("no bounded reviewer failure category recorded");
     assert_eq!(
         result.outcome, expected_outcome,
         "reviewed rootless QA result had unexpected case statuses: {case_statuses:?}; reviewer detail: {review_failure}"

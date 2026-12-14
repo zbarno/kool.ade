@@ -3,6 +3,10 @@ use crate::harness::prompt_catalog::{CoverageStatus, CoverageV1, ReviewVerdictV1
 
 #[path = "visual_review/forged_screenshot.rs"]
 mod forged_screenshot;
+#[path = "visual_review/mixed_evidence.rs"]
+mod mixed_evidence;
+#[path = "visual_review/untested.rs"]
+mod untested;
 
 fn run_visual_review(
     visual_scenario_count: usize,
@@ -16,7 +20,62 @@ fn run_visual_review(
     tempfile::TempDir,
     String,
 ) {
-    let (request, mut scenarios, lease) = fixture();
+    run_visual_review_with_test_evidence(
+        visual_scenario_count,
+        cited_scenario_count,
+        inspected_scenario_count,
+        driver_assertion_status,
+        false,
+        Vec::new(),
+    )
+}
+
+fn run_visual_review_with_test_evidence(
+    visual_scenario_count: usize,
+    cited_scenario_count: usize,
+    inspected_scenario_count: usize,
+    driver_assertion_status: QaAssertionStatus,
+    include_test_evidence: bool,
+    reviewer_unexamined_areas: Vec<String>,
+) -> (
+    QaResultV1,
+    Option<crate::core::lifecycle::GateReceipt>,
+    RuntimeQaStore,
+    tempfile::TempDir,
+    String,
+) {
+    let (mut request, mut scenarios, lease) = fixture();
+    let functional_test_evidence = if include_test_evidence {
+        let execution_id = uuid::Uuid::new_v4().hyphenated().to_string();
+        let test_task_id = uuid::Uuid::new_v4().hyphenated().to_string();
+        request.planning_item_uid = Some(test_task_id.clone());
+        vec![crate::runtime_qa::QaFunctionalTestEvidenceV1 {
+            task_uid: request.parent_task_uid.clone(),
+            complete_diff_hash: request.complete_diff_hash.clone(),
+            review_subject_sha256: request.review_subject_sha256.clone(),
+            receipt: crate::project_runtime::RuntimeReceiptV1 {
+                schema_version: 1,
+                receipt_id: uuid::Uuid::new_v4().hyphenated().to_string(),
+                operation: crate::project_runtime::RuntimeOperation::Test,
+                task_id: test_task_id,
+                target_id: request.target_id.clone().unwrap(),
+                source_sha: request.code_head_sha.clone(),
+                recipe_id: Some("approved-test".into()),
+                state: crate::project_runtime::RuntimeReceiptState::Passed,
+                exit_code: Some(0),
+                artifact_hashes: Default::default(),
+                prepared_dependency_ids: Vec::new(),
+                log_reference: Some(execution_id.clone()),
+                observed_at_unix_ms: 1,
+            },
+            approved_dependency_ids: Vec::new(),
+            execution_id,
+            approved_recipe_argv_sha256: "a".repeat(64),
+            named_results: vec!["test module::behavior ... ok".into()],
+        }]
+    } else {
+        Vec::new()
+    };
     scenarios[0].visual_expectations =
         vec!["Text and controls are readable without overlap".into()];
     while scenarios.len() < visual_scenario_count {
@@ -66,6 +125,12 @@ fn run_visual_review(
                 evidence_refs.push(metadata.source_action.to_string());
                 evidence_refs.push(screenshot.id.clone());
             }
+            evidence_refs.extend(
+                evidence
+                    .functional_test_evidence
+                    .iter()
+                    .map(|item| item.evidence_id()),
+            );
             Ok(ReviewVerdictV1 {
                 subject_hash: crate::runtime_qa::qa_review_subject_sha256(
                     &request, candidate, evidence,
@@ -75,7 +140,7 @@ fn run_visual_review(
                     .iter()
                     .map(|screenshot| screenshot.id.clone())
                     .collect(),
-                unexamined_areas: Vec::new(),
+                unexamined_areas: reviewer_unexamined_areas.clone(),
                 pass: true,
                 outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::Pass),
                 coverage: vec![CoverageV1 {
@@ -90,6 +155,7 @@ fn run_visual_review(
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &functional_test_evidence,
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),
@@ -139,57 +205,6 @@ fn visual_only_coverage_requires_and_accepts_audited_screenshot_inspection() {
             .contains("reviewer inspected the redacted screenshot")
     );
     assert_eq!(stored, result);
-}
-
-#[test]
-fn a_visual_pass_without_screenshot_inspection_stays_incomplete() {
-    let (result, receipt, store, _temp, run_id) =
-        run_visual_review(1, 1, 0, QaAssertionStatus::Untested);
-    assert_eq!(result.outcome, QaOutcome::Incomplete);
-    assert!(receipt.is_none());
-    assert_eq!(
-        result.coverage.requirements[0].status,
-        crate::runtime_qa::QaCoverageStatus::Untested
-    );
-    assert_eq!(
-        result.review_coverage[0].status,
-        crate::runtime_qa::QaReviewCoverageStatusV1::Untested
-    );
-    let (_, _, evidence, _) = store.load_run(&run_id).unwrap();
-    assert!(evidence.logs.iter().any(|line| {
-        line == "some visual expectations lack cited, reviewer-inspected screenshot evidence"
-    }));
-}
-
-/// Production boundary: reviewer coverage must remain untested unless every
-/// visual scenario's screenshot was audited before the lifecycle gate is built.
-/// A pure helper test cannot prove that incomplete visual review with otherwise
-/// passing driver assertions yields no gate receipt. This is an in-process
-/// orchestration test with a temporary store; it needs no Docker, SSH, network,
-/// provider credentials, or browser and has low setup cost.
-#[test]
-fn visual_requirement_pass_requires_inspecting_each_scenario_screenshot() {
-    let (complete, receipt, _, _temp, _) = run_visual_review(2, 2, 2, QaAssertionStatus::Untested);
-    assert_eq!(complete.outcome, QaOutcome::Pass);
-    assert_eq!(
-        receipt.unwrap().decision,
-        crate::core::lifecycle::GateDecision::Approved
-    );
-
-    let (partial, receipt, store, _temp, run_id) =
-        run_visual_review(2, 1, 1, QaAssertionStatus::Passed);
-    assert_eq!(partial.outcome, QaOutcome::Incomplete);
-    assert!(receipt.is_none());
-    assert_eq!(
-        partial.coverage.requirements[0].status,
-        crate::runtime_qa::QaCoverageStatus::Untested
-    );
-    assert_eq!(
-        partial.review_coverage[0].status,
-        crate::runtime_qa::QaReviewCoverageStatusV1::Untested
-    );
-    assert_eq!(partial.reviewed_screenshot_ids.len(), 1);
-    assert_eq!(store.load_run(&run_id).unwrap().3, partial);
 }
 
 /// Production boundary: a reviewer verdict that updates visual assertions and
@@ -258,6 +273,7 @@ fn rejected_review_does_not_persist_visual_assertions_from_partial_apply() {
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),

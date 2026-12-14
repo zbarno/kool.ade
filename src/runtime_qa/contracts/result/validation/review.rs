@@ -36,6 +36,10 @@ pub(super) fn validate_review_coverage(
                     .screenshots
                     .iter()
                     .any(|screenshot| screenshot.id == *reference)
+                    && !manifest
+                        .functional_test_evidence
+                        .iter()
+                        .any(|item| item.evidence_id() == *reference)
                     && !manifest.actions.iter().any(|action| {
                         action.index.to_string() == *reference
                             || action.evidence_ids.contains(reference)

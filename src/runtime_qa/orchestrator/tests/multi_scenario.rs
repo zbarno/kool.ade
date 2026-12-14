@@ -23,6 +23,7 @@ fn blocked_scenario_without_actions_keeps_prior_scenario_evidence() {
     };
     let (result, _) = RuntimeQaOrchestrator::new(&store)
         .execute(QaExecutionContext {
+            functional_test_evidence: &[],
             request: &request,
             scenarios: &scenarios,
             authorization: QaTargetAuthorization::Web(&lease),

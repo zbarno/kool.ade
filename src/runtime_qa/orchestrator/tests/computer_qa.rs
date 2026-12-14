@@ -253,6 +253,7 @@ fn preview_only_driver_cannot_run_computer_qa() {
 
     let error = RuntimeQaOrchestrator::new(&store)
         .execute(QaExecutionContext {
+            functional_test_evidence: &[],
             request: &request,
             scenarios: &scenarios,
             authorization: QaTargetAuthorization::ComputerVm(&target),

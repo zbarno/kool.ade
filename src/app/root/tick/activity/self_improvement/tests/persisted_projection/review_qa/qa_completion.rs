@@ -84,6 +84,7 @@ pub(super) fn run_and_record(
     let (result, _receipt) = RuntimeQaOrchestrator::new(&qa_store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request,
                 scenarios: &[scenario],
                 authorization: QaTargetAuthorization::Web(&authorization),

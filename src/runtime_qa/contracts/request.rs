@@ -225,7 +225,7 @@ impl QaRunRequestV1 {
                 "runtime QA request has invalid aggregate author or artifact provenance".into(),
             );
         }
-        self.desktop_git_bundle_path()?;
+        self.desktop_git_fixture()?;
         let mut dependency_arches = std::collections::BTreeSet::new();
         let mut dependency_arch_bytes = std::collections::BTreeMap::<&str, u64>::new();
         let mut dependency_arch_ids =

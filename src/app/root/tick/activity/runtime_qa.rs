@@ -1,10 +1,13 @@
 use crate::{app::session::Project, core::lifecycle::LifecycleStore};
-use prerequisites::{event_uid, unavailable_reason};
+pub(in crate::app::root) use prerequisites::event_uid;
+use prerequisites::unavailable_reason;
 
 pub(super) mod advance;
+pub(in crate::app::root) mod scenario_status;
 pub(super) use advance::computer_use_context::ComputerQaRuntimeContextV1;
 mod prerequisites;
 pub(crate) mod recipe_queue;
+mod recovery_guard;
 mod reports;
 mod request;
 #[cfg(test)]
@@ -85,6 +88,8 @@ pub(crate) fn request_scenario_revision(
         .map_err(|e| e.to_string())
 }
 
+pub(crate) use recovery_guard::acquire_reportless_run_lock;
+
 pub(crate) fn validate_request_fresh(
     project: &Project,
     task_uid: &str,
@@ -131,7 +136,7 @@ pub(crate) fn persist_synthesized_proposal(
     if request_snapshot.workflow_subject.is_some() {
         let (prepared, revision) = request::workflow::current::prepare(project, request_snapshot)
             .map_err(|e| e.to_string())?;
-        let evidence = request::source_evidence(&prepared)?;
+        let evidence = request::source_evidence(project, &prepared)?;
         let store = crate::runtime_qa::RuntimeQaStore::new(
             crate::runtime_qa::RuntimeQaStore::local_root_for_workspace(
                 project.state.planning_store.project_id,
@@ -192,7 +197,7 @@ pub(in crate::app::root) fn workflow_scenario_inputs(
     Ok((
         request,
         revision,
-        request::source_evidence(&prepared)?,
+        request::source_evidence(project, &prepared)?,
         prepared.task_clone,
     ))
 }

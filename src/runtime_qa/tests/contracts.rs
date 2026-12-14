@@ -32,6 +32,89 @@ fn fixture_base_transition_requires_the_desktop_bundle_and_exact_commit_ids() {
     }
 }
 
+#[test]
+fn empty_offline_repository_reference_is_desktop_only_and_keeps_bundle_validation() {
+    let mut request = request();
+    request.relevant_platforms = vec![QaPlatform::LinuxDesktop];
+    request.test_data_fixture_ref =
+        Some(crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE.into());
+    assert!(request.validate().is_ok());
+    assert_eq!(
+        request.desktop_git_fixture().unwrap(),
+        Some(crate::runtime_qa::desktop_git_fixture::DesktopGitFixture::EmptyOffline)
+    );
+
+    request.relevant_platforms = vec![QaPlatform::Web];
+    assert!(request.validate().is_err());
+    request.relevant_platforms = vec![QaPlatform::LinuxDesktop];
+    request.test_data_fixture_ref = Some("git-bundle-v1:dist/fixture.bundle".into());
+    assert_eq!(
+        request.desktop_git_fixture().unwrap(),
+        Some(
+            crate::runtime_qa::desktop_git_fixture::DesktopGitFixture::Bundle(
+                "dist/fixture.bundle"
+            )
+        )
+    );
+}
+
+#[test]
+fn empty_fixture_request_preserves_reviewed_binding_and_uses_fresh_ids() {
+    let mut original = request();
+    original.relevant_platforms = vec![QaPlatform::LinuxDesktop];
+    let prepared = crate::runtime_qa::desktop_git_fixture::bind_empty_offline_request(
+        &original,
+        uuid::Uuid::new_v4().hyphenated().to_string(),
+        uuid::Uuid::new_v4().hyphenated().to_string(),
+    )
+    .unwrap();
+    assert_ne!(prepared.qa_run_id, original.qa_run_id);
+    assert_ne!(prepared.execution_session_id, original.execution_session_id);
+    assert_eq!(prepared.parent_task_uid, original.parent_task_uid);
+    assert_eq!(prepared.target_id, original.target_id);
+    assert_eq!(prepared.code_head_sha, original.code_head_sha);
+    assert_eq!(
+        prepared.review_subject_sha256,
+        original.review_subject_sha256
+    );
+    assert_eq!(prepared.approved_spec_hash, original.approved_spec_hash);
+    assert_eq!(prepared.requirement_ids, original.requirement_ids);
+    assert_eq!(prepared.acceptance_criteria, original.acceptance_criteria);
+    assert_eq!(prepared.author_run_id, original.author_run_id);
+    assert_eq!(prepared.author_session_id, original.author_session_id);
+    assert_eq!(original.test_data_fixture_ref, None);
+    assert!(
+        crate::runtime_qa::desktop_git_fixture::bind_empty_offline_request(
+            &prepared,
+            uuid::Uuid::new_v4().hyphenated().to_string(),
+            uuid::Uuid::new_v4().hyphenated().to_string(),
+        )
+        .is_err()
+    );
+
+    let fresh_run = uuid::Uuid::new_v4().hyphenated().to_string();
+    let fresh_session = uuid::Uuid::new_v4().hyphenated().to_string();
+    for (run_id, session_id) in [
+        (fresh_run.clone(), fresh_run.clone()),
+        (original.qa_run_id.clone(), fresh_session.clone()),
+        (fresh_run.clone(), original.execution_session_id.clone()),
+        (original.execution_session_id.clone(), fresh_session.clone()),
+        (fresh_run.clone(), original.qa_run_id.clone()),
+        (original.qa_run_id.clone(), fresh_session.clone()),
+        (
+            original.execution_session_id.clone(),
+            original.qa_run_id.clone(),
+        ),
+    ] {
+        assert!(
+            crate::runtime_qa::desktop_git_fixture::bind_empty_offline_request(
+                &original, run_id, session_id
+            )
+            .is_err()
+        );
+    }
+}
+
 fn browser_binding() -> QaPreviewRelayBindingV1 {
     let uid = || uuid::Uuid::new_v4().hyphenated().to_string();
     QaPreviewRelayBindingV1 {

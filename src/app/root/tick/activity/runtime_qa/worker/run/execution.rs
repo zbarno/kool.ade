@@ -108,6 +108,7 @@ pub(super) fn run_service(
     };
     let result = run_reviewed(
         request,
+        &prepared.functional_test_evidence,
         scenarios,
         authorization,
         driver,
@@ -156,6 +157,7 @@ pub(super) fn run_desktop(
     };
     run_reviewed(
         request,
+        &prepared.functional_test_evidence,
         scenarios,
         QaTargetAuthorization::LinuxDesktop(&target),
         driver,

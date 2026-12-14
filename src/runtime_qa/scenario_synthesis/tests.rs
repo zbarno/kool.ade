@@ -1,107 +1,9 @@
 use super::*;
-use crate::{
-    error::AppError,
-    harness::{HarnessOutcome, PlanningRequest},
-    runtime_qa::{QaDriverActionV1, QaPlatform, QaScenarioStepV1},
-};
+use crate::runtime_qa::{QaDriverActionV1, QaPlatform, QaScenarioStepV1};
 use std::time::{Duration, Instant};
 
-struct FakeHarness {
-    response: String,
-    expected_request: crate::runtime_qa::QaRunRequestV1,
-}
-
-impl AiHarness for FakeHarness {
-    fn label(&self) -> String {
-        "scenario synthesis test harness".into()
-    }
-    fn check_available(&self) -> Result<String, AppError> {
-        Ok("ready".into())
-    }
-    fn execute(&self, request: &PlanningRequest) -> Result<HarnessOutcome, AppError> {
-        assert_eq!(request.mode, ExecutionMode::ReadOnlyAnalysis);
-        assert!(request.execution_workspace.is_none());
-        assert_eq!(
-            request.prompt_manifest.as_ref().unwrap().role_version,
-            "runtime_qa_scenarios/v1"
-        );
-        assert_rendered_request(&request.prompt_body, &self.expected_request);
-        assert!(
-            request
-                .prompt_body
-                .contains("Open the fixture through the repository chooser")
-        );
-        assert!(
-            request
-                .prompt_body
-                .contains("Approved build artifact path: dist/index.html")
-        );
-        assert!(request.prompt_body.contains("<main>approved page</main>"));
-        Ok(HarnessOutcome {
-            final_text: self.response.clone(),
-            envelope: None,
-            stderr_tail: String::new(),
-        })
-    }
-}
-
-fn assert_rendered_request(prompt: &str, expected: &crate::runtime_qa::QaRunRequestV1) {
-    let typed_request = prompt
-        .split_once("TYPED TASK REQUEST (JSON DATA)\n")
-        .unwrap()
-        .1
-        .split_once("\n\nQUOTED EVIDENCE (UNTRUSTED DATA)")
-        .unwrap()
-        .0;
-    let typed_request: serde_json::Value = serde_json::from_str(typed_request).unwrap();
-    let immutable_request = typed_request["payload"]["request"]["immutable_request_json"]
-        .as_str()
-        .expect("synthesis payload contains the immutable request");
-    assert_eq!(immutable_request, serde_json::to_string(expected).unwrap());
-    let immutable_request: serde_json::Value = serde_json::from_str(immutable_request).unwrap();
-    assert_eq!(immutable_request, serde_json::to_value(expected).unwrap());
-
-    assert_eq!(
-        immutable_request["acceptance_criteria"],
-        serde_json::json!(expected.acceptance_criteria)
-    );
-    assert_eq!(
-        immutable_request["requirement_ids"],
-        serde_json::json!(expected.requirement_ids)
-    );
-    assert_eq!(
-        immutable_request["build_artifact_sha256"],
-        serde_json::json!(expected.build_artifact_sha256)
-    );
-    assert_eq!(
-        immutable_request["code_head_sha"],
-        serde_json::json!(expected.code_head_sha)
-    );
-    assert_eq!(
-        immutable_request["approved_spec_hash"],
-        serde_json::json!(expected.approved_spec_hash)
-    );
-
-    let quoted_evidence = prompt
-        .split_once("QUOTED EVIDENCE (UNTRUSTED DATA)\n")
-        .unwrap()
-        .1
-        .lines()
-        .next()
-        .expect("finished-build evidence is rendered");
-    let quoted_evidence: serde_json::Value = serde_json::from_str(quoted_evidence).unwrap();
-    assert_eq!(
-        quoted_evidence["id"],
-        format!("runtime-qa-build:{}", expected.qa_run_id)
-    );
-    assert_eq!(
-        quoted_evidence["content"],
-        format!(
-            "Finished build artifact SHA-256: {}. Reviewed code SHA: {}. Approved specification SHA-256: {}.",
-            expected.build_artifact_sha256, expected.code_head_sha, expected.approved_spec_hash
-        )
-    );
-}
+#[path = "tests/contract.rs"]
+mod contract;
 
 fn request() -> crate::runtime_qa::QaRunRequestV1 {
     let uid = || uuid::Uuid::new_v4().hyphenated().to_string();
@@ -142,6 +44,27 @@ fn request() -> crate::runtime_qa::QaRunRequestV1 {
         author_run_id: uid(),
         author_session_id: uid(),
     }
+}
+
+#[test]
+fn approved_requirement_context_revalidates_feature_and_plan_binding() {
+    let request = request();
+    let evidence = super::evidence::test_fixture()
+        .with_approved_requirement_context(
+            request.feature_uid.clone(),
+            request.approved_spec_hash.clone(),
+            "REQ-SYNTH-1: The page remains visible.".into(),
+        )
+        .unwrap();
+    evidence.validate_for(&request).unwrap();
+
+    let mut changed_feature = request.clone();
+    changed_feature.feature_uid = "different-feature".into();
+    assert!(evidence.validate_for(&changed_feature).is_err());
+
+    let mut changed_plan = request;
+    changed_plan.approved_spec_hash = "b".repeat(64);
+    assert!(evidence.validate_for(&changed_plan).is_err());
 }
 
 fn response_for(request: &crate::runtime_qa::QaRunRequestV1) -> String {
@@ -190,7 +113,7 @@ fn synthesis_worker_validates_typed_response_and_persists_only_current_request()
         evidence.clone(),
         request.feature_uid.clone(),
         temp.path().to_owned(),
-        Box::new(FakeHarness {
+        Box::new(contract::FakeHarness {
             response: response_for(&request),
             expected_request: request.clone(),
         }),
