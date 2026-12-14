@@ -257,13 +257,16 @@ fn git(cwd: &std::path::Path, args: &[&str]) -> String {
         .args(args)
         .current_dir(cwd)
         .output()
-        .unwrap();
+        .unwrap_or_else(|_| panic!("failed to execute git command"));
     assert!(
         output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
+        "git command failed with exit status {}",
+        output.status.code().unwrap_or(-1)
     );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    String::from_utf8(output.stdout)
+        .unwrap_or_else(|_| panic!("git command produced non-UTF-8 stdout"))
+        .trim()
+        .to_owned()
 }
 
 fn configure(repo: &std::path::Path) {
