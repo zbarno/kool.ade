@@ -160,6 +160,51 @@ fn rejected_compaction_does_not_append_an_event_before_returning_error() {
     assert!(!path(&slug).exists());
 }
 
+#[test]
+fn unresolved_checkpoint_can_replay_at_cap_but_a_new_checkpoint_cannot_start() {
+    let mut environment = crate::test_support::ProcessEnvironmentGuard::new();
+    let home = std::env::temp_dir().join(format!(
+        "manager-replay-cap-home-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4()
+    ));
+    environment.set("KOOLADE_HOME", &home);
+    let slug = format!("manager-replay-cap-{}", uuid::Uuid::new_v4());
+    let checkpoints = ["first", "second", "third"]
+        .into_iter()
+        .map(|text| {
+            crate::domain::ManagerEventCheckpointV1::from_messages(&[text.into()], None, None, None)
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    let started = |checkpoint: &crate::domain::ManagerEventCheckpointV1| {
+        let mut message = ChatMessage::new(crate::domain::ChatRole::System, "Started", None);
+        message.manager_run_event = Some(crate::domain::ManagerRunEventV1 {
+            run_id: uuid::Uuid::new_v4().hyphenated().to_string(),
+            sequence: 1,
+            outcome: crate::domain::ManagerRunOutcomeV1::Started,
+            checkpoint: Some(checkpoint.clone()),
+            checkpoint_cursor: checkpoint.cursor,
+            checkpoint_sha256: checkpoint.sha256.clone(),
+            retry_after_unix_ms: None,
+        });
+        message
+    };
+    append(&slug, &[started(&checkpoints[0]), started(&checkpoints[1])]).unwrap();
+
+    append(&slug, &[started(&checkpoints[0])]).unwrap();
+    assert!(append(&slug, &[started(&checkpoints[2])]).is_err());
+    assert_eq!(
+        load(&slug)
+            .iter()
+            .filter_map(|message| message.manager_run_event.as_ref())
+            .filter(|event| event.outcome == crate::domain::ManagerRunOutcomeV1::Started)
+            .count(),
+        3,
+        "the exact unresolved digest may replay while distinct digests stay capped"
+    );
+}
+
 mod concurrent;
 
 mod retention;

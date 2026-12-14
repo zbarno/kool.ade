@@ -186,33 +186,52 @@ fn is_code_review_action(
 
 pub(crate) fn has_unpromoted_nonblocking_findings(
     project: &Project,
-    task_uid: &str,
+    lifecycle_task_uid: &str,
+    planning_item_uid: &str,
 ) -> Result<bool, String> {
     let lifecycle = crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store);
     let task = lifecycle
-        .task_for_planning_item(task_uid)
+        .task_for_planning_item(planning_item_uid)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| {
             "lifecycle task is missing during code-review disposition check".to_owned()
         })?;
-    if task.phase != crate::core::lifecycle::TaskPhase::AwaitingSpecReconciliation {
-        return Ok(false);
+    if task.task_uid != lifecycle_task_uid
+        || task.planning_item_uid.as_deref() != Some(planning_item_uid)
+    {
+        return Err("planning item no longer resolves to the exact lifecycle task".into());
     }
-    let state = project
+    match task.phase {
+        crate::core::lifecycle::TaskPhase::AwaitingSpecReconciliation => {}
+        // Post-completion PR refresh candidates reuse this guard before the
+        // refreshed publication gates are checked. Preserve that path without
+        // requiring a new implementation receipt for an already Done task.
+        crate::core::lifecycle::TaskPhase::Done => return Ok(false),
+        _ => {
+            return Err(
+                "lifecycle task is no longer eligible for specification reconciliation".into(),
+            );
+        }
+    }
+    let mut states = project
         .implementation_states
         .values()
-        .find(|state| state.task_uid.as_deref() == Some(task_uid))
-        .ok_or_else(|| {
-            "implementation state is missing for the current reviewed task".to_owned()
-        })?;
+        .filter(|state| state.task_uid.as_deref() == Some(planning_item_uid));
+    let state = states.next().ok_or_else(|| {
+        "implementation state is missing for the current reviewed task".to_owned()
+    })?;
+    if states.next().is_some() {
+        return Err("multiple implementation states claim the current planning item".into());
+    }
     let summary = crate::core::implementation::manager_findings_for_task(
-        &project.state.repo_root,
+        &project.state.planning_store.root,
         &state.ticket,
-        task_uid,
+        planning_item_uid,
     )
     .map_err(|error| error.to_string())?
     .ok_or_else(|| "validated current-head code-review receipt is missing".to_owned())?;
-    if !summary.pass
+    if summary.task_uid != planning_item_uid
+        || !summary.pass
         || summary.head_sha != task.reviewed_code_head_sha.as_deref().unwrap_or_default()
         || summary.subject_hash
             != task
@@ -228,7 +247,7 @@ pub(crate) fn has_unpromoted_nonblocking_findings(
     }
     let current = super::super::catalog::code_reviews::current_findings(project)?;
     Ok(current.into_iter().any(|(_, target)| {
-        target.task_uid == task_uid
+        target.task_uid == planning_item_uid
             && target.scope == crate::harness::prompt_catalog::FindingScopeV1::NonBlocking
             && !has_terminal_nonblocking_disposition(&project.planning_work, &target)
     }))

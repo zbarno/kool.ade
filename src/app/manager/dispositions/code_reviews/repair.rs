@@ -71,7 +71,7 @@ pub(crate) fn next_repair(project: &mut Project) -> Option<(String, String)> {
         );
     }
     let summary = match implementation::manager_findings_for_task(
-        &project.state.repo_root,
+        &project.state.planning_store.root,
         &state.ticket,
         task_uid,
     ) {

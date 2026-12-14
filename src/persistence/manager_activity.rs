@@ -172,6 +172,25 @@ fn unresolved_run_count(messages: &[ChatMessage]) -> usize {
         .count()
 }
 
+fn checkpoint_is_unresolved(messages: &[ChatMessage], digest: &str) -> bool {
+    let mut latest = None;
+    for event in messages
+        .iter()
+        .filter_map(|message| message.manager_run_event.as_ref())
+        .filter(|event| event.checkpoint_sha256 == digest)
+    {
+        latest = Some(event.outcome);
+    }
+    matches!(
+        latest,
+        Some(
+            crate::domain::ManagerRunOutcomeV1::Queued
+                | crate::domain::ManagerRunOutcomeV1::Started
+                | crate::domain::ManagerRunOutcomeV1::Retried
+        )
+    )
+}
+
 pub fn append(slug: &str, messages: &[ChatMessage]) -> std::io::Result<()> {
     if messages.is_empty() {
         return Ok(());
@@ -203,15 +222,18 @@ fn append_with_current(
     current: &[ChatMessage],
     messages: &[ChatMessage],
 ) -> std::io::Result<()> {
+    let mut projected = current.to_vec();
     for message in messages {
         if message.manager_run_event.as_ref().is_some_and(|event| {
             event.outcome == crate::domain::ManagerRunOutcomeV1::Started
-                && unresolved_run_count(current) >= 2
+                && unresolved_run_count(&projected) >= 2
+                && !checkpoint_is_unresolved(&projected, &event.checkpoint_sha256)
         }) {
             return Err(std::io::Error::other(
                 "Manager activity has too many unresolved checkpoints",
             ));
         }
+        projected.push(message.clone());
     }
     let path = path(slug);
     let parent = path.parent().expect("activity path has a parent");

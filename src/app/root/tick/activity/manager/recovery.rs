@@ -2,12 +2,14 @@ use super::super::*;
 use crate::domain::{ManagerRunEventV1, ManagerRunOutcomeV1 as Outcome};
 use std::collections::BTreeMap;
 
-pub(super) fn advance_pending(project: &mut crate::app::session::Project) {
-    if project.activity.manager.is_some() {
-        return;
+pub(super) fn advance_pending(
+    project: &mut crate::app::session::Project,
+) -> Option<crate::domain::ManagerEventCheckpointV1> {
+    if project.activity.manager.is_some() || project.active_turn.is_some() {
+        return None;
     }
     if project.activity.manager_history_error.is_some() {
-        return;
+        return None;
     }
     if let Some(error) = sequence_gap(&project.activity.manager_history) {
         let notice = format!(
@@ -26,7 +28,7 @@ pub(super) fn advance_pending(project: &mut crate::app::session::Project) {
             ));
         }
         project.activity.manager_history_error = Some(notice);
-        return;
+        return None;
     }
     let mut latest = BTreeMap::<String, ManagerRunEventV1>::new();
     let mut checkpoints = BTreeMap::new();
@@ -143,23 +145,9 @@ pub(super) fn advance_pending(project: &mut crate::app::session::Project) {
                         continue;
                     }
                 }
-                for input in &checkpoint.events {
-                    if !project.activity.pending.contains(&input.text) {
-                        project.activity.pending.push(input.text.clone());
-                    }
-                }
-                if project.activity.pending_baseline_review.is_none()
-                    && let Some(review_id) = &checkpoint.baseline_review_id
-                    && let Some(repository_id) = &checkpoint.baseline_repository_id
-                {
-                    project.activity.pending_baseline_review =
-                        Some(crate::app::manager::BaselineReviewRequest {
-                            review_id: review_id.clone(),
-                            repository_id: repository_id.clone(),
-                        });
-                }
                 project.activity.manager_recovery_checked.remove(&digest);
                 project.activity.last_update = now.checked_sub(std::time::Duration::from_secs(31));
+                return Some(checkpoint.clone());
             }
             crate::app::root::harness_selection::CapabilityRefreshRouteState::RouteChanged => {
                 terminal(
@@ -177,6 +165,7 @@ pub(super) fn advance_pending(project: &mut crate::app::session::Project) {
             }
         }
     }
+    None
 }
 
 fn sequence_gap(history: &[crate::domain::ChatMessage]) -> Option<String> {

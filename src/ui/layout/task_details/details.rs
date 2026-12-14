@@ -23,6 +23,13 @@ pub(super) fn paint_required_actions(
         return;
     }
     runtime_qa_scenarios::paint(ui, s, ticket, view);
+    if view
+        .runtime_qa_scenario_proposal
+        .as_ref()
+        .is_some_and(|proposal| proposal.running)
+    {
+        return;
+    }
     runtime_qa_applicability::paint(ui, s, ticket, view);
     lifecycle_spec::paint(ui, s, ticket, view);
 }

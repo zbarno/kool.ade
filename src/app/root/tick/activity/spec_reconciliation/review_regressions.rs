@@ -10,6 +10,9 @@ use crate::{
     harness::prompt_catalog::{ApprovalEffect, DeltaClassification, SpecChangeV1, SpecDeltaV1},
 };
 
+#[path = "review_regressions/identity.rs"]
+mod identity;
+
 #[test]
 // Production boundary: polling a completed worker result persists history,
 // queue acknowledgments and Done/PR work. A reducer-only test cannot prove

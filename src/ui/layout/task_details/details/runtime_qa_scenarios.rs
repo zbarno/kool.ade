@@ -19,6 +19,10 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
     proposal: &task_detail::RuntimeQaScenarioProposal,
     can_revise: bool,
 ) {
+    if proposal.running {
+        paint_running_status(ui);
+        return;
+    }
     if proposal.headless_workflow {
         ui.group(|ui| {
             ui.label(crate::ui::theme::section_heading(
@@ -167,4 +171,45 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
             }
         }
     });
+}
+
+fn paint_running_status(ui: &mut egui::Ui) {
+    ui.group(|ui| {
+        ui.label(crate::ui::theme::section_heading("Runtime QA scenarios"));
+        ui.label("Runtime QA is in progress for this approved proposal. Scenario actions are unavailable until this run finishes.");
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::paint_running_status;
+
+    #[test]
+    fn running_proposal_shows_progress_without_action_controls() {
+        let mut output = egui::Context::default().run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(640.0, 480.0),
+                )),
+                ..Default::default()
+            },
+            paint_running_status,
+        );
+        let text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("Runtime QA is in progress for this approved proposal"));
+        assert!(text.contains("Scenario actions are unavailable until this run finishes."));
+        assert!(!text.contains("Task Details actions are unavailable"));
+        assert!(!text.contains("Approve these exact scenarios"));
+        assert!(!text.contains("fresh Runtime QA request"));
+        output.textures_delta.clear();
+    }
 }

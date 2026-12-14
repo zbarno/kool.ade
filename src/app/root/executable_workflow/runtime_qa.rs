@@ -12,6 +12,23 @@ pub(super) struct Progress {
     updates: Receiver<LiveProgress>,
 }
 
+pub(super) fn worker_matches(
+    project: &Project,
+    task: uuid::Uuid,
+    execution: uuid::Uuid,
+    run_id: &str,
+) -> bool {
+    let controller = &project.activity.planning_workflow;
+    controller.worker.as_ref().is_some_and(|worker| {
+        worker.task == task.to_string()
+            && worker.binding.execution == execution
+            && controller
+                .recipe_progress
+                .as_ref()
+                .is_some_and(|progress| progress.ticket == format!("workflow-run/{task}/{run_id}"))
+    })
+}
+
 pub(super) fn record_progress(project: &mut Project) {
     if let Some(progress) = project.activity.planning_workflow.recipe_progress.take() {
         loop {

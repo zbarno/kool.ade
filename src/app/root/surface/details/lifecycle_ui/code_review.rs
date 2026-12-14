@@ -9,15 +9,16 @@ pub(super) fn details(
     Option<String>,
     Vec<crate::ui::task_detail::CodeReviewDispositionView>,
 ) {
+    let planning_uid = task.planning_item_uid.as_deref().unwrap_or(&task.task_uid);
     let (current_code_review, code_review_load_error) = project
         .implementation_states
         .values()
-        .find(|state| state.task_uid.as_deref() == Some(task.task_uid.as_str()))
+        .find(|state| state.task_uid.as_deref() == Some(planning_uid))
         .map(|state| {
             match crate::core::implementation::manager_findings_for_task(
-                &project.state.repo_root,
+                &project.state.planning_store.root,
                 &state.ticket,
-                &task.task_uid,
+                planning_uid,
             ) {
                 Ok(Some(review))
                     if task.reviewed_code_head_sha.as_deref() == Some(review.head_sha.as_str())
@@ -59,7 +60,7 @@ pub(super) fn details(
         .iter()
         .filter_map(|work| {
             let disposition = work.code_review_disposition.as_ref()?;
-            (work.parent_uid.as_deref() == Some(task.task_uid.as_str())).then(|| {
+            (work.parent_uid.as_deref() == Some(planning_uid)).then(|| {
                 crate::ui::task_detail::CodeReviewDispositionView {
                     finding_id: disposition.finding_id.clone(),
                     subject_hash: disposition.subject_hash.clone(),
