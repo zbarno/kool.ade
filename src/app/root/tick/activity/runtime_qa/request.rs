@@ -6,13 +6,16 @@ use crate::{
     runtime_qa::QaRunRequestV1,
 };
 mod artifact;
+mod functional_test_evidence;
 mod provenance;
+mod saved_request;
 mod targets;
 pub(super) use provenance::{verify_prepared_candidate, verify_provenance_for_request};
 pub(super) use targets::{
     latest_start_receipt, latest_successful_build_receipt, selected_headless_target,
     supports_qa_surface, workspace_target_path,
 };
+mod approved_requirements;
 mod task_spec;
 mod validated;
 #[cfg(target_os = "linux")]
@@ -20,6 +23,21 @@ pub(super) mod workflow;
 pub(super) use artifact::artifact_bundle_sha256;
 use artifact::recipe_sha256;
 use validated::from_reviewed_task;
+
+pub(in crate::app::root::tick::activity::runtime_qa) fn verify_functional_test_evidence(
+    runtime: &ProjectRuntimeStore<'_>,
+    manifest: &crate::project_runtime::ProjectCapabilityManifestV1,
+    target: &AppTargetV1,
+    workspace: &crate::execution::contract::WorkspaceRef,
+    request: &QaRunRequestV1,
+    expected: &[crate::runtime_qa::QaFunctionalTestEvidenceV1],
+) -> Result<(), String> {
+    let current = functional_test_evidence::collect(runtime, manifest, target, workspace, request)?;
+    if current != expected {
+        return Err("validated functional test evidence changed before Runtime QA dispatch".into());
+    }
+    Ok(())
+}
 
 /// Build from reviewed lifecycle state, persisted task text, a verified head,
 /// approved target, successful build receipt, and exact artifact hashes.
@@ -37,6 +55,7 @@ pub(super) struct ReviewedTaskInputs<'a> {
 
 pub(super) struct PreparedRequest {
     pub request: QaRunRequestV1,
+    pub functional_test_evidence: Vec<crate::runtime_qa::QaFunctionalTestEvidenceV1>,
     pub task_clone: std::path::PathBuf,
     pub planning_store: crate::artifacts::planning_store::PlanningStore,
     pub workspace: crate::execution::contract::WorkspaceRef,
@@ -86,7 +105,13 @@ pub(super) fn request_task_revision(task: &TaskRecord) -> u64 {
 /// build receipt, selected artifact snapshot, and explicit scenario approval.
 pub(super) fn prepare(project: &Project, task: &TaskRecord) -> Result<PreparedRequest, String> {
     let lock = ImageLock::bundled().map_err(|error| error.message)?;
-    prepare_at_revision(project, task, request_task_revision(task), &lock)
+    prepare_at_revision(
+        project,
+        task,
+        request_task_revision(task),
+        &lock,
+        saved_request::SavedRequestIntent::Replay,
+    )
 }
 
 pub(super) fn prepare_new_request(
@@ -94,7 +119,29 @@ pub(super) fn prepare_new_request(
     task: &TaskRecord,
 ) -> Result<PreparedRequest, String> {
     let lock = ImageLock::bundled().map_err(|error| error.message)?;
-    prepare_at_revision(project, task, task.revision, &lock)
+    prepare_at_revision(
+        project,
+        task,
+        task.revision,
+        &lock,
+        saved_request::SavedRequestIntent::New,
+    )
+}
+
+/// Prepare a fresh request only for an explicitly selected, separately approved
+/// Linux Desktop target replacing a pending empty synthetic fixture request.
+pub(super) fn prepare_selected_target_replacement(
+    project: &Project,
+    task: &TaskRecord,
+) -> Result<PreparedRequest, String> {
+    let lock = ImageLock::bundled().map_err(|error| error.message)?;
+    prepare_at_revision(
+        project,
+        task,
+        task.revision,
+        &lock,
+        saved_request::SavedRequestIntent::SelectedTargetReplacement,
+    )
 }
 
 #[cfg(test)]
@@ -103,7 +150,13 @@ pub(super) fn prepare_with_fixture_image_lock(
     task: &TaskRecord,
     lock: &ImageLock,
 ) -> Result<PreparedRequest, String> {
-    prepare_at_revision(project, task, request_task_revision(task), lock)
+    prepare_at_revision(
+        project,
+        task,
+        request_task_revision(task),
+        lock,
+        saved_request::SavedRequestIntent::Replay,
+    )
 }
 
 fn prepare_at_revision(
@@ -111,6 +164,7 @@ fn prepare_at_revision(
     task: &TaskRecord,
     request_task_revision: u64,
     lock: &ImageLock,
+    intent: saved_request::SavedRequestIntent,
 ) -> Result<PreparedRequest, String> {
     let planning_item_uid = task
         .planning_item_uid
@@ -218,7 +272,7 @@ fn prepare_at_revision(
         workspace_project_id,
         project.activity.tasks.get(&document.path),
     );
-    let request = from_reviewed_task(
+    let mut request = from_reviewed_task(
         ReviewedTaskInputs {
             task,
             request_task_revision,
@@ -248,8 +302,17 @@ fn prepare_at_revision(
     workspace
         .validate()
         .map_err(|_| "runtime QA workspace identity is invalid".to_owned())?;
+    let test_workspace = crate::execution::contract::WorkspaceRef {
+        project_id: workspace.project_id.clone(),
+        task_id: planning_item_uid.to_owned(),
+        source_sha: workspace.source_sha.clone(),
+    };
+    let functional_test_evidence =
+        functional_test_evidence::collect(&runtime, &manifest, target, &test_workspace, &request)?;
+    saved_request::preserve_empty_fixture_request(task, &mut request, intent)?;
     Ok(PreparedRequest {
         request,
+        functional_test_evidence,
         task_clone: implementation.task_repository.clone(),
         planning_store: project.state.planning_store.clone(),
         workspace,

@@ -1,4 +1,8 @@
 mod input;
+mod prepare_fixture;
+#[cfg(test)]
+#[path = "runtime_qa_scenarios/recovery_tests.rs"]
+mod recovery_tests;
 use super::{KooladeApp, Screen};
 use crate::core::lifecycle::{GateActor, GateDecision, GateReceipt, LifecycleStore};
 use input::request_for_ticket;
@@ -22,6 +26,7 @@ impl KooladeApp {
                 .load_task(&request.parent_task_uid)
                 .map_err(|error| error.to_string())?;
             let state = task.qa_execution.as_ref().ok_or("Missing QA state")?;
+            let mut _reportless_run_lock = None;
             if state.has_blocked_infrastructure_report() {
                 use sha2::Digest as _;
                 let (saved, _, evidence, report) = store.load_current_run(&request.qa_run_id)?;
@@ -42,6 +47,37 @@ impl KooladeApp {
                             .into(),
                     );
                 }
+            } else if state.has_dispatched_block_without_report() {
+                _reportless_run_lock = Some(
+                    crate::app::root::tick::activity::runtime_qa::acquire_reportless_run_lock(
+                        store.root(),
+                        &request.qa_run_id,
+                    )?,
+                );
+                let current_task = LifecycleStore::new(&project.state.planning_store)
+                    .load_task(&request.parent_task_uid)
+                    .map_err(|error| error.to_string())?;
+                let current_state = current_task
+                    .qa_execution
+                    .as_ref()
+                    .ok_or("Missing QA state")?;
+                if current_task.revision != task.revision
+                    || current_state.request.as_ref() != Some(&request)
+                    || !current_state.has_dispatched_block_without_report()
+                {
+                    return Err("The dispatched Runtime QA request changed before recovery.".into());
+                }
+                let approved =
+                    store.load_approved_scenario_proposal(&request, proposal.task_revision)?;
+                if current_state.dispatch_task_revision != Some(proposal.task_revision)
+                    || approved.proposal_sha256.as_deref() != Some(digest)
+                    || approved.task_revision != Some(proposal.task_revision)
+                {
+                    return Err(
+                        "The dispatched failure no longer matches its approved scenario proposal."
+                            .into(),
+                    );
+                }
             } else {
                 store.ensure_scenarios_unapproved(&request)?;
                 if proposal.task_revision != revision {
@@ -59,15 +95,22 @@ impl KooladeApp {
             }
             crate::app::root::tick::activity::runtime_qa::request_scenario_revision(
                 project, &request, revision, digest, feedback,
-            )
+            )?;
+            Ok(())
         })();
         match result {
-            Ok(()) => self.generate_runtime_qa_scenarios(ticket),
+            Ok(()) => self.generate_runtime_qa_scenarios(ticket, 0, "", String::new()),
             Err(error) => self.toasts.warning(error),
         }
     }
 
-    pub(super) fn generate_runtime_qa_scenarios(&mut self, ticket: &str) {
+    pub(super) fn generate_runtime_qa_scenarios(
+        &mut self,
+        ticket: &str,
+        expected_revision: u64,
+        expected_run_id: &str,
+        observations: String,
+    ) {
         let prepared = match &self.screen {
             Screen::Connected(project) => request_for_ticket(project, ticket),
             Screen::Welcome => {
@@ -82,6 +125,17 @@ impl KooladeApp {
                     return;
                 }
             };
+        if !observations.trim().is_empty() && expected_run_id.is_empty() {
+            self.toasts
+                .warning("Scenario observations require the displayed Runtime QA request.");
+            return;
+        }
+        if !expected_run_id.is_empty()
+            && (task_revision != expected_revision || request.qa_run_id != expected_run_id)
+        {
+            self.toasts.warning("The displayed Runtime QA request changed. Reload Task Details before generating scenarios.");
+            return;
+        }
         if let Err(error) = crate::app::root::tick::activity::runtime_qa::validate_request_fresh(
             match &self.screen {
                 Screen::Connected(project) => project,
@@ -109,12 +163,54 @@ impl KooladeApp {
                 .warning("A scenario proposal already exists for this immutable QA request.");
             return;
         }
+        let observation = observations.trim();
+        let (task_revision, source_evidence) = if !observation.is_empty()
+            && request.workflow_subject.is_none()
+        {
+            let lifecycle = LifecycleStore::new(&project.state.planning_store);
+            let event = crate::core::lifecycle::TaskEvent::RuntimeQaScenarioObservationsProvided {
+                request_id: request.qa_run_id.clone(),
+                observations: observation.to_owned(),
+            };
+            if let Err(error) = lifecycle.apply_task_event(
+                &request.parent_task_uid,
+                task_revision,
+                &crate::app::root::tick::activity::runtime_qa::event_uid(
+                    &request.parent_task_uid,
+                    task_revision,
+                    "runtime-qa-scenario-observations",
+                ),
+                event,
+            ) {
+                self.toasts.warning(error.to_string());
+                return;
+            }
+            let (updated_request, updated_revision, updated_evidence, _, _, _) =
+                match request_for_ticket(project, ticket) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        self.toasts.warning(error);
+                        return;
+                    }
+                };
+            if updated_request != request || task_revision.checked_add(1) != Some(updated_revision)
+            {
+                self.toasts.warning(
+                    "The persisted observations changed the task revision or immutable QA request unexpectedly.",
+                );
+                return;
+            }
+            (updated_revision, updated_evidence)
+        } else {
+            (task_revision, source_evidence)
+        };
         let harness = crate::app::root::configured_harness_for_project_task(
             &mut self.task_harness,
             Some(crate::persistence::harness_settings::QA),
             &project.state.harness_routes.routes,
             &Default::default(),
         );
+        let task_uid = request.parent_task_uid.clone();
         project.activity.runtime_qa_scenario_synthesis = Some(
             crate::runtime_qa::scenario_synthesis::ScenarioSynthesisHandle::start(
                 request,
@@ -125,6 +221,10 @@ impl KooladeApp {
                 harness,
             ),
         );
+        project
+            .activity
+            .runtime_qa_scenario_status
+            .remove(&task_uid);
         self.toasts.success("Generating a runtime QA scenario proposal from the approved criteria and finished build evidence.");
     }
 

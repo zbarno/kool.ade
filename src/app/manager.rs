@@ -41,6 +41,7 @@ use std::sync::{
     mpsc,
 };
 
+pub(crate) use activity::RuntimeQaScenarioStatus;
 pub use activity::{PATROL_COOLDOWN, WorkspaceActivity, patrol_manager_due, patrol_note_due};
 mod activity;
 

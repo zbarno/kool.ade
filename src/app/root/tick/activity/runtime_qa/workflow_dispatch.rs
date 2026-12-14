@@ -43,7 +43,7 @@ pub(crate) fn advance(
     let proposal = store
         .load_scenario_proposal(&expected)
         .map_err(anyhow::Error::msg)?;
-    let evidence = request::source_evidence(&prepared).map_err(anyhow::Error::msg)?;
+    let evidence = request::source_evidence(project, &prepared).map_err(anyhow::Error::msg)?;
     proposal
         .validate_source_evidence(&evidence)
         .map_err(anyhow::Error::msg)?;

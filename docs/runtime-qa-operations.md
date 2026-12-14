@@ -103,6 +103,15 @@ The scenario can open that directory through the app under test. An optional
 approved text artifact named `fixture.bundle.md` alongside the bundle can
 describe the fixture's refs and expected content for scenario synthesis.
 
+For a reviewed, undispatched Linux Desktop task with no fixture, Task Details
+also offers an explicit action to prepare a fresh request using an empty offline
+repository. The isolated, network-disabled QA container creates one empty
+commit on `main` at the same private checkout path, with a fixed synthetic
+identity, no remotes, and no user credentials. The action preserves the
+reviewed target and review binding and uses fresh run and session IDs. Scenario
+proposal and execution approval remain separate. Existing requests and their
+receipts are not edited in place.
+
 Use synthetic repositories. This fixture is for offline workflows such as
 opening a pinned spec or checking how the app handles a changed local ref.
 Run live GitHub and protected publication checks through the app's authorized

@@ -69,7 +69,13 @@ impl KooladeApp {
                 }
             }
             ApplicationCommand::GenerateRuntimeQaScenarios { ticket } => {
-                self.generate_runtime_qa_scenarios(&ticket)
+                self.generate_runtime_qa_scenarios(&ticket, 0, "", String::new())
+            }
+            ApplicationCommand::GenerateRuntimeQaScenariosWithObservations { ticket, expected_task_revision, qa_run_id, observations } => {
+                self.generate_runtime_qa_scenarios(&ticket, expected_task_revision, &qa_run_id, observations)
+            }
+            ApplicationCommand::PrepareEmptyDesktopQaFixture { ticket, expected_task_revision } => {
+                self.prepare_empty_desktop_qa_fixture(&ticket, expected_task_revision)
             }
             ApplicationCommand::ReviseRuntimeQaScenarios { ticket, expected_task_revision, proposal_sha256, feedback } => {
                 self.revise_runtime_qa_scenarios(&ticket, expected_task_revision, &proposal_sha256, feedback)

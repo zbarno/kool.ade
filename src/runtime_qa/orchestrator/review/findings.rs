@@ -24,7 +24,10 @@ pub(super) fn append_review_finding(
                     action.scenario_id == scenario.id
                         && (action.index.to_string() == *reference
                             || action.evidence_ids.contains(reference))
-                })
+                }) || evidence
+                    .functional_test_evidence
+                    .iter()
+                    .any(|item| item.evidence_id() == *reference)
             });
             has_requirement && has_cited_evidence
         })

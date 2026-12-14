@@ -93,8 +93,11 @@ impl QaScenarioProposalV1 {
             (Some(evidence), Some(hash), Some(manifest)) => {
                 evidence.validate_for(request)?;
                 if evidence.sha256 != *hash
-                    || crate::harness::prompt_catalog::validate_prompt_manifest(manifest)?
-                        != crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizer
+                    || !matches!(
+                        crate::harness::prompt_catalog::validate_prompt_manifest(manifest)?,
+                        crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizerV1
+                            | crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizer
+                    )
                 {
                     return Err("runtime QA scenario proposal source provenance is invalid".into());
                 }

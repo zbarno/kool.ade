@@ -239,6 +239,7 @@ fn approved_python_recipe_receipts_select_web_qa_and_persist_hash_bound_evidence
     let (result, _) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &[scenario],
                 authorization: QaTargetAuthorization::Web(&lease),

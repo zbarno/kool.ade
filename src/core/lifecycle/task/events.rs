@@ -27,6 +27,10 @@ pub enum TaskEvent {
         previous_proposal_sha256: String,
         feedback: String,
     },
+    RuntimeQaScenarioObservationsProvided {
+        request_id: String,
+        observations: String,
+    },
     RuntimeQaWorkerStarted {
         request_id: String,
     },

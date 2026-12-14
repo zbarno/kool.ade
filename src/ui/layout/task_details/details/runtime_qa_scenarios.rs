@@ -46,19 +46,63 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
             }
         });
     }
+    if proposal.prepare_empty_desktop_fixture {
+        ui.group(|ui| {
+            ui.label(crate::ui::theme::section_heading("Optional empty offline Git fixture"));
+            ui.label("Choosing this creates a fresh Runtime QA request. A disposable, network-disabled Linux Desktop QA container will create one empty commit on main at /tmp/koolade-qa-fixture, with a fixed synthetic identity, no remotes, and no user credentials. The reviewed target, build, and review receipt stay bound to the request. Scenario approval remains a separate decision.");
+            if ui.button("Prepare fresh request with empty offline repository").clicked() {
+                surface.dispatch(crate::ui::ApplicationCommand::PrepareEmptyDesktopQaFixture {
+                    ticket: ticket.to_owned(),
+                    expected_task_revision: proposal.task_revision,
+                });
+            }
+        });
+    }
     ui.group(|ui| {
         ui.label(crate::ui::theme::section_heading("Runtime QA scenarios"));
+        if let Some(status) = proposal.synthesis_status.as_deref() {
+            ui.colored_label(crate::ui::theme::WARNING, status);
+        }
         if proposal.scenarios.is_empty() {
-            ui.label("Scenarios are synthesized from the approved criteria and finished build evidence. Review and approve before any QA run.");
-            ui.label("Generating sends up to 256 KiB of receipt-verified build evidence to the selected QA model. Evidence may include approved build text or bounded startup executable metadata; executable bytes are never sent. Check build outputs for secrets or personal data first.");
-            if ui.button("Send approved build evidence and generate scenarios").clicked() {
-                surface.dispatch(crate::ui::ApplicationCommand::GenerateRuntimeQaScenarios { ticket: ticket.to_owned() });
+            ui.label("No scenario proposal is available for this QA request. Generate scenarios from the approved criteria and finished build evidence, then review and approve before any QA run.");
+            ui.label("Generating sends up to 256 KiB of receipt-verified build evidence to the selected QA model. This can include target artifact text, bounded startup ELF metadata (never executable bytes), and explicitly linked approved requirement definitions. Check build outputs and linked definitions for secrets or personal data first.");
+            if proposal.headless_workflow {
+                if ui.button("Send approved build evidence and generate scenarios").clicked() {
+                    surface.dispatch(crate::ui::ApplicationCommand::GenerateRuntimeQaScenarios { ticket: ticket.to_owned() });
+                }
+            } else {
+                let id = ui.make_persistent_id((ticket, &proposal.qa_run_id, proposal.task_revision, "qa-operator-observations"));
+                let mut observations = ui.data(|data| data.get_temp::<String>(id)).unwrap_or_default();
+                ui.label(format!("Optional observations for reviewed run {} at task revision {}: describe controls, labels, or coordinates you observed in this build (maximum 4096 bytes). Notes are untrusted and sent only when you explicitly generate.", proposal.qa_run_id, proposal.task_revision));
+                ui.text_edit_multiline(&mut observations);
+                let valid = observations.len() <= 4096;
+                if ui.add_enabled(valid, egui::Button::new("Send reviewed evidence and generate scenarios")).clicked() {
+                    surface.dispatch(crate::ui::ApplicationCommand::GenerateRuntimeQaScenariosWithObservations {
+                        ticket: ticket.to_owned(),
+                        expected_task_revision: proposal.task_revision,
+                        qa_run_id: proposal.qa_run_id.clone(),
+                        observations: observations.trim().to_owned(),
+                    });
+                }
+                ui.data_mut(|data| data.insert_temp(id, observations));
             }
             return;
         }
         ui.label(format!("Proposal {} · task revision {}", proposal.proposal_sha256.as_deref().unwrap_or("integrity unavailable"), proposal.task_revision));
+        if !proposal.supplemental_evidence.is_empty() {
+            ui.collapsing("Additional approved requirement evidence", |ui| {
+                ui.label("These linked definitions were supplied as untrusted context. They do not change the immutable request or approval gates.");
+                for evidence in &proposal.supplemental_evidence { ui.monospace(evidence); }
+            });
+        }
+        if let Some(observations) = proposal.operator_observations.as_deref() {
+            ui.collapsing("Operator observations for this reviewed run", |ui| {
+                ui.label(format!("Run {} · task revision {} · untrusted context supplied for scenario synthesis", proposal.qa_run_id, proposal.task_revision));
+                ui.monospace(observations);
+            });
+        }
         if proposal.infrastructure_retry {
-            ui.label("The previous run stopped at an infrastructure failure. Request revised scenarios for a new run of this reviewed build.");
+            ui.label("The previous attempt stopped before a reviewable report was saved. Request revised scenarios for a new run of this reviewed build.");
         } else if proposal.stale {
             ui.colored_label(crate::ui::theme::WARNING, "This proposal belongs to an earlier task revision and cannot be approved. Create a fresh Runtime QA request before continuing.");
             return;
@@ -85,6 +129,7 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
                 _ => "Approved exact proposal for isolated-container Runtime QA. The dispatcher will revalidate it before launch.",
             });
         } else {
+            ui.label("This saved proposal is awaiting explicit approval. No QA scenarios will run until you approve it.");
             let Some(proposal_sha256) = proposal.proposal_sha256.clone() else { return; };
             if can_revise { ui.collapsing("Request scenario changes", |ui| {
                 let id = ui.make_persistent_id((ticket, &proposal_sha256, "scenario-feedback"));
@@ -102,7 +147,7 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
             });
             }
             if proposal.infrastructure_retry { return; }
-            ui.label("This applies only to an isolated Linux desktop app with one approved startup ELF and no fixtures or workflow subject. Approval stages that receipt-verified ELF offline as container input, up to 384 MiB. An existing higher request budget is honored up to 512 MiB. Only verified size and SHA-256 metadata can be sent to the model, never executable bytes. The separate report and screenshot output evidence limit remains 64 MiB.");
+            ui.label("This applies only to an isolated Linux desktop app with one approved startup ELF, no workflow subject, and no target fixture. The request may have no fixture or use the explicitly selected synthetic empty offline Git fixture. No staged bundle is used. Approval stages that receipt-verified ELF offline as container input, up to 384 MiB. An existing higher request budget is honored up to 512 MiB. Only verified size and SHA-256 metadata can be sent to the model, never executable bytes. The separate report and screenshot output evidence limit remains 64 MiB.");
             if ui.button("Approve these exact scenarios in the isolated QA container").clicked() {
                 surface.dispatch(crate::ui::ApplicationCommand::ApproveRuntimeQaScenarios {
                     ticket: ticket.to_owned(),

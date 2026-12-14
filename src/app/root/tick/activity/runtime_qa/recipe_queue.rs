@@ -6,7 +6,6 @@ use crate::{
 };
 
 mod candidate;
-#[cfg(target_os = "linux")]
 pub(super) use candidate::latest_receipt;
 use candidate::{ApprovedCandidate as RecipeCandidate, approved_candidate, next_operation};
 mod start;

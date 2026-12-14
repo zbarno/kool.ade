@@ -205,3 +205,41 @@ fn every_provider_role_calls_only_its_application_owned_mcp_authority() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn codex_runtime_qa_visual_review_registers_only_the_screenshot_tool() {
+    use crate::harness::ExecutionMode;
+
+    // Provider configuration boundary: bind the actual screenshot-mode app
+    // server and check the Codex registration plus its exact app tool surface.
+    let boundary = super::test_boundary_for_mode(
+        ToolAccess::RuntimeQaScreenshots,
+        ExecutionProfile::Worker,
+        ExecutionMode::RuntimeQaVisualReview,
+    );
+    assert!(boundary.server_config.is_some());
+
+    let mut argv = vec!["codex".into()];
+    let mut env = Vec::new();
+    boundary
+        .configure(CliProvider::Codex, &mut argv, &mut env)
+        .unwrap();
+    let registered =
+        registration::assert_server_registration(CliProvider::Codex, &boundary, &argv, &env);
+
+    assert_eq!(boundary.mcp_tool_names(), ["koolade_runtime_qa_screenshot"]);
+    assert!(
+        registered.is_some(),
+        "Codex must register the app MCP server"
+    );
+    assert!(
+        argv.iter()
+            .any(|argument| argument.contains("default_tools_approval_mode=\"prompt\""))
+    );
+    for host_tool in ["shell_tool", "unified_exec", "computer_use", "view_image"] {
+        assert!(
+            argv.windows(2).any(|pair| pair == ["--disable", host_tool]),
+            "Codex must keep {host_tool} disabled"
+        );
+    }
+}

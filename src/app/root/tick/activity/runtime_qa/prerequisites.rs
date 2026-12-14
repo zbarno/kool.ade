@@ -17,7 +17,7 @@ pub(super) use cache_refs::{available_broker_dependencies, selected_broker_cache
 mod manager_requests;
 pub(super) use manager_requests::queue_missing_toolchain_reviews;
 
-pub(super) fn event_uid(task_uid: &str, revision: u64, label: &str) -> String {
+pub(in crate::app::root) fn event_uid(task_uid: &str, revision: u64, label: &str) -> String {
     let namespace = uuid::Uuid::parse_str(task_uid).unwrap_or(uuid::Uuid::NAMESPACE_OID);
     uuid::Uuid::new_v5(&namespace, format!("{label}:{revision}").as_bytes())
         .hyphenated()

@@ -249,6 +249,7 @@ fn worker_rejects_revoked_prepared_start_after_selection_changes_to_new_target()
     };
     let prepared = PreparedRequest {
         request,
+        functional_test_evidence: Vec::new(),
         task_clone: root.path().join("task-clone"),
         planning_store: planning,
         workspace,

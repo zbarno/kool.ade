@@ -65,6 +65,16 @@ pub enum ApplicationCommand {
     GenerateRuntimeQaScenarios {
         ticket: String,
     },
+    GenerateRuntimeQaScenariosWithObservations {
+        ticket: String,
+        expected_task_revision: u64,
+        qa_run_id: String,
+        observations: String,
+    },
+    PrepareEmptyDesktopQaFixture {
+        ticket: String,
+        expected_task_revision: u64,
+    },
     ReviseRuntimeQaScenarios {
         ticket: String,
         expected_task_revision: u64,

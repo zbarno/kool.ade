@@ -53,6 +53,7 @@ fn immutable_approved_run_persists_report_and_returns_gate_receipt() {
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),

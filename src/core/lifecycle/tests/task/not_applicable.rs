@@ -207,5 +207,12 @@ fn headless_not_applicable_requires_exact_reviewer_assessment_and_manager_signof
         task.qa_execution.as_ref().unwrap().status,
         QaExecutionStatusV1::NotApplicable
     );
+    assert!(
+        task.qa_execution
+            .as_ref()
+            .unwrap()
+            .scenario_observations
+            .is_none()
+    );
     task.validate().unwrap();
 }

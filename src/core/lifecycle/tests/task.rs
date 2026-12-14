@@ -110,6 +110,47 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
         TaskEvent::RuntimeQaRequested(request.clone()),
     )
     .unwrap();
+    let observed_revision = task.revision;
+    assert!(
+        task.apply(
+            observed_revision,
+            TaskEvent::RuntimeQaScenarioObservationsProvided {
+                request_id: id(),
+                observations: "Observed submit control".into(),
+            }
+        )
+        .is_err()
+    );
+    task.apply(
+        observed_revision,
+        TaskEvent::RuntimeQaScenarioObservationsProvided {
+            request_id: request.qa_run_id.clone(),
+            observations: "  Observed submit control  ".into(),
+        },
+    )
+    .unwrap();
+    let saved = serde_json::to_vec(&task).unwrap();
+    let restored: TaskRecord = serde_json::from_slice(&saved).unwrap();
+    let note = restored
+        .qa_execution
+        .as_ref()
+        .unwrap()
+        .scenario_observations
+        .as_ref()
+        .unwrap();
+    assert_eq!(note.request_id, request.qa_run_id);
+    assert_eq!(note.task_revision + 1, restored.revision);
+    assert_eq!(note.text, "Observed submit control");
+    let mut stale_observation = restored.clone();
+    stale_observation
+        .qa_execution
+        .as_mut()
+        .unwrap()
+        .scenario_observations
+        .as_mut()
+        .unwrap()
+        .task_revision -= 1;
+    assert!(stale_observation.validate().is_err());
     // Revising an undispatched proposal preserves all reviewed inputs and isolates old approvals.
     let mut revised_task = task.clone();
     let mut replacement = request.clone();
@@ -120,6 +161,23 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
         previous_proposal_sha256: "5".repeat(64),
         feedback: "Open the staged repository using the folder picker.".into(),
     };
+    let mut duplicate_new_ids = replacement.clone();
+    duplicate_new_ids.execution_session_id = duplicate_new_ids.qa_run_id.clone();
+    assert!(
+        revised_task
+            .clone()
+            .apply(revised_task.revision, revise(duplicate_new_ids))
+            .is_err()
+    );
+    let mut swapped_ids = replacement.clone();
+    swapped_ids.qa_run_id = request.execution_session_id.clone();
+    swapped_ids.execution_session_id = request.qa_run_id.clone();
+    assert!(
+        revised_task
+            .clone()
+            .apply(revised_task.revision, revise(swapped_ids))
+            .is_err()
+    );
     let mut changed = replacement.clone();
     changed.build_artifact_sha256 = "9".repeat(64);
     assert!(
@@ -140,6 +198,7 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
             .contains("folder picker")
     );
     assert_eq!(revised.status, QaExecutionStatusV1::Pending);
+    assert!(revised.scenario_observations.is_none());
     assert!(
         revised_task
             .apply(
@@ -161,6 +220,14 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
         .unwrap();
     assert!(
         interrupted
+            .qa_execution
+            .as_ref()
+            .unwrap()
+            .scenario_observations
+            .is_none()
+    );
+    assert!(
+        interrupted
             .apply(interrupted.revision, revise(replacement.clone()))
             .is_err()
     );
@@ -175,6 +242,14 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
             },
         )
         .unwrap();
+    assert!(
+        interrupted
+            .qa_execution
+            .as_ref()
+            .unwrap()
+            .scenario_observations
+            .is_none()
+    );
     interrupted
         .apply(interrupted.revision, revise(replacement.clone()))
         .unwrap();
@@ -183,6 +258,65 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
     assert_eq!(fresh.request.as_ref(), Some(&replacement));
     assert_eq!(fresh.status, QaExecutionStatusV1::Pending);
     assert!(fresh.dispatch_task_revision.is_none() && fresh.result_sha256.is_none());
+
+    let mut evidence_blocked = task.clone();
+    evidence_blocked
+        .apply(
+            evidence_blocked.revision,
+            TaskEvent::RuntimeQaWorkerStarted {
+                request_id: request.qa_run_id.clone(),
+            },
+        )
+        .unwrap();
+    evidence_blocked
+        .apply(
+            evidence_blocked.revision,
+            TaskEvent::RuntimeQaBlocked {
+                request_id: request.qa_run_id.clone(),
+                reason: "QA assertion cannot pass without observed evidence".into(),
+                result_sha256: None,
+                evidence_manifest_sha256: None,
+            },
+        )
+        .unwrap();
+    let mut recovery_request = request.clone();
+    recovery_request.qa_run_id = id();
+    recovery_request.execution_session_id = id();
+    evidence_blocked
+        .apply(evidence_blocked.revision, revise(recovery_request.clone()))
+        .unwrap();
+    let recovered = evidence_blocked.qa_execution.as_ref().unwrap();
+    assert_eq!(recovered.status, QaExecutionStatusV1::Pending);
+    assert_eq!(recovered.request.as_ref(), Some(&recovery_request));
+    assert!(recovered.dispatch_task_revision.is_none());
+    assert!(recovered.result_sha256.is_none() && recovered.evidence_manifest_sha256.is_none());
+    evidence_blocked.validate().unwrap();
+
+    let mut unrelated_block = task.clone();
+    unrelated_block
+        .apply(
+            unrelated_block.revision,
+            TaskEvent::RuntimeQaWorkerStarted {
+                request_id: request.qa_run_id.clone(),
+            },
+        )
+        .unwrap();
+    unrelated_block
+        .apply(
+            unrelated_block.revision,
+            TaskEvent::RuntimeQaBlocked {
+                request_id: request.qa_run_id.clone(),
+                reason: "another worker failure".into(),
+                result_sha256: None,
+                evidence_manifest_sha256: None,
+            },
+        )
+        .unwrap();
+    assert!(
+        unrelated_block
+            .apply(unrelated_block.revision, revise(recovery_request))
+            .is_err()
+    );
 
     let mut stale_head = request.clone();
     stale_head.code_head_sha = request.complete_diff_hash.clone();
@@ -203,6 +337,13 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
     }
     assert!(task.apply(task.revision, diff_bound_report).is_err());
     task.apply(task.revision, qa_event).unwrap();
+    assert!(
+        task.qa_execution
+            .as_ref()
+            .unwrap()
+            .scenario_observations
+            .is_none()
+    );
     let proposal = crate::harness::prompt_catalog::SpecDeltaV1 {
         deltas: vec![crate::harness::prompt_catalog::SpecChangeV1 {
             requirement_id: "FR-1".into(),

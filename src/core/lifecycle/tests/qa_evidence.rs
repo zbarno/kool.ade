@@ -86,6 +86,7 @@ fn record_completed_qa_in(
         code_sha: request.code_head_sha.clone(),
         approved_spec_hash: request.approved_spec_hash.clone(),
         build_hash: request.build_artifact_sha256.clone(),
+        functional_test_evidence: Vec::new(),
         platform: QaPlatform::Web,
         computer_qa_target: None,
         driver_version: request.driver_profile_version.clone(),

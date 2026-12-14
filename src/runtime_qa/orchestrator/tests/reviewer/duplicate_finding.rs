@@ -76,6 +76,7 @@ fn reviewer_correctness_finding_enriches_matching_failed_assertion_once() {
     let (result, _) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),

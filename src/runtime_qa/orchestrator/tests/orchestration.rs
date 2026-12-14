@@ -54,6 +54,7 @@ fn immutable_approved_run_persists_report_and_returns_gate_receipt() {
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),
@@ -125,6 +126,7 @@ fn driver_start_failure_before_first_action_is_persisted_as_infrastructure_block
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),
@@ -192,6 +194,7 @@ fn observed_failed_assertion_is_a_blocking_manager_finding() {
 
     let (result, _) = RuntimeQaOrchestrator::new(&store)
         .execute(QaExecutionContext {
+            functional_test_evidence: &[],
             request: &request,
             scenarios: &scenarios,
             authorization: QaTargetAuthorization::Web(&lease),

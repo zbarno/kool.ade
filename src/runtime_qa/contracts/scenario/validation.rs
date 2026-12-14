@@ -5,7 +5,10 @@ pub fn validate_scenario_set(
     scenarios: &[QaScenarioV1],
 ) -> Result<(), String> {
     request.validate()?;
-    if scenarios.is_empty() || scenarios.len() > request.bounded_limits.max_scenarios as usize {
+    if scenarios.is_empty() {
+        return Err("runtime QA synthesis returned no scenarios".into());
+    }
+    if scenarios.len() > request.bounded_limits.max_scenarios as usize {
         return Err("runtime QA scenario count exceeds the request bounds".into());
     }
     let mut ids = std::collections::BTreeSet::new();

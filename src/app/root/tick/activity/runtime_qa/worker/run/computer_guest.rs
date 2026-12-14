@@ -225,6 +225,7 @@ fn run_in_session(
     };
     super::run_reviewed(
         request,
+        &prepared.functional_test_evidence,
         scenarios,
         QaTargetAuthorization::ComputerVm(&target),
         driver,

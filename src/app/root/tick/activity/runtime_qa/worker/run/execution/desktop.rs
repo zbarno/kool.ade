@@ -60,7 +60,10 @@ pub(crate) fn allows_large_desktop_elf_input(
         && eligibility.workflow_subject_is_none
         && eligibility.runtime_image_profile
             == Some(crate::execution::docker::images::RuntimeProfile::DesktopQa)
-        && eligibility.request_fixture_ref.is_none()
+        && matches!(
+            eligibility.request_fixture_ref,
+            None | Some(crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE)
+        )
         && eligibility.surface == crate::project_runtime::AppSurface::LinuxDesktop
         && eligibility.fixture_ref.is_none()
         && eligibility.platforms == [crate::runtime_qa::QaPlatform::LinuxDesktop]
@@ -141,6 +144,21 @@ mod tests {
         };
         assert!(rejected(LargeDesktopElfInputEligibility {
             fixture_ref: Some("fixture"),
+            ..base()
+        }));
+        assert!(allows_large_desktop_elf_input(
+            LargeDesktopElfInputEligibility {
+                request_fixture_ref: Some(
+                    crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE,
+                ),
+                ..base()
+            }
+        ));
+        assert!(rejected(LargeDesktopElfInputEligibility {
+            request_fixture_ref: Some(
+                crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE,
+            ),
+            fixture_ref: Some("target-fixture"),
             ..base()
         }));
         assert!(rejected(LargeDesktopElfInputEligibility {

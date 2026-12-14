@@ -3,6 +3,7 @@ use sha2::Digest;
 use super::super::{QaRunRequestV1, QaScenarioV1, is_sha256, is_uuid, valid_text};
 use super::{QaAssertionStatus, QaEvidenceManifestV1};
 mod actions;
+mod functional;
 use actions::{requires_state_transition, valid_action_command};
 
 impl QaEvidenceManifestV1 {
@@ -40,6 +41,7 @@ impl QaEvidenceManifestV1 {
             || self.browser_console.len() > 4096
             || self.failed_requests.len() > 4096
             || self.coverage.len() > 4096
+            || !functional::valid_evidence(&self.functional_test_evidence, request)
             || self
                 .logs
                 .iter()

@@ -203,6 +203,7 @@ fn profile_for_platforms(platforms: &[QaPlatform]) -> Result<RuntimeProfile, Str
 #[allow(clippy::too_many_arguments)]
 fn run_reviewed(
     request: &crate::runtime_qa::QaRunRequestV1,
+    functional_test_evidence: &[crate::runtime_qa::QaFunctionalTestEvidenceV1],
     scenarios: &[QaScenarioV1],
     authorization: QaTargetAuthorization<'_>,
     mut driver: impl crate::runtime_qa::QaScenarioDriver,
@@ -240,6 +241,7 @@ fn run_reviewed(
     let (_result, _receipt) = orchestrator.execute_reviewed(
         crate::runtime_qa::QaExecutionContext {
             request,
+            functional_test_evidence,
             scenarios,
             authorization,
             driver: &mut driver,

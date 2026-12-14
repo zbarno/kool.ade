@@ -14,15 +14,48 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaSce
     if task.phase != crate::core::lifecycle::TaskPhase::AwaitingRuntimeQa {
         return None;
     }
-    let request = task.qa_execution.as_ref()?.request.as_ref()?;
-    for_request(
+    let execution = task.qa_execution.as_ref()?;
+    let request = execution.request.as_ref()?;
+    let no_fixture_target =
+        crate::project_runtime::ProjectRuntimeStore::new(&project.state.planning_store)
+            .load_manifest()
+            .ok()
+            .flatten()
+            .is_some_and(|manifest| {
+                request.target_id.as_ref().is_some_and(|target_id| {
+                    manifest.is_active_target(
+                        request.planning_item_uid.as_deref().unwrap_or_default(),
+                        target_id,
+                    ) && manifest.candidate_targets.iter().any(|target| {
+                        target.target_id == *target_id
+                            && Some(target.owning_task_id.as_str())
+                                == request.planning_item_uid.as_deref()
+                            && target.fixture_ref.is_none()
+                            && target.app_surface
+                                == crate::project_runtime::AppSurface::LinuxDesktop
+                    })
+                })
+            });
+    let mut proposal = for_request(
         project,
         request,
         task.revision,
-        task.qa_execution
-            .as_ref()?
-            .has_blocked_infrastructure_report(),
-    )
+        execution.has_blocked_infrastructure_report()
+            || execution.has_dispatched_block_without_report(),
+    )?;
+    proposal.prepare_empty_desktop_fixture = execution.status
+        == crate::core::lifecycle::QaExecutionStatusV1::Pending
+        && execution.dispatch_task_revision.is_none()
+        && request.workflow_subject.is_none()
+        && request.relevant_platforms == [crate::runtime_qa::QaPlatform::LinuxDesktop]
+        && request.test_data_fixture_ref.is_none()
+        && no_fixture_target
+        && task.code_review.as_ref().is_some_and(|review| {
+            review.decision == crate::core::lifecycle::GateDecision::Approved
+        })
+        && proposal.proposal_sha256.is_none()
+        && !proposal.approved;
+    Some(proposal)
 }
 pub(in crate::app::root::surface) fn for_request(
     project: &Project,
@@ -66,7 +99,23 @@ pub(in crate::app::root::surface) fn for_request(
     } else {
         None
     };
+    let operator_observations = if request.workflow_subject.is_none() {
+        crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
+            .load_task(&request.parent_task_uid)
+            .ok()
+            .and_then(|task| task.qa_execution)
+            .and_then(|qa| qa.scenario_observations)
+            .filter(|note| {
+                note.request_id == request.qa_run_id
+                    && note.task_revision.checked_add(1) == Some(revision)
+            })
+            .map(|note| note.text)
+    } else {
+        None
+    };
     Some(RuntimeQaScenarioProposal {
+        prepare_empty_desktop_fixture: false,
+        qa_run_id: request.qa_run_id.clone(),
         headless_workflow,
         #[cfg(target_os = "linux")]
         visual_decision_recorded: headless_workflow
@@ -81,8 +130,21 @@ pub(in crate::app::root::surface) fn for_request(
         proposal_sha256: proposal
             .as_ref()
             .and_then(|proposal| proposal.proposal_sha256().ok()),
-        scenarios: proposal.map_or_else(Vec::new, |proposal| proposal.scenarios),
+        scenarios: proposal
+            .as_ref()
+            .map_or_else(Vec::new, |proposal| proposal.scenarios.clone()),
+        supplemental_evidence: proposal
+            .as_ref()
+            .and_then(|proposal| proposal.source_evidence.as_ref())
+            .and_then(|evidence| evidence.approved_requirement_context.as_ref())
+            .map(|context| vec![context.content.clone()])
+            .unwrap_or_default(),
+        operator_observations,
         infrastructure_retry,
+        synthesis_status:
+            crate::app::root::tick::activity::runtime_qa::scenario_status::for_request(
+                project, request,
+            ),
         approved: approved.is_some(),
         approved_execution_target: approved.map(|approved| approved.execution_target),
         computer_qa_available: request.relevant_platforms

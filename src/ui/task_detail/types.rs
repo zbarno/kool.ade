@@ -7,16 +7,21 @@ pub struct RuntimeQaApplicabilityProposal {
 
 #[derive(Clone)]
 pub struct RuntimeQaScenarioProposal {
+    pub prepare_empty_desktop_fixture: bool,
+    pub qa_run_id: String,
     pub headless_workflow: bool,
     pub visual_decision_recorded: bool,
     pub visual_review: Option<(String, String)>,
     pub task_revision: u64,
     pub proposal_sha256: Option<String>,
     pub scenarios: Vec<crate::runtime_qa::QaScenarioV1>,
+    pub supplemental_evidence: Vec<String>,
+    pub operator_observations: Option<String>,
     pub approved: bool,
     pub approved_execution_target: Option<crate::runtime_qa::QaExecutionTargetV1>,
     pub computer_qa_available: bool,
     pub infrastructure_retry: bool,
+    pub synthesis_status: Option<String>,
     pub stale: bool,
 }
 

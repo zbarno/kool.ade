@@ -78,6 +78,10 @@ pub struct QaEvidenceManifestV1 {
     pub code_sha: String,
     pub approved_spec_hash: String,
     pub build_hash: String,
+    /// Bounded app-validated test recipe receipts and named results from their
+    /// matching private execution journals. These remain untrusted reviewer input.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub functional_test_evidence: Vec<QaFunctionalTestEvidenceV1>,
     pub platform: QaPlatform,
     /// Present only when an app-owned Computer QA driver verified and used the
     /// exact disposable guest session and staged task build.
@@ -95,6 +99,25 @@ pub struct QaEvidenceManifestV1 {
     pub failed_requests: Vec<String>,
     pub coverage: Vec<String>,
     pub retention_policy: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QaFunctionalTestEvidenceV1 {
+    pub task_uid: String,
+    pub complete_diff_hash: String,
+    pub review_subject_sha256: String,
+    pub receipt: crate::project_runtime::RuntimeReceiptV1,
+    pub approved_dependency_ids: Vec<String>,
+    pub execution_id: String,
+    pub approved_recipe_argv_sha256: String,
+    pub named_results: Vec<String>,
+}
+
+impl QaFunctionalTestEvidenceV1 {
+    pub fn evidence_id(&self) -> String {
+        format!("functional-test-{}", self.receipt.receipt_id)
+    }
 }
 
 /// Per-scenario result returned by a concrete app-owned platform driver.

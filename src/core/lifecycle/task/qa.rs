@@ -39,6 +39,8 @@ pub struct QaExecutionStateV1 {
     pub dispatch_task_revision: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scenario_feedback: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenario_observations: Option<BoundScenarioObservationsV1>,
     pub blocked_reason: Option<String>,
     pub result_sha256: Option<String>,
     pub evidence_manifest_sha256: Option<String>,
@@ -57,6 +59,15 @@ impl QaExecutionStateV1 {
             && self.evidence_manifest_sha256.is_some()
     }
 
+    pub(crate) fn has_dispatched_block_without_report(&self) -> bool {
+        self.status == QaExecutionStatusV1::Blocked
+            && self.blocked_reason.as_deref()
+                == Some("QA assertion cannot pass without observed evidence")
+            && self.dispatch_task_revision.is_some()
+            && self.result_sha256.is_none()
+            && self.evidence_manifest_sha256.is_none()
+    }
+
     pub(super) fn pending() -> Self {
         Self {
             schema_version: 1,
@@ -65,6 +76,7 @@ impl QaExecutionStateV1 {
             request_task_revision: None,
             dispatch_task_revision: None,
             scenario_feedback: None,
+            scenario_observations: None,
             blocked_reason: None,
             result_sha256: None,
             evidence_manifest_sha256: None,
@@ -100,6 +112,7 @@ impl QaExecutionStateV1 {
             return Err("runtime QA block does not match the pending request".into());
         }
         self.status = QaExecutionStatusV1::Blocked;
+        self.scenario_observations = None;
         self.applicability = None;
         self.blocked_reason = Some(reason);
         self.result_sha256 = result_sha256;
@@ -123,6 +136,7 @@ impl QaExecutionStateV1 {
         }
         self.status = QaExecutionStatusV1::Running;
         self.dispatch_task_revision = Some(task_revision);
+        self.scenario_observations = None;
         Ok(())
     }
 
@@ -146,6 +160,7 @@ impl QaExecutionStateV1 {
             return Err("runtime QA unavailability is not a pending request blocker".into());
         }
         self.status = QaExecutionStatusV1::Blocked;
+        self.scenario_observations = None;
         self.applicability = None;
         self.blocked_reason = Some(reason);
         Ok(())
@@ -202,6 +217,7 @@ impl QaExecutionStateV1 {
             );
         }
         self.status = QaExecutionStatusV1::Completed;
+        self.scenario_observations = None;
         self.applicability = None;
         self.blocked_reason = None;
         self.result_sha256 = Some(result_sha256);
@@ -225,6 +241,7 @@ impl QaExecutionStateV1 {
             return Err("runtime QA applicability decision is not pending or valid".into());
         }
         self.status = QaExecutionStatusV1::NotApplicable;
+        self.scenario_observations = None;
         self.blocked_reason = None;
         self.result_sha256 = None;
         self.evidence_manifest_sha256 = None;
@@ -233,6 +250,14 @@ impl QaExecutionStateV1 {
         self.applicability = Some(assessment);
         Ok(())
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoundScenarioObservationsV1 {
+    pub task_revision: u64,
+    pub request_id: String,
+    pub text: String,
 }
 
 pub(super) fn is_uuid(value: &str) -> bool {

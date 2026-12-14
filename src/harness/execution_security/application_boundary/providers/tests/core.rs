@@ -25,6 +25,35 @@ fn bounded_implementation_policy_contains_scoped_handoff_guidance() {
 }
 
 #[test]
+fn runtime_qa_visual_policy_supplies_exact_trusted_review_contract() {
+    let boundary = test_boundary(ToolAccess::RuntimeQaScreenshots);
+    let policy = boundary.system_policy();
+    for contract in [
+        "independent Runtime QA visual reviewer",
+        "Before making any visual judgment, call it",
+        "Return exactly one JSON object matching ReviewVerdictV1",
+        "\"subject_hash\": string",
+        "\"tested_evidence_ids\": string[]",
+        "\"coverage\":",
+        "\"findings\":",
+        "mark the affected requirement untested",
+        "never pass it",
+        "no unmet or untested behavior",
+        "cite both the exact inspected screenshot ID and its `source_action` zero-based index written as a decimal string for every visual scenario",
+        "also cite the relevant functional test ID when used",
+        "never use aggregate manifest IDs",
+        "Include every supplied requirement exactly once in coverage",
+        "Make no claims unsupported by supplied or inspected evidence",
+    ] {
+        assert!(
+            policy.contains(contract),
+            "missing trusted contract: {contract}"
+        );
+    }
+    assert_eq!(boundary.mcp_tool_names(), ["koolade_runtime_qa_screenshot"]);
+}
+
+#[test]
 fn launch_profiles_carry_the_discoverable_version_and_capability_gates() {
     let claude = CliProvider::Claude.profile_requirements();
     assert_eq!(claude.minimum_version, Some((2, 1, 268)));

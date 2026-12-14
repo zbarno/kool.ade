@@ -52,6 +52,7 @@ fn seeded_defect_failures_promote_typed_blocking_findings_with_intact_bindings()
     RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),

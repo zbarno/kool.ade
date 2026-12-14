@@ -46,6 +46,7 @@ fn forged_screenshot_id_cannot_authorize_a_visual_qa_pass() {
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &scenarios,
                 authorization: QaTargetAuthorization::Web(&lease),
@@ -67,5 +68,14 @@ fn forged_screenshot_id_cannot_authorize_a_visual_qa_pass() {
     assert!(!evidence.logs.iter().any(|line| {
         line == "independent reviewer inspected screenshot pixels for every visual scenario"
     }));
+    let failure = evidence
+        .logs
+        .iter()
+        .find(|line| line.contains("review failed; category="))
+        .expect("bounded reviewer failure category should be persisted");
+    assert!(failure.contains("category=verdict_application;"));
+    assert!(!failure.contains("forged-screenshot-id"));
+    assert!(!failure.contains("/private/"));
+    assert!(!failure.contains("secret"));
     assert!(store.load_gate_receipt(&request.qa_run_id).is_err());
 }

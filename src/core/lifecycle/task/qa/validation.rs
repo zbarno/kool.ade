@@ -30,6 +30,21 @@ impl QaExecutionStateV1 {
                             == Some(request.author_session_id.as_str())
                 })
         });
+        let observations_valid = self
+            .scenario_observations
+            .as_ref()
+            .is_none_or(|observations| {
+                self.status == QaExecutionStatusV1::Pending
+                    && self.dispatch_task_revision.is_none()
+                    && self.request.as_ref().is_some_and(|request| {
+                        request.workflow_subject.is_none()
+                            && request.qa_run_id == observations.request_id
+                    })
+                    && observations.task_revision.checked_add(1) == Some(task.revision)
+                    && !observations.text.trim().is_empty()
+                    && observations.text.len() <= 4096
+                    && !observations.text.contains('\0')
+            });
         let valid = match self.status {
             QaExecutionStatusV1::Pending => {
                 self.dispatch_task_revision.is_none()
@@ -113,7 +128,7 @@ impl QaExecutionStateV1 {
                     })
             }
         };
-        if self.schema_version != 1 || !valid {
+        if self.schema_version != 1 || !valid || !observations_valid {
             return Err("runtime QA lifecycle state is stale or malformed".into());
         }
         Ok(())

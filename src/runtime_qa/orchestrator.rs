@@ -61,6 +61,7 @@ pub trait QaScenarioDriver {
 
 pub struct QaExecutionContext<'a> {
     pub request: &'a QaRunRequestV1,
+    pub functional_test_evidence: &'a [super::QaFunctionalTestEvidenceV1],
     pub scenarios: &'a [QaScenarioV1],
     pub authorization: QaTargetAuthorization<'a>,
     pub driver: &'a mut dyn QaScenarioDriver,
@@ -113,6 +114,7 @@ impl<'a> RuntimeQaOrchestrator<'a> {
     ) -> Result<(QaResultV1, Option<crate::core::lifecycle::GateReceipt>), String> {
         let QaExecutionContext {
             request,
+            functional_test_evidence,
             scenarios,
             authorization,
             driver,
@@ -194,6 +196,8 @@ impl<'a> RuntimeQaOrchestrator<'a> {
             coverage,
             outcome,
         } = report;
+        evidence.functional_test_evidence = functional_test_evidence.to_vec();
+        evidence.validate(request, scenarios)?;
         let findings = failed_assertion_findings(request, scenarios, &evidence);
         for finding in &findings {
             finding.validate(&evidence)?;
@@ -223,10 +227,10 @@ impl<'a> RuntimeQaOrchestrator<'a> {
             let candidate = result.clone();
             let reviewed = review(&evidence, &candidate, &screenshots).and_then(|verdict| {
                 apply_review_verdict(request, scenarios, &mut evidence, &mut result, verdict)
+                    .map_err(|_| "review_failure:verdict_application".to_owned())
             });
-            if reviewed.is_err() {
-                #[cfg(test)]
-                let review_error = reviewed.as_ref().err().cloned();
+            if let Err(error) = reviewed {
+                let category = review_failure_category(&error);
                 result = candidate;
                 result.outcome = QaOutcome::InfrastructureBlocked;
                 for requirement in &mut result.coverage.requirements {
@@ -238,30 +242,10 @@ impl<'a> RuntimeQaOrchestrator<'a> {
                     .iter()
                     .map(|coverage| format!("{}:{:?}", coverage.requirement_id, coverage.status))
                     .collect();
-                #[cfg(test)]
                 evidence.logs.truncate(254);
-                #[cfg(not(test))]
-                evidence.logs.truncate(255);
-                #[cfg(test)]
-                if let Some(error) = review_error {
-                    let bounded_error = error
-                        .chars()
-                        .map(|character| {
-                            if character.is_control() {
-                                ' '
-                            } else {
-                                character
-                            }
-                        })
-                        .take(256)
-                        .collect::<String>();
-                    evidence.logs.push(format!(
-                        "test-only reviewer failure detail: {bounded_error}"
-                    ));
-                }
-                evidence.logs.push(
-                    "independent runtime QA review could not be completed; result is infrastructure blocked".into(),
-                );
+                evidence.logs.push(format!(
+                    "independent runtime QA review failed; category={category}; result is infrastructure blocked"
+                ));
                 result.evidence_manifest_sha256 = evidence.sha256()?;
             }
         }
@@ -293,5 +277,15 @@ impl<'a> RuntimeQaOrchestrator<'a> {
             self.store.save_gate_receipt(receipt)?;
         }
         Ok((result, receipt))
+    }
+}
+
+fn review_failure_category(error: &str) -> &'static str {
+    match error {
+        "review_failure:provider" => "provider",
+        "review_failure:contract_validation" => "contract_validation",
+        "review_failure:verdict_application" => "verdict_application",
+        "review_failure:inspection" => "inspection",
+        _ => "provider",
     }
 }

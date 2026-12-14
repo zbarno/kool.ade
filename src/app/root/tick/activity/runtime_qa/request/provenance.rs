@@ -38,7 +38,16 @@ pub fn verify_prepared_candidate(
     if current_target != prepared.target {
         return Err("approved runtime target changed after QA request preparation".into());
     }
-    if request.test_data_fixture_ref != current_target.fixture_ref {
+    let fixture_matches_target = match request.desktop_git_fixture()? {
+        Some(crate::runtime_qa::desktop_git_fixture::DesktopGitFixture::EmptyOffline) => {
+            current_target.fixture_ref.is_none()
+        }
+        Some(crate::runtime_qa::desktop_git_fixture::DesktopGitFixture::Bundle(_)) => {
+            request.test_data_fixture_ref == current_target.fixture_ref
+        }
+        None => request.test_data_fixture_ref == current_target.fixture_ref,
+    };
+    if !fixture_matches_target {
         return Err("prepared Runtime QA fixture differs from its approved target".into());
     }
     verify_provenance_for_request(runtime, manifest, current_target)?;

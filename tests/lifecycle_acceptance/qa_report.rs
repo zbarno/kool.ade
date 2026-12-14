@@ -170,6 +170,7 @@ pub(super) fn execute_reviewed_run(
     let (result, receipt) = RuntimeQaOrchestrator::new(&store)
         .execute_reviewed(
             koolade::runtime_qa::QaExecutionContext {
+                functional_test_evidence: &[],
                 request: &request,
                 scenarios: &[scenario],
                 authorization: QaTargetAuthorization::Web(&lease),

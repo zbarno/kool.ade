@@ -55,6 +55,10 @@ fn apply_review_verdict_staged(
         );
     }
     if verdict.subject_hash != expected_hash
+        || verdict
+            .untested
+            .iter()
+            .any(|requirement| !request.requirement_ids.contains(requirement))
         || verdict.coverage.len() != request.requirement_ids.len()
         || request.requirement_ids.iter().any(|requirement| {
             verdict
@@ -76,6 +80,10 @@ fn apply_review_verdict_staged(
                             action.index.to_string() == *reference
                                 || action.evidence_ids.contains(reference)
                         })
+                        && !evidence
+                            .functional_test_evidence
+                            .iter()
+                            .any(|item| item.evidence_id() == *reference)
                 })
         })
     {
@@ -111,6 +119,7 @@ fn apply_review_verdict_staged(
     let reviewer_passes = verdict.pass
         && verdict.findings.is_empty()
         && verdict.untested.is_empty()
+        && verdict.unexamined_areas.is_empty()
         && verdict.coverage.iter().all(|coverage| {
             matches!(
                 &coverage.status,

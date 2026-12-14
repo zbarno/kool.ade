@@ -116,7 +116,10 @@ pub(super) fn configure(
     use crate::harness::ToolAccess;
     if matches!(
         boundary.access(),
-        ToolAccess::ReadOnly | ToolAccess::InvestigationBroker | ToolAccess::BoundedImplementation
+        ToolAccess::ReadOnly
+            | ToolAccess::InvestigationBroker
+            | ToolAccess::BoundedImplementation
+            | ToolAccess::RuntimeQaScreenshots
     ) {
         argv.extend([
             "--config".into(),
