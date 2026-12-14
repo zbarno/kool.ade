@@ -205,6 +205,7 @@ fn decode(
         | PromptRole::PlanReviewerV2
         | PromptRole::PlanReviewerV1
         | PromptRole::CodeReviewer
+        | PromptRole::CodeReviewerV3
         | PromptRole::CodeReviewerV2
         | PromptRole::CodeReviewerV1
         | PromptRole::RuntimeQaReviewer
