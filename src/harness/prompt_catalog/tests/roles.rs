@@ -28,6 +28,7 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         PromptRole::Decomposer,
         PromptRole::Implementer,
         PromptRole::CodeReviewer,
+        PromptRole::CodeReviewerV3,
         PromptRole::CodeReviewerV2,
         PromptRole::CodeReviewerV1,
         PromptRole::RuntimeQaReviewer,
@@ -143,6 +144,11 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         ),
         (
             PromptRole::CodeReviewer,
+            "9a1f57073c6da6cca01db9e0ef7e5d368ddfae2dee1d5037e4b4bda5639c552b",
+            "b6834e008f6ea7231d37ce66dcdf039e4698b130132d4fcfbd6db94b76b965b4",
+        ),
+        (
+            PromptRole::CodeReviewerV3,
             "f9339f8b736644e7a8fe0f143c70c3967a7911d295ca966a5bfad7e4c0907055",
             "2edd72cb0afb5e970aa89368113885362fe1f075ce5ecf109ac9626629d705d2",
         ),
@@ -230,6 +236,7 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         PromptRole::Decomposer,
         PromptRole::Implementer,
         PromptRole::CodeReviewer,
+        PromptRole::CodeReviewerV3,
         PromptRole::CodeReviewerV1,
         PromptRole::RuntimeQaReviewer,
         PromptRole::RuntimeQaReviewerV2,

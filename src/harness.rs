@@ -90,7 +90,7 @@ pub(crate) fn validate_review_invocation(
     };
     let role_phase = request.prompt_manifest.as_ref().and_then(|manifest| {
         match manifest.role_version.as_str() {
-            "code_review/v1" | "code_review/v2" | "code_review/v3" => {
+            "code_review/v1" | "code_review/v2" | "code_review/v3" | "code_review/v4" => {
                 Some("independent_code_review")
             }
             "plan_reviewer/v1" | "plan_reviewer/v2" | "plan_reviewer/v3" => {

@@ -114,7 +114,7 @@ fn planner_v7_manifest_and_assigned_profile_remain_readable_beside_v8() {
 }
 
 #[test]
-fn earlier_code_review_manifests_remain_readable_beside_v3() {
+fn earlier_code_review_manifests_remain_readable_beside_v4() {
     let input = |role| {
         base(
             role,
@@ -146,13 +146,30 @@ fn earlier_code_review_manifests_remain_readable_beside_v3() {
     );
     assert_ne!(v1.system_template_sha256, v2.system_template_sha256);
 
-    let v3 = render(&input(PromptRole::CodeReviewer)).unwrap().manifest;
+    let v3 = render(&input(PromptRole::CodeReviewerV3)).unwrap().manifest;
     assert_eq!(v3.role_version, "code_review/v3");
     assert_eq!(
+        v3.system_template_sha256,
+        "f9339f8b736644e7a8fe0f143c70c3967a7911d295ca966a5bfad7e4c0907055"
+    );
+    assert_eq!(
+        v3.user_template_sha256,
+        "2edd72cb0afb5e970aa89368113885362fe1f075ce5ecf109ac9626629d705d2"
+    );
+    assert_eq!(
         validate_prompt_manifest(&v3).unwrap(),
-        PromptRole::CodeReviewer
+        PromptRole::CodeReviewerV3
     );
     assert_ne!(v2.user_template_sha256, v3.user_template_sha256);
+
+    let v4 = render(&input(PromptRole::CodeReviewer)).unwrap().manifest;
+    assert_eq!(v4.role_version, "code_review/v4");
+    assert_ne!(v3.system_template_sha256, v4.system_template_sha256);
+    assert_eq!(
+        validate_prompt_manifest(&v4).unwrap(),
+        PromptRole::CodeReviewer
+    );
+    assert_ne!(v3.user_template_sha256, v4.user_template_sha256);
 }
 
 #[test]

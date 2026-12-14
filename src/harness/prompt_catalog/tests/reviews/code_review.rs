@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "code_review_v4.rs"]
+mod code_review_v4;
+
 #[test]
 fn independent_reviews_reject_same_run_or_resumable_reviewer_session() {
     let mut input = base(

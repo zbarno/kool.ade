@@ -129,8 +129,9 @@ impl GateReceipt {
                                     crate::harness::prompt_catalog::PromptRole::PlanReviewer
                                         | crate::harness::prompt_catalog::PromptRole::PlanReviewerV2
                                         | crate::harness::prompt_catalog::PromptRole::CodeReviewer
+                                        | crate::harness::prompt_catalog::PromptRole::CodeReviewerV3
                                         | crate::harness::prompt_catalog::PromptRole::CodeReviewerV2
-                        | crate::harness::prompt_catalog::PromptRole::CodeReviewerV1
+                                        | crate::harness::prompt_catalog::PromptRole::CodeReviewerV1
                                         | crate::harness::prompt_catalog::PromptRole::RuntimeQaReviewer
                                         | crate::harness::prompt_catalog::PromptRole::RuntimeQaReviewerV2
                                         | crate::harness::prompt_catalog::PromptRole::RuntimeQaReviewerV3
