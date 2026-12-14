@@ -1,5 +1,10 @@
 use super::{BridgeRequest, CACHE_HEADER_LIMIT, MESSAGE_LIMIT, SessionBinding, ToolResponse};
+mod capacity;
+mod stage_out_diagnostic;
 use crate::execution::session::ExecutionSession;
+#[cfg(test)]
+use capacity::retry_until_deadline;
+use capacity::run_tool_command_with_capacity_retry;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
@@ -197,12 +202,12 @@ pub(super) fn serve_request(
             }
         }
     });
-    let output = session.run_tool_command(&request.command, timeout);
+    let output = run_tool_command_with_capacity_retry(session, &request.command, timeout, cancel);
     done.store(true, Ordering::Release);
     let _ = cancel_watcher.join();
     let response = match output {
         Ok(output) => ToolResponse {
-            stdout: output.stdout,
+            stdout: stage_out_diagnostic::add_stage_out_diagnostic(output.stdout, &output.result),
             stderr: output.stderr,
             exit_code: output.result.exit_code,
             is_error: output.result.exit_code != Some(0)

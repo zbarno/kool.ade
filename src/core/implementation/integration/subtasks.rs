@@ -1,20 +1,21 @@
 use super::super::*;
-use crate::core::lifecycle::{LifecycleStore, TaskPhase, TaskRecord};
+use crate::core::lifecycle::LifecycleStore;
 use std::{collections::BTreeSet, path::Path};
+mod dependencies;
 mod git;
+mod load;
 mod pull_request;
 mod receipt;
 #[cfg(test)]
 #[path = "subtasks/tests.rs"]
 mod tests;
-use git::{ensure_clean, integrated_children};
+mod validation;
+pub(in crate::core::implementation) use dependencies::integrate_reviewed_dependencies;
+use git::{ReviewedMerge, ensure_clean};
 pub(super) use pull_request::validate_for_pr;
 use receipt::{IntegratedSubtask, RECEIPT_FILE, SubtaskIntegrationReceiptV1, read_receipt};
 
-struct ChildState {
-    task: TaskRecord,
-    state: Implementation,
-}
+use load::{ChildState, load_children};
 
 /// Integrate every verified subtask into the controlled parent clone before
 /// the parent implementer, reviewer, QA worker, and spec reconciler run.
@@ -103,14 +104,94 @@ pub fn integrate_subtasks(
         "Parent task was verified before required subtask integration; preserve it for review"
     );
     ensure_clean(&parent_state.task_repository, runner)?;
-    let integrated = integrated_children(
+    let original_head = runner.git(&parent_state.task_repository, &["rev-parse", "HEAD"])?;
+    anyhow::ensure!(
+        runner
+            .git(
+                &parent_state.task_repository,
+                &[
+                    "merge-base",
+                    "--is-ancestor",
+                    &parent_state.base_commit,
+                    &original_head,
+                ],
+            )
+            .is_ok(),
+        "Parent subtask integration is not based on its approved source commit"
+    );
+    let recovered = runner.git(
         &parent_state.task_repository,
-        &parent_state.base_commit,
-        "HEAD",
-        &planned,
-        runner,
+        &[
+            "rev-list",
+            "--first-parent",
+            "--reverse",
+            &format!("{}..{original_head}", parent_state.base_commit),
+        ],
     )?;
+    let recovered = recovered
+        .lines()
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>();
+    anyhow::ensure!(
+        recovered.len() <= children.len(),
+        "Parent clone contains commits beyond the deterministic subtask integration prefix"
+    );
+    anyhow::ensure!(
+        recovered
+            .last()
+            .copied()
+            .unwrap_or(parent_state.base_commit.as_str())
+            == original_head.as_str(),
+        "Pinned parent HEAD does not match the recovered subtask prefix"
+    );
+    let mut integrated = BTreeSet::new();
+    let mut recovered_parent = parent_state.base_commit.clone();
+    for (child, commit) in children.iter().zip(recovered) {
+        let uid = &child.task.task_uid;
+        let head = child
+            .state
+            .verified_head
+            .as_deref()
+            .expect("validated head");
+        let merge_base = validation::dependent_merge_base(
+            state_root,
+            child,
+            &children,
+            &parent,
+            parent_state,
+            &integrated,
+            runner,
+        )?;
+        let child_repo = child
+            .state
+            .task_repository
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("Subtask repository path is not UTF-8"))?;
+        runner.git(
+            &parent_state.task_repository,
+            &["fetch", "--no-tags", child_repo, head],
+        )?;
+        anyhow::ensure!(
+            runner.git(&parent_state.task_repository, &["rev-parse", "FETCH_HEAD"])? == head,
+            "Fetched subtask head differs from its independently reviewed commit"
+        );
+        git::validate_recovered_commit(
+            &parent_state.task_repository,
+            commit,
+            &ReviewedMerge {
+                task_uid: uid,
+                display_id: child.task.planning_item_uid.as_deref().unwrap_or(uid),
+                reviewed_head: head,
+                dependency_head: &merge_base,
+                current: &recovered_parent,
+            },
+            runner,
+        )?;
+        recovered_parent = commit.to_string();
+        integrated.insert(uid.clone());
+    }
 
+    let mut integration_head = original_head.clone();
     for child in &children {
         let uid = &child.task.task_uid;
         let head = child
@@ -126,23 +207,63 @@ pub fn integrate_subtasks(
             .task_repository
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("Subtask repository path is not UTF-8"))?;
-        git::squash_reviewed_child(
-            &parent_state.task_repository,
-            child_repo,
-            uid,
-            child.task.planning_item_uid.as_deref().unwrap_or(uid),
-            head,
+        let merge_base = validation::dependent_merge_base(
+            state_root,
+            child,
+            &children,
+            &parent,
+            parent_state,
+            &integrated,
             runner,
         )?;
+        integration_head = git::squash_reviewed_child_from_base(
+            &parent_state.task_repository,
+            child_repo,
+            &ReviewedMerge {
+                task_uid: uid,
+                display_id: child.task.planning_item_uid.as_deref().unwrap_or(uid),
+                reviewed_head: head,
+                dependency_head: &merge_base,
+                current: &integration_head,
+            },
+            runner,
+        )?;
+        integrated.insert(uid.clone());
     }
+
+    ensure_clean(&parent_state.task_repository, runner)?;
+    anyhow::ensure!(
+        runner.git(
+            &parent_state.task_repository,
+            &["symbolic-ref", "--short", "HEAD"]
+        )? == parent_state.branch,
+        "Parent clone is no longer on its assigned branch; preserving it for review"
+    );
+    anyhow::ensure!(
+        runner.git(&parent_state.task_repository, &["rev-parse", "HEAD"])? == original_head,
+        "Parent clone HEAD changed while subtask merges were being prepared; preserving it for review"
+    );
+    if integration_head != original_head {
+        runner.git(
+            &parent_state.task_repository,
+            &[
+                "merge",
+                "--ff-only",
+                "--no-overwrite-ignore",
+                &integration_head,
+            ],
+        )?;
+    }
+    anyhow::ensure!(
+        runner.git(&parent_state.task_repository, &["rev-parse", "HEAD"])? == integration_head,
+        "Parent clone HEAD changed before the subtask integration receipt was saved"
+    );
 
     let receipt = SubtaskIntegrationReceiptV1 {
         schema_version: 1,
         parent_task_uid: parent.task_uid,
         base_sha: parent_state.base_commit.clone(),
-        integration_head_sha: runner
-            .git(&parent_state.task_repository, &["rev-parse", "HEAD"])?
-            .to_owned(),
+        integration_head_sha: integration_head,
         subtasks: planned,
     };
     receipt.validate()?;
@@ -152,107 +273,4 @@ pub fn integrate_subtasks(
         receipt.subtasks.len()
     ));
     Ok(())
-}
-
-fn load_children(
-    state_root: &Path,
-    planning_store: &crate::artifacts::planning_store::PlanningStore,
-    parent: &TaskRecord,
-    parent_state: &Implementation,
-    runner: &Runner,
-) -> anyhow::Result<Vec<ChildState>> {
-    let lifecycle = LifecycleStore::new(planning_store);
-    let mut children = parent
-        .subtask_uids
-        .iter()
-        .map(|uid| lifecycle.load_task(uid))
-        .collect::<Result<Vec<_>, _>>()?;
-    anyhow::ensure!(
-        children.len() == parent.subtask_uids.len()
-            && children.iter().all(|child| {
-                child.parent_task_uid.as_deref() == Some(parent.task_uid.as_str())
-                    && child.feature_uid == parent.feature_uid
-                    && child.phase == TaskPhase::Done
-                    && child.code_review.as_ref().is_some_and(|receipt| {
-                        receipt.decision == crate::core::lifecycle::GateDecision::Approved
-                    })
-                    && child.runtime_qa.as_ref().is_some_and(|receipt| {
-                        receipt.decision == crate::core::lifecycle::GateDecision::Approved
-                    })
-                    && child.spec_reconciliation.is_some()
-            }),
-        "Parent task cannot start until every owned subtask has current review, QA, and specification receipts"
-    );
-    let mut ordered = Vec::with_capacity(children.len());
-    while !children.is_empty() {
-        let completed = ordered
-            .iter()
-            .map(|child: &TaskRecord| child.task_uid.as_str())
-            .collect::<BTreeSet<_>>();
-        let ready = children.iter().position(|child| {
-            child
-                .dependency_task_uids
-                .iter()
-                .filter(|dependency| parent.subtask_uids.contains(dependency))
-                .all(|dependency| completed.contains(dependency.as_str()))
-        });
-        let Some(index) = ready else {
-            anyhow::bail!("Validated subtask graph has no topological integration order");
-        };
-        ordered.push(children.remove(index));
-    }
-
-    ordered
-        .into_iter()
-        .map(|task| {
-            let planning_uid = task
-                .planning_item_uid
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("Subtask has no planning item identity"))?;
-            let state_dir =
-                super::super::state_paths::state_dir_by_task_uid(state_root, planning_uid)?
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("Verified subtask implementation state is missing")
-                    })?;
-            let state = read_state_file(&state_dir.join("state.json"))?;
-            anyhow::ensure!(
-                state.task_uid.as_deref() == Some(planning_uid)
-                    && state.status == ImplementationStatus::AwaitingApproval
-                    && state.pr_url.is_none()
-                    && state.pr_state.is_none()
-                    && state.merged_commit.is_none()
-                    && state.verified_head.as_deref() == task.reviewed_code_head_sha.as_deref()
-                    && state.repository_id == parent_state.repository_id,
-                "Subtask implementation state is not locally verified for this parent repository"
-            );
-            anyhow::ensure!(
-                task_repository::validate_clone_path_at(&state, &state.task_repository).is_ok(),
-                "Subtask clone path is outside its Kool.ad/e allocation"
-            );
-            anyhow::ensure!(
-                state.task_repository_kind == TaskRepositoryKind::Clone
-                    && state.base_commit == parent_state.base_commit
-                    && state.source_branch == parent_state.source_branch
-                    && state.base == parent_state.base
-                    && state.repository_identity == parent_state.repository_identity
-                    && state.repository_cache == parent_state.repository_cache,
-                "Subtask and parent clones do not share the approved repository baseline"
-            );
-            let head = state.verified_head.as_deref().unwrap_or_default();
-            anyhow::ensure!(
-                runner.git(&state.task_repository, &["rev-parse", "HEAD"])? == head
-                    && runner.git(&state.task_repository, &["symbolic-ref", "--short", "HEAD"])?
-                        == state.branch
-                    && runner
-                        .git(
-                            &state.task_repository,
-                            &["merge-base", "--is-ancestor", &state.base_commit, head],
-                        )
-                        .is_ok(),
-                "Subtask clone no longer matches its reviewed head and base"
-            );
-            ensure_clean(&state.task_repository, runner)?;
-            Ok(ChildState { task, state })
-        })
-        .collect()
 }

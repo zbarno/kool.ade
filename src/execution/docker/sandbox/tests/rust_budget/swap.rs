@@ -2,6 +2,8 @@ use super::*;
 use crate::execution::docker::sandbox::{
     LocalBuildOptions, create_body_with_local_verification_swap,
 };
+#[path = "swap/lib_test.rs"]
+mod lib_test;
 
 #[test]
 fn local_verification_swap_requires_exact_opted_in_default_policy_and_staged_target() {

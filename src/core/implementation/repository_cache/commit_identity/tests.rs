@@ -95,6 +95,20 @@ fn configure_clone_preserves_or_overrides_identity_as_requested() {
             .unwrap(),
         "existing@example.test"
     );
+    // Repeated resume configuration must preserve the config inode when true is already unique.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+
+        let config_path = root.join(".git/config");
+        let configured_inode = fs::metadata(&config_path).unwrap().ino();
+        configure_clone(&root, &approved, true, &runner).unwrap();
+        assert_eq!(
+            fs::metadata(&config_path).unwrap().ino(),
+            configured_inode,
+            "resuming a clone with a unique local true value must preserve .git/config"
+        );
+    }
     configure_clone(&root, &approved, false, &runner).unwrap();
     assert_eq!(
         GitCommitIdentity::from_repository(&root, &runner).unwrap(),
