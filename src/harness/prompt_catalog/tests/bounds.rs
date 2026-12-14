@@ -267,6 +267,46 @@ fn other_roles_keep_the_64_kib_aggregate_evidence_limit() {
 }
 
 #[test]
+fn spec_reconciler_has_a_bounded_large_evidence_aggregate() {
+    let mut input = base(
+        PromptRole::SpecReconciler,
+        RolePayloadV1::SpecSync {
+            approved_requirements: vec!["REQ-1: preserve complete evidence".into()],
+            verified_implementation_refs: vec!["review:synthetic".into()],
+        },
+    );
+    input.evidence_manifest.clear();
+    for index in 0..6 {
+        input.evidence_manifest.push(EvidenceItem {
+            id: format!("evidence-{index}"),
+            workspace_uid: input.workspace_uid.clone(),
+            origin: EvidenceOrigin::Application,
+            confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+            source: "complete reconciliation evidence".into(),
+            content: char::from(b'A' + index as u8).to_string().repeat(60 * 1024),
+        });
+    }
+    let rendered = render(&input).unwrap();
+    for letter in ['A', 'B', 'C', 'D', 'E', 'F'] {
+        assert!(
+            rendered
+                .user
+                .contains(&letter.to_string().repeat(60 * 1024))
+        );
+    }
+
+    input.evidence_manifest.push(EvidenceItem {
+        id: "evidence-over-limit".into(),
+        workspace_uid: input.workspace_uid.clone(),
+        origin: EvidenceOrigin::Application,
+        confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+        source: "complete reconciliation evidence".into(),
+        content: "G".repeat(60 * 1024),
+    });
+    assert!(render(&input).unwrap_err().contains("384 KiB"));
+}
+
+#[test]
 fn evidence_that_exceeds_rendered_budget_is_rejected_without_truncation() {
     let mut input = base(
         PromptRole::Manager,

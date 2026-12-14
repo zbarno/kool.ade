@@ -104,6 +104,12 @@ pub enum Command {
         proposal_sha256: String,
         base_spec_sha256: String,
     },
+    RequestCorrectedSpecProposal {
+        ticket: String,
+        expected_revision: u64,
+        proposal_sha256: String,
+        base_spec_sha256: String,
+    },
     AuthorizeDependency {
         ticket: String,
         request_id: String,

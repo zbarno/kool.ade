@@ -1,4 +1,4 @@
-use super::evidence_item;
+use super::evidence_items;
 use crate::{
     app::session::Project,
     core::lifecycle::{FeatureGoal, SpecSyncQueueEntryV1},
@@ -86,20 +86,19 @@ pub(super) fn prepare(
         .to_string();
     let plan_ref = format!("plan:{}", snapshot.uid);
     let current_ref = format!("current-spec:{current_hash}");
-    let mut evidence_manifest = vec![
-        evidence_item(
-            &plan_ref,
-            &workspace_uid,
-            "approved-feature-plan",
-            feature_text,
-        )?,
-        evidence_item(
-            &current_ref,
-            &workspace_uid,
-            "current-rendered-product-specification",
-            &current_spec,
-        )?,
-    ];
+    let mut evidence_manifest = Vec::new();
+    evidence_manifest.extend(evidence_items(
+        &plan_ref,
+        &workspace_uid,
+        "approved-feature-plan",
+        feature_text,
+    )?);
+    evidence_manifest.extend(evidence_items(
+        &current_ref,
+        &workspace_uid,
+        "current-rendered-product-specification",
+        &current_spec,
+    )?);
     for origin in origins {
         let id = format!("spec-trigger:{}", origin.uid);
         let source =
@@ -115,7 +114,7 @@ pub(super) fn prepare(
             content.push_str("\nUser request: ");
             content.push_str(request);
         }
-        evidence_manifest.push(evidence_item(&id, &workspace_uid, source, &content)?);
+        evidence_manifest.extend(evidence_items(&id, &workspace_uid, source, &content)?);
     }
     let evidence_ids = evidence_manifest
         .iter()
@@ -126,8 +125,9 @@ pub(super) fn prepare(
         .iter()
         .map(|requirement| requirement.stable_id.clone())
         .collect::<Vec<_>>();
+    let role = PromptRole::SpecReconcilerV2;
     let rendered = crate::harness::prompt_catalog::render(&RoleInputV1 {
-        role: PromptRole::SpecReconciler,
+        role,
         workspace_uid,
         feature_uid: feature.feature_uid.clone(),
         task_uid: None,
@@ -137,7 +137,7 @@ pub(super) fn prepare(
         decision_refs: feature.decision_refs.clone(),
         evidence_manifest,
         execution_policy_ref: "feature-refresh/no-implementation-claims/v1".into(),
-        output_schema_version: PromptRole::SpecReconciler.output_schema_version().into(),
+        output_schema_version: role.output_schema_version().into(),
         payload: RolePayloadV1::SpecSync {
             approved_requirements: snapshot
                 .requirements

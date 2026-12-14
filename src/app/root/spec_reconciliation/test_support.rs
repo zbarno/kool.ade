@@ -72,13 +72,14 @@ pub(crate) fn complete(
         approved_spec_hash: Some(task.approved_plan_sha256.clone()),
         decision_refs: Vec::new(),
         evidence_manifest: vec![
-            evidence_item(
+            evidence_items(
                 &spec_ref,
                 &workspace,
                 "fixture",
                 "Synthetic verified fixture",
             )
-            .unwrap(),
+            .unwrap()[0]
+                .clone(),
         ],
         execution_policy_ref: "spec-reconciliation/test-result/v1".into(),
         output_schema_version: PromptRole::SpecReconciler.output_schema_version().into(),

@@ -214,7 +214,11 @@ pub(super) fn task_actor(event: &TaskEvent) -> LifecycleActor {
         TaskEvent::ReconcileSpec { .. }
         | TaskEvent::PublicationGatesRefreshed { .. }
         | TaskEvent::SubtaskReconciled { .. } => LifecycleActor::ApplicationPolicy,
-        TaskEvent::SpecReconciliationRetry { .. } => LifecycleActor::ApplicationPolicy,
+        TaskEvent::SpecReconciliationRetry { .. }
+        | TaskEvent::SpecReconciliationSizePreflightRetry { .. } => {
+            LifecycleActor::ApplicationPolicy
+        }
+        TaskEvent::SpecReconciliationCorrectionRequested { .. } => LifecycleActor::User,
         TaskEvent::Start | TaskEvent::ImplementationFinished { .. } | TaskEvent::BeginRepair => {
             LifecycleActor::Worker
         }

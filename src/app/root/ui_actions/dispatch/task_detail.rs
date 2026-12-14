@@ -72,6 +72,26 @@ pub(super) fn dispatch(app: &mut KooladeApp, command: TaskDetailCommand) {
                 .toasts
                 .warning("Connect a project before approving specification changes."),
         },
+        TaskDetailCommand::RequestCorrectedSpecProposal {
+            ticket,
+            expected_revision,
+            proposal_sha256,
+            base_spec_sha256,
+        } => match &mut app.screen {
+            crate::app::root::Screen::Connected(project) => {
+                match crate::app::root::spec_reconciliation::request_corrected_proposal(
+                    project,
+                    &ticket,
+                    expected_revision,
+                    &proposal_sha256,
+                    &base_spec_sha256,
+                ) {
+                    Ok(()) => app.toasts.success("Requested a corrected proposal. It will return for review."),
+                    Err(error) => app.toasts.warning(error),
+                }
+            }
+            crate::app::root::Screen::Welcome => app.toasts.warning("Connect a project before requesting a corrected proposal."),
+        },
         TaskDetailCommand::AuthorizeDependency {
             ticket,
             request_id,

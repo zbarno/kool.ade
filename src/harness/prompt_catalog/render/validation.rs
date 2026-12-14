@@ -117,6 +117,7 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
             | (PromptRole::Implementer, RolePayloadV1::Worker { .. })
             | (PromptRole::RepairWorker, RolePayloadV1::Repair { .. })
             | (PromptRole::SpecReconciler, RolePayloadV1::SpecSync { .. })
+            | (PromptRole::SpecReconcilerV2, RolePayloadV1::SpecSync { .. })
             | (PromptRole::PrPreparer, RolePayloadV1::Pr { .. })
             | (
                 PromptRole::BootstrapConversation,

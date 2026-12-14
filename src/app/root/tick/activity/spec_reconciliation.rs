@@ -99,27 +99,70 @@ pub(in crate::app::root) fn advance_spec_reconciliation(
         if task.spec_reconciliation_blocker.is_some() {
             if task.spec_reconciliation_spec_sha256.as_deref() == Some(current_spec_sha256.as_str())
             {
-                continue;
-            }
-            let retry_event = event_uid(
-                &task.task_uid,
-                task.revision,
-                "spec-reconciliation-retry-v1",
-                &current_spec_sha256,
-            );
-            match LifecycleStore::new(&project.state.planning_store).retry_spec_reconciliation(
-                &task.task_uid,
-                task.revision,
-                &retry_event,
-                current_spec_sha256.clone(),
-            ) {
-                Ok(updated) => task = updated,
-                Err(error) => {
-                    project.activity.pending.push(format!(
-                        "Specification reconciliation for task {} could not resume after the current spec changed: {error}",
-                        task.task_uid
-                    ));
+                if !exact_retryable_preflight(&task) {
                     continue;
+                }
+                if let Err(reason) = crate::app::root::spec_reconciliation::prepare(project, &task)
+                {
+                    queue_pending_once(
+                        project,
+                        format!(
+                            "Specification reconciliation for task {} remains blocked because current preparation did not validate: {reason}",
+                            task.task_uid
+                        ),
+                    );
+                    continue;
+                }
+                let blocker_sha256 = task
+                    .spec_reconciliation_proposal_sha256
+                    .as_deref()
+                    .unwrap_or_default()
+                    .to_owned();
+                let binding = format!("{blocker_sha256}:{current_spec_sha256}");
+                let retry_event = event_uid(
+                    &task.task_uid,
+                    task.revision,
+                    "spec-reconciliation-size-preflight-retry-v1",
+                    &binding,
+                );
+                match LifecycleStore::new(&project.state.planning_store)
+                    .retry_spec_reconciliation_size_preflight(
+                        &task.task_uid,
+                        task.revision,
+                        &retry_event,
+                        current_spec_sha256.clone(),
+                        blocker_sha256,
+                    ) {
+                    Ok(updated) => task = updated,
+                    Err(error) => {
+                        project.activity.pending.push(format!(
+                            "Specification reconciliation for task {} could not resume after its validated preflight: {error}",
+                            task.task_uid
+                        ));
+                        continue;
+                    }
+                }
+            } else {
+                let retry_event = event_uid(
+                    &task.task_uid,
+                    task.revision,
+                    "spec-reconciliation-retry-v1",
+                    &current_spec_sha256,
+                );
+                match LifecycleStore::new(&project.state.planning_store).retry_spec_reconciliation(
+                    &task.task_uid,
+                    task.revision,
+                    &retry_event,
+                    current_spec_sha256.clone(),
+                ) {
+                    Ok(updated) => task = updated,
+                    Err(error) => {
+                        project.activity.pending.push(format!(
+                            "Specification reconciliation for task {} could not resume after the current spec changed: {error}",
+                            task.task_uid
+                        ));
+                        continue;
+                    }
                 }
             }
         }
@@ -177,6 +220,31 @@ fn hash_text(value: &str) -> String {
     format!("{:x}", sha2::Sha256::digest(value.as_bytes()))
 }
 
+fn exact_retryable_preflight(task: &crate::core::lifecycle::TaskRecord) -> bool {
+    let Some(reason) = task.spec_reconciliation_blocker.as_deref() else {
+        return false;
+    };
+    let digest_reason = reason
+        .strip_prefix("SpecReconciler did not complete: ")
+        .unwrap_or(reason);
+    task.spec_reconciliation_proposal_json.is_none()
+        && task.spec_reconciliation_proposal_sha256.as_deref()
+            == Some(hash_text(digest_reason).as_str())
+        && (matches!(
+            reason,
+            "approved-plan evidence exceeds the SpecReconciler prompt limit"
+                | "approved-task evidence exceeds the SpecReconciler prompt limit"
+                | "independent-code-review evidence exceeds the SpecReconciler prompt limit"
+                | "persisted-runtime-qa evidence exceeds the SpecReconciler prompt limit"
+                | "current-product-specification evidence exceeds the SpecReconciler prompt limit"
+                | "provider-reported-pr-state-not-current-checkout evidence exceeds the SpecReconciler prompt limit"
+        ) || digest_reason == LEGACY_SCHEMA_ENVELOPE_ERROR
+            && reason.starts_with("SpecReconciler did not complete: "))
+}
+
+const LEGACY_SCHEMA_ENVELOPE_ERROR: &str =
+    "unknown field `schema_version`, expected `deltas` at line 2 column 18";
+
 fn stable_uid(task_uid: &str, name: &str) -> String {
     let namespace = uuid::Uuid::parse_str(task_uid).unwrap_or(uuid::Uuid::NAMESPACE_OID);
     uuid::Uuid::new_v5(&namespace, name.as_bytes())
@@ -201,21 +269,5 @@ fn now_ms() -> u64 {
 mod review_regressions;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn identical_code_review_disposition_errors_are_queued_once() {
-        let mut app = crate::app::root::board_tests::fixture();
-        let crate::app::root::Screen::Connected(project) = &mut app.screen else {
-            unreachable!()
-        };
-        project.activity.pending.clear();
-        let message = "Task task:synthetic code-review dispositions could not be checked before specification reconciliation: store unavailable";
-
-        queue_pending_once(project, message.into());
-        queue_pending_once(project, message.into());
-
-        assert_eq!(project.activity.pending, [message]);
-    }
-}
+#[path = "spec_reconciliation/tests.rs"]
+mod tests;

@@ -220,7 +220,7 @@ fn decode(
         }
         PromptRole::Decomposer => parse!(TaskGraphV1, TaskGraph),
         PromptRole::Implementer | PromptRole::RepairWorker => parse!(WorkResultV1, WorkResult),
-        PromptRole::SpecReconciler => parse!(SpecDeltaV1, SpecDelta),
+        PromptRole::SpecReconciler | PromptRole::SpecReconcilerV2 => parse!(SpecDeltaV1, SpecDelta),
         PromptRole::PrPreparer => parse!(PrProposalV1, PrProposal),
     }
 }

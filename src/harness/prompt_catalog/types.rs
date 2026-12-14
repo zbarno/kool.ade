@@ -43,6 +43,7 @@ pub enum PromptRole {
     RuntimeQaScenarioSynthesizerV1,
     RuntimeQaScenarioSynthesizer,
     SpecReconciler,
+    SpecReconcilerV2,
     RepairWorker,
     PrPreparer,
     BootstrapConversation,
@@ -75,6 +76,7 @@ impl PromptRole {
             Self::RuntimeQaScenarioSynthesizerV1 => "runtime_qa_scenarios/v1",
             Self::RuntimeQaScenarioSynthesizer => "runtime_qa_scenarios/v2",
             Self::SpecReconciler => "spec_sync/v1",
+            Self::SpecReconcilerV2 => "spec_sync/v2",
             Self::RepairWorker => "repair/v1",
             Self::PrPreparer => "pr/v1",
             Self::BootstrapConversation => "bootstrap_conversation/v2",
@@ -104,7 +106,7 @@ impl PromptRole {
             }
             Self::Decomposer => "TaskGraphV1",
             Self::Implementer | Self::RepairWorker => "WorkResultV1",
-            Self::SpecReconciler => "SpecDeltaV1",
+            Self::SpecReconciler | Self::SpecReconcilerV2 => "SpecDeltaV1",
             Self::PrPreparer => "PRProposalV1",
             Self::BootstrapConversation => "BootstrapConversationResponseV1",
         }
@@ -149,6 +151,7 @@ impl PromptRole {
                 include_str!("../../prompts/v2/runtime_qa_scenarios.system.md")
             }
             Self::SpecReconciler => include_str!("../../../prompts/v1/spec_sync.system.md"),
+            Self::SpecReconcilerV2 => include_str!("../../../prompts/v2/spec_sync.system.md"),
             Self::RepairWorker => include_str!("../../../prompts/v1/repair.system.md"),
             Self::PrPreparer => include_str!("../../../prompts/v1/pr.system.md"),
             Self::BootstrapConversation => {
@@ -188,6 +191,7 @@ impl PromptRole {
                 include_str!("../../prompts/v1/runtime_qa_scenarios.user.md")
             }
             Self::SpecReconciler => include_str!("../../../prompts/v1/spec_sync.user.md"),
+            Self::SpecReconcilerV2 => include_str!("../../../prompts/v2/spec_sync.user.md"),
             Self::RepairWorker => include_str!("../../../prompts/v1/repair.user.md"),
             Self::PrPreparer => include_str!("../../../prompts/v1/pr.user.md"),
             Self::BootstrapConversation => {
@@ -216,6 +220,7 @@ impl PromptRole {
             | Self::PlannerConversationV7
             | Self::Decomposer
             | Self::SpecReconciler
+            | Self::SpecReconcilerV2
             | Self::PrPreparer => "no_tools; propose_typed_actions_only",
             Self::BootstrapConversation => "no_tools; typed_suggestions_only",
             Self::PlanReviewer

@@ -174,6 +174,64 @@ impl LifecycleStore<'_> {
         )
     }
 
+    /// Resume once after an unchanged-spec size preflight blocker, bound to
+    /// the exact blocker digest and current spec. TaskRecord enforces the
+    /// size-only/no-proposal conditions before clearing it.
+    pub fn retry_spec_reconciliation_size_preflight(
+        &self,
+        task_uid: &str,
+        expected_revision: u64,
+        event_uid: &str,
+        current_spec_sha256: String,
+        blocker_sha256: String,
+    ) -> Result<TaskRecord, StoreError> {
+        self.apply_task_event(
+            task_uid,
+            expected_revision,
+            event_uid,
+            TaskEvent::SpecReconciliationSizePreflightRetry {
+                current_spec_sha256,
+                blocker_sha256,
+            },
+        )
+    }
+
+    pub fn request_spec_reconciliation_correction(
+        &self,
+        task_uid: &str,
+        expected_revision: u64,
+        event_uid: &str,
+        current_spec_sha256: String,
+        proposal_sha256: String,
+    ) -> Result<TaskRecord, StoreError> {
+        for path in [
+            format!("state/lifecycle_spec_approvals/{task_uid}-{proposal_sha256}.json"),
+            format!("state/spec_publications/{task_uid}-{proposal_sha256}.json"),
+            format!("state/spec_publications/pending/{task_uid}-{proposal_sha256}.json"),
+        ] {
+            match self.store.read(&path) {
+                Ok(_) => {
+                    return Err(StoreError::MalformedState(
+                        "specification proposal already has approval or publication activity"
+                            .into(),
+                    ));
+                }
+                Err(StoreError::Io { source, .. })
+                    if source.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        self.apply_task_event(
+            task_uid,
+            expected_revision,
+            event_uid,
+            TaskEvent::SpecReconciliationCorrectionRequested {
+                current_spec_sha256,
+                proposal_sha256,
+            },
+        )
+    }
+
     /// Record the validated no-delta result of the bounded reconciler pass.
     pub fn reconcile_specification(
         &self,

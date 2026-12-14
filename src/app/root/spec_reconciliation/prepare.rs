@@ -1,11 +1,11 @@
 use super::request::{RequestInputs, build_request};
-use super::{evidence_item, spec_binding_hash};
+use super::{evidence_items, spec_binding_hash};
 use crate::harness::PlanningRequest;
 use crate::{app::session::Project, core::lifecycle::TaskRecord};
 use sha2::Digest as _;
 use std::sync::{Arc, atomic::AtomicBool};
 
-pub(super) fn prepare(
+pub(in crate::app::root) fn prepare(
     project: &Project,
     task: &TaskRecord,
 ) -> Result<
@@ -153,10 +153,11 @@ pub(super) fn prepare(
     let review_ref = format!("review:{}", review.receipt_uid);
     let qa_ref = format!("qa:{}", qa.qa_run_id);
     let spec_ref = format!("current-spec:{spec_sha256}");
-    let mut evidence_manifest = vec![
-        evidence_item(&plan_ref, &workspace_uid, "approved-plan", feature_text)?,
-        evidence_item(&task_ref, &workspace_uid, "approved-task", &task_doc.text)?,
-        evidence_item(
+    let mut evidence_manifest = Vec::new();
+    for items in [
+        evidence_items(&plan_ref, &workspace_uid, "approved-plan", feature_text)?,
+        evidence_items(&task_ref, &workspace_uid, "approved-task", &task_doc.text)?,
+        evidence_items(
             &review_ref,
             &workspace_uid,
             "independent-code-review",
@@ -169,20 +170,22 @@ pub(super) fn prepare(
             ))
             .map_err(|error| error.to_string())?,
         )?,
-        evidence_item(
+        evidence_items(
             &qa_ref,
             &workspace_uid,
             "persisted-runtime-qa",
             &serde_json::to_string(&(&persisted_request, &scenarios, &evidence, &result))
                 .map_err(|error| error.to_string())?,
         )?,
-        evidence_item(
+        evidence_items(
             &spec_ref,
             &workspace_uid,
             "current-product-specification",
             &current_spec,
         )?,
-    ];
+    ] {
+        evidence_manifest.extend(items);
+    }
     if post_completion_pr_refresh {
         let work_uid = task.pr_work_item_uid.as_deref().unwrap();
         let work = crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
@@ -201,7 +204,7 @@ pub(super) fn prepare(
             &work.merged_commit_sha,
         ))
         .map_err(|error| error.to_string())?;
-        evidence_manifest.push(evidence_item(
+        evidence_manifest.extend(evidence_items(
             &pr_ref,
             &workspace_uid,
             "provider-reported-pr-state-not-current-checkout",

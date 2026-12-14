@@ -36,6 +36,7 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         PromptRole::RuntimeQaReviewerV3,
         PromptRole::RuntimeQaScenarioSynthesizer,
         PromptRole::SpecReconciler,
+        PromptRole::SpecReconcilerV2,
         PromptRole::RepairWorker,
         PromptRole::PrPreparer,
         PromptRole::BootstrapConversation,
@@ -55,6 +56,22 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         PromptRole::Manager
             .system()
             .contains("A proposed improvement is not permission to code")
+    );
+    assert_eq!(PromptRole::SpecReconciler.id(), "spec_sync/v1");
+    assert_eq!(PromptRole::SpecReconcilerV2.id(), "spec_sync/v2");
+    assert_eq!(
+        PromptRole::SpecReconcilerV2.output_schema_version(),
+        "SpecDeltaV1"
+    );
+    assert!(
+        PromptRole::SpecReconcilerV2
+            .system()
+            .contains("exactly one JSON object")
+    );
+    assert!(
+        PromptRole::SpecReconcilerV2
+            .system()
+            .contains("Do not include `schema_version`")
     );
     assert!(
         PromptRole::Manager
@@ -242,6 +259,7 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         PromptRole::RuntimeQaReviewerV2,
         PromptRole::RuntimeQaReviewerV3,
         PromptRole::SpecReconciler,
+        PromptRole::SpecReconcilerV2,
         PromptRole::RepairWorker,
         PromptRole::PrPreparer,
         PromptRole::BootstrapConversation,
