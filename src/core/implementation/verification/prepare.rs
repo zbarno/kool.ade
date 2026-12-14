@@ -11,6 +11,7 @@ pub(in crate::core::implementation) fn prepare_verified(
     harness: &dyn AiHarness,
     runner: &Runner,
     user_context: Option<&str>,
+    latest_decision_uid: Option<&str>,
     accrual: Option<&crate::core::time_accrual::AgentSpan>,
     computer_use: Option<&crate::core::implementation::ComputerUseRunContext>,
 ) -> anyhow::Result<()> {
@@ -105,6 +106,7 @@ pub(in crate::core::implementation) fn prepare_verified(
                     attempt,
                     verification_corrections,
                     machine_repair_assignment,
+                    latest_decision_uid,
                 },
                 computer_use,
             )?;

@@ -13,6 +13,7 @@ fn trusted_activity_root_stays_separate_from_repository_cache_root() {
         computer_use: None,
         accrual: None,
         user_context: None,
+        latest_decision_uid: None,
     };
 
     assert_eq!(
@@ -58,6 +59,7 @@ fn current_reviewed_base_preserves_head_and_rejects_unverified_clone_edits() {
         auto_publish_gate: None,
         require_independent_checks: false,
         user_context: None,
+        latest_decision_uid: None,
         accrual: None,
         claim_lease: None,
         computer_use: None,

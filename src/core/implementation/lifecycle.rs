@@ -54,6 +54,7 @@ pub(super) fn execute(
         harness,
         runner,
         policy.user_context,
+        policy.latest_decision_uid,
         policy.accrual.as_ref(),
         policy.computer_use,
     )?;

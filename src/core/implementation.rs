@@ -282,6 +282,7 @@ pub(crate) struct RunOptions<'a> {
     publication_mode: PublicationMode,
     require_independent_checks: bool,
     user_context: Option<&'a str>,
+    latest_decision_uid: Option<&'a str>,
     auto_publish_gate: Option<Arc<AtomicBool>>,
     claim_lease: Option<crate::core::task_claim::ClaimLeaseHandle>,
     computer_use: Option<ComputerUseRunContext>,
@@ -300,6 +301,7 @@ pub(crate) struct ComputerUseRunContext {
 struct ExecutionPolicy<'a> {
     activity_root: Option<&'a Path>,
     user_context: Option<&'a str>,
+    latest_decision_uid: Option<&'a str>,
     publication_mode: PublicationMode,
     require_independent_checks: bool,
     auto_publish_gate: Option<&'a AtomicBool>,

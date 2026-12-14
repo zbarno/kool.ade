@@ -18,7 +18,8 @@ pub use code_review_disposition::{
 pub use cycles::{MAX_TASK_INTENT_CYCLE_GOAL_BYTES, TaskIntentCycleV1, start_follow_up_cycle};
 pub use decisions::{
     MAX_TASK_DECISION_BYTES, TaskDecisionAuthorityReceiptV1, TaskDecisionRecordV1,
-    TaskDecisionSourceV1, TaskDecisionStatusV1, save_task_decision, task_decision_context,
+    TaskDecisionSourceV1, TaskDecisionStatusV1, ValidatedTaskDirections, save_task_decision,
+    task_decision_bundle, task_decision_context,
 };
 pub use history::{
     TaskIntentEventEvidenceV1, TaskIntentEventKindV1, TaskIntentEventV1, TaskIntentGateKindV1,

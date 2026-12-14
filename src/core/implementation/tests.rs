@@ -68,6 +68,7 @@ pub(crate) fn run_generated_child(
             publication_mode: PublicationMode::CreatePullRequest,
             require_independent_checks: true,
             user_context: None,
+            latest_decision_uid: None,
             auto_publish_gate: None,
             claim_lease: None,
             computer_use: None,
