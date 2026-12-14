@@ -91,10 +91,20 @@ pub(crate) fn configure_clone(
     preserve_existing: bool,
     runner: &Runner,
 ) -> anyhow::Result<()> {
-    runner.git(
-        repository,
-        &["config", "--local", "user.useConfigOnly", "true"],
-    )?;
+    let preserve_use_config_only = preserve_existing
+        && matches!(
+            runner.git_nul_records(
+                repository,
+                &["config", "--local", "--null", "--get-all", "user.useConfigOnly"],
+            ),
+            Ok(values) if values.as_slice() == ["true"]
+        );
+    if !preserve_use_config_only {
+        runner.git(
+            repository,
+            &["config", "--local", "user.useConfigOnly", "true"],
+        )?;
+    }
     for (key, value) in [
         ("user.name", identity.name.as_str()),
         ("user.email", identity.email.as_str()),

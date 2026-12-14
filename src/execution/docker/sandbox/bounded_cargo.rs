@@ -12,10 +12,16 @@ pub(crate) fn uses_bounded_rust_build(
         return false;
     };
     match mode {
-        ExecutionModeV1::Implementation => uses_bounded_cargo_script(Some(script)),
+        ExecutionModeV1::Implementation => {
+            uses_bounded_cargo_script(Some(script)) || uses_implementation_clippy_script(script)
+        }
         ExecutionModeV1::Verification => uses_locked_rust_verification_script(script),
         _ => false,
     }
+}
+
+fn uses_implementation_clippy_script(script: &str) -> bool {
+    script == "cargo +1.98.1 clippy --locked --offline --all-targets -- -D warnings"
 }
 
 fn uses_locked_rust_verification_script(script: &str) -> bool {

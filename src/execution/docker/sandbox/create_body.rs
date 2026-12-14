@@ -14,6 +14,8 @@ use super::{
 };
 use crate::execution::{contract::ExecutionRequestV1, errors::ExecutionError};
 
+mod fetch_tmpfs;
+mod lib_test_swap;
 mod staged_quality;
 pub(crate) use staged_quality::create_body_with_derived_approval;
 pub(crate) use staged_quality::create_body_with_local_verification_swap;
@@ -119,6 +121,12 @@ pub(super) fn create_body_inner(
         && private_files_root.is_none();
     let swap_bytes =
         eligible_local_verification_swap(request, staged_rust_target, local_build.local_swap)?;
+    let swap_bytes = swap_bytes.max(eligible_local_lib_test_swap(
+        request,
+        staged_rust_target,
+        derived_approval.is_none(),
+        local_build.local_swap,
+    )?);
     let temporary_bytes = request.resource_budget.temporary_disk_bytes / 5;
     let staged_rust_nextest = staged_rust_target
         && request.mode == crate::execution::contract::ExecutionModeV1::Verification
@@ -135,12 +143,17 @@ pub(super) fn create_body_inner(
             .stdin
             .as_deref()
             .is_some_and(uses_locked_rust_verification_doc);
+    let rust_fetch_tmpfs = private_files_root.is_none() && fetch_tmpfs::is_eligible(request, image);
     let nextest_mount_sizes = staged_rust_nextest.then(|| {
         rust_verification_nextest_mount_sizes(request.resource_budget.temporary_disk_bytes)
     });
     let rust_mount_sizes = nextest_mount_sizes
         .as_ref()
         .map(|sizes| [sizes[0], sizes[1], sizes[2], sizes[3], sizes[4]])
+        .or_else(|| {
+            rust_fetch_tmpfs
+                .then(|| fetch_tmpfs::mount_sizes(request.resource_budget.temporary_disk_bytes))
+        })
         .or_else(|| {
             staged_rust_target.then(|| {
                 rust_implementation_mount_sizes(request.resource_budget.temporary_disk_bytes)
@@ -290,6 +303,51 @@ fn eligible_local_verification_swap(
         || request.policy != default_policy
         || !(1..=4096 * 1024 * 1024).contains(&swap_bytes)
         || total > 12_288 * 1024 * 1024
+    {
+        return Ok(0);
+    }
+    Ok(swap_bytes)
+}
+
+fn eligible_local_lib_test_swap(
+    request: &ExecutionRequestV1,
+    staged_rust_target: bool,
+    no_derived_approval: bool,
+    local_swap: Option<(&crate::execution::contract::ResourceBudgetV1, u64)>,
+) -> Result<u64, ExecutionError> {
+    let Some((configured_budget, swap_bytes)) = local_swap else {
+        return Ok(0);
+    };
+    let default_policy = crate::execution::policy::ExecutionPolicyV1::for_mode(
+        crate::execution::contract::ExecutionModeV1::Implementation,
+        request.resource_budget.clone(),
+        Default::default(),
+    )
+    .map_err(|_| denied("Implementation resource policy is invalid"))?
+    .without_scoped_workspace_write();
+    if !staged_rust_target
+        || !no_derived_approval
+        || request.mode != crate::execution::contract::ExecutionModeV1::Implementation
+        || request.argv != ["sh", "-s"]
+        || &request.resource_budget != configured_budget
+        || request.policy != default_policy
+        || !lib_test_swap::is_exact_lib_test(request.stdin.as_deref())
+        || request.target != crate::execution::contract::ExecutionTarget::local()
+        || request.controller_target_id.is_some()
+        || !request.environment_allowlist.is_empty()
+        || !request.allowed_service_ports.is_empty()
+        || request.working_directory_relative != "."
+        || !request.broker_capability_ids.is_empty()
+        || request.dependency_cache_refs.len() > 1
+        || request.dependency_cache_refs.iter().any(|cache_ref| {
+            cache_ref.ecosystem != crate::execution::contract::DependencyCacheEcosystemV1::Cargo
+        })
+        || !(1..=4096 * 1024 * 1024).contains(&swap_bytes)
+        || request
+            .resource_budget
+            .memory_bytes
+            .checked_add(swap_bytes)
+            .is_none_or(|total| total > 12_288 * 1024 * 1024)
     {
         return Ok(0);
     }

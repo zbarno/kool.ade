@@ -83,7 +83,7 @@ fn repository_tools(config: &ServerConfig) -> Vec<Value> {
             BoundaryAccess::ReadOnly => "Run a read-only shell command in the application-selected workspace inside Kool.ad/e's Docker planning session.".to_owned(),
             BoundaryAccess::InvestigationBroker => "Arbitrary commands are unavailable in Manager investigation sessions.".to_owned(),
             BoundaryAccess::Implementation => format!(
-                "Run a shell command in the assigned task clone inside Kool.ad/e's Docker implementation session. timeout_seconds defaults to 300 seconds (maximum {}); Docker setup, command execution, and output collection all consume this budget. Omit it for short probes; batch related inspections and give long checks adequate time. If the response times out, the command outcome may be unknown: inspect state before retrying and never blindly replay writes. Network and host credentials are unavailable.",
+                "Run a shell command in the assigned task clone inside Kool.ad/e's Docker implementation session. timeout_seconds defaults to 300 seconds (maximum {}); Docker setup, command execution, and output collection all consume this budget. Omit it for short probes; batch related read-only inspections and give long checks adequate time. Run each locked offline check or focused test as the only command in its own koolade_bash call on every retry; include no edits, formatting, wrappers, or other commands. Only standalone exact commands qualify for configured build resources. If the response times out, the command outcome may be unknown: inspect state before retrying and never blindly replay writes. Network and host credentials are unavailable.",
                 crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS
             ),
             BoundaryAccess::RuntimeQaScreenshotReview => "Screenshot inspection is the only tool available in this runtime QA reviewer session.".to_owned(),
@@ -116,7 +116,7 @@ fn repository_tools(config: &ServerConfig) -> Vec<Value> {
             }),
             json!({
                 "name": "koolade_dependency",
-                "description": "Submit a package need to Kool.ad/e Man.ager. Before Rust checks fail because locked packages are missing, request a cargo existing_restore using a supported offline command such as `cargo test --locked --offline`. Continue code editing while dependency checks are pending; report checks as unverified if packages remain unavailable. The application owns task identity and authorization; this tool cannot grant access or change sandbox permissions.",
+                "description": "Submit a package need to Kool.ad/e Man.ager. For missing Rust locked dependencies, request cargo existing_restore with `cargo fetch --locked --offline` to prepare dependencies before checks. Fetch and check commands are not test passes. Then run scoped `cargo check --locked --offline --tests` and, when appropriate, focused `cargo test --locked --offline --lib <filter>` separately. Continue code editing while dependency checks are pending; report outstanding verification honestly if packages remain unavailable. The application owns task identity and authorization; this tool cannot grant access or change sandbox permissions.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -444,12 +444,37 @@ mod tests {
                 .unwrap()
                 .contains("never blindly replay writes")
         );
+        for guidance in [
+            "batch related read-only inspections",
+            "only command in its own koolade_bash call on every retry",
+            "no edits, formatting, wrappers, or other commands",
+            "Only standalone exact commands qualify for configured build resources",
+        ] {
+            assert!(
+                bash["description"].as_str().unwrap().contains(guidance),
+                "missing tool guidance: {guidance}"
+            );
+        }
         assert!(
             bash["inputSchema"]["properties"]["timeout_seconds"]["description"]
                 .as_str()
                 .unwrap()
                 .contains("defaults to 300")
         );
+        let dependency = &listed[2];
+        let description = dependency["description"].as_str().unwrap();
+        for guidance in [
+            "cargo fetch --locked --offline",
+            "cargo check --locked --offline --tests",
+            "cargo test --locked --offline --lib <filter>",
+            "not test passes",
+            "separately",
+        ] {
+            assert!(
+                description.contains(guidance),
+                "missing guidance: {guidance}"
+            );
+        }
     }
 
     #[test]

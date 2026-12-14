@@ -137,18 +137,136 @@ fn reviewed_subtasks_squash_into_one_parent_diff_and_retry_markers_validate() {
     );
 }
 
+/// Production boundary: recovery validates real Git commit ancestry and trees
+/// before trusting task trailers. Metadata-only tests cannot establish this.
+/// External dependency: Git executable; setup cost: one temporary parent and
+/// child repository.
+#[test]
+fn recovered_commit_requires_expected_tree_parent_order_and_review_markers() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let parent = root.join("parent");
+    let child = root.join("child");
+    fs::create_dir(&parent).unwrap();
+    git(&parent, &["init", "--quiet", "--initial-branch=main"]);
+    configure(&parent);
+    fs::write(parent.join("base.txt"), "base\n").unwrap();
+    git(&parent, &["add", "base.txt"]);
+    git(&parent, &["commit", "--quiet", "-m", "base"]);
+    let base = git(&parent, &["rev-parse", "HEAD"]);
+    git(
+        root,
+        &[
+            "clone",
+            "--quiet",
+            parent.to_str().unwrap(),
+            child.to_str().unwrap(),
+        ],
+    );
+    configure(&child);
+    fs::write(child.join("reviewed.txt"), "reviewed\n").unwrap();
+    git(&child, &["add", "reviewed.txt"]);
+    git(&child, &["commit", "--quiet", "-m", "reviewed"]);
+    let reviewed = git(&child, &["rev-parse", "HEAD"]);
+    let uid = "11111111-1111-4111-8111-111111111111";
+    let runner = test_runner();
+    git(
+        &parent,
+        &["fetch", "--no-tags", child.to_str().unwrap(), &reviewed],
+    );
+    let expected = git(
+        &parent,
+        &[
+            "merge-tree",
+            "--write-tree",
+            &format!("--merge-base={base}"),
+            &base,
+            &reviewed,
+        ],
+    );
+    let valid = git(
+        &parent,
+        &[
+            "commit-tree",
+            &expected,
+            "-p",
+            &base,
+            "-m",
+            &format!("Integrate\n\nKoolade-Subtask-UID: {uid}\nKoolade-Subtask-Head: {reviewed}"),
+        ],
+    );
+    let merge = git::ReviewedMerge {
+        task_uid: uid,
+        display_id: uid,
+        reviewed_head: &reviewed,
+        dependency_head: &base,
+        current: &base,
+    };
+    assert!(git::validate_recovered_commit(&parent, &valid, &merge, &runner).is_ok());
+
+    let wrong_tree = git(&parent, &["rev-parse", &format!("{base}^{{tree}}")]);
+    let forged = git(
+        &parent,
+        &[
+            "commit-tree",
+            &wrong_tree,
+            "-p",
+            &base,
+            "-m",
+            &format!("Forged\n\nKoolade-Subtask-UID: {uid}\nKoolade-Subtask-Head: {reviewed}"),
+        ],
+    );
+    let head_before = git(&parent, &["rev-parse", "HEAD"]);
+    assert!(git::validate_recovered_commit(&parent, &forged, &merge, &runner).is_err());
+    let merged = git(
+        &parent,
+        &[
+            "commit-tree",
+            &expected,
+            "-p",
+            &base,
+            "-p",
+            &reviewed,
+            "-m",
+            &format!("Merged\n\nKoolade-Subtask-UID: {uid}\nKoolade-Subtask-Head: {reviewed}"),
+        ],
+    );
+    assert!(git::validate_recovered_commit(&parent, &merged, &merge, &runner).is_err());
+    let duplicate_trailer = git(
+        &parent,
+        &[
+            "commit-tree",
+            &expected,
+            "-p",
+            &base,
+            "-m",
+            &format!(
+                "Duplicate\n\nKoolade-Subtask-UID: {uid}\nKoolade-Subtask-UID: {uid}\nKoolade-Subtask-Head: {reviewed}"
+            ),
+        ],
+    );
+    assert!(git::validate_recovered_commit(&parent, &duplicate_trailer, &merge, &runner).is_err());
+    assert_eq!(git(&parent, &["rev-parse", "HEAD"]), head_before);
+}
+
+#[path = "tests/sequential.rs"]
+mod sequential;
+
 fn git(cwd: &std::path::Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .args(args)
         .current_dir(cwd)
         .output()
-        .unwrap();
+        .unwrap_or_else(|_| panic!("failed to execute git command"));
     assert!(
         output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
+        "git command failed with exit status {}",
+        output.status.code().unwrap_or(-1)
     );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    String::from_utf8(output.stdout)
+        .unwrap_or_else(|_| panic!("git command produced non-UTF-8 stdout"))
+        .trim()
+        .to_owned()
 }
 
 fn configure(repo: &std::path::Path) {

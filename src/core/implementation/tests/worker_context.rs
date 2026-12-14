@@ -149,3 +149,6 @@ fn cross_repository_dependency_context_requires_merged_record() {
     assert!(!context.contains("Repository: web"));
     let _ = fs::remove_dir_all(root);
 }
+
+#[path = "worker_context/dependencies.rs"]
+mod dependencies;

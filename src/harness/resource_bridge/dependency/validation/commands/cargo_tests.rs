@@ -14,6 +14,17 @@ fn locked_cargo_test_accepts_one_safe_filter() {
 }
 
 #[test]
+fn rust_restore_and_follow_up_commands_are_supported_independently() {
+    for command in [
+        "cargo fetch --locked --offline",
+        "cargo check --locked --offline --tests",
+        "cargo test --locked --offline --lib issue_source",
+    ] {
+        assert!(safe_cargo_restore_command(command), "{command}");
+    }
+}
+
+#[test]
 fn locked_cargo_nextest_restore_accepts_only_bounded_shapes() {
     for command in [
         "cargo nextest run --locked --offline --lib issue_intake",

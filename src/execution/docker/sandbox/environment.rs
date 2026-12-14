@@ -35,7 +35,10 @@ pub(super) fn variables(
             "CARGO_PROFILE_TEST_DEBUG=0".into(),
             "CARGO_INCREMENTAL=0".into(),
         ]);
-        let jobs = if request.mode == crate::execution::contract::ExecutionModeV1::Verification {
+        let jobs = if request.mode == crate::execution::contract::ExecutionModeV1::Verification
+            || (request.mode == crate::execution::contract::ExecutionModeV1::Implementation
+                && request.resource_budget.memory_bytes <= 8 * 1024 * 1024 * 1024)
+        {
             1
         } else {
             2

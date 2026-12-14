@@ -10,6 +10,7 @@ mod tests;
 pub(super) struct LocalRustBuildResources {
     pub budget: ResourceBudgetV1,
     pub verification_swap_bytes: Option<u64>,
+    pub lib_test_swap_bytes: Option<u64>,
 }
 
 pub(super) fn resources_for_request<'a>(
@@ -34,10 +35,14 @@ pub(super) fn resources_from_environment() -> Result<Option<LocalRustBuildResour
     const NAME: &str = "KOOLADE_LOCAL_RUST_BUILD_MEMORY_MIB";
     const DISK_NAME: &str = "KOOLADE_LOCAL_RUST_BUILD_DISK_MIB";
     const SWAP_NAME: &str = "KOOLADE_LOCAL_RUST_BUILD_SWAP_MIB";
+    const LIB_TEST_SWAP_NAME: &str = "KOOLADE_LOCAL_RUST_LIB_TEST_SWAP_MIB";
     let Some(value) = std::env::var_os(NAME) else {
-        if std::env::var_os(DISK_NAME).is_some() || std::env::var_os(SWAP_NAME).is_some() {
+        if std::env::var_os(DISK_NAME).is_some()
+            || std::env::var_os(SWAP_NAME).is_some()
+            || std::env::var_os(LIB_TEST_SWAP_NAME).is_some()
+        {
             return Err(invalid_setting(format!(
-                "{DISK_NAME} and {SWAP_NAME} require {NAME} to be explicitly set"
+                "{DISK_NAME}, {SWAP_NAME}, and {LIB_TEST_SWAP_NAME} require {NAME} to be explicitly set"
             )));
         }
         return Ok(None);
@@ -70,10 +75,43 @@ pub(super) fn resources_from_environment() -> Result<Option<LocalRustBuildResour
             verification_swap_bytes(budget.memory_bytes, Some(value))
         })
         .transpose()?;
+    let lib_test_swap_bytes = std::env::var_os(LIB_TEST_SWAP_NAME)
+        .map(|value| {
+            let value = value.to_str().ok_or_else(|| {
+                invalid_setting(format!("{LIB_TEST_SWAP_NAME} must be valid Unicode containing an integer from 1 through 4096 MiB"))
+            })?;
+            bounded_swap_bytes(budget.memory_bytes, LIB_TEST_SWAP_NAME, Some(value))
+        })
+        .transpose()?;
     Ok(Some(LocalRustBuildResources {
         budget,
         verification_swap_bytes,
+        lib_test_swap_bytes,
     }))
+}
+
+fn bounded_swap_bytes(
+    memory_bytes: u64,
+    name: &str,
+    value: Option<&str>,
+) -> Result<u64, ExecutionError> {
+    let swap_bytes = value
+        .filter(|value| value.bytes().all(|byte| byte.is_ascii_digit()))
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| (1..=4096).contains(value))
+        .map(|value| value * 1024 * 1024)
+        .ok_or_else(|| {
+            invalid_setting(format!("{name} must be an integer from 1 through 4096 MiB"))
+        })?;
+    let total = memory_bytes.checked_add(swap_bytes).ok_or_else(|| {
+        invalid_setting(format!("{name} plus configured memory exceeds 12288 MiB"))
+    })?;
+    if total > 12_288 * 1024 * 1024 {
+        return Err(invalid_setting(format!(
+            "{name} plus configured memory must not exceed 12288 MiB"
+        )));
+    }
+    Ok(swap_bytes)
 }
 
 fn swap_bytes_from_value(value: Option<&str>) -> Result<u64, ExecutionError> {

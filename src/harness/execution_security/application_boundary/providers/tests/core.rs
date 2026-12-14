@@ -16,6 +16,15 @@ fn bounded_implementation_policy_contains_scoped_handoff_guidance() {
         "List only runnable commands in verification",
         "never claim checks that did not run",
         "pending app-owned checks alone are not `human_action`",
+        "cargo fetch --locked --offline",
+        "cargo check --locked --offline --tests",
+        "cargo test --locked --offline --lib <filter>",
+        "not test passes",
+        "separately",
+        "Batch related read-only inspections",
+        "only command in its own koolade_bash call on every retry",
+        "no edits, formatting, wrappers, or other commands",
+        "Only standalone exact commands qualify for configured build resources",
     ] {
         assert!(
             policy.contains(guidance),

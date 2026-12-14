@@ -1,5 +1,9 @@
 use super::*;
 use crate::artifacts::planning_store::{PlanningRoot, PlanningStore};
+mod dependencies;
+#[cfg(test)]
+pub(super) use dependencies::reviewed_sibling_binding;
+pub use dependencies::{completed_dependency_context, completed_dependency_context_with_store};
 mod repository_id;
 pub(crate) use repository_id::task_repository_id_with_store;
 
@@ -124,105 +128,6 @@ pub(crate) fn scoped_product_context_with_store(
         context.push_str(&format!("\n=== product:{id} ===\n{body}\n"));
     }
     Ok(Some(context))
-}
-
-/// Collect objective history evidence for explicit commit references in a
-/// ticket before a worker starts. Exact-footprint requirements often name an
-/// older checkpoint; this makes the changes already present at the task base
-/// visible and reviewable before implementation or recovery begins.
-pub fn completed_dependency_context(
-    planning_root: &Path,
-    ticket: &str,
-    ticket_text: &str,
-) -> anyhow::Result<Option<String>> {
-    let store = PlanningStore::new(
-        uuid::Uuid::nil(),
-        planning_root,
-        crate::artifacts::planning_store::StoreMode::ManagedLocal,
-    );
-    completed_dependency_context_with_store(&store, planning_root, ticket, ticket_text)
-}
-
-pub fn completed_dependency_context_with_store(
-    planning_store: &PlanningStore,
-    state_root: &Path,
-    ticket: &str,
-    ticket_text: &str,
-) -> anyhow::Result<Option<String>> {
-    let (current_text, _, metadata) = read_ticket_and_identity(planning_store, ticket)?;
-    anyhow::ensure!(
-        current_text == ticket_text,
-        "Task changed while resolving dependencies"
-    );
-    let dependencies = if let Some(metadata) = metadata {
-        let workflow = crate::artifacts::task_docs::load_workflow(planning_store)?;
-        let documents = crate::artifacts::task_docs::load_board(planning_store, &workflow);
-        metadata
-            .dependency_uids
-            .iter()
-            .map(|uid| {
-                let dependency = documents
-                    .iter()
-                    .find(|doc| doc.identity.as_ref().is_some_and(|id| &id.uid == uid))
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("Dependency identity {uid} is not on the task board")
-                    })?;
-                let dependency_metadata = dependency.metadata.as_ref().ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "Dependency {} lacks Kool.ad/e task metadata",
-                        dependency.path
-                    )
-                })?;
-                anyhow::ensure!(
-                    dependency_metadata.batch_uid == metadata.batch_uid,
-                    "Task dependency must be in the same batch"
-                );
-                anyhow::ensure!(
-                    dependency.metadata_error.is_none(),
-                    "Dependency {} has invalid task metadata",
-                    dependency.path
-                );
-                Ok((dependency.path.clone(), Some(uid.clone())))
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?
-    } else {
-        anyhow::bail!("Task {ticket} lacks current Kool.ad/e task metadata")
-    };
-    let mut context = String::new();
-    for (relative, expected_uid) in dependencies {
-        anyhow::ensure!(relative.as_str() != ticket, "Task cannot depend on itself");
-        let record = load(state_root, &relative)
-            .ok_or_else(|| anyhow::anyhow!("Dependency {relative} has no implementation record"))?;
-        if let Some(expected_uid) = expected_uid {
-            anyhow::ensure!(
-                record.task_uid.as_deref() == Some(expected_uid.as_str()),
-                "Dependency {relative} implementation state belongs to another task identity"
-            );
-        }
-        anyhow::ensure!(
-            (record.status == ImplementationStatus::Completed
-                || record.pr_state == Some(PullRequestState::Merged))
-                && record.merged_commit.is_some(),
-            "Dependency {relative} has not merged"
-        );
-        let story_path = planning_store
-            .planning_layout()
-            .canonical_path(&relative)
-            .ok_or_else(|| anyhow::anyhow!("Invalid dependency task path"))?;
-        let story = crate::artifacts::task_docs::visible_content(&String::from_utf8(
-            planning_store.read_planning_path(&story_path)?,
-        )?);
-        anyhow::ensure!(
-            story == record.ticket_text,
-            "Dependency {relative} story changed"
-        );
-        context.push_str(&format!(
-            "\n=== Completed dependency {relative} ===\nMerged commit: {}\n{}\n",
-            record.merged_commit.as_deref().unwrap(),
-            story.chars().take(6_000).collect::<String>()
-        ));
-    }
-    Ok((!context.is_empty()).then_some(context))
 }
 
 pub(super) fn title(ticket: &str) -> String {

@@ -1,4 +1,127 @@
 use super::*;
+use std::time::Instant;
+
+fn capacity_rejection() -> crate::execution::errors::ExecutionError {
+    crate::execution::errors::ExecutionError::new(
+        crate::execution::errors::ExecutionErrorKind::EnvironmentUnavailable,
+        crate::execution::errors::LOCAL_START_CAPACITY_REJECTION,
+        true,
+    )
+}
+
+#[test]
+fn local_capacity_retry_succeeds_without_extending_command_budget() {
+    let cancel = AtomicBool::new(false);
+    let start = Instant::now();
+    let deadline = start + Duration::from_millis(100);
+    let calls = std::cell::Cell::new(0);
+    let clock_calls = std::cell::Cell::new(0);
+    let mut budgets = Vec::new();
+    let result = retry_until_deadline(
+        deadline,
+        &cancel,
+        || {
+            let elapsed = Duration::from_millis(clock_calls.get() as u64 * 40);
+            clock_calls.set(clock_calls.get() + 1);
+            start + elapsed
+        },
+        |_| {},
+        |remaining| {
+            budgets.push(remaining);
+            let call = calls.get();
+            calls.set(call + 1);
+            if call < 1 {
+                Err::<&str, _>(capacity_rejection())
+            } else {
+                Ok("started")
+            }
+        },
+    );
+
+    assert_eq!(result.unwrap(), "started");
+    assert_eq!(
+        budgets,
+        [Duration::from_millis(100), Duration::from_millis(20)]
+    );
+}
+
+#[test]
+fn local_capacity_retry_returns_terminal_errors_without_replaying() {
+    let cancel = AtomicBool::new(false);
+    let calls = std::cell::Cell::new(0);
+    let result = retry_until_deadline(
+        Instant::now() + Duration::from_secs(1),
+        &cancel,
+        Instant::now,
+        |_| {},
+        |_| {
+            calls.set(calls.get() + 1);
+            Err::<(), _>(crate::execution::errors::ExecutionError::new(
+                crate::execution::errors::ExecutionErrorKind::PolicyDenied,
+                "policy rejected command",
+                false,
+            ))
+        },
+    );
+
+    assert_eq!(calls.get(), 1);
+    assert_eq!(
+        result.unwrap_err().kind,
+        crate::execution::errors::ExecutionErrorKind::PolicyDenied
+    );
+}
+
+#[test]
+fn local_capacity_retry_observes_cancellation_after_rejection() {
+    let cancel = AtomicBool::new(false);
+    let calls = std::cell::Cell::new(0);
+    let result = retry_until_deadline(
+        Instant::now() + Duration::from_secs(1),
+        &cancel,
+        Instant::now,
+        |_| {},
+        |_| {
+            calls.set(calls.get() + 1);
+            cancel.store(true, Ordering::Release);
+            Err::<(), _>(capacity_rejection())
+        },
+    );
+
+    assert_eq!(calls.get(), 1);
+    assert_eq!(
+        result.unwrap_err().kind,
+        crate::execution::errors::ExecutionErrorKind::Cancelled
+    );
+}
+
+#[test]
+fn local_capacity_retry_stops_when_original_budget_is_exhausted() {
+    let cancel = AtomicBool::new(false);
+    let start = Instant::now();
+    let deadline = start + Duration::from_millis(50);
+    let clock_calls = std::cell::Cell::new(0);
+    let calls = std::cell::Cell::new(0);
+    let result = retry_until_deadline(
+        deadline,
+        &cancel,
+        || {
+            let call = clock_calls.get();
+            clock_calls.set(call + 1);
+            start + Duration::from_millis(if call == 0 { 0 } else { 60 })
+        },
+        |_| {},
+        |_| {
+            calls.set(calls.get() + 1);
+            Err::<(), _>(capacity_rejection())
+        },
+    );
+
+    assert_eq!(calls.get(), 1);
+    assert_eq!(
+        result.unwrap_err().kind,
+        crate::execution::errors::ExecutionErrorKind::DeadlineExceeded
+    );
+}
 
 #[test]
 fn application_session_rejects_tool_requests_with_any_mismatched_binding() {
