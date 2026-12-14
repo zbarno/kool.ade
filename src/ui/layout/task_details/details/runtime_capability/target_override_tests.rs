@@ -1,6 +1,51 @@
 use super::*;
 
 #[test]
+fn offline_cargo_template_fills_reviewable_linux_desktop_recipes() {
+    let mut draft = Draft {
+        root: "apps/desktop".into(),
+        ..Draft::default()
+    };
+    cargo_template::fill(&mut draft, "fixture_app", None);
+    assert_eq!(
+        draft.surface,
+        crate::project_runtime::AppSurface::LinuxDesktop
+    );
+    assert_eq!(draft.root, ".");
+    assert_eq!(draft.artifact_paths, "target/debug/fixture_app");
+    assert_eq!(
+        draft.build.argv_lines,
+        "--config\nprofile.dev.debug=0\n--config\nprofile.dev.incremental=false\n--config\nbuild.build-dir=\"/run/koolade-runtime-qa/cargo-build\"\nbuild\n--bin\nfixture_app\n--locked\n--offline\n-j1\n--target-dir\ntarget"
+    );
+    assert_eq!(
+        draft.test.argv_lines,
+        "--config\nprofile.test.debug=0\n--config\nprofile.test.incremental=false\n--config\nbuild.target-dir=\"/run/koolade-runtime-qa/cargo-test\"\ntest\n--lib\n--locked\n--offline\n-j1"
+    );
+    assert_eq!(draft.start.executable_id, "target/debug/fixture_app");
+    assert_eq!(
+        draft.artifact_paths.lines().collect::<Vec<_>>(),
+        ["target/debug/fixture_app"]
+    );
+    assert_eq!(
+        draft
+            .build
+            .additional_build_output_paths_lines
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            "target/CACHEDIR.TAG",
+            "target/debug/.cargo-lock",
+            "target/debug/.cargo-artifact-lock",
+            "target/debug/fixture_app.d",
+            "target/debug/examples",
+        ]
+    );
+}
+
+#[path = "target_override_tests/cargo_template.rs"]
+mod cargo_template_tests;
+
+#[test]
 // Production boundary: the rendered checkbox selection is serialized into the
 // AddRuntimeTarget command used for approval. Validator/store tests cannot
 // prove egui wiring. Uses only an in-process egui context and synthetic IDs;
@@ -113,6 +158,31 @@ fn rendered_test_only_target_emits_empty_artifact_spec() {
     assert!(build.executable_id.trim().is_empty());
     assert_eq!(test.executable_id, "python");
     assert!(start.executable_id.trim().is_empty());
+}
+
+#[test]
+// Production boundary: the rendered surface choice selects the offline Cargo
+// template in a blank task draft without approving or dispatching a target.
+// This verifies egui interaction and conditional template wiring; unit tests
+// cannot prove the rendered control is reachable. Uses an in-process egui
+// context and synthetic ticket only; no external dependencies; low setup cost.
+fn rendered_linux_desktop_choice_reveals_offline_cargo_template_without_approval() {
+    let context = egui::Context::default();
+    let ticket = "fixture-cargo-template-task";
+    let mut command = None;
+    let mut output = frame(&context, ticket, &[], &mut command, Vec::new());
+    assert!(text_position(&output, "Linux desktop").is_some());
+    click_text(
+        &context,
+        ticket,
+        &[],
+        &mut command,
+        &mut output,
+        "Linux desktop",
+    );
+    assert!(text_position(&output, "Cargo binary name").is_some());
+    assert!(text_position(&output, "Fill offline Cargo desktop recipes").is_some());
+    assert!(command.is_none());
 }
 
 fn click_text(
