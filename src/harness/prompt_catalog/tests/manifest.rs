@@ -35,6 +35,34 @@ fn persisted_prompt_manifest_fails_closed_on_unknown_version_or_schema_drift() {
 }
 
 #[test]
+fn spec_reconciler_v1_manifests_remain_valid_beside_v2() {
+    let input = |role| {
+        base(
+            role,
+            RolePayloadV1::SpecSync {
+                approved_requirements: vec!["REQ-1: preserve approved scope".into()],
+                verified_implementation_refs: vec![],
+            },
+        )
+    };
+    let legacy = render(&input(PromptRole::SpecReconciler)).unwrap().manifest;
+    assert_eq!(legacy.role_version, "spec_sync/v1");
+    assert_eq!(
+        validate_prompt_manifest(&legacy).unwrap(),
+        PromptRole::SpecReconciler
+    );
+
+    let current = render(&input(PromptRole::SpecReconcilerV2))
+        .unwrap()
+        .manifest;
+    assert_eq!(current.role_version, "spec_sync/v2");
+    assert_eq!(
+        validate_prompt_manifest(&current).unwrap(),
+        PromptRole::SpecReconcilerV2
+    );
+}
+
+#[test]
 fn implementation_output_requires_current_work_report_schema() {
     let input = base(
         PromptRole::Implementer,

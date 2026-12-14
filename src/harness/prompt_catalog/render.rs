@@ -17,6 +17,7 @@ pub(crate) const ASSIGNED_PLAN_REVIEW_PRIVILEGES: &str =
 const MAX_EVIDENCE_BYTES: usize = 64 * 1024;
 const MAX_IMPLEMENTATION_EVIDENCE_BYTES: usize = 128 * 1024;
 const MAX_LARGE_EVIDENCE_BYTES: usize = 384 * 1024;
+const MAX_SPEC_RECONCILIATION_EVIDENCE_BYTES: usize = 384 * 1024;
 const MAX_TASK_REQUEST_BYTES: usize = 256 * 1024;
 const MAX_RENDERED_USER_BYTES: usize = 512 * 1024;
 
@@ -72,6 +73,7 @@ pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole,
         PromptRole::RuntimeQaScenarioSynthesizerV1,
         PromptRole::RuntimeQaScenarioSynthesizer,
         PromptRole::SpecReconciler,
+        PromptRole::SpecReconcilerV2,
         PromptRole::RepairWorker,
         PromptRole::PrPreparer,
         PromptRole::BootstrapConversation,
@@ -194,6 +196,9 @@ fn render_with_privileges(input: &RoleInputV1, privileges: &str) -> Result<Rende
     let mut evidence = String::new();
     let evidence_limit = match input.role {
         PromptRole::CodeReviewer | PromptRole::PrPreparer => MAX_LARGE_EVIDENCE_BYTES,
+        PromptRole::SpecReconciler | PromptRole::SpecReconcilerV2 => {
+            MAX_SPEC_RECONCILIATION_EVIDENCE_BYTES
+        }
         PromptRole::Implementer | PromptRole::RepairWorker => MAX_IMPLEMENTATION_EVIDENCE_BYTES,
         _ => MAX_EVIDENCE_BYTES,
     };

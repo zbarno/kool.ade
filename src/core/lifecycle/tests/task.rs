@@ -111,15 +111,17 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
     )
     .unwrap();
     let observed_revision = task.revision;
+    let mut invalid_retry = task.clone();
     assert!(
-        task.apply(
-            observed_revision,
-            TaskEvent::RuntimeQaScenarioObservationsProvided {
-                request_id: id(),
-                observations: "Observed submit control".into(),
-            }
-        )
-        .is_err()
+        invalid_retry
+            .apply(
+                observed_revision,
+                TaskEvent::RuntimeQaScenarioObservationsProvided {
+                    request_id: id(),
+                    observations: "Observed submit control".into(),
+                }
+            )
+            .is_err()
     );
     task.apply(
         observed_revision,
@@ -359,7 +361,7 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
     let proposal_sha256 = format!("{:x}", sha2::Sha256::digest(proposal_json.as_bytes()));
     let blocker = TaskEvent::SpecReconciliationBlocked {
         reason: "The reconciler proposed a behavior change that needs review.".into(),
-        proposal_sha256,
+        proposal_sha256: proposal_sha256.clone(),
         spec_sha256: "8".repeat(64),
         proposal_json: Some(proposal_json.clone()),
     };
@@ -370,14 +372,58 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
         task.spec_reconciliation_proposal_json.as_deref(),
         Some(proposal_json.as_str())
     );
+    let correction = |current_spec_sha256: String, proposal_sha256: String| {
+        TaskEvent::SpecReconciliationCorrectionRequested {
+            current_spec_sha256,
+            proposal_sha256,
+        }
+    };
+    let mut wrong_spec = task.clone();
     assert!(
-        task.apply(
+        wrong_spec
+            .apply(
+                task.revision,
+                correction("9".repeat(64), proposal_sha256.clone())
+            )
+            .is_err()
+    );
+    let mut wrong_proposal = task.clone();
+    assert!(
+        wrong_proposal
+            .apply(task.revision, correction("8".repeat(64), "9".repeat(64)))
+            .is_err()
+    );
+    let mut missing_saved_json = task.clone();
+    missing_saved_json.spec_reconciliation_proposal_json = None;
+    assert!(
+        missing_saved_json
+            .apply(
+                task.revision,
+                correction("8".repeat(64), proposal_sha256.clone())
+            )
+            .is_err()
+    );
+    let mut corrected = task.clone();
+    assert!(corrected.parent_task_uid.is_some());
+    corrected
+        .apply(
             task.revision,
-            TaskEvent::SpecReconciliationRetry {
-                current_spec_sha256: "8".repeat(64),
-            },
+            correction("8".repeat(64), proposal_sha256.clone()),
         )
-        .is_err()
+        .unwrap();
+    assert!(corrected.spec_reconciliation_blocker.is_none());
+    assert!(corrected.spec_reconciliation_proposal_json.is_none());
+    assert!(corrected.spec_reconciliation.is_none());
+    let mut invalid_retry = task.clone();
+    assert!(
+        invalid_retry
+            .apply(
+                task.revision,
+                TaskEvent::SpecReconciliationRetry {
+                    current_spec_sha256: "8".repeat(64),
+                },
+            )
+            .is_err()
     );
     task.apply(
         task.revision,
@@ -388,6 +434,118 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
     .unwrap();
     assert!(task.spec_reconciliation_blocker.is_none());
     assert!(task.spec_reconciliation_proposal_json.is_none());
+    let size_reason = "approved-task evidence exceeds the SpecReconciler prompt limit";
+    let size_blocker_sha256 = format!("{:x}", sha2::Sha256::digest(size_reason.as_bytes()));
+    task.apply(
+        task.revision,
+        TaskEvent::SpecReconciliationBlocked {
+            reason: size_reason.into(),
+            proposal_sha256: size_blocker_sha256.clone(),
+            spec_sha256: "9".repeat(64),
+            proposal_json: None,
+        },
+    )
+    .unwrap();
+    task.apply(
+        task.revision,
+        TaskEvent::SpecReconciliationSizePreflightRetry {
+            current_spec_sha256: "9".repeat(64),
+            blocker_sha256: size_blocker_sha256.clone(),
+        },
+    )
+    .unwrap();
+    assert!(task.spec_reconciliation_blocker.is_none());
+    task.apply(
+        task.revision,
+        TaskEvent::SpecReconciliationBlocked {
+            reason: size_reason.into(),
+            proposal_sha256: size_blocker_sha256.clone(),
+            spec_sha256: "9".repeat(64),
+            proposal_json: None,
+        },
+    )
+    .unwrap();
+    let mut invalid_retry = task.clone();
+    assert!(
+        invalid_retry
+            .apply(
+                task.revision,
+                TaskEvent::SpecReconciliationSizePreflightRetry {
+                    current_spec_sha256: "8".repeat(64),
+                    blocker_sha256: size_blocker_sha256.clone(),
+                },
+            )
+            .is_err()
+    );
+    let mut invalid_retry = task.clone();
+    invalid_retry.spec_reconciliation_proposal_json = Some(proposal_json);
+    assert!(
+        invalid_retry
+            .apply(
+                task.revision,
+                TaskEvent::SpecReconciliationSizePreflightRetry {
+                    current_spec_sha256: "9".repeat(64),
+                    blocker_sha256: size_blocker_sha256,
+                },
+            )
+            .is_err()
+    );
+    let raw_schema_error = "unknown field `schema_version`, expected `deltas` at line 2 column 18";
+    let mut legacy_schema_blocker = task.clone();
+    legacy_schema_blocker.spec_reconciliation_blocker = Some(format!(
+        "SpecReconciler did not complete: {raw_schema_error}"
+    ));
+    legacy_schema_blocker.spec_reconciliation_proposal_sha256 = Some(format!(
+        "{:x}",
+        sha2::Sha256::digest(raw_schema_error.as_bytes())
+    ));
+    legacy_schema_blocker.spec_reconciliation_spec_sha256 = Some("9".repeat(64));
+    legacy_schema_blocker.spec_reconciliation_proposal_json = None;
+    let digest = legacy_schema_blocker
+        .spec_reconciliation_proposal_sha256
+        .clone()
+        .unwrap();
+    let mut changed_spec_schema_blocker = legacy_schema_blocker.clone();
+    assert!(
+        changed_spec_schema_blocker
+            .apply(
+                changed_spec_schema_blocker.revision,
+                TaskEvent::SpecReconciliationSizePreflightRetry {
+                    current_spec_sha256: "8".repeat(64),
+                    blocker_sha256: digest.clone(),
+                },
+            )
+            .is_err()
+    );
+    legacy_schema_blocker
+        .apply(
+            legacy_schema_blocker.revision,
+            TaskEvent::SpecReconciliationSizePreflightRetry {
+                current_spec_sha256: "9".repeat(64),
+                blocker_sha256: digest.clone(),
+            },
+        )
+        .unwrap();
+    assert!(legacy_schema_blocker.spec_reconciliation_blocker.is_none());
+
+    let mut repeated_schema_blocker = task.clone();
+    repeated_schema_blocker.spec_reconciliation_blocker = Some(format!(
+        "SpecReconciler schema-envelope recovery already attempted: {raw_schema_error}"
+    ));
+    repeated_schema_blocker.spec_reconciliation_proposal_sha256 = Some(digest.clone());
+    repeated_schema_blocker.spec_reconciliation_spec_sha256 = Some("9".repeat(64));
+    repeated_schema_blocker.spec_reconciliation_proposal_json = None;
+    assert!(
+        repeated_schema_blocker
+            .apply(
+                repeated_schema_blocker.revision,
+                TaskEvent::SpecReconciliationSizePreflightRetry {
+                    current_spec_sha256: "9".repeat(64),
+                    blocker_sha256: digest,
+                },
+            )
+            .is_err()
+    );
     let spec = GateReceipt {
         receipt_uid: id(),
         subject_uid: task_uid,

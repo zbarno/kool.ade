@@ -41,18 +41,25 @@ pub(super) fn finish(
             .unwrap_or_default();
     match result {
         Err(reason) => {
+            let schema_envelope_error =
+                reason == "unknown field `schema_version`, expected `deltas` at line 2 column 18";
             if let Err(error) = history::record(&*project, &task_uid, None, Some(&reason), None) {
                 project.activity.pending.push(format!(
                     "Specification event history for task {task_uid} could not be recorded: {error}"
                 ));
             }
+            let blocker_reason = if schema_envelope_error {
+                format!("SpecReconciler schema-envelope recovery already attempted: {reason}")
+            } else {
+                format!("SpecReconciler did not complete: {reason}")
+            };
             record_blocker(
                 project,
                 &task_uid,
                 expected_revision,
                 &spec_sha256,
                 hash_text(&reason),
-                format!("SpecReconciler did not complete: {reason}"),
+                blocker_reason,
                 None,
             );
         }

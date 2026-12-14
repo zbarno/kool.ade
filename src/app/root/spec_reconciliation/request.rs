@@ -23,6 +23,7 @@ pub(in crate::app::root::spec_reconciliation) fn build_request(
     String,
 > {
     use crate::harness::prompt_catalog::{PromptRole, RoleInputV1, RolePayloadV1};
+    let role = PromptRole::SpecReconcilerV2;
     let RequestInputs {
         task,
         workspace_uid,
@@ -34,17 +35,23 @@ pub(in crate::app::root::spec_reconciliation) fn build_request(
         cancel,
         spec_sha256,
     } = inputs;
-    let evidence_ids = evidence_manifest
+    let evidence_ids: std::collections::HashSet<String> = evidence_manifest
         .iter()
         .map(|item| item.id.clone())
         .collect();
+    if verified_refs
+        .iter()
+        .any(|reference| !evidence_ids.contains(reference))
+    {
+        return Err("verified SpecReconciler references must resolve to evidence IDs".into());
+    }
     let requirement_ids = snapshot
         .requirements
         .iter()
         .map(|requirement| requirement.stable_id.clone())
         .collect::<Vec<_>>();
     let rendered = crate::harness::prompt_catalog::render(&RoleInputV1 {
-        role: PromptRole::SpecReconciler,
+        role,
         workspace_uid,
         feature_uid: snapshot.feature_uid.clone(),
         task_uid: Some(task.to_owned()),
@@ -54,7 +61,7 @@ pub(in crate::app::root::spec_reconciliation) fn build_request(
         decision_refs,
         evidence_manifest,
         execution_policy_ref: "spec-reconciliation/application-gated/v1".into(),
-        output_schema_version: PromptRole::SpecReconciler.output_schema_version().into(),
+        output_schema_version: role.output_schema_version().into(),
         payload: RolePayloadV1::SpecSync {
             approved_requirements: snapshot
                 .requirements
@@ -98,4 +105,52 @@ pub(in crate::app::root::spec_reconciliation) fn build_request(
         context,
         spec_sha256,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::harness::prompt_catalog::{
+        PromptRole, RoleInputV1, RolePayloadV1, render, validate_prompt_manifest,
+    };
+
+    #[test]
+    fn task_reconciliation_prompt_carries_source_text_contract_in_valid_manifest() {
+        let role = PromptRole::SpecReconcilerV2;
+        let rendered = render(&RoleInputV1 {
+            role,
+            workspace_uid: "workspace-fixture".into(),
+            feature_uid: "feature-fixture".into(),
+            task_uid: Some("task-fixture".into()),
+            original_goal: "Reconcile product documentation".into(),
+            approved_spec_ref: Some("plan-fixture".into()),
+            approved_spec_hash: Some("a".repeat(64)),
+            decision_refs: Vec::new(),
+            evidence_manifest: Vec::new(),
+            execution_policy_ref: "spec-reconciliation/application-gated/v1".into(),
+            output_schema_version: role.output_schema_version().into(),
+            payload: RolePayloadV1::SpecSync {
+                approved_requirements: vec!["REQ-001: Export behavior".into()],
+                verified_implementation_refs: Vec::new(),
+            },
+        })
+        .unwrap();
+
+        for rule in [
+            "When `task_uid` is present",
+            "exact, contiguous, non-overlapping excerpt",
+            "there is no replaceable text for that ID",
+            "Do not invent old text",
+            "Return no delta when there is no applicable product documentation change",
+        ] {
+            assert!(
+                rendered.system.contains(rule),
+                "missing prompt rule: {rule}"
+            );
+        }
+        assert_eq!(
+            validate_prompt_manifest(&rendered.manifest).unwrap(),
+            PromptRole::SpecReconcilerV2
+        );
+        assert!(rendered.user.contains("\"task_uid\": \"task-fixture\""));
+    }
 }

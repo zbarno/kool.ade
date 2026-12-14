@@ -77,6 +77,17 @@ pub enum TaskEvent {
     SpecReconciliationRetry {
         current_spec_sha256: String,
     },
+    /// Clear only a persisted size-only preflight blocker after the caller has
+    /// rebuilt and validated the exact current reconciliation request.
+    SpecReconciliationSizePreflightRetry {
+        current_spec_sha256: String,
+        blocker_sha256: String,
+    },
+    /// A user requested one normal rerun for this exact saved proposal.
+    SpecReconciliationCorrectionRequested {
+        current_spec_sha256: String,
+        proposal_sha256: String,
+    },
     /// Complete an owned subtask after its own review, QA, and spec checks.
     /// Subtasks are included in the parent task's eventual PR.
     SubtaskReconciled {

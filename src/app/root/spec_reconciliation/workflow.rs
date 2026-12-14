@@ -1,6 +1,6 @@
 //! Run the native SpecReconciler on the reviewed aggregate and append its validated result to feature history.
 use super::{
-    evidence_item, map_deltas,
+    evidence_items, map_deltas,
     request::{RequestInputs, build_request},
     spec_binding_hash, validate_delta,
 };
@@ -110,9 +110,12 @@ pub(in crate::app::root) fn run(
         (spec_ref.clone(), "current-product-specification", spec),
     ]
     .into_iter()
-    .map(|(id, source, content)| evidence_item(&id, &workspace, source, &content))
+    .map(|(id, source, content)| evidence_items(&id, &workspace, source, &content))
     .collect::<Result<Vec<_>, _>>()
-    .map_err(anyhow::Error::msg)?;
+    .map_err(anyhow::Error::msg)?
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
     let (request, context, _) = build_request(RequestInputs {
         task: &a.request.parent_task_uid,
         workspace_uid: workspace,

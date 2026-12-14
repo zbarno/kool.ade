@@ -36,6 +36,16 @@ pub(super) fn paint(
                     },
                 ));
             }
+            if ui.button("Request corrected proposal").clicked() {
+                surface.dispatch(crate::ui::ApplicationCommand::TaskDetail(
+                    task_detail::Command::RequestCorrectedSpecProposal {
+                        ticket: ticket.to_owned(),
+                        expected_revision: review.expected_revision,
+                        proposal_sha256: review.proposal_sha256.clone(),
+                        base_spec_sha256: review.base_spec_sha256.clone(),
+                    },
+                ));
+            }
         } else {
             ui.label("The saved proposal is unavailable or failed integrity validation. Re-run reconciliation before approval.");
         }

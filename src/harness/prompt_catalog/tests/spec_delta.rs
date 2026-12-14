@@ -67,6 +67,26 @@ fn spec_reconciler_output_is_bound_to_requirements_and_manifest_evidence() {
 }
 
 #[test]
+fn v2_contract_example_is_valid_under_the_shared_spec_delta_schema() {
+    let example = PromptRole::SpecReconcilerV2
+        .system()
+        .lines()
+        .find(|line| line.starts_with("{\"deltas\":"))
+        .expect("v2 system template includes its JSON contract example");
+    let parsed: serde_json::Value = serde_json::from_str(example).unwrap();
+    let delta = &parsed["deltas"][0];
+    assert_eq!(delta["requirement_id"], "REQ-001");
+    assert!(delta["old"].as_str().unwrap().starts_with("REQ-001:"));
+    assert!(delta["new"].as_str().unwrap().starts_with("REQ-001:"));
+    let context = OutputValidationContext {
+        evidence_ids: std::collections::HashSet::from(["review:synthetic-001".into()]),
+        required_requirements: vec!["REQ-001".into()],
+        ..Default::default()
+    };
+    assert!(validate_output_with_context(PromptRole::SpecReconcilerV2, example, &context).is_ok());
+}
+
+#[test]
 fn spec_reconciler_rejects_duplicate_or_non_changes_and_accepts_no_delta() {
     let duplicate = serde_json::to_string(&SpecDeltaV1 {
         deltas: vec![delta("REQ-1"), delta("REQ-1")],

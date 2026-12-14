@@ -87,7 +87,8 @@ fn trigger_for_event(event: &LifecycleEventRecord) -> (SpecSyncTriggerKindV1, Op
             ),
             TaskEvent::SpecReconciliationBlocked { .. }
             | TaskEvent::SpecReconciliationRetry { .. }
-             => {
+            | TaskEvent::SpecReconciliationSizePreflightRetry { .. }
+            | TaskEvent::SpecReconciliationCorrectionRequested { .. } => {
                 (SpecSyncTriggerKindV1::SpecificationReconciliation, None)
             }
             TaskEvent::Start | TaskEvent::Cancel | TaskEvent::PublicationHeadChanged { .. } => (

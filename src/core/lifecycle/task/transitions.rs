@@ -288,6 +288,24 @@ impl TaskRecord {
                 self.spec_reconciliation_spec_sha256 = None;
                 self.spec_reconciliation_proposal_json = None;
             }
+            TaskEvent::SpecReconciliationSizePreflightRetry {
+                current_spec_sha256,
+                blocker_sha256,
+            } if self.valid_size_preflight_retry(&current_spec_sha256, &blocker_sha256) => {
+                self.spec_reconciliation_blocker = None;
+                self.spec_reconciliation_proposal_sha256 = None;
+                self.spec_reconciliation_spec_sha256 = None;
+                self.spec_reconciliation_proposal_json = None;
+            }
+            TaskEvent::SpecReconciliationCorrectionRequested {
+                current_spec_sha256,
+                proposal_sha256,
+            } if self.valid_corrected_proposal_retry(&current_spec_sha256, &proposal_sha256) => {
+                self.spec_reconciliation_blocker = None;
+                self.spec_reconciliation_proposal_sha256 = None;
+                self.spec_reconciliation_spec_sha256 = None;
+                self.spec_reconciliation_proposal_json = None;
+            }
             TaskEvent::SubtaskReconciled { receipt }
                 if self.phase == TaskPhase::AwaitingSpecReconciliation
                     && self.parent_task_uid.is_some()

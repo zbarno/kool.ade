@@ -1,13 +1,17 @@
 //! Bounded, read-only SpecReconciler passes over exact reviewed task or feature state.
 mod deltas;
+mod evidence;
 mod feature_decision;
 pub(in crate::app::root) use deltas::map_deltas;
+mod corrected_proposal;
 mod initial_publication;
 #[cfg(target_os = "linux")]
 pub(in crate::app::root) mod workflow;
 use crate::app::session::Project;
 use crate::core::lifecycle::TaskRecord;
 use crate::harness::AiHarness;
+pub(crate) use corrected_proposal::request_corrected_proposal;
+pub(super) use evidence::evidence_items;
 pub(crate) use feature_decision::decide_feature_delta;
 pub(crate) use initial_publication::publish_initial_product_specification;
 use sha2::Digest as _;
@@ -202,31 +206,9 @@ mod approve;
 mod feature;
 mod prepare;
 mod request;
-use prepare::prepare;
+pub(in crate::app::root) use prepare::prepare;
 
 pub(crate) use approve::apply_approved_delta;
-
-fn evidence_item(
-    id: &str,
-    workspace_uid: &str,
-    source: &str,
-    content: &str,
-) -> Result<crate::harness::prompt_catalog::EvidenceItem, String> {
-    use crate::harness::prompt_catalog::{EvidenceConfidentiality, EvidenceItem, EvidenceOrigin};
-    if id.len() > 128 || content.len() > 16 * 1024 {
-        return Err(format!(
-            "{source} evidence exceeds the SpecReconciler prompt limit"
-        ));
-    }
-    Ok(EvidenceItem {
-        id: id.to_owned(),
-        workspace_uid: workspace_uid.to_owned(),
-        origin: EvidenceOrigin::Application,
-        confidentiality: EvidenceConfidentiality::WorkspacePrivate,
-        source: source.to_owned(),
-        content: content.to_owned(),
-    })
-}
 
 fn validate_delta(
     proposal: &crate::harness::prompt_catalog::SpecDeltaV1,
