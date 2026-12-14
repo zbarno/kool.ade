@@ -17,7 +17,8 @@ use crate::{
 };
 
 mod desktop;
-use desktop::desktop_artifact_executable;
+pub(in crate::app::root::tick::activity::runtime_qa) use desktop::desktop_artifact_executable;
+pub(super) use desktop::{LargeDesktopElfInputEligibility, allows_large_desktop_elf_input};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_service(

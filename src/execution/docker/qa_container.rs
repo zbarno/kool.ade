@@ -28,6 +28,7 @@ pub(crate) use service::{create_driver_container_with_fixture, run_created_drive
 #[cfg(test)]
 #[path = "qa_container/tests.rs"]
 mod tests;
+pub(crate) use artifact::snapshot_selected_files_with_elf_limit;
 pub use artifact::{QaArtifactMount, QaContainerUpload, snapshot_selected_files};
 pub(crate) use service::archive_for_runtime_user;
 pub use service::{

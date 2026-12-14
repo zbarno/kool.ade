@@ -33,7 +33,10 @@ pub(crate) fn prepare_rootless_task_qa_dispatch(
 ) -> Result<RootlessTaskQaDispatch, String> {
     let prepared =
         super::super::super::request::prepare_with_fixture_image_lock(project, task, lock)?;
-    let (request, artifact_upload) = prepare_dispatch_artifacts(&prepared)?;
+    let (request, artifact_upload) = prepare_dispatch_artifacts(
+        &prepared,
+        crate::runtime_qa::QaExecutionTargetV1::IsolatedContainer,
+    )?;
     let target = if request.relevant_platforms == [QaPlatform::LinuxDesktop] {
         Some(execution::desktop_target(&prepared, &request)?)
     } else {

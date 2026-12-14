@@ -50,6 +50,14 @@ After code review and a successful build, open the task's Runtime QA
 scenarios. Review the exact cases and screenshot redaction before choosing
 **Approve these exact scenarios in the isolated QA container**.
 
+This applies only to an isolated Linux desktop app with one approved startup
+ELF and no fixtures or workflow subject. Approval stages that receipt-verified
+ELF offline as container input, up to 384 MiB. An existing higher request
+budget is honored up to 512 MiB. Scenario synthesis sends only verified
+executable size and SHA-256 metadata to the selected model, never executable
+bytes. The input allowance is separate from the 64 MiB report and screenshot
+output evidence limits.
+
 Earlier local QA records remain visible as archived evidence. Only a current
 reviewed run can satisfy the QA gate.
 

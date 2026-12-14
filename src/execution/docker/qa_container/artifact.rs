@@ -11,6 +11,7 @@ use crate::execution::errors::ExecutionError;
 
 mod selected;
 pub use selected::snapshot_selected_files;
+pub(crate) use selected::snapshot_selected_files_with_elf_limit;
 
 #[derive(Clone, Debug)]
 pub struct QaArtifactMount {
