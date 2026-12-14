@@ -16,6 +16,7 @@ use std::{
     time::Duration,
 };
 
+mod staged_cache;
 mod support;
 
 /// Covers the controller broker's target-root lockfile resolution, explicit

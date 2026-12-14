@@ -76,6 +76,7 @@ fn assert_untracked_source_is_rejected(file_name: &str, ignored: bool) {
         authorization_verifier: None,
     };
     let policy = ExecutionPolicy {
+        activity_root: None,
         user_context: None,
         publication_mode: PublicationMode::CreatePullRequest,
         require_independent_checks: false,

@@ -1,6 +1,46 @@
 use crate::execution::errors::{ExecutionError, ExecutionErrorKind};
 use std::time::{Duration, Instant};
 
+use crate::execution::{
+    contract::ExecutionRequestV1,
+    docker::{
+        backend::{DockerExecutionBackend, PreparedDerivedImage},
+        images::SelectedImage,
+        sandbox::{LocalBuildOptions, SandboxIdentity, ValidatedWorkspace},
+    },
+};
+
+use super::super::quality_tools::QualityTools;
+
+pub(super) fn sandbox_body(
+    backend: &DockerExecutionBackend,
+    request: &ExecutionRequestV1,
+    workspace: &ValidatedWorkspace,
+    identity: &SandboxIdentity,
+    image: &SelectedImage,
+    derived_approval: Option<&PreparedDerivedImage>,
+    quality_tools: Option<&QualityTools>,
+) -> Result<bollard::models::ContainerCreateBody, ExecutionError> {
+    let private_files_root = backend
+        .resolver
+        .private_files_mount_root(&request.execution_id)?;
+    let local_swap = backend.local_rust_build_swap()?;
+    crate::execution::docker::sandbox::create_body_with_local_verification_swap(
+        request,
+        workspace,
+        identity,
+        image,
+        derived_approval,
+        private_files_root.as_deref(),
+        LocalBuildOptions {
+            stage_quality_tools: quality_tools.is_some(),
+            local_swap: local_swap
+                .as_ref()
+                .map(|(budget, swap_bytes)| (budget, *swap_bytes)),
+        },
+    )
+}
+
 pub(super) fn elapsed_millis(started: Instant) -> u64 {
     started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64
 }

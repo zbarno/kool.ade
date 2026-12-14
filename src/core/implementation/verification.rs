@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 mod approved_reference;
 mod catalog;
 mod commit;
+mod correction_context;
 mod prompt;
 mod request;
 mod requirements;

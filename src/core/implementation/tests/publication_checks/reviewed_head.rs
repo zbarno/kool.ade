@@ -1,5 +1,26 @@
 use super::*;
 
+#[test]
+fn trusted_activity_root_stays_separate_from_repository_cache_root() {
+    let activity_root = Path::new("fixture-code-root");
+    let cache_root = Path::new("fixture-repository-cache");
+    let policy = ExecutionPolicy {
+        activity_root: Some(activity_root),
+        publication_mode: PublicationMode::HoldForReview,
+        require_independent_checks: false,
+        auto_publish_gate: None,
+        claim_lease: None,
+        computer_use: None,
+        accrual: None,
+        user_context: None,
+    };
+
+    assert_eq!(
+        policy.verification_activity_root(cache_root),
+        Some(activity_root)
+    );
+}
+
 // Production boundary: the PR preflight refreshes a real cached Git remote and
 // checks the controlled task clone without rewriting its reviewed commit. A
 // head-comparison unit test cannot prove that the Git integration controller
@@ -32,6 +53,7 @@ fn current_reviewed_base_preserves_head_and_rejects_unverified_clone_edits() {
         authorization_verifier: None,
     };
     let policy = ExecutionPolicy {
+        activity_root: None,
         publication_mode: PublicationMode::CreatePullRequest,
         auto_publish_gate: None,
         require_independent_checks: false,

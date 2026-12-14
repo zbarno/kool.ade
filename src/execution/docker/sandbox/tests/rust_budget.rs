@@ -1,13 +1,20 @@
 use super::*;
 
-fn selected_image_profile(profile: RuntimeProfile) -> SelectedImage {
+#[path = "rust_budget/doc_tmpdir.rs"]
+mod doc_tmpdir;
+#[path = "rust_budget/nextest_scratch.rs"]
+mod nextest_scratch;
+#[path = "rust_budget/swap.rs"]
+mod swap;
+
+pub(super) fn selected_image_profile(profile: RuntimeProfile) -> SelectedImage {
     ImageLock::bundled()
         .unwrap()
         .select(profile, "amd64")
         .unwrap()
 }
 
-fn request_for_profile(
+pub(super) fn request_for_profile(
     mode: ExecutionModeV1,
     profile: RuntimeProfile,
     temporary_disk_bytes: u64,
@@ -18,7 +25,8 @@ fn request_for_profile(
     request.resource_budget.temporary_disk_bytes = temporary_disk_bytes;
     request.policy =
         ExecutionPolicyV1::for_mode(mode, request.resource_budget.clone(), BTreeSet::new())
-            .unwrap();
+            .unwrap()
+            .without_scoped_workspace_write();
     request
 }
 
@@ -121,6 +129,83 @@ fn rust_implementation_tmpfs_budget_is_page_aligned_and_stages_cargo_target() {
     assert!(
         env.iter()
             .any(|entry| entry == "CARGO_TARGET_DIR=/run/koolade-runtime-qa/cargo-target")
+    );
+}
+
+#[test]
+fn locked_rust_verification_uses_bounded_tmpfs_and_one_build_job() {
+    let fixture = Fixture::new();
+    let workspace = ValidatedWorkspace::inspect(&fixture.0).unwrap();
+    let mut request = request_for_profile(
+        ExecutionModeV1::Verification,
+        RuntimeProfile::Rust,
+        4 * 1024 * 1024 * 1024,
+    );
+    request.argv = vec!["sh".into(), "-s".into()];
+    request.stdin = Some("cargo +1.98.1 clippy --locked --all-targets -- -D warnings".into());
+    let body = create_body(
+        &request,
+        &workspace,
+        &identity(),
+        &selected_image_profile(RuntimeProfile::Rust),
+    )
+    .unwrap();
+    let host = body.host_config.unwrap();
+    let tmpfs = host.tmpfs.unwrap();
+    let sizes = [
+        "/workspace",
+        "/tmp",
+        "/run",
+        "/home/executor",
+        "/run/koolade-runtime-qa",
+    ]
+    .map(|target| tmpfs_size(&tmpfs[target]));
+    assert!(sizes.iter().all(|size| size % 65_536 == 0));
+    assert!(sizes.iter().sum::<u64>() <= request.resource_budget.temporary_disk_bytes);
+    let env = body.env.unwrap();
+    assert!(env.contains(&"CARGO_BUILD_JOBS=1".into()));
+    assert!(env.contains(&"CARGO_TARGET_DIR=/run/koolade-runtime-qa/cargo-target".into()));
+}
+
+#[test]
+fn other_verification_commands_keep_the_default_rust_tmpfs_and_jobs() {
+    let fixture = Fixture::new();
+    let workspace = ValidatedWorkspace::inspect(&fixture.0).unwrap();
+    let mut request = request_for_profile(
+        ExecutionModeV1::Verification,
+        RuntimeProfile::Rust,
+        4 * 1024 * 1024 * 1024,
+    );
+    request.argv = vec!["sh".into(), "-s".into()];
+    request.stdin = Some("cargo +1.98.1 test --locked --all-targets".into());
+    let body = create_body(
+        &request,
+        &workspace,
+        &identity(),
+        &selected_image_profile(RuntimeProfile::Rust),
+    )
+    .unwrap();
+    let tmpfs = body.host_config.unwrap().tmpfs.unwrap();
+    for target in [
+        "/workspace",
+        "/tmp",
+        "/run",
+        "/home/executor",
+        "/run/koolade-runtime-qa",
+    ] {
+        assert_eq!(
+            tmpfs_size(&tmpfs[target]),
+            request.resource_budget.temporary_disk_bytes / 5
+        );
+    }
+    let env = body.env.unwrap();
+    assert!(
+        env.iter()
+            .all(|entry| !entry.starts_with("CARGO_BUILD_JOBS="))
+    );
+    assert!(
+        env.iter()
+            .all(|entry| !entry.starts_with("CARGO_TARGET_DIR="))
     );
 }
 

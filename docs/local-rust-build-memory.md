@@ -6,13 +6,46 @@ integer from `4096` through `12288` before launching Kool.ad/e. The value is
 MiB. Unset keeps the existing default. A malformed or out-of-range value
 rejects an otherwise applicable session.
 
-The setting applies only when the local Rust implementation session uses the
-default resource profile. Elevated memory is requested only for the exact
-single-command locked `cargo test`, `cargo check`, or bounded `cargo nextest run`
-forms recognized by the execution policy. Inspection commands keep the default
-budget. CPU, process, disk, network, capability, isolation, cleanup, and session
-admission rules do not change. Remote, planning, review, and custom-resource
-sessions do not use the setting.
+When additional bounded build space is needed, set
+`KOOLADE_LOCAL_RUST_BUILD_DISK_MIB` alongside the memory setting to an integer
+from `4096` through `8192` MiB. This overrides the temporary disk budget for
+the same eligible local Rust build requests. The disk setting by itself is
+unsupported and rejects the session; unset preserves the existing disk budget.
+Both settings accept only unsigned ASCII decimal integers within their stated
+bounds.
+
+For a local locked Rust `Verification` build, an operator may additionally set
+`KOOLADE_LOCAL_RUST_BUILD_SWAP_MIB` to an unsigned ASCII decimal value from
+`1` through `4096` MiB. This setting requires the explicit memory setting, and
+resident memory plus requested swap must not exceed `12288` MiB. The resident
+memory cap stays at the configured memory value; Docker's total RAM-plus-swap
+limit is raised by the configured swap value. Unset keeps the existing
+no-swap limit. Before enabling it, the operator must ensure host swap is
+encrypted at rest. The setting applies only to local default-resource sessions
+running one of the exact locked Rust Verification commands with the staged
+Cargo target and unchanged policy. It does not apply to Implementation,
+remote execution, QA, custom resource budgets, or requests with private files.
+
+The setting applies only when a local Rust implementation or verification
+session uses the default resource profile. Implementation retains its bounded
+locked test, check, and nextest forms. Verification opts in only for
+`cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast`,
+`cargo +1.98.1 test --locked --doc`, and
+`cargo +1.98.1 clippy --locked --all-targets -- -D warnings`. These commands
+use the bounded cargo target tmpfs; Verification sets `CARGO_BUILD_JOBS=1`.
+The exact all-targets nextest command also uses an executor-owned, private,
+executable `/t` tmpfs as
+`TMPDIR`, with page-aligned shares of the selected disk budget: 52% cargo target,
+27% temporary fixtures, 15% home/cache, 4% workspace snapshot, and 1% each for
+`/tmp` and `/run`. Integer page rounding may leave at most five pages unassigned.
+This keeps temporary test fixtures off the small, noexec `/tmp`. `/t` is not
+part of workspace stage-out and is available only with an 8192 MiB temporary
+disk budget. The existing workspace access policy remains in force for
+Verification requests.
+Inspection commands keep the default budget. CPU, process, network, capability,
+isolation, cleanup, and session admission rules do not change. The disk value
+remains subject to existing temporary disk budget enforcement. Remote,
+planning, review, and custom-resource sessions do not use the setting.
 
 The opt-in cannot guarantee that Docker or the host has the requested memory
 available; normal capacity enforcement still applies. Larger Rust builds may

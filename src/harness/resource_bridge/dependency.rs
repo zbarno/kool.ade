@@ -13,6 +13,10 @@ pub(super) use source::npm_registry_url;
 pub(super) use triage::{from_unsupported_manager, triage};
 pub(crate) use validation::system_install_packages;
 
+pub(crate) fn cargo_lockfile_identity(root: &std::path::Path) -> anyhow::Result<String> {
+    lock_identity::cargo_lockfile_identity(root)
+}
+
 pub(super) fn baseline_commit(worktree: &std::path::Path) -> Option<String> {
     lock_identity::baseline_commit(worktree)
 }

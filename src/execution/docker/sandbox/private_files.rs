@@ -12,7 +12,7 @@ pub(super) fn bind_mount(
 ) -> Result<Mount, ExecutionError> {
     let source = source
         .to_str()
-        .ok_or_else(|| denied("Task clone path is not valid UTF-8"))?;
+        .ok_or_else(|| denied("Bind mount source path is not valid UTF-8"))?;
     Ok(Mount {
         target: Some(target.into()),
         source: Some(source.into()),
@@ -26,6 +26,17 @@ pub(super) fn bind_mount(
         }),
         ..Default::default()
     })
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn append_local_verification_passwd(
+    body: &mut bollard::models::ContainerCreateBody,
+    source: &Path,
+) -> Result<(), ExecutionError> {
+    let mount = bind_mount(source, "/etc/passwd", true, false)?;
+    let host = body.host_config.get_or_insert_with(Default::default);
+    host.mounts.get_or_insert_with(Vec::new).push(mount);
+    Ok(())
 }
 
 pub(super) fn validate_root(path: &Path) -> Result<(), ExecutionError> {

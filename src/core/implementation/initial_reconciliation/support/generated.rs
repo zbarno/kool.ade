@@ -79,6 +79,7 @@ pub(super) fn after(
 
 pub(in crate::core::implementation) fn verify(
     runner: &Runner,
+    repo: Option<&Path>,
     state: &Implementation,
     dir: &Path,
     command: &str,
@@ -87,7 +88,14 @@ pub(in crate::core::implementation) fn verify(
     let before = before(runner, state, dir)?;
     let workspace = runner.workspace_ref_for(state)?;
     let destination_sha = runner.destination_sha_for(state)?;
-    let result = runner.verify(&state.task_repository, command, &workspace, destination_sha);
+    let result = runner.verify_with_dependency_cache(
+        repo,
+        state,
+        &state.task_repository,
+        command,
+        &workspace,
+        destination_sha,
+    );
     after(runner, state, dir, before)?;
     result
 }

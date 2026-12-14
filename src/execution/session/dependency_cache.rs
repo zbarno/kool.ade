@@ -181,7 +181,6 @@ impl ExecutionSession {
 
     /// Stage a broker snapshot on the selected Docker worker and bind future
     /// commands in this session to its opaque, task-scoped reference.
-    #[cfg(test)]
     pub(crate) fn stage_dependency_cache(
         &self,
         snapshot: crate::harness::resource_bridge::CacheSnapshot,

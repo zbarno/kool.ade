@@ -31,22 +31,12 @@ pub(super) fn ready_task(gh: &std::path::Path) -> ReadyTask {
         project.queue.auto_build = false;
         project.queue.running = false;
     }
-    let opportunity_uid = {
+    let (opportunity_uid, _git_transport) = {
         let Screen::Connected(project) = &mut app.screen else {
             panic!("fixture should be connected")
         };
-        let remote = std::process::Command::new("git")
-            .args([
-                "remote",
-                "add",
-                "origin",
-                "https://github.com/zbarno/kool.ade",
-            ])
-            .current_dir(&project.state.repo_root)
-            .output()
-            .unwrap();
-        assert!(remote.status.success());
         let code_root = project.state.repo_root.clone();
+        let git_transport = fixture::install_local_git_transport(&code_root);
         crate::test_support::set_test_origin_default(&code_root);
         let store = PlanningStore::for_code_repository(
             project.state.planning_store.project_id,
@@ -55,7 +45,10 @@ pub(super) fn ready_task(gh: &std::path::Path) -> ReadyTask {
         );
         project.state = crate::core::state::PlannerState::load_with_store(&code_root, &store)
             .expect("pin published specifications using the configured repository identity");
-        super::super::super::app_product_proposal(project)
+        (
+            super::super::super::app_product_proposal(project),
+            git_transport,
+        )
     };
     let (planning, opportunity_revision, repo_root) = match &mut app.screen {
         Screen::Connected(project) => {

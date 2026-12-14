@@ -1,10 +1,47 @@
-use crate::execution::contract::ExecutionRequestV1;
+use crate::execution::contract::ExecutionModeV1;
 
-pub(crate) fn uses_bounded_cargo_test_or_check(request: &ExecutionRequestV1) -> bool {
-    if !matches!(request.argv.as_slice(), [shell, flag] if shell == "sh" && flag == "-s") {
+pub(crate) fn uses_bounded_rust_build(
+    mode: ExecutionModeV1,
+    argv: &[String],
+    stdin: Option<&str>,
+) -> bool {
+    if !matches!(argv, [shell, flag] if shell == "sh" && flag == "-s") {
         return false;
     }
-    uses_bounded_cargo_script(request.stdin.as_deref())
+    let Some(script) = stdin else {
+        return false;
+    };
+    match mode {
+        ExecutionModeV1::Implementation => uses_bounded_cargo_script(Some(script)),
+        ExecutionModeV1::Verification => uses_locked_rust_verification_script(script),
+        _ => false,
+    }
+}
+
+fn uses_locked_rust_verification_script(script: &str) -> bool {
+    let command = locked_rust_verification_command(script);
+    matches!(
+        command,
+        "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast"
+            | "cargo +1.98.1 test --locked --doc"
+            | "cargo +1.98.1 clippy --locked --all-targets -- -D warnings"
+    )
+}
+
+pub(crate) fn uses_locked_rust_verification_nextest(script: &str) -> bool {
+    locked_rust_verification_command(script)
+        == "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast"
+}
+
+pub(crate) fn uses_locked_rust_verification_doc(script: &str) -> bool {
+    locked_rust_verification_command(script) == "cargo +1.98.1 test --locked --doc"
+}
+
+fn locked_rust_verification_command(script: &str) -> &str {
+    script
+        .strip_prefix("export KOOLADE_TASK_REPOSITORY=/workspace; /bin/sh -c '")
+        .and_then(|body| body.strip_suffix('\''))
+        .unwrap_or(script)
 }
 
 pub(crate) fn uses_bounded_cargo_script(script: Option<&str>) -> bool {

@@ -84,6 +84,8 @@ pub use recovery::latest_external_blocker;
 pub use repair_context::ManagerRepairContextV1;
 pub(crate) use report::{BlockerDisposition, Report, ReportStatus, parse_report};
 use report::{external_blocker, external_blocker_detail, validate_report};
+#[cfg(test)]
+pub(crate) use runner::stage_selected_cargo_cache_for_test;
 use runner::{Runner, append_tail};
 pub(crate) use state::read_state_file;
 pub(crate) use state::save;
@@ -296,6 +298,7 @@ pub(crate) struct ComputerUseRunContext {
 }
 
 struct ExecutionPolicy<'a> {
+    activity_root: Option<&'a Path>,
     user_context: Option<&'a str>,
     publication_mode: PublicationMode,
     require_independent_checks: bool,
@@ -304,6 +307,12 @@ struct ExecutionPolicy<'a> {
     computer_use: Option<&'a ComputerUseRunContext>,
     /// Per-workspace accrual scope (F7): `Some` when identifiers resolved.
     accrual: Option<crate::core::time_accrual::AgentSpan>,
+}
+
+impl ExecutionPolicy<'_> {
+    fn verification_activity_root<'a>(&'a self, repo: &'a Path) -> Option<&'a Path> {
+        Some(self.activity_root.unwrap_or(repo))
+    }
 }
 
 #[cfg(test)]

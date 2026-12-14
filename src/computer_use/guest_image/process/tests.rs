@@ -178,12 +178,14 @@ fn builder_cleanup_uses_privileged_removal_only_for_its_mktemp_directory() {
     for name in [
         "qemu-img",
         "mkfs.ext4",
+        "debugfs",
         "mount",
         "umount",
         "grub-install",
         "chroot",
         "sha256sum",
         "parted",
+        "sfdisk",
         "losetup",
         "dpkg-deb",
     ] {

@@ -87,7 +87,7 @@ pub struct ExecutionSession {
     remote_retry_factory: Mutex<Option<Arc<RemoteRetryFactory>>>,
     retry_destination: Mutex<Option<Arc<ExecutionSession>>>,
     resources: ResourceBudgetV1,
-    local_rust_build_resources: Option<ResourceBudgetV1>,
+    local_rust_build_resources: Option<rust_build::LocalRustBuildResources>,
     dependency_cache_refs: Mutex<Vec<DependencyCacheRefV1>>,
     prepared_dependency_ids: Mutex<BTreeSet<String>>,
     remote_dependency_requests: Mutex<
@@ -221,6 +221,7 @@ impl ExecutionSession {
             self.local_rust_build_resources.as_ref(),
             &argv,
             stdin.as_deref(),
+            self.mode,
             policy_override.is_none(),
         );
         let mut policy = match policy_override {

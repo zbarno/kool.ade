@@ -137,6 +137,11 @@ pub(super) fn validate_current_identity_at(
     Ok(())
 }
 
+pub(super) fn cargo_lockfile_identity(root: &Path) -> anyhow::Result<String> {
+    let packages = current_packages(root, PackageEcosystem::Cargo)?;
+    identity(&packages, None)
+}
+
 fn current_packages(
     worktree: &Path,
     ecosystem: PackageEcosystem,

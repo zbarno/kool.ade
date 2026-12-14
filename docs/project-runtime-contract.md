@@ -285,6 +285,28 @@ integration fixture transfers a preverified UUID module cache, runs `go mod
 verify` offline, and builds in a network-denied Go runtime. Alternate Python
 lock formats, platform-specific wheels, and NuGet
 package acquisition remain unsupported and fail closed.
+
+For an operator-initiated Rust verification that should reuse a retained cache,
+select both identities in the environment of a newly launched Kool.ad/e process:
+
+```sh
+KOOLADE_RUST_VERIFICATION_CACHE_TASK_ID=<task-uid> \
+KOOLADE_RUST_VERIFICATION_CACHE_REQUEST_ID=<prepared-request-id> \
+koolade
+```
+
+Use the task UID and the prepared ExistingRestore request ID shown for that
+task. If both variables are unset, cache reuse is disabled. A partial selection
+for the current task fails; a well-formed selection for another task is
+ignored. For the selected task, the request must be uniquely prepared,
+user-authorized, and match
+the current `Cargo.lock`; a missing or mismatched request fails. Reuse is limited
+to the exact locked Rust verification commands on the local target, and the
+retained snapshot is revalidated before staging. These selections do not prepare
+a cache, grant dependency authorization, or enable network access. Start a new
+process with both selections when deliberately choosing a cache for a new
+verification; replaying or resuming an existing `Once` action does not create a
+new selection or authorize a different request.
 Desktop and headless-service QA receive only the exact request-bound snapshots
 selected for the same task, with integrity and the actual executor image
 architecture rechecked before staging into read-only-rootfs container tmpfs.
@@ -320,3 +342,17 @@ against the current inventory before saving. Free-form IDs, duplicate IDs,
 stale preparations, and missing or corrupt snapshots are rejected. The app
 revalidates these request-bound snapshots again before transferring them to
 desktop QA.
+
+On Linux, the exact locked Rust image digest
+`sha256:c49256cbe5ea0188bc658a689500d70c41eb51f009a7a7be209caf60a944f3ec`
+receives a controller-created synthetic `/etc/passwd` only for local
+Verification of the staged quality-tool, 8192 MiB nextest command. A randomized
+private temporary directory is mode 0700; its file contains only synthetic
+root and executor (10001:10001) entries and is mode 0444. Docker receives only
+that file, mounted read-only with `rprivate` propagation and nonrecursive bind
+semantics at the fixed `/etc/passwd` target. The controller retains it through
+successful container start and removes it by RAII on all paths. No host account
+file, host identity, caller-selected mount path, remote target, QA run, custom
+image, or implementation execution is eligible. This compatibility mount does
+not change container identity validation, network denial, read-only root
+filesystem, or sandbox privileges.

@@ -11,12 +11,12 @@ use crate::execution::{
             DockerExecutionBackend, internal_error_with_context, invalid_request, now_unix_ms,
             selected_image,
         },
-        sandbox::{create_body_with_staged_quality_tools, staging},
+        sandbox::staging,
     },
     errors::ExecutionError,
 };
 
-use self::start_helpers::{deadline_error, deadline_instant, engine_operation_error};
+use self::start_helpers::{deadline_error, deadline_instant, engine_operation_error, sandbox_body};
 use super::cleanup::{cleanup_created_container, cleanup_named_container};
 use reservation::WorkspaceStartReservation;
 mod cache;
@@ -140,23 +140,26 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
             .as_deref()
             .ok_or_else(invalid_request)?,
     )?;
+    let quality_tools = super::quality_tools::load_if_enabled(request, &image)?;
     let derived_approval =
         tokio::time::timeout_at(deadline, backend.prepare_selected_image(&image))
             .await
             .map_err(|_| deadline_error())??;
     let image_preparation_ms = start_helpers::elapsed_millis(image_preparation_started);
-    let private_files_root = backend
-        .resolver
-        .private_files_mount_root(&request.execution_id)?;
-    let quality_tools = super::quality_tools::load_if_enabled(request, &image)?;
-    let body = create_body_with_staged_quality_tools(
+    let body = sandbox_body(
+        backend,
         request,
         &workspace,
         &identity,
         &image,
         derived_approval.as_ref(),
-        private_files_root.as_deref(),
-        quality_tools.is_some(),
+        quality_tools.as_ref(),
+    )?;
+    #[cfg(target_os = "linux")]
+    let mut body = body;
+    #[cfg(target_os = "linux")]
+    let synthetic_passwd = crate::execution::docker::sandbox::local_passwd::LocalVerificationPasswd::attach_if_eligible(
+        &mut body, request, &image, quality_tools.is_some(),
     )?;
     let mut execution = execution::new_execution(
         backend,
@@ -224,6 +227,8 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
             return Err(error);
         }
     }
+    #[cfg(target_os = "linux")]
+    drop(synthetic_passwd);
     quality_stage::stage_if_enabled(
         quality_tools.as_ref(),
         backend,
