@@ -14,7 +14,8 @@ use route_readiness::has_current_authenticated_snapshot;
 pub(crate) use routing::configured_harness_for_task;
 pub(crate) use routing::selected_harness_route;
 pub(crate) use routing::{
-    CapabilityRefreshRouteState, capability_refresh_route_state, configured_harness_for_project,
+    CapabilityRefreshRouteState, capability_refresh_route_state,
+    capability_refresh_route_state_with_proof, configured_harness_for_project,
     configured_harness_for_project_task, has_selected_route_for_project_task,
 };
 #[cfg(test)]

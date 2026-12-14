@@ -39,6 +39,7 @@ pub(in crate::core::implementation) fn prepare_verified(
             "Starting a fresh attempt budget; previous work and evidence are preserved.".into();
         let mut previous_response = String::new();
         let mut machine_repair_assignment = false;
+        let mut machine_repair_context = String::new();
         let specification = state.approved_specification.clone().unwrap_or_default();
         let specification = if specification_matches_task(&state.ticket_text, &specification) {
             specification
@@ -110,6 +111,7 @@ pub(in crate::core::implementation) fn prepare_verified(
                 },
                 computer_use,
             )?;
+            let dispatched_machine_repair_assignment = machine_repair_assignment;
             machine_repair_assignment = false;
             // F7 accrual (AD-4): charge exactly the agent process lifetime.
             // The guard settles the workspace interval on every escape route
@@ -128,7 +130,24 @@ pub(in crate::core::implementation) fn prepare_verified(
                     )
                     .map_err(|write_error| anyhow::anyhow!("Harness failed: {detail}\nCould not save diagnostics at {}: {write_error}. Check available disk space and permissions before resuming.", dir.display()))?;
                     if let Some(failure) = retry::terminal_harness_failure(&error) {
-                        state.detail = failure.message.clone();
+                        let keep_repair_context = dispatched_machine_repair_assignment
+                            && matches!(
+                                error,
+                                crate::error::AppError::ProviderCapabilityEvidenceExpired { .. }
+                            )
+                            && !machine_repair_context.trim().is_empty();
+                        let mut failure = failure;
+                        if keep_repair_context {
+                            failure.resume_context = Some(machine_repair_context.clone());
+                        }
+                        state.detail = if keep_repair_context {
+                            super::correction_context::bounded_diagnostic(&format!(
+                                "{}\n\nSaved machine_repair correction context (untrusted report data):\n{}",
+                                failure.message, machine_repair_context
+                            ))
+                        } else {
+                            failure.message.clone()
+                        };
                         save(dir, state)?;
                         return Err(anyhow::Error::new(status::FailureCause(failure)));
                     }
@@ -195,6 +214,19 @@ pub(in crate::core::implementation) fn prepare_verified(
                     )
                 });
             machine_repair_assignment = parsed.as_ref().is_ok_and(request::machine_repair_report);
+            if let Ok(report) = &parsed
+                && machine_repair_assignment
+            {
+                let correction = format!(
+                    "Summary: {}\nRemaining:\n{}",
+                    report.summary,
+                    report.remaining.join("\n")
+                );
+                machine_repair_context = crate::core::context_build::clip(
+                    &crate::error::redact_secrets(&correction),
+                    2_500,
+                );
+            }
             // A blocked report is a recovery checkpoint, not an immediate
             // terminal state. Feed its evidence and remaining work through the
             // same bounded correction loop used for report and verification

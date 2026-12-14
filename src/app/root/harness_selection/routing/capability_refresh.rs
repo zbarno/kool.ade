@@ -62,6 +62,7 @@ pub(crate) enum CapabilityRefreshRouteState {
     Pending,
     Failed,
     RouteChanged,
+    EvidenceChanged,
 }
 
 pub(crate) fn capability_refresh_route_state(
@@ -75,7 +76,26 @@ pub(crate) fn capability_refresh_route_state(
         crate::persistence::harness_settings::WorkRoute,
     >,
 ) -> CapabilityRefreshRouteState {
-    if !binding.is_valid() {
+    capability_refresh_route_state_with_proof(binding, None, project_routes, task_routes)
+}
+
+pub(crate) fn capability_refresh_route_state_with_proof(
+    binding: &crate::harness::CapabilityRefreshBindingV1,
+    expected_proof: Option<&crate::harness::CapabilityRefreshProofV1>,
+    project_routes: &std::collections::BTreeMap<
+        String,
+        crate::persistence::harness_settings::WorkRoute,
+    >,
+    task_routes: &std::collections::BTreeMap<
+        String,
+        crate::persistence::harness_settings::WorkRoute,
+    >,
+) -> CapabilityRefreshRouteState {
+    if !binding.is_valid()
+        || (expected_proof.is_some()
+            && (binding.work_category != crate::persistence::harness_settings::IMPLEMENTATION
+                || binding.role != crate::execution::contract::HarnessRole::Implementer))
+    {
         return CapabilityRefreshRouteState::Failed;
     }
     let settings = crate::persistence::harness_settings::load().0;
@@ -90,12 +110,37 @@ pub(crate) fn capability_refresh_route_state(
         route,
     );
     let current_binding = harness.capability_refresh_binding();
+    let refreshed = settings
+        .discovered
+        .get(&binding.provider_id)
+        .is_some_and(|entry| entry.checked_at_unix_ms > binding.observed_at_unix_ms);
     if harness.route_blocker().is_none()
         && current_binding
             .as_ref()
             .is_some_and(|current| current.same_route(binding))
     {
-        return CapabilityRefreshRouteState::Ready;
+        return if refreshed {
+            if expected_proof
+                .is_some_and(|expected| !current_proof_matches(binding, expected, &settings))
+            {
+                CapabilityRefreshRouteState::EvidenceChanged
+            } else {
+                CapabilityRefreshRouteState::Ready
+            }
+        } else if expected_proof.is_none()
+            && binding.role == crate::execution::contract::HarnessRole::Manager
+            && binding.work_category == crate::persistence::harness_settings::MANAGER
+        {
+            // Manager checkpoints persist route identity but do not carry the
+            // implementation capability proof. Preserve replay on the same
+            // ready route; implementation recoveries still require discovery
+            // newer than their saved binding.
+            CapabilityRefreshRouteState::Ready
+        } else if crate::app::dialogs::cli_auto_refresh_in_flight() {
+            CapabilityRefreshRouteState::Pending
+        } else {
+            CapabilityRefreshRouteState::Failed
+        };
     }
     if current_binding
         .as_ref()
@@ -103,13 +148,30 @@ pub(crate) fn capability_refresh_route_state(
     {
         return CapabilityRefreshRouteState::RouteChanged;
     }
-    let refreshed = settings
-        .discovered
-        .get(&binding.provider_id)
-        .is_some_and(|entry| entry.checked_at_unix_ms > binding.observed_at_unix_ms);
     if refreshed || !crate::app::dialogs::cli_auto_refresh_in_flight() {
         CapabilityRefreshRouteState::Failed
     } else {
         CapabilityRefreshRouteState::Pending
     }
+}
+
+fn current_proof_matches(
+    binding: &crate::harness::CapabilityRefreshBindingV1,
+    expected: &crate::harness::CapabilityRefreshProofV1,
+    settings: &crate::persistence::harness_settings::HarnessSettings,
+) -> bool {
+    let Some(snapshot) = settings
+        .discovered
+        .get(&binding.provider_id)
+        .and_then(|detected| detected.capability_snapshot.as_ref())
+    else {
+        return false;
+    };
+    let profile_id = match binding.role.harness_mode().profile() {
+        crate::harness::ExecutionProfile::Manager => &snapshot.manager_profile_id,
+        crate::harness::ExecutionProfile::Worker => &snapshot.worker_profile_id,
+    };
+    expected.cli_version == snapshot.cli_version.as_deref().unwrap_or_default()
+        && expected.authentication_mode == snapshot.authentication_mode
+        && expected.profile_evidence_id.as_str() == profile_id.as_str()
 }

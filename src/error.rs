@@ -27,6 +27,11 @@ pub enum AppError {
         provider: String,
         missing: Vec<String>,
     },
+    /// Immutable invocation proof expired before any provider process was dispatched.
+    ProviderCapabilityEvidenceExpired {
+        binding: Box<crate::harness::CapabilityRefreshBindingV1>,
+        proof: Box<crate::harness::CapabilityRefreshProofV1>,
+    },
     /// The structured response failed validation; no files were mutated.
     InvalidResponse { problems: Vec<String> },
     /// Generic filesystem or IO failure.
@@ -70,6 +75,10 @@ impl AppError {
             Self::ProviderCapabilityMismatch { provider, .. } => {
                 format!("{provider} does not satisfy its required capability profile")
             }
+            Self::ProviderCapabilityEvidenceExpired { binding, .. } => format!(
+                "{} capability evidence expired before dispatch",
+                binding.provider_id
+            ),
             Self::InvalidResponse { problems } => {
                 format!(
                     "Rejected invalid planning response ({})",
@@ -120,6 +129,10 @@ impl AppError {
             Self::ProviderCapabilityMismatch { provider, missing } => format!(
                 "Provider {provider} is missing required capabilities: {}",
                 missing.join(", ")
+            ),
+            Self::ProviderCapabilityEvidenceExpired { binding, .. } => format!(
+                "{} capability evidence expired before dispatch",
+                binding.provider_id
             ),
             Self::InvalidResponse { problems } => redact_secrets(&problems.join("\n")),
             Self::Io { op, detail } => redact_secrets(&format!("{op}: {detail}")),

@@ -292,11 +292,10 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         } else {
             ImplementationStatus::Blocked
         };
-        state.detail = format!("{error:#}");
+        state.detail = resume_state::terminal_failure_detail(&error);
         if let Err(save_error) = save(&dir, &state) {
             anyhow::bail!(
-                "{}\nCould not persist the failed task state at {}: {save_error:#}. Check available disk space and permissions, then Resume implementation.",
-                state.detail,
+                "{error:#}\nCould not persist the failed task state at {}: {save_error:#}. Check available disk space and permissions, then Resume implementation.",
                 dir.display()
             );
         }

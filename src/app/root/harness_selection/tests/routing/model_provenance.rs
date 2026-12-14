@@ -124,7 +124,7 @@ fn stale_selected_route_exposes_the_exact_binding_while_proof_refreshes() {
 #[test]
 fn capability_refresh_state_requires_fresh_proof_and_rejects_route_changes() {
     use crate::persistence::harness_settings::{
-        DetectedHarness, HarnessSettings, IMPLEMENTATION, WorkRoute,
+        DetectedHarness, HarnessSettings, IMPLEMENTATION, MANAGER, WorkRoute,
     };
     let stale_settings = HarnessSettings {
         work_routes: std::collections::BTreeMap::from([(
@@ -178,9 +178,100 @@ fn capability_refresh_state_requires_fresh_proof_and_rejects_route_changes() {
         detected.model_catalog_fresh = true;
         detected.capability_snapshot = Some(super::authentication::ready_snapshot("pi"));
         crate::persistence::harness_settings::save(&fresh).unwrap();
+        let snapshot = fresh.discovered["pi"].capability_snapshot.as_ref().unwrap();
+        let proof = crate::harness::CapabilityRefreshProofV1 {
+            cli_version: snapshot.cli_version.clone().unwrap(),
+            authentication_mode: snapshot.authentication_mode,
+            profile_evidence_id: snapshot.worker_profile_id.clone(),
+        };
         assert_eq!(
-            capability_refresh_route_state(&binding, &Default::default(), &Default::default()),
+            capability_refresh_route_state_with_proof(
+                &binding,
+                Some(&proof),
+                &Default::default(),
+                &Default::default()
+            ),
             CapabilityRefreshRouteState::Ready
+        );
+
+        let mut no_newer_proof = binding.clone();
+        no_newer_proof.observed_at_unix_ms = fresh.discovered["pi"].checked_at_unix_ms;
+        assert_eq!(
+            capability_refresh_route_state_with_proof(
+                &no_newer_proof,
+                Some(&proof),
+                &Default::default(),
+                &Default::default()
+            ),
+            CapabilityRefreshRouteState::Failed
+        );
+
+        let mut manager_settings = fresh.clone();
+        manager_settings.work_routes.insert(
+            MANAGER.into(),
+            WorkRoute {
+                harness: "pi".into(),
+                model: Some("pinned-model".into()),
+            },
+        );
+        crate::persistence::harness_settings::save(&manager_settings).unwrap();
+        let manager_binding = crate::harness::CapabilityRefreshBindingV1 {
+            provider_id: "pi".into(),
+            role: crate::execution::contract::HarnessRole::Manager,
+            work_category: MANAGER.into(),
+            selected_model: "pinned-model".into(),
+            requested_model: Some("pinned-model".into()),
+            observed_at_unix_ms: manager_settings.discovered["pi"].checked_at_unix_ms,
+        };
+        assert_eq!(
+            capability_refresh_route_state(
+                &manager_binding,
+                &Default::default(),
+                &Default::default()
+            ),
+            CapabilityRefreshRouteState::Ready
+        );
+        crate::persistence::harness_settings::save(&fresh).unwrap();
+
+        let mut distinct_repair_route = binding.clone();
+        distinct_repair_route.role = crate::execution::contract::HarnessRole::RepairWorker;
+        distinct_repair_route.work_category = "repair".into();
+        assert_eq!(
+            capability_refresh_route_state_with_proof(
+                &distinct_repair_route,
+                Some(&proof),
+                &Default::default(),
+                &Default::default()
+            ),
+            CapabilityRefreshRouteState::Failed
+        );
+
+        let mut changed_identity = fresh.clone();
+        let detected = changed_identity.discovered.get_mut("pi").unwrap();
+        detected.version = Some("2.0.0".into());
+        let snapshot = detected.capability_snapshot.as_mut().unwrap();
+        snapshot.cli_version = Some("2.0.0".into());
+        snapshot.manager_profile_id = crate::execution::contract::profile_evidence_id_for_snapshot(
+            "pi",
+            Some("2.0.0"),
+            snapshot.authentication_mode,
+            crate::harness::ExecutionProfile::Manager,
+        );
+        snapshot.worker_profile_id = crate::execution::contract::profile_evidence_id_for_snapshot(
+            "pi",
+            Some("2.0.0"),
+            snapshot.authentication_mode,
+            crate::harness::ExecutionProfile::Worker,
+        );
+        crate::persistence::harness_settings::save(&changed_identity).unwrap();
+        assert_eq!(
+            capability_refresh_route_state_with_proof(
+                &binding,
+                Some(&proof),
+                &Default::default(),
+                &Default::default()
+            ),
+            CapabilityRefreshRouteState::EvidenceChanged
         );
 
         fresh.work_routes.get_mut(IMPLEMENTATION).unwrap().model = Some("other-model".into());

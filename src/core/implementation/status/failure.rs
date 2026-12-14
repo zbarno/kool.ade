@@ -36,6 +36,10 @@ pub struct Failure {
     #[serde(default)]
     pub capability_refresh_binding: Option<crate::harness::CapabilityRefreshBindingV1>,
     #[serde(default)]
+    pub capability_refresh_proof: Option<crate::harness::CapabilityRefreshProofV1>,
+    #[serde(default)]
+    pub resume_context: Option<String>,
+    #[serde(default)]
     pub retry_after_unix_ms: Option<u64>,
 }
 
@@ -56,6 +60,8 @@ impl Failure {
             recovery,
             message: message.into(),
             capability_refresh_binding: None,
+            capability_refresh_proof: None,
+            resume_context: None,
             retry_after_unix_ms: None,
         }
     }
@@ -69,10 +75,31 @@ impl Failure {
             recovery: RecoveryDisposition::AwaitCapabilityRefresh,
             message: message.into(),
             capability_refresh_binding: Some(binding),
+            capability_refresh_proof: None,
+            resume_context: None,
             retry_after_unix_ms: Some(
                 crate::persistence::harness_settings::current_unix_ms().saturating_add(5_000),
             ),
         }
+    }
+
+    pub fn awaiting_capability_refresh_with_proof(
+        message: impl Into<String>,
+        binding: crate::harness::CapabilityRefreshBindingV1,
+        proof: crate::harness::CapabilityRefreshProofV1,
+    ) -> Self {
+        if binding.role != crate::execution::contract::HarnessRole::Implementer
+            || binding.work_category != crate::persistence::harness_settings::IMPLEMENTATION
+        {
+            return Self::new(
+                FailureKind::ProviderCapabilityMismatch,
+                RecoveryDisposition::UserAction,
+                "The expired proof belonged to a distinct repair route. Review the current implementation route and explicitly resume the task.",
+            );
+        }
+        let mut failure = Self::awaiting_capability_refresh(message, binding);
+        failure.capability_refresh_proof = Some(proof);
+        failure
     }
 
     pub fn other(message: impl Into<String>) -> Self {
@@ -103,6 +130,15 @@ impl Failure {
     }
 
     pub fn from_error(error: &anyhow::Error) -> Self {
+        if let Some(crate::error::AppError::ProviderCapabilityEvidenceExpired { binding, proof }) =
+            error.downcast_ref::<crate::error::AppError>()
+        {
+            return Self::awaiting_capability_refresh_with_proof(
+                "The selected CLI proof expired before provider dispatch. Refreshing eligibility; the unchanged bound route may resume after newer fresh proof arrives.",
+                binding.as_ref().clone(),
+                proof.as_ref().clone(),
+            );
+        }
         if let Some(crate::error::AppError::ProviderCapabilityMismatch { provider, missing }) =
             error.downcast_ref::<crate::error::AppError>()
         {
@@ -148,5 +184,35 @@ mod tests {
         assert_eq!(failure.kind, FailureKind::ProviderCapabilityMismatch);
         assert_eq!(failure.recovery, RecoveryDisposition::UserAction);
         assert!(failure.message.contains("json output"));
+    }
+
+    #[test]
+    fn typed_pre_dispatch_expiry_keeps_its_refresh_binding() {
+        let binding = crate::harness::CapabilityRefreshBindingV1 {
+            provider_id: "pi".into(),
+            role: crate::execution::contract::HarnessRole::Implementer,
+            work_category: "implementation".into(),
+            selected_model: "worker-model".into(),
+            requested_model: Some("worker-model".into()),
+            observed_at_unix_ms: 42,
+        };
+        let proof = crate::harness::CapabilityRefreshProofV1 {
+            cli_version: "1.0.0".into(),
+            authentication_mode: crate::execution::contract::current_authentication_mode("pi"),
+            profile_evidence_id: "profile-proof".into(),
+        };
+        let app_error = crate::error::AppError::ProviderCapabilityEvidenceExpired {
+            binding: Box::new(binding.clone()),
+            proof: Box::new(proof.clone()),
+        };
+        let failure = Failure::from_error(&anyhow::Error::new(app_error));
+
+        assert_eq!(failure.kind, FailureKind::ProviderCapabilityMismatch);
+        assert_eq!(
+            failure.recovery,
+            RecoveryDisposition::AwaitCapabilityRefresh
+        );
+        assert_eq!(failure.capability_refresh_binding, Some(binding));
+        assert_eq!(failure.capability_refresh_proof, Some(proof));
     }
 }

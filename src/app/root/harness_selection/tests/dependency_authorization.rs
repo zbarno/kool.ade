@@ -312,6 +312,9 @@ fn test_route_provenance(provider: &str) -> crate::harness::HarnessRouteProvenan
     }
 }
 
+#[path = "dependency_authorization/expired_evidence.rs"]
+mod expired_evidence;
+
 #[test]
 fn configured_alternate_implementation_route_fails_closed_without_repository_access() {
     let now = crate::persistence::harness_settings::current_unix_ms();

@@ -156,6 +156,13 @@ pub(super) fn advance_pending(
                     "The selected Manager provider, role, or model changed while recovery was pending. Review and explicitly authorize the current route before retrying.",
                 );
             }
+            crate::app::root::harness_selection::CapabilityRefreshRouteState::EvidenceChanged => {
+                terminal(
+                    project,
+                    &event,
+                    "The selected Manager CLI version or authentication evidence changed while recovery was pending. Review and explicitly authorize the current route before retrying.",
+                );
+            }
             crate::app::root::harness_selection::CapabilityRefreshRouteState::Failed => {
                 terminal(
                     project,

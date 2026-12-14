@@ -25,6 +25,12 @@ fn bounded_implementation_policy_contains_scoped_handoff_guidance() {
         "only command in its own koolade_bash call on every retry",
         "no edits, formatting, wrappers, or other commands",
         "Only standalone exact commands qualify for configured build resources",
+        "On task start or resume, first read the current task instructions and inspect preserved workspace changes",
+        "with `grep` as a fallback if `rg` is unavailable",
+        "Implement known outstanding changes before expensive builds or checks",
+        "unless you are reproducing or diagnosing an actual failure or an explicit task requirement calls for a baseline",
+        "Do not rerun successful checks on unchanged inputs merely because work resumed or dependencies were restored",
+        "After implementing changes, verify the changed work",
     ] {
         assert!(
             policy.contains(guidance),

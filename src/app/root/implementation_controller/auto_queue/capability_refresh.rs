@@ -89,8 +89,9 @@ pub(in crate::app::root) fn recoverable_tickets(
             .and_then(|doc| doc.metadata.as_ref())
             .map(|metadata| metadata.routing_overrides.clone())
             .unwrap_or_default();
-        match crate::app::root::harness_selection::capability_refresh_route_state(
+        match crate::app::root::harness_selection::capability_refresh_route_state_with_proof(
             binding,
+            failure.capability_refresh_proof.as_ref(),
             &project.state.harness_routes.routes,
             &task_routes,
         ) {
@@ -109,6 +110,7 @@ pub(in crate::app::root) fn recoverable_tickets(
                     failure.retry_after_unix_ms = None;
                     failure.message = match state {
                         crate::app::root::harness_selection::CapabilityRefreshRouteState::RouteChanged => "The selected harness route or model changed while eligibility was refreshing. Review and explicitly resume the task to authorize the current route.".into(),
+                        crate::app::root::harness_selection::CapabilityRefreshRouteState::EvidenceChanged => "The CLI version or authentication evidence changed while eligibility was refreshing. Review the current route and explicitly resume the task.".into(),
                         _ => "The selected harness did not produce fresh valid capability proof. Review Coding tools and explicitly resume the task after resolving the reported provider issue.".into(),
                     };
                     backoff_changed = true;

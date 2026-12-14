@@ -10,7 +10,22 @@ impl KooladeApp {
             project.queue.waiting_for_capacity.clear();
             let cancelled = project.cancelled_task_paths();
             let recovery = capability_refresh::recoverable_tickets(project, &cancelled);
-            if !recovery.is_empty() {
+            let refresh_recovery = recovery
+                .iter()
+                .filter(|ticket| {
+                    project.queue.blocked.get(*ticket).is_some_and(|failure| {
+                        failure.recovery
+                            == crate::core::implementation::RecoveryDisposition::AwaitCapabilityRefresh
+                    })
+                })
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>();
+            let schedule_now = recovery
+                .iter()
+                .filter(|ticket| !refresh_recovery.contains(*ticket))
+                .cloned()
+                .collect::<Vec<_>>();
+            if !schedule_now.is_empty() {
                 if project.queue_lock.is_none() {
                     match crate::core::implementation_queue::Queue::acquire(
                         &project.state.planning_store.root,
@@ -20,14 +35,14 @@ impl KooladeApp {
                     }
                 }
                 let previous = project.queue.clone();
-                project.queue.schedule_recovery(&recovery);
+                project.queue.schedule_recovery(&schedule_now);
                 if let Err(error) = project.queue.save(&project.state.planning_store.root) {
                     project.queue = previous;
                     project.queue.last_error =
                         format!("Cannot persist automatic recovery: {error}");
                     return;
                 }
-                project.activity.pending.push(format!("Automatically resuming {} task(s) after recoverable orchestration failures; preserved work and verification will be reused.", recovery.len()));
+                project.activity.pending.push(format!("Automatically resuming {} task(s) after recoverable orchestration failures; preserved work and verification will be reused.", schedule_now.len()));
             }
             if !project.queue.auto_build {
                 clear_ready_wait_ages(project);
@@ -40,7 +55,14 @@ impl KooladeApp {
                     .cloned()
                     .collect::<std::collections::BTreeSet<_>>();
                 excluded.extend(cancelled.iter().cloned());
-                excluded.extend(project.queue.blocked.keys().cloned());
+                excluded.extend(
+                    project
+                        .queue
+                        .blocked
+                        .keys()
+                        .filter(|ticket| !refresh_recovery.contains(*ticket))
+                        .cloned(),
+                );
                 for doc in &project.task_documents {
                     if let Some(id) = doc
                         .text
@@ -137,7 +159,14 @@ impl KooladeApp {
                 .cloned()
                 .collect::<std::collections::BTreeSet<_>>();
             excluded.extend(project.cancelled_task_paths());
-            excluded.extend(project.queue.blocked.keys().cloned());
+            excluded.extend(
+                project
+                    .queue
+                    .blocked
+                    .keys()
+                    .filter(|ticket| !refresh_recovery.contains(*ticket))
+                    .cloned(),
+            );
             // Remember WHY a ticket is excluded so a parked queue can tell the
             // operator which approval is missing or lapsed instead of sitting
             // silent (the CHG-003 deadlock arrived invisibly this way).

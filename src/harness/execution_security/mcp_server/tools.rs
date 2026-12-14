@@ -83,7 +83,7 @@ fn repository_tools(config: &ServerConfig) -> Vec<Value> {
             BoundaryAccess::ReadOnly => "Run a read-only shell command in the application-selected workspace inside Kool.ad/e's Docker planning session.".to_owned(),
             BoundaryAccess::InvestigationBroker => "Arbitrary commands are unavailable in Manager investigation sessions.".to_owned(),
             BoundaryAccess::Implementation => format!(
-                "Run a shell command in the assigned task clone inside Kool.ad/e's Docker implementation session. timeout_seconds defaults to 300 seconds (maximum {}); Docker setup, command execution, and output collection all consume this budget. Omit it for short probes; batch related read-only inspections and give long checks adequate time. Run each locked offline check or focused test as the only command in its own koolade_bash call on every retry; include no edits, formatting, wrappers, or other commands. Only standalone exact commands qualify for configured build resources. If the response times out, the command outcome may be unknown: inspect state before retrying and never blindly replay writes. Network and host credentials are unavailable.",
+                "Run a shell command in the assigned task clone inside Kool.ad/e's Docker implementation session. timeout_seconds defaults to 300 seconds (maximum {}); Docker setup, command execution, and output collection all consume this budget. Omit it for short probes; batch related read-only inspections and give long checks adequate time. On task start or resume, first read the current task instructions and inspect preserved workspace changes; use `rg` for searches, with `grep` as a fallback if `rg` is unavailable. Implement known outstanding changes before expensive builds or checks unless reproducing or diagnosing an actual failure or an explicit task requirement calls for a baseline. Do not rerun successful checks on unchanged inputs merely because work resumed or dependencies were restored. After edits, verify changed work. Run each locked offline check or focused test as the only command in its own koolade_bash call on every retry; include no edits, formatting, wrappers, or other commands. Only standalone exact commands qualify for configured build resources. If the response times out, the command outcome may be unknown: inspect state before retrying and never blindly replay writes. Network and host credentials are unavailable.",
                 crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS
             ),
             BoundaryAccess::RuntimeQaScreenshotReview => "Screenshot inspection is the only tool available in this runtime QA reviewer session.".to_owned(),
@@ -116,7 +116,7 @@ fn repository_tools(config: &ServerConfig) -> Vec<Value> {
             }),
             json!({
                 "name": "koolade_dependency",
-                "description": "Submit a package need to Kool.ad/e Man.ager. For missing Rust locked dependencies, request cargo existing_restore with `cargo fetch --locked --offline` to prepare dependencies before checks. Fetch and check commands are not test passes. Then run scoped `cargo check --locked --offline --tests` and, when appropriate, focused `cargo test --locked --offline --lib <filter>` separately. Continue code editing while dependency checks are pending; report outstanding verification honestly if packages remain unavailable. The application owns task identity and authorization; this tool cannot grant access or change sandbox permissions.",
+                "description": "Submit a package need to Kool.ad/e Man.ager. For missing Rust locked dependencies, request cargo existing_restore with `cargo fetch --locked --offline` to prepare dependencies. Read current task instructions and preserved changes first, then implement known outstanding changes before expensive checks unless reproducing or diagnosing an actual failure or an explicit task requirement calls for a baseline. Do not rerun successful checks on unchanged inputs merely because work resumed or dependencies were restored. After edits, verify changed work; fetch and check commands prepare or compile code and are not test passes. Run required scoped `cargo check --locked --offline --tests` and, when appropriate, focused `cargo test --locked --offline --lib <filter>` separately. Continue code editing while dependency checks are pending; report outstanding verification honestly if packages remain unavailable. The application owns task identity and authorization; this tool cannot grant access or change sandbox permissions.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -449,6 +449,12 @@ mod tests {
             "only command in its own koolade_bash call on every retry",
             "no edits, formatting, wrappers, or other commands",
             "Only standalone exact commands qualify for configured build resources",
+            "On task start or resume, first read the current task instructions and inspect preserved workspace changes",
+            "with `grep` as a fallback if `rg` is unavailable",
+            "Implement known outstanding changes before expensive builds or checks",
+            "unless reproducing or diagnosing an actual failure or an explicit task requirement calls for a baseline",
+            "Do not rerun successful checks on unchanged inputs merely because work resumed or dependencies were restored",
+            "After edits, verify changed work",
         ] {
             assert!(
                 bash["description"].as_str().unwrap().contains(guidance),
@@ -469,6 +475,10 @@ mod tests {
             "cargo test --locked --offline --lib <filter>",
             "not test passes",
             "separately",
+            "implement known outstanding changes before expensive checks",
+            "unless reproducing or diagnosing an actual failure or an explicit task requirement calls for a baseline",
+            "Do not rerun successful checks on unchanged inputs merely because work resumed or dependencies were restored",
+            "After edits, verify changed work",
         ] {
             assert!(
                 description.contains(guidance),

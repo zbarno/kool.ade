@@ -52,6 +52,7 @@ fn accepting_resume_moves_blocked_state_to_preparing_and_keeps_failure_history()
         &s.planning_store.root,
         &s.ticket,
         "Retry failed before implementation began: task lock is busy.",
+        None,
     )
     .unwrap()
     .unwrap();
@@ -64,6 +65,21 @@ fn accepting_resume_moves_blocked_state_to_preparing_and_keeps_failure_history()
         load(&s.planning_store.root, &s.ticket).unwrap().status,
         ImplementationStatus::Blocked
     );
+
+    let resumed_context = crate::core::implementation::record_failed_attempt(
+        &s.planning_store.root,
+        &s.ticket,
+        "CLI proof expired before dispatch.",
+        Some("Summary: repair the local harness.\nRemaining:\nResume the repair."),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(
+        resumed_context
+            .detail
+            .contains("Saved machine_repair correction context")
+    );
+    assert!(resumed_context.detail.contains("Resume the repair."));
 }
 
 #[test]

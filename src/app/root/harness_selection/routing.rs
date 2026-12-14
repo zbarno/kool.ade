@@ -9,7 +9,10 @@ use crate::harness::{
 };
 
 mod capability_refresh;
-pub(crate) use capability_refresh::{CapabilityRefreshRouteState, capability_refresh_route_state};
+pub(crate) use capability_refresh::{
+    CapabilityRefreshRouteState, capability_refresh_route_state,
+    capability_refresh_route_state_with_proof,
+};
 
 pub(crate) fn configured_harness_for_project(
     override_harness: &mut Option<Box<dyn AiHarness>>,

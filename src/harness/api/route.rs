@@ -14,6 +14,14 @@ pub struct CapabilityRefreshBindingV1 {
     pub observed_at_unix_ms: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CapabilityRefreshProofV1 {
+    pub cli_version: String,
+    pub authentication_mode: AuthenticationModeV1,
+    pub profile_evidence_id: String,
+}
+
 impl CapabilityRefreshBindingV1 {
     pub fn is_valid(&self) -> bool {
         let bounded = |value: &str, max| !value.trim().is_empty() && value.len() <= max;
@@ -32,6 +40,16 @@ impl CapabilityRefreshBindingV1 {
             && self.work_category == other.work_category
             && self.selected_model == other.selected_model
             && self.requested_model == other.requested_model
+    }
+}
+
+impl CapabilityRefreshProofV1 {
+    pub fn is_valid(&self) -> bool {
+        !self.cli_version.trim().is_empty()
+            && self.cli_version.len() <= 128
+            && self.authentication_mode != AuthenticationModeV1::Unknown
+            && !self.profile_evidence_id.trim().is_empty()
+            && self.profile_evidence_id.len() <= 256
     }
 }
 
@@ -61,4 +79,15 @@ pub struct HarnessRouteProvenance {
     /// Discovery evidence expiry; routed invocation refuses to use it past this time.
     #[serde(default)]
     pub capability_expires_at_unix_ms: Option<u64>,
+}
+
+impl HarnessRouteProvenance {
+    pub fn capability_refresh_proof(&self) -> Option<CapabilityRefreshProofV1> {
+        let proof = CapabilityRefreshProofV1 {
+            cli_version: self.cli_version.clone()?,
+            authentication_mode: self.authentication_mode?,
+            profile_evidence_id: self.profile_evidence_id.clone()?,
+        };
+        proof.is_valid().then_some(proof)
+    }
 }
