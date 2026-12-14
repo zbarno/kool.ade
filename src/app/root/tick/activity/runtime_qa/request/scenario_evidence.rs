@@ -32,6 +32,46 @@ pub(in crate::app::root::tick::activity::runtime_qa) fn source_evidence(
             &current.build_receipt.artifact_hashes,
             path,
         )
+    } else if current.target.app_surface == crate::project_runtime::AppSurface::LinuxDesktop
+        && current.request.runtime_image_profile
+            == Some(crate::execution::docker::images::RuntimeProfile::DesktopQa)
+        && current.request.test_data_fixture_ref.is_none()
+        && current.target.fixture_ref.is_none()
+        && current.request.relevant_platforms == [crate::runtime_qa::QaPlatform::LinuxDesktop]
+        && current.artifact_paths.len() == 1
+    {
+        let executable_id = match current.readiness_probe.as_ref() {
+            Some(
+                crate::project_runtime::ReadinessProbeV1::ProcessAlive { executable_id }
+                | crate::project_runtime::ReadinessProbeV1::PrivateDisplayProcessAlive {
+                    executable_id,
+                },
+            ) if executable_id == &current.startup_recipe.executable_id => executable_id,
+            _ => return Err("Desktop QA startup executable identity is unavailable".into()),
+        };
+        let container_path =
+            crate::app::root::tick::activity::runtime_qa::worker::desktop_artifact_executable(
+                &current.startup_recipe.working_directory_relative,
+                executable_id,
+                &current.artifact_paths,
+            )?;
+        let relative = container_path
+            .strip_prefix("/workspace/")
+            .ok_or("Desktop QA startup executable is not workspace-relative")?;
+        if let Some(evidence) = QaScenarioSourceEvidenceV1::from_desktop_executable(
+            &current.task_clone,
+            relative,
+            &current.artifact_paths,
+            &current.build_receipt.artifact_hashes,
+        )? {
+            Ok(evidence)
+        } else {
+            QaScenarioSourceEvidenceV1::from_prepared(
+                &current.task_clone,
+                &current.artifact_paths,
+                &current.build_receipt.artifact_hashes,
+            )
+        }
     } else {
         QaScenarioSourceEvidenceV1::from_prepared(
             &current.task_clone,

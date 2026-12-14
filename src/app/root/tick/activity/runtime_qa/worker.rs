@@ -18,6 +18,7 @@ pub(crate) use run::{
 
 mod reviewer;
 mod run;
+pub(in crate::app::root::tick::activity::runtime_qa) use run::desktop_artifact_executable;
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_review_for_rootless_test(
