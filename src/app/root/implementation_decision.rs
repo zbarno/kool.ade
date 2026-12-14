@@ -5,7 +5,7 @@ use sha2::Digest as _;
 pub(super) fn task_context(
     planning: &crate::artifacts::planning_store::PlanningStore,
     document: &crate::artifacts::task_docs::TaskDocument,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<Option<crate::core::planning_work::ValidatedTaskDirections>> {
     let Some(metadata) = document.metadata.as_ref() else {
         return Ok(None);
     };
@@ -33,7 +33,7 @@ pub(super) fn task_context(
             "Task decisions are stale for the current TaskIntent cycle"
         );
     }
-    crate::core::planning_work::task_decision_context(
+    crate::core::planning_work::task_decision_bundle(
         &root.task_decisions,
         &task.task_uid,
         task_intent_uid,

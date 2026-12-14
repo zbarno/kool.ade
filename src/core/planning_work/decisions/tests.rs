@@ -77,6 +77,22 @@ fn context_includes_every_active_direction_and_ignores_superseded_or_other_tasks
     assert!(context.contains("independent two"));
     assert!(!context.contains("old"));
     assert!(!context.contains("unrelated"));
+    let bundle = task_decision_bundle(
+        &records,
+        task,
+        "00000000-0000-4000-8000-000000000001",
+        None,
+        "00000000-0000-4000-8000-000000000002",
+        &"a".repeat(64),
+        &"b".repeat(64),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        bundle.latest_decision_uid,
+        "00000000-0000-4000-8000-000000000007"
+    );
+    assert_eq!(bundle.text, context);
 }
 
 #[test]

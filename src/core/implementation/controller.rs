@@ -12,7 +12,7 @@ pub(crate) struct ProjectStartRequest {
     pub(crate) target_repo: PathBuf,
     pub(crate) ticket: String,
     pub(crate) policy: super::StartPolicy,
-    pub(crate) user_context: Option<String>,
+    pub(crate) user_context: Option<crate::core::planning_work::ValidatedTaskDirections>,
     pub(crate) harness: Box<dyn AiHarness>,
     pub(crate) claim_request: crate::core::task_claim::ClaimRequest,
     pub(crate) computer_use: Option<ComputerUseRunContext>,
@@ -145,7 +145,10 @@ impl Controller {
                     gh: "gh",
                     publication_mode: policy.publication_mode,
                     require_independent_checks: policy.require_independent_checks,
-                    user_context: user_context.as_deref(),
+                    user_context: user_context.as_ref().map(|context| context.text.as_str()),
+                    latest_decision_uid: user_context
+                        .as_ref()
+                        .map(|context| context.latest_decision_uid.as_str()),
                     auto_publish_gate: Some(worker_publish_gate),
                     claim_lease,
                     computer_use,

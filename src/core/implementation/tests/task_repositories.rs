@@ -40,6 +40,7 @@ fn run_on_worker(sandbox: &Sandbox, ticket: &str) -> anyhow::Result<Implementati
             publication_mode: PublicationMode::HoldForReview,
             require_independent_checks: false,
             user_context: None,
+            latest_decision_uid: None,
             auto_publish_gate: None,
             claim_lease: None,
             computer_use: None,

@@ -27,6 +27,7 @@ pub fn run(
             publication_mode: PublicationMode::HoldForReview,
             require_independent_checks: false,
             user_context: None,
+            latest_decision_uid: None,
             auto_publish_gate: None,
             claim_lease: None,
             computer_use: None,
@@ -80,6 +81,7 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         publication_mode,
         require_independent_checks,
         user_context,
+        latest_decision_uid,
         auto_publish_gate,
         claim_lease,
         computer_use,
@@ -234,6 +236,7 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
                 ExecutionPolicy {
                     activity_root: Some(code_root),
                     user_context,
+                    latest_decision_uid,
                     publication_mode,
                     require_independent_checks,
                     auto_publish_gate: auto_publish_gate.as_deref(),

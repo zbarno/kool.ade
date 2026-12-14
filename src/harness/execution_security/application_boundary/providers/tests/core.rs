@@ -4,6 +4,27 @@ use crate::harness::ToolAccess;
 use serde_json::Value;
 
 #[test]
+fn bounded_implementation_policy_contains_scoped_handoff_guidance() {
+    let boundary = test_boundary(ToolAccess::BoundedImplementation);
+    let policy = boundary.system_policy();
+    for guidance in [
+        "application-origin `implementation-request` evidence item",
+        "check the latest UUID in `decision_refs` against the application-validated decisions evidence",
+        "retain all active constraints without expanding scope",
+        "address outstanding in-scope verification and fixture repairs before handoff",
+        "Cite external evidence as reported in acceptance criteria",
+        "List only runnable commands in verification",
+        "never claim checks that did not run",
+        "pending app-owned checks alone are not `human_action`",
+    ] {
+        assert!(
+            policy.contains(guidance),
+            "missing policy guidance: {guidance}"
+        );
+    }
+}
+
+#[test]
 fn launch_profiles_carry_the_discoverable_version_and_capability_gates() {
     let claude = CliProvider::Claude.profile_requirements();
     assert_eq!(claude.minimum_version, Some((2, 1, 268)));

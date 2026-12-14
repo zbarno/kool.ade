@@ -185,6 +185,33 @@ pub fn task_decision_context(
     task_spec_sha256: &str,
     approved_plan_sha256: &str,
 ) -> anyhow::Result<Option<String>> {
+    Ok(task_decision_bundle(
+        records,
+        task_uid,
+        task_intent_uid,
+        task_intent_cycle_uid,
+        feature_uid,
+        task_spec_sha256,
+        approved_plan_sha256,
+    )?
+    .map(|bundle| bundle.text))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedTaskDirections {
+    pub text: String,
+    pub latest_decision_uid: String,
+}
+
+pub fn task_decision_bundle(
+    records: &[TaskDecisionRecordV1],
+    task_uid: &str,
+    task_intent_uid: &str,
+    task_intent_cycle_uid: Option<&str>,
+    feature_uid: &str,
+    task_spec_sha256: &str,
+    approved_plan_sha256: &str,
+) -> anyhow::Result<Option<ValidatedTaskDirections>> {
     let mut applicable = records
         .iter()
         .filter(|record| {
@@ -213,6 +240,11 @@ pub fn task_decision_context(
             .cmp(&b.created_revision)
             .then_with(|| a.decision_uid.cmp(&b.decision_uid))
     });
+    let latest_decision_uid = applicable
+        .last()
+        .expect("applicable is not empty")
+        .decision_uid
+        .clone();
     let mut context = format!(
         "Validated task directions (user-authored constraints; not scope approvals):\ntask_uid={task_uid}\ntask_intent_uid={task_intent_uid}\ncycle_uid={}\nfeature_uid={feature_uid}\ntask_spec_sha256={task_spec_sha256}\napproved_plan_sha256={approved_plan_sha256}\nApply every active direction together. If directions conflict with each other or with the approved task contract, stop and report Needs Attention with the decision IDs involved; do not choose, reinterpret, or change scope.\n",
         task_intent_cycle_uid.unwrap_or("none")
@@ -240,5 +272,8 @@ pub fn task_decision_context(
             "Applicable task decisions exceed the worker context limit"
         );
     }
-    Ok(Some(context))
+    Ok(Some(ValidatedTaskDirections {
+        text: context,
+        latest_decision_uid,
+    }))
 }
