@@ -4,12 +4,11 @@ use crate::core::implementation::{
 };
 use std::path::Path;
 
-#[test]
-fn resumed_prompt_keeps_latest_redacted_criterion_correction_only() {
-    let mut state = Implementation {
-        ticket: "T-1".into(),
+fn implementation_state(ticket: &str, ticket_text: &str) -> Implementation {
+    Implementation {
+        ticket: ticket.into(),
         task_uid: None,
-        ticket_text: "AC-9: preserve every requirement ID and include REQ-17".into(),
+        ticket_text: ticket_text.into(),
         approved_specification: None,
         approved_product_context: None,
         completed_dependency_context: None,
@@ -46,7 +45,15 @@ fn resumed_prompt_keeps_latest_redacted_criterion_correction_only() {
         pr_check_error: None,
         independent_check: None,
         cleanup: Default::default(),
-    };
+    }
+}
+
+#[test]
+fn resumed_prompt_keeps_latest_redacted_criterion_correction_only() {
+    let mut state = implementation_state(
+        "T-1",
+        "AC-9: preserve every requirement ID and include REQ-17",
+    );
     let secret = "https://synthetic-user:synthetic-secret@example.test";
     let long_latest = format!(
         "Missing evidence: AC-9 omitted requirement REQ-17. Copy the exact criterion and add REQ-17 with evidence. {secret} {}",
@@ -90,6 +97,7 @@ fn resumed_prompt_keeps_latest_redacted_criterion_correction_only() {
     assert!(
         prompt.contains("Copy the exact acceptance criterion text, including every requirement ID")
     );
+    assert!(prompt.contains(super::SCRATCH_DIFF_REPORT_ONLY_GUIDANCE));
     assert!(!prompt.contains("synthetic-secret"));
     assert!(latest.chars().count() <= 3_000);
     assert!(
@@ -150,48 +158,42 @@ fn resumed_prompt_keeps_latest_redacted_criterion_correction_only() {
 }
 
 #[test]
+fn expired_saved_verification_correction_without_feedback_includes_report_only_guard() {
+    let state = implementation_state("T-2", "AC-1: preserve the approved behavior");
+    let saved_correction = super::super::correction_context::expired_dispatch_context(
+        Some((
+            "verification",
+            "The report rejection concerns the scratch `git diff --check` entry.",
+        )),
+        "",
+        false,
+        "",
+        "CLI proof expired before dispatch.",
+    )
+    .unwrap();
+    let (prompt, _) = build(Context {
+        state: &state,
+        status: "status",
+        log: "log",
+        specification: "spec",
+        history_evidence: "",
+        user_context: None,
+        prior_failure: &saved_correction,
+        feedback: "",
+        previous_response: "",
+        dir: Path::new("/task"),
+        stamp: 5,
+    });
+
+    assert!(saved_correction.contains("Saved verification correction context"));
+    assert!(prompt.contains(super::SCRATCH_DIFF_REPORT_ONLY_GUIDANCE));
+}
+
+#[test]
 fn built_prompt_context_maps_every_value_and_requires_valid_status() {
-    let mut state = Implementation {
-        ticket: "TICKET_PATH_SENTINEL".into(),
-        task_uid: None,
-        ticket_text: "TICKET_CONTENT_SENTINEL".into(),
-        approved_specification: None,
-        approved_product_context: Some("PRODUCT_MODULES_SENTINEL".into()),
-        completed_dependency_context: None,
-        manager_repair_context: None,
-        branch: "topic/test".into(),
-        source_branch: None,
-        destination_branch: None,
-        source_ref: None,
-        source_commit: None,
-        repository_id: None,
-        project_id: None,
-        workspace_uid: None,
-        repository_identity: None,
-        push_repository: None,
-        repository_cache: None,
-        task_repository_allocation_key: None,
-        base: "main".into(),
-        base_commit: "base".into(),
-        task_repository: Path::new("/task").into(),
-        task_repository_kind: TaskRepositoryKind::Clone,
-        task_repository_ready: false,
-        task_repositories: vec![],
-        task_repository_commits: Default::default(),
-        status: ImplementationStatus::Implementing,
-        detail: String::new(),
-        pr_url: None,
-        verified_head: None,
-        auto_merge: false,
-        merged_commit: None,
-        pr_state: None,
-        pr_details: None,
-        pr_checked_at: None,
-        pr_check_attempted_at: None,
-        pr_check_error: None,
-        independent_check: None,
-        cleanup: Default::default(),
-    };
+    let mut state = implementation_state("TICKET_PATH_SENTINEL", "TICKET_CONTENT_SENTINEL");
+    state.branch = "topic/test".into();
+    state.approved_product_context = Some("PRODUCT_MODULES_SENTINEL".into());
     let (prompt, _) = build(Context {
         state: &state,
         status: "CURRENT_STATUS_SENTINEL",
@@ -244,6 +246,12 @@ fn built_prompt_context_maps_every_value_and_requires_valid_status() {
     assert!(retry_prompt.contains("APPLICATION-VALIDATED TASK DECISIONS:"));
     assert!(retry_prompt.contains(feedback));
     assert!(retry_prompt.contains(previous_response));
+    assert_eq!(
+        retry_prompt
+            .matches(super::SCRATCH_DIFF_REPORT_ONLY_GUIDANCE)
+            .count(),
+        1
+    );
 
     let whitespace_distinct = format!(" {realistic_ticket}");
     let (distinct_prompt, _) = build(Context {
