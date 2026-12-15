@@ -10,6 +10,9 @@ use crate::execution::{
 use super::super::{ExecutionOutput, ExecutionSession};
 use super::{append_bounded, internal_error, remaining};
 
+mod deadline;
+use deadline::post_dispatch_deadline_error;
+
 impl ExecutionSession {
     pub(super) async fn collect_request(
         &self,
@@ -28,7 +31,8 @@ impl ExecutionSession {
         loop {
             self.verify_authorization()?;
             self.ensure_not_cancelled()?;
-            let wait = remaining(request.deadline_unix_ms)?;
+            let wait = remaining(request.deadline_unix_ms)
+                .map_err(|_| post_dispatch_deadline_error(&stdout, &stderr))?;
             let events = self
                 .backend
                 .events(

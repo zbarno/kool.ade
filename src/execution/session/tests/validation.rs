@@ -120,7 +120,38 @@ fn workspace_preparation_obeys_the_requested_deadline() {
         .run_bounded_script("true", Duration::from_millis(20))
         .unwrap_err();
     assert_eq!(error.kind, ExecutionErrorKind::DeadlineExceeded);
+    assert!(!error.retryable);
+    assert_eq!(
+        error.message,
+        "Execution deadline elapsed while preparing the workspace"
+    );
     assert!(backend.request.lock().unwrap().is_none());
+}
+
+#[test]
+fn post_dispatch_deadline_cancels_and_releases_without_claiming_command_started() {
+    // Production boundary: the session-to-backend dispatch and collection path
+    // must report post-dispatch expiry while preserving cancellation and both
+    // cleanup calls. A diagnostic-helper unit test cannot prove the outer
+    // lifecycle cleanup; this in-memory backend test covers that boundary.
+    // External dependencies: none. Setup cost: waits until one second past the
+    // request deadline in fake exec, so expiry is request-controlled with slack.
+    let backend = backend();
+    backend
+        .expire_deadline_during_exec
+        .store(true, Ordering::Release);
+    let error = session(backend.clone())
+        .run_bounded_script("true", std::time::Duration::from_millis(300))
+        .unwrap_err();
+
+    assert_eq!(error.kind, ExecutionErrorKind::DeadlineExceeded);
+    assert!(!error.retryable);
+    assert!(error.message.contains("after command dispatch"));
+    assert!(error.message.contains("No stdout or stderr was captured"));
+    assert!(backend.request.lock().unwrap().is_some());
+    assert!(backend.cancelled.load(Ordering::Acquire));
+    assert!(backend.released.load(Ordering::Acquire));
+    assert!(backend.workspace_released.load(Ordering::Acquire));
 }
 
 #[test]
