@@ -1,0 +1,78 @@
+# Local Cargo artifact reuse
+
+The local rootless Docker backend keeps eligible Cargo build outputs in a
+private application cache at `KOOLADE_HOME/cargo-artifacts`. The cache is
+outside task clones and Git repositories. Archives move through the Docker
+exec stream and are unpacked only inside the existing execution tmpfs; no host
+path or Docker socket is mounted into a task container.
+
+The cache applies to app-assigned local Implementation and Verification
+commands accepted by the bounded Rust build policy. After a successful command,
+eligible builds can publish exact-source and dependency-layer outputs. A failed
+test can publish only a dependency layer, and only for a bounded focused
+Implementation `cargo test --locked [--offline] --lib <filter>` command whose
+Rust test harness output includes a `test result: FAILED.` summary. Compilation
+failures, other failed commands, and Verification tests do not qualify for this
+failed-test path. The cache is unavailable to remote workers, recipe commands,
+scoped writes, and requests with attached private files. The backend verifies
+the current authorization generation before lookup and again before restoring
+a hit. The key includes project and task identity, policy, locked image digest,
+Cargo command and options (including an explicit `+toolchain` and wrapper
+environment), allowed environment names, broker cache references, the selected
+build profile, Cargo manifests/lock/config/toolchain files, and a full workspace
+content fingerprint, including staged `target/**` inputs that may be referenced
+by `include!`. Content hashes detect same-size edits even though staged source
+tar entries have mtime zero. Authorization generations are checked for each
+lookup, restore, and publication but are not part of the key, so a new
+authorized session for the same task can reuse compatible artifacts.
+
+Staged local Implementation builds use Cargo incremental compilation only when
+their memory budget is above 8 GiB. Lower-memory builds and all Verification
+builds retain nonincremental compilation to limit cache size and compiler
+memory pressure. The selected incremental setting is part of the artifact key.
+
+An exact source match restores all target outputs. When source files change,
+the backend can restore a dependency layer only when Cargo inputs and all
+trust-scope fields still match. Because staged source entries use mtime zero,
+the backend clears workspace-package outputs from the staged Cargo target and
+refreshes regular workspace file mtimes inside the isolated container to the
+current high-resolution timestamp before the authorized command. Directory
+mtimes are left unchanged. Cargo then rebuilds packages whose dependency
+metadata references changed or deleted source, while registry dependency
+artifacts remain reusable. Git metadata is excluded. A refresh or restore
+failure clears the tmpfs target and continues as a cold build. The normal Cargo
+command remains offline and broker authorization is still required for
+dependency access on every execution. The per-session authorization generation
+is deliberately excluded from the key; authorization is checked on each
+lookup, immediately before restore, and immediately before publication.
+
+The store accepts only gzip-compressed tar archives with bounded compressed
+and expanded sizes, entry counts, regular files/directories, and paths under
+Cargo's `debug` or `release` target trees. It rejects links, special files,
+traversal, duplicate entries, bad checksums, and mismatched archive digests.
+Files use private permissions, publication is atomic, and concurrent access is
+serialized. Least-recently-used entries are evicted to stay within the 24 GiB
+and 48-entry limits. A write also requires free filesystem space equal to the
+archive size plus a 1 GiB reserve. Interrupted staging directories are removed
+on the next store access. Invalid or incomplete entries are treated as cache
+misses.
+
+Structured cache log records report hits, dependency-layer hits, misses,
+fallbacks, publication, eviction, archive bytes, store size, and elapsed time.
+The store is local build state and does not become execution evidence or a
+dependency authorization grant.
+
+Two opt-in production-path tests exercise the cache. The Docker backend test,
+`repeated_focused_cargo_test_reuses_private_compiled_artifacts`, requires native
+Linux amd64 and rootless Docker with
+`KOOLADE_DOCKER_BACKEND_INTEGRATION=1`. It runs a small locked offline crate
+twice across fresh authorization generations, reports cold and warm timings,
+then changes one source byte without changing file size and confirms the cached
+test executable rebuilds from the changed source. It runs separate cold and
+warm commands for Implementation and Verification. The resource-bridge test,
+`opt_in_rootless_cargo_compiled_cache_benchmark`, measures cold, unchanged, and
+small-edit runs against the application workspace. It requires
+`KOOLADE_CARGO_CACHE_BENCHMARK=1` in addition to the Docker opt-in and an
+available local Cargo registry cache. To run the cold assertion failure
+variant, also set `KOOLADE_CARGO_CACHE_FAILURE_PROBE=1`. Both tests remain
+skipped unless explicitly opted in.

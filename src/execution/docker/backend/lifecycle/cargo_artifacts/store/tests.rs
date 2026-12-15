@@ -1,0 +1,205 @@
+use super::*;
+
+fn failure_key() -> CargoArtifactKeyV1 {
+    use crate::execution::{
+        contract::{ExecutionModeV1, ResourceBudgetV1},
+        policy::ExecutionPolicyV1,
+    };
+    use std::collections::BTreeSet;
+    CargoArtifactKeyV1 {
+        project_id: "project-a".into(),
+        task_id: "task-a".into(),
+        mode: ExecutionModeV1::Implementation,
+        image_digest: "sha256:locked".into(),
+        policy: ExecutionPolicyV1::for_mode(
+            ExecutionModeV1::Implementation,
+            ResourceBudgetV1::default(),
+            BTreeSet::new(),
+        )
+        .unwrap(),
+        command: vec!["cargo test --locked --offline --lib focused".into()],
+        working_directory_relative: ".".into(),
+        environment_allowlist: BTreeSet::new(),
+        dependency_cache_refs: vec![],
+        build_profile: "dev-debug=0;test-debug=0;incremental=0;schema=1".into(),
+        source_sha256: "source-a".into(),
+        cargo_inputs_sha256: "inputs-a".into(),
+    }
+}
+
+fn small_archive(payload: &[u8]) -> Vec<u8> {
+    use flate2::{Compression, write::GzEncoder};
+    let gzip = GzEncoder::new(Vec::new(), Compression::fast());
+    let mut tar = tar::Builder::new(gzip);
+    let mut header = tar::Header::new_gnu();
+    header.set_size(payload.len() as u64);
+    header.set_mode(0o600);
+    header.set_cksum();
+    tar.append_data(&mut header, "./debug/deps/libdependency.rlib", payload)
+        .unwrap();
+    tar.into_inner().unwrap().finish().unwrap()
+}
+
+#[test]
+fn acquiring_lock_recovers_interrupted_staging_directory() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("cache");
+    fs::create_dir(&root).unwrap();
+    let stale = root.join(".stage-interrupted");
+    fs::create_dir(&stale).unwrap();
+    fs::write(stale.join("partial"), b"partial publication").unwrap();
+    let store = CargoArtifactStore::at(root);
+    let lock = store.lock().unwrap();
+    assert!(!stale.exists());
+    fs2::FileExt::unlock(&lock).unwrap();
+}
+
+#[test]
+fn archive_validation_rejects_trailing_gzip_payload() {
+    use flate2::{Compression, write::GzEncoder};
+    let gzip = GzEncoder::new(Vec::new(), Compression::fast());
+    let mut tar = tar::Builder::new(gzip);
+    let mut header = tar::Header::new_gnu();
+    header.set_size(1);
+    header.set_mode(0o600);
+    header.set_cksum();
+    tar.append_data(&mut header, "./debug/file", &b"x"[..])
+        .unwrap();
+    let mut bytes = tar.into_inner().unwrap().finish().unwrap();
+    bytes.extend_from_slice(b"trailing bytes");
+    assert!(validate_archive(&bytes).is_err());
+}
+
+#[test]
+fn cancelled_publication_is_discarded_before_atomic_rename() {
+    use flate2::{Compression, write::GzEncoder};
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let gzip = GzEncoder::new(Vec::new(), Compression::fast());
+    let mut tar = tar::Builder::new(gzip);
+    let mut header = tar::Header::new_gnu();
+    header.set_size(1);
+    header.set_mode(0o600);
+    header.set_cksum();
+    tar.append_data(&mut header, "./debug/file", &b"x"[..])
+        .unwrap();
+    let archive = tar.into_inner().unwrap().finish().unwrap();
+    let lock = store.lock().unwrap();
+    let key = "a".repeat(64);
+    let digest = format!("{:x}", Sha256::digest(&archive));
+    let cancelled = store.put_validated_locked(&key, &archive, &digest, &|| false);
+    let expired_key = "b".repeat(64);
+    let expired_deadline = std::time::Instant::now() - std::time::Duration::from_millis(1);
+    let expired = store.put_validated_locked(&expired_key, &archive, &digest, &|| {
+        std::time::Instant::now() < expired_deadline
+    });
+    fs2::FileExt::unlock(&lock).unwrap();
+    assert!(cancelled.is_err());
+    assert!(expired.is_err());
+    assert!(!store.root.join(&key).exists());
+    assert!(!store.root.join(&expired_key).exists());
+    assert_eq!(store.item_count().unwrap(), 0);
+}
+
+#[test]
+fn expired_publication_cannot_evict_valid_entries_from_a_full_store() {
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let archive = small_archive(b"valid cached dependency");
+    let digest = format!("{:x}", Sha256::digest(&archive));
+    let lock = store.lock().unwrap();
+    for index in 0..MAX_ITEMS {
+        let id = format!("{index:064x}");
+        store
+            .put_validated_locked(&id, &archive, &digest, &|| true)
+            .unwrap();
+    }
+
+    let candidate = format!("{:064x}", MAX_ITEMS + 1);
+    let expired = store.put_validated_locked(&candidate, &archive, &digest, &|| false);
+    let remaining = store.item_count().unwrap();
+    fs2::FileExt::unlock(&lock).unwrap();
+
+    assert!(expired.is_err());
+    assert_eq!(remaining, MAX_ITEMS);
+    assert!(!store.root.join(candidate).exists());
+    for index in 0..MAX_ITEMS {
+        let id = format!("{index:064x}");
+        assert_eq!(
+            fs::read(store.root.join(id).join("target.tar.gz")).unwrap(),
+            archive
+        );
+    }
+}
+
+#[test]
+fn failed_test_dependency_publication_never_promotes_or_replaces_a_valid_layer() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let key = failure_key();
+    let first = small_archive(b"previously validated dependency");
+    let candidate = small_archive(b"candidate after failed test");
+    store
+        .put_dependency_with_guard(&key, &first, || true)
+        .unwrap();
+    store
+        .put_dependency_with_guard(&key, &candidate, || true)
+        .unwrap();
+
+    let exact = key.id().unwrap();
+    let dependency = key.dependency_id().unwrap();
+    let lock = store.lock().unwrap();
+    let cached = store.get_locked(&dependency).unwrap().unwrap();
+    fs2::FileExt::unlock(&lock).unwrap();
+    assert_eq!(cached, first);
+    assert!(!store.root.join(exact).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_rejects_symlinks_and_hardlinks_without_chmod_of_target() {
+    use std::os::unix::{fs::PermissionsExt, fs::symlink};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("cache");
+    fs::create_dir(&root).unwrap();
+    let outside = temp.path().join("outside");
+    fs::write(&outside, b"keep permissions").unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o644)).unwrap();
+    symlink(&outside, root.join(".lock")).unwrap();
+    let store = CargoArtifactStore::at(root.clone());
+    assert!(store.lock().is_err());
+    assert_eq!(
+        fs::metadata(&outside).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+
+    fs::remove_file(root.join(".lock")).unwrap();
+    fs::hard_link(&outside, root.join(".lock")).unwrap();
+    assert!(store.lock().is_err());
+    assert_eq!(
+        fs::metadata(&outside).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn last_used_marker_rejects_links_without_modifying_external_file() {
+    use std::os::unix::{fs::PermissionsExt, fs::symlink};
+    let temp = tempfile::tempdir().unwrap();
+    let entry = temp.path().join("entry");
+    fs::create_dir(&entry).unwrap();
+    let marker = entry.join(".last-used");
+    let outside = temp.path().join("outside-marker");
+    fs::write(&outside, b"untouched").unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o644)).unwrap();
+    symlink(&outside, &marker).unwrap();
+    assert!(touch(&entry).is_err());
+    assert_eq!(fs::read(&outside).unwrap(), b"untouched");
+    assert_eq!(
+        fs::metadata(outside).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+}

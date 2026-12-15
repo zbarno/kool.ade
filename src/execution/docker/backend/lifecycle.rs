@@ -11,6 +11,7 @@ use crate::execution::{
 };
 
 mod cache;
+mod cargo_artifacts;
 mod control;
 mod execute;
 mod qa_network;

@@ -16,6 +16,7 @@ use std::{
     time::Duration,
 };
 
+mod benchmark;
 mod staged_cache;
 mod support;
 

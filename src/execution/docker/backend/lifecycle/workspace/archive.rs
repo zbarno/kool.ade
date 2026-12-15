@@ -16,18 +16,58 @@ pub async fn extract_archive(
     archive: &[u8],
     seal_workspace: bool,
 ) -> Result<(), ExecutionError> {
+    extract_archive_with_compression(
+        backend,
+        container_id,
+        destination,
+        archive,
+        seal_workspace,
+        false,
+    )
+    .await
+}
+
+pub async fn extract_gzip_archive(
+    backend: &DockerExecutionBackend,
+    container_id: &str,
+    destination: &str,
+    archive: &[u8],
+    seal_workspace: bool,
+) -> Result<(), ExecutionError> {
+    extract_archive_with_compression(
+        backend,
+        container_id,
+        destination,
+        archive,
+        seal_workspace,
+        true,
+    )
+    .await
+}
+
+async fn extract_archive_with_compression(
+    backend: &DockerExecutionBackend,
+    container_id: &str,
+    destination: &str,
+    archive: &[u8],
+    seal_workspace: bool,
+    gzip: bool,
+) -> Result<(), ExecutionError> {
+    let mut command = vec!["tar".into(), "--extract".into()];
+    if gzip {
+        command.push("--gzip".into());
+    }
+    command.extend([
+        "--file=-".into(),
+        "--directory".into(),
+        destination.into(),
+        "--no-same-owner".into(),
+    ]);
     run_exec(
         backend,
         container_id,
         "extract the isolated workspace archive",
-        vec![
-            "tar".into(),
-            "--extract".into(),
-            "--file=-".into(),
-            "--directory".into(),
-            destination.into(),
-            "--no-same-owner".into(),
-        ],
+        command,
         if seal_workspace { "0:0" } else { "10001:10001" },
         archive,
     )

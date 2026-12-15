@@ -229,6 +229,38 @@ pub(super) async fn finish_command(
     #[cfg(test)]
     run_stage_out_test_hook(&request.execution_id).await;
     let failure = (code != 0).then(ExecutionError::unsuccessful_command);
+    if code == 0 {
+        super::super::cargo_artifacts::publish_after_success(
+            backend,
+            container_id,
+            request,
+            snapshot,
+        )
+        .await;
+    } else if code == 101
+        && snapshot.is_some_and(|snapshot| {
+            super::super::cargo_artifacts::focused_implementation_cargo_test(request, snapshot)
+        })
+        && !cleanup::remaining(request.deadline_unix_ms).is_zero()
+        && execution.lock().is_ok_and(|state| {
+            !state.terminal
+                && state
+                    .cancellation_requests
+                    .load(std::sync::atomic::Ordering::Acquire)
+                    == 0
+                && super::super::cargo_artifacts::has_failed_test_summary(&state.events)
+        })
+        && let Some(snapshot) = snapshot
+    {
+        super::super::cargo_artifacts::publish_failed_test_dependencies(
+            backend,
+            execution,
+            container_id,
+            request,
+            snapshot,
+        )
+        .await;
+    }
     state::finish_with_artifacts(
         execution,
         if failure.is_some() {

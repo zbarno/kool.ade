@@ -3,6 +3,7 @@
 - [agent-prompts.md](./agent-prompts.md) - Read for Agent prompt catalog.
 - [artifact-layout.md](./artifact-layout.md) - Read for Application and repository data layout.
 - [bootstrap-release-validation-2026-10-27.md](./bootstrap-release-validation-2026-10-27.md) - Read for Bootstrap release validation record — 2026-10-27.
+- [cargo-artifact-cache.md](./cargo-artifact-cache.md) - Read for Local Cargo artifact reuse.
 - [chg-001-acceptance-evidence.md](./chg-001-acceptance-evidence.md) - Read for CHG-001 acceptance evidence.
 - [coding-tools.md](./coding-tools.md) - Read for Coding tool discovery.
 - [computer-use-architecture-v1.md](./computer-use-architecture-v1.md) - Read for Computer Use architecture decision and contracts (v1).

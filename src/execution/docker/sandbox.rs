@@ -112,7 +112,7 @@ mod create_body;
 #[cfg(any(unix, test))]
 pub(crate) use bounded_cargo::uses_bounded_cargo_script;
 pub(crate) use bounded_cargo::{
-    is_bounded_cargo_nextest_command, uses_bounded_rust_build,
+    incremental_profile, is_bounded_cargo_nextest_command, uses_bounded_rust_build,
     uses_locked_rust_verification_nextest,
 };
 pub(super) use create_body::LocalBuildOptions;
