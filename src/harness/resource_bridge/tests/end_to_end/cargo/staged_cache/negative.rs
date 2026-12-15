@@ -1,5 +1,7 @@
 use super::*;
-use crate::core::implementation::{Implementation, stage_selected_cargo_cache_for_test};
+use crate::core::implementation::{
+    CargoCacheSelection, Implementation, stage_selected_cargo_cache_for_test,
+};
 use crate::harness::{DependencyPreparationStatus, DependencyRequest};
 use std::path::Path;
 
@@ -135,8 +137,15 @@ fn persist_and_stage(
         context.state,
         context.repository,
         context.workspace,
-        &prepared_request_id(context.repository, context.ticket, context.task_id),
-        context.task_id,
+        CargoCacheSelection {
+            request_id: Some(&prepared_request_id(
+                context.repository,
+                context.ticket,
+                context.task_id,
+            )),
+            task_id: Some(context.task_id),
+            approved_manifest_sha256: None,
+        },
     )
 }
 

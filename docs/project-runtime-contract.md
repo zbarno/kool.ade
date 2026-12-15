@@ -296,17 +296,35 @@ koolade
 ```
 
 Use the task UID and the prepared ExistingRestore request ID shown for that
-task. If both variables are unset, cache reuse is disabled. A partial selection
-for the current task fails; a well-formed selection for another task is
-ignored. For the selected task, the request must be uniquely prepared,
-user-authorized, and match
-the current `Cargo.lock`; a missing or mismatched request fails. Reuse is limited
+task. If both selector variables and the optional approval variable are unset,
+cache reuse is disabled. A partial selection for the current task fails; a
+well-formed selection for another task is
+ignored. For the selected task, the request must be uniquely prepared and match
+the current `Cargo.lock`; without the manifest approval below, it must be
+user-authorized. A missing or mismatched request fails. Reuse is limited
 to the exact locked Rust verification commands on the local target, and the
 retained snapshot is revalidated before staging. These selections do not prepare
 a cache, grant dependency authorization, or enable network access. Start a new
 process with both selections when deliberately choosing a cache for a new
 verification; replaying or resuming an existing `Once` action does not create a
 new selection or authorize a different request.
+
+An operator may also explicitly approve reuse of a previously automatic
+ExistingRestore by adding
+`KOOLADE_RUST_VERIFICATION_APPROVE_AUTOMATIC_MANIFEST_SHA256=<64-lowercase-hex>`
+to that launch environment, alongside the task and request selectors. Find the
+request and its exact `manifest_sha256` in the private task activity record at
+`$KOOLADE_HOME/projects/<repository-project-slug>/implementations/<task-record>/activity-history/<sha256-task-uid>/activity.json`.
+`KOOLADE_HOME` overrides the private data root; when unset, it defaults to
+`~/.koolade-packet`. The record must show `auto_authorize`, `automatic`
+authorization source, successful `prepared` request status, and `prepared` or
+`already_available` preparation status. Copy the digest from the matching Cargo
+cache reference. Kool.ad/e also rechecks the broker's existing-restore policy,
+absence of introduced packages, task/workspace, architecture, lockfile,
+snapshot integrity, and exact digest before staging. This approval applies only
+to local verification and does not change dependency grants or preparation
+state. The launch variables are consumed by Kool.ad/e and are not included in
+the verification worker's environment.
 Desktop and headless-service QA receive only the exact request-bound snapshots
 selected for the same task, with integrity and the actual executor image
 architecture rechecked before staging into read-only-rootfs container tmpfs.

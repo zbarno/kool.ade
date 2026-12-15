@@ -17,7 +17,7 @@ pub(super) use test_executor::{
     scoped_test_verification_executor, test_verification_executor,
 };
 #[cfg(test)]
-pub(crate) use verification::stage_selected_cargo_cache_for_test;
+pub(crate) use verification::{CargoCacheSelection, stage_selected_cargo_cache_for_test};
 
 pub(super) struct Runner {
     pub(super) gh: String,

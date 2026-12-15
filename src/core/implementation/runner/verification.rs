@@ -8,14 +8,16 @@ mod result_failure;
 use result_failure::{classify_execution_error, classify_result_failure};
 
 #[cfg(test)]
+pub(crate) use cargo_cache::CargoCacheSelection;
+
+#[cfg(test)]
 pub(crate) fn stage_selected_cargo_cache_for_test(
     session: &crate::execution::session::ExecutionSession,
     repo: &Path,
     state: &Implementation,
     cwd: &Path,
     workspace: &crate::execution::contract::WorkspaceRef,
-    request_id: &str,
-    task_id: &str,
+    selection: CargoCacheSelection<'_>,
 ) -> anyhow::Result<()> {
     cargo_cache::stage_selected_with_selection(
         session,
@@ -23,8 +25,7 @@ pub(crate) fn stage_selected_cargo_cache_for_test(
         state,
         cwd,
         workspace,
-        Some(request_id),
-        Some(task_id),
+        selection,
     )
 }
 
