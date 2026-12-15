@@ -197,5 +197,36 @@ fn implementation_clippy_bounded_build_match_rejects_near_misses() {
     ));
 }
 
+#[test]
+fn report_offline_commands_get_bounded_verification_build_resources_only() {
+    let argv = vec!["sh".into(), "-s".into()];
+    for command in [
+        "cargo check --locked --offline --tests",
+        "cargo +1.98.1 check --locked --offline --tests",
+        "cargo test --locked --offline --lib module::case_12",
+        "cargo +1.98.1 test --locked --offline --lib module::case_12",
+    ] {
+        assert!(uses_bounded_rust_build(
+            ExecutionModeV1::Verification,
+            &argv,
+            Some(command)
+        ));
+        assert!(
+            uses_bounded_rust_build(ExecutionModeV1::Implementation, &argv, Some(command)),
+            "existing implementation command was rejected: {command}"
+        );
+    }
+    for command in [
+        "cargo test --locked --offline --lib --ignored",
+        "cargo test --locked --offline --lib module::case; true",
+    ] {
+        assert!(!uses_bounded_rust_build(
+            ExecutionModeV1::Verification,
+            &argv,
+            Some(command)
+        ));
+    }
+}
+
 #[path = "rust_budget/commands.rs"]
 mod commands;

@@ -213,6 +213,51 @@ fn assignment_selection_uses_the_typed_machine_repair_flag() {
     assert_eq!(repair_assignment(false), REPAIR_ASSIGNMENT);
 }
 
+#[test]
+fn first_manager_assigned_repair_uses_the_authorized_repair_role() {
+    use crate::harness::prompt_catalog::PromptRole;
+
+    assert_eq!(repair_worker_role(true, 0, 1), PromptRole::RepairWorker);
+    assert_eq!(repair_worker_role(false, 0, 1), PromptRole::Implementer);
+    assert_eq!(repair_worker_role(false, 1, 1), PromptRole::RepairWorker);
+
+    let context = context();
+    let access = access_for_role(
+        &context,
+        Some("00000000-0000-4000-8000-000000000002"),
+        repair_worker_role(true, 0, 1),
+    )
+    .unwrap();
+    assert_eq!(access.caller.role_id, "repair/v1");
+}
+
+#[test]
+fn manager_repair_assignment_is_validated_and_typed_with_exact_scope() {
+    let repair = crate::core::implementation::ManagerRepairContextV1 {
+        work_id: "00000000-0000-4000-8000-000000000001".into(),
+        task_uid: "00000000-0000-4000-8000-000000000002".into(),
+        finding_id: "review-finding-7".into(),
+        finding_fingerprint: Some("a".repeat(64)),
+        reviewed_subject_hash: "b".repeat(64),
+        reviewed_head_sha: "c".repeat(40),
+        evidence_ref: "code-review-finding:0123456789abcdef01234567".into(),
+        manager_reason: "This blocks the approved task behavior.".into(),
+        finding_record: "Required validation is missing.".into(),
+    };
+
+    let assignment = manager_repair_assignment(&repair, Some(&repair.task_uid)).unwrap();
+    assert!(assignment.contains(&repair.work_id));
+    assert!(assignment.contains(&repair.finding_id));
+    assert!(assignment.contains(&repair.reviewed_head_sha));
+    assert!(
+        manager_repair_assignment(&repair, Some("00000000-0000-4000-8000-000000000003")).is_err()
+    );
+
+    let mut invalid = repair;
+    invalid.reviewed_head_sha = "not-a-head".into();
+    assert!(manager_repair_assignment(&invalid, Some(&invalid.task_uid)).is_err());
+}
+
 struct Host;
 
 impl crate::computer_use::mcp::ComputerUseMcpHostV1 for Host {

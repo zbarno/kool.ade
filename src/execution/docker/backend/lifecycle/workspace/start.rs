@@ -177,6 +177,9 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
         task_lock,
         admitted_at_unix_ms,
     )?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = cargo_git_snapshot;
+    #[cfg(target_os = "linux")]
     if let Some(git_snapshot) = cargo_git_snapshot.as_ref()
         && let Err(error) = git_snapshot.populate(&backend.resolver.staging_root(), &workspace)
     {

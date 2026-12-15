@@ -9,6 +9,47 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[test]
+fn lifecycle_persistence_wrapper_skips_expiry_and_persists_changes_requested() {
+    let expiry = anyhow::Error::new(crate::error::AppError::ProviderCapabilityEvidenceExpired {
+        binding: Box::new(crate::harness::CapabilityRefreshBindingV1 {
+            provider_id: "pi".into(),
+            role: crate::execution::contract::HarnessRole::CodeReviewer,
+            work_category: crate::persistence::harness_settings::QA.into(),
+            selected_model: "review-model".into(),
+            requested_model: Some("review-model".into()),
+            observed_at_unix_ms: 1,
+        }),
+        proof: Box::new(crate::harness::CapabilityRefreshProofV1 {
+            cli_version: "1.0.0".into(),
+            authentication_mode: crate::execution::contract::AuthenticationModeV1::Environment,
+            profile_evidence_id: "review-profile".into(),
+        }),
+    });
+    let expiry_persisted = std::cell::Cell::new(false);
+    let result = persist_lifecycle_review_result(Err(expiry), || {
+        expiry_persisted.set(true);
+        Ok(())
+    })
+    .unwrap();
+    assert!(matches!(result, LifecycleReviewResult::Expired(_)));
+    assert!(!expiry_persisted.get());
+
+    let changes_requested_persisted = std::cell::Cell::new(false);
+    let result = persist_lifecycle_review_result(
+        Err(anyhow::anyhow!(
+            "Independent code review found blocking issues; Manager resolution is required"
+        )),
+        || {
+            changes_requested_persisted.set(true);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(matches!(result, LifecycleReviewResult::Verdict(Err(_))));
+    assert!(changes_requested_persisted.get());
+}
+
 /// Production boundary: destination-head invalidation hashes the integrated Git diff,
 /// persists the new head, and removes prior review, QA, and spec receipts before PR
 /// authorization. A reducer test cannot prove the Git evidence is bound to this event.

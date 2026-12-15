@@ -13,6 +13,7 @@ use super::support::{
 };
 
 const DEPENDENCIES: usize = 128;
+const MAX_DIAGNOSTIC_BYTES: usize = 8 * 1024;
 const IMPLEMENTATION: &str = "cargo test --locked --offline --lib focused_cache_fixture";
 const VERIFICATION: &str = "cargo +1.98.1 test --locked --doc";
 
@@ -198,7 +199,6 @@ async fn run_cargo(
         Expected::WarmPass | Expected::WarmDocPass => (0, false, "1 passed"),
         Expected::ChangedFailure => (101, true, "left: 4"),
     };
-    assert_eq!(result.exit_code, Some(exit), "{result:?}");
     let events = engine
         .events(&handle, EventPageRequestV1::new(0, 256).unwrap())
         .await
@@ -213,9 +213,17 @@ async fn run_cargo(
             _ => None,
         })
         .collect::<String>();
+    let diagnostic = bounded_synthetic_output(&output, MAX_DIAGNOSTIC_BYTES);
+    assert_eq!(
+        result.exit_code,
+        Some(exit),
+        "Cargo fixture command failed: expected exit {exit}, got {:?}; workspace prepared before execution; image={}, mode={mode:?}, sequence={sequence}, command={command:?}; bounded synthetic output:\n{diagnostic}",
+        result.exit_code,
+        run.image_digest,
+    );
     assert!(
         output.contains(expected_output),
-        "expected command output {expected_output:?}: {output}"
+        "expected command output {expected_output:?}; bounded synthetic output:\n{diagnostic}"
     );
     let compiles = output
         .lines()
@@ -224,8 +232,51 @@ async fn run_cargo(
     assert_eq!(
         compiles > 0,
         compiled,
-        "unexpected Cargo compilation output: {output}"
+        "unexpected Cargo compilation output; bounded synthetic output:\n{diagnostic}"
     );
     engine.release(&handle).await.unwrap();
     elapsed
+}
+
+fn bounded_synthetic_output(output: &str, max_bytes: usize) -> String {
+    let sanitized = output
+        .replace(std::env::temp_dir().to_string_lossy().as_ref(), "<tmp>")
+        .replace('\0', "�");
+    if sanitized.len() <= max_bytes {
+        return sanitized;
+    }
+    let marker = "\n<diagnostic middle truncated>\n";
+    let side = (max_bytes.saturating_sub(marker.len())) / 2;
+    let mut head_end = side.min(sanitized.len());
+    while !sanitized.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let mut tail_start = sanitized.len().saturating_sub(side);
+    while !sanitized.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    format!(
+        "{}{marker}{}",
+        &sanitized[..head_end],
+        &sanitized[tail_start..]
+    )
+}
+
+#[cfg(test)]
+mod diagnostic_tests {
+    #[test]
+    fn fixture_diagnostics_are_bounded_and_hide_runner_temp_root() {
+        let temp = std::env::temp_dir();
+        let source = format!(
+            "begin error under {}: {} end failure",
+            temp.display(),
+            "x".repeat(200)
+        );
+        let diagnostic = super::bounded_synthetic_output(&source, 64);
+        assert!(diagnostic.len() <= 64);
+        assert!(!diagnostic.contains(&temp.to_string_lossy().to_string()));
+        assert!(diagnostic.starts_with("begin error"));
+        assert!(diagnostic.ends_with("end failure"));
+        assert!(diagnostic.contains("<diagnostic middle truncated>"));
+    }
 }

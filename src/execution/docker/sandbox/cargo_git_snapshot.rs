@@ -1,9 +1,13 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+use std::path::PathBuf;
 
 use crate::execution::errors::{ExecutionError, ExecutionErrorKind};
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
 mod head;
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
 pub(super) fn resolved_head_source(
     workspace: &super::ValidatedWorkspace,
 ) -> Result<(String, Vec<String>), ExecutionError> {
@@ -16,11 +20,14 @@ pub(super) fn resolved_head_source(
 /// mounted child is readable by the container's non-root identity and contains
 /// only an index, detached HEAD identity, and empty Git directory scaffolding.
 pub(crate) struct CargoGitSnapshot {
+    #[cfg(any(target_os = "linux", all(test, unix)))]
     root: PathBuf,
+    #[cfg(any(target_os = "linux", all(test, unix)))]
     git: PathBuf,
 }
 
 impl CargoGitSnapshot {
+    #[cfg(any(target_os = "linux", all(test, unix)))]
     pub(crate) fn plan(staging_root: &Path, execution_id: &str) -> Result<Self, ExecutionError> {
         validate_execution_id(execution_id)?;
         validate_root(staging_root)?;
@@ -35,6 +42,7 @@ impl CargoGitSnapshot {
         })
     }
 
+    #[cfg(any(target_os = "linux", all(test, unix)))]
     pub(crate) fn populate(
         &self,
         staging_root: &Path,
@@ -87,6 +95,7 @@ impl CargoGitSnapshot {
         if bytes.len() > 64 * 1024 * 1024 {
             return Err(denied("Task clone Git index is unsafe or too large"));
         }
+        #[cfg(unix)]
         let current_index = workspace.open_git_file_pinned(&["index"])?;
         #[cfg(unix)]
         {
@@ -111,6 +120,7 @@ impl CargoGitSnapshot {
         Ok(())
     }
 
+    #[cfg(any(target_os = "linux", all(test, unix)))]
     pub(crate) fn git_path(&self) -> PathBuf {
         self.git.clone()
     }
@@ -152,6 +162,7 @@ fn validate_execution_id(execution_id: &str) -> Result<(), ExecutionError> {
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn write_snapshot_file(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), ExecutionError> {
     use std::io::Write;
     #[cfg(unix)]
@@ -182,6 +193,7 @@ fn write_snapshot_file(directory: &Path, name: &str, bytes: &[u8]) -> Result<(),
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn sync_directory(path: &Path) -> Result<(), ExecutionError> {
     std::fs::File::open(path)
         .and_then(|file| file.sync_all())
@@ -204,6 +216,7 @@ fn validate_private_directory(path: &Path) -> Result<(), ExecutionError> {
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn create_readable_directory(path: &Path) -> Result<(), ExecutionError> {
     #[cfg(unix)]
     use std::os::{

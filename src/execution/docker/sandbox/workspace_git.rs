@@ -1,10 +1,12 @@
-use super::{ValidatedWorkspace, denied};
+#[cfg(any(target_os = "linux", all(test, unix)))]
+use super::git_access;
 #[cfg(unix)]
-use super::{git_access, workspace_identity};
+use super::workspace_identity;
+use super::{ValidatedWorkspace, denied};
 use crate::execution::errors::ExecutionError;
 
 impl ValidatedWorkspace {
-    #[cfg(unix)]
+    #[cfg(any(target_os = "linux", all(test, unix)))]
     pub(super) fn git_metadata_readable_to_rootless_user(&self) -> bool {
         git_access::readable(self)
     }

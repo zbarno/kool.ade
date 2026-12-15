@@ -30,6 +30,7 @@ pub(super) fn bind_mount(
     })
 }
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
 pub(crate) fn replace_git_metadata_mount(
     body: &mut bollard::models::ContainerCreateBody,
     source: &Path,
@@ -68,6 +69,6 @@ fn denied(message: &str) -> ExecutionError {
     ExecutionError::new(ExecutionErrorKind::PolicyDenied, message, false)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "private_files_tests.rs"]
 mod tests;

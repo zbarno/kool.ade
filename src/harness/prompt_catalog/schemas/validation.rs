@@ -192,7 +192,9 @@ fn decode(
     match role {
         PromptRole::WorkflowDraft => parse!(WorkflowDraftV1, WorkflowDraft),
         PromptRole::WorkflowAuthor => parse!(WorkflowSourceV1, WorkflowSource),
-        PromptRole::Manager | PromptRole::ManagerV9 => parse!(ManagerOutputV3, Manager),
+        PromptRole::Manager | PromptRole::ManagerV10 | PromptRole::ManagerV9 => {
+            parse!(ManagerOutputV3, Manager)
+        }
         PromptRole::Planner | PromptRole::PlannerV7 | PromptRole::PlannerV8 => {
             parse!(PlannerOutputV2, PlannerV3)
         }

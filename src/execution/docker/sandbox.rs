@@ -9,11 +9,13 @@ pub(crate) use staging::WorkspaceSnapshot;
 mod bounded_cargo;
 mod cargo_git_snapshot;
 mod environment;
+#[cfg(any(target_os = "linux", all(test, unix)))]
 mod git_access;
 #[cfg(target_os = "linux")]
 pub(crate) mod local_passwd;
 mod private_files;
 pub(crate) use private_files::CargoGitSnapshot;
+#[cfg(any(target_os = "linux", all(test, unix)))]
 mod workspace_git;
 mod workspace_identity;
 
@@ -29,24 +31,27 @@ pub(crate) fn stage_cargo_git_index(
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (request, workspace, staging_root, app_owned_task_clone, body);
-        return Ok(None);
+        Ok(None)
     }
-    if !app_owned_task_clone
-        || !bounded_cargo::uses_bounded_rust_build(
-            request.mode,
-            &request.argv,
-            request.stdin.as_deref(),
-        )
+    #[cfg(target_os = "linux")]
     {
-        return Ok(None);
+        if !app_owned_task_clone
+            || !bounded_cargo::uses_bounded_rust_build(
+                request.mode,
+                &request.argv,
+                request.stdin.as_deref(),
+            )
+        {
+            return Ok(None);
+        }
+        #[cfg(unix)]
+        if workspace.git_metadata_readable_to_rootless_user() {
+            return Ok(None);
+        }
+        let snapshot = CargoGitSnapshot::plan(staging_root, &request.execution_id)?;
+        private_files::replace_git_metadata_mount(body, &snapshot.git_path())?;
+        Ok(Some(snapshot))
     }
-    #[cfg(unix)]
-    if workspace.git_metadata_readable_to_rootless_user() {
-        return Ok(None);
-    }
-    let snapshot = CargoGitSnapshot::plan(staging_root, &request.execution_id)?;
-    private_files::replace_git_metadata_mount(body, &snapshot.git_path())?;
-    Ok(Some(snapshot))
 }
 
 pub(crate) fn cleanup_cargo_git_index(
@@ -153,8 +158,8 @@ mod create_body;
 #[cfg(any(unix, test))]
 pub(crate) use bounded_cargo::uses_bounded_cargo_script;
 pub(crate) use bounded_cargo::{
-    incremental_profile, is_bounded_cargo_nextest_command, uses_bounded_rust_build,
-    uses_locked_rust_verification_nextest,
+    incremental_profile, is_bounded_cargo_nextest_command, is_report_offline_rust_command,
+    uses_bounded_rust_build, uses_locked_rust_verification_nextest,
 };
 pub(super) use create_body::LocalBuildOptions;
 pub use create_body::create_body;

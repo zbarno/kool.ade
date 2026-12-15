@@ -1,8 +1,6 @@
 use super::ValidatedWorkspace;
-#[cfg(unix)]
 use super::cargo_git_snapshot;
 
-#[cfg(unix)]
 pub(super) fn readable(workspace: &ValidatedWorkspace) -> bool {
     use std::os::unix::fs::PermissionsExt;
 
@@ -51,6 +49,6 @@ pub(super) fn readable(workspace: &ValidatedWorkspace) -> bool {
         .is_ok_and(|metadata| metadata.permissions().mode() & 0o004 != 0)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "git_access_tests.rs"]
 mod tests;

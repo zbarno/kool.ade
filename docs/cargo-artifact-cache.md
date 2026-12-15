@@ -59,10 +59,13 @@ Cargo's `debug` or `release` target trees. It rejects links, special files,
 traversal, duplicate entries, bad checksums, and mismatched archive digests.
 Files use private permissions, publication is atomic, and concurrent access is
 serialized. Least-recently-used entries are evicted to stay within the 24 GiB
-and 48-entry limits. A write also requires free filesystem space equal to the
-archive size plus a 1 GiB reserve. Interrupted staging directories are removed
-on the next store access. Invalid or incomplete entries are treated as cache
-misses.
+and 48-entry limits. A write also requires free filesystem space for the
+archive plus the shared 2 GiB workspace-staging minimum and 1 GiB of safety
+headroom. If space is low, publication evicts older cache entries under the
+store lock; if that does not free enough space, the build continues without
+caching the result. Free space in Docker storage or application staging and
+retry to resume caching. Interrupted staging directories are removed on the
+next store access. Invalid or incomplete entries are treated as cache misses.
 
 Structured cache log records report hits, dependency-layer hits, misses,
 fallbacks, publication, eviction, archive bytes, store size, and elapsed time.

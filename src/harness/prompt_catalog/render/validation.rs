@@ -76,7 +76,7 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
     let payload_matches = matches!(
         (input.role, &input.payload),
         (
-            PromptRole::Manager | PromptRole::ManagerV9,
+            PromptRole::Manager | PromptRole::ManagerV10 | PromptRole::ManagerV9,
             RolePayloadV1::Manager { .. }
         ) | (
             PromptRole::WorkflowDraft,

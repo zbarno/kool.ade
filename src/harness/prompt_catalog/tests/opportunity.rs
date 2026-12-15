@@ -1,6 +1,43 @@
 use super::*;
 use std::collections::HashMap;
 
+#[test]
+fn repair_finding_action_uses_the_strict_snake_case_wire_name() {
+    for (kind, wire_name) in [
+        (ManagerActionKind::RepairPlan, "repair_plan"),
+        (ManagerActionKind::Investigate, "investigate"),
+        (ManagerActionKind::AskUser, "ask_user"),
+        (ManagerActionKind::AcceptRisk, "accept_risk"),
+        (ManagerActionKind::PromoteFollowUp, "promote_follow_up"),
+        (ManagerActionKind::ContestFinding, "contest_finding"),
+        (
+            ManagerActionKind::MaintainSpecification,
+            "maintain_specification",
+        ),
+        (ManagerActionKind::CoordinateReview, "coordinate_review"),
+        (ManagerActionKind::RepairFinding, "repair_finding"),
+        (ManagerActionKind::PreparePr, "prepare_pr"),
+    ] {
+        let encoded = serde_json::to_value(&kind).unwrap();
+        assert_eq!(encoded, wire_name);
+        assert!(serde_json::from_value::<ManagerActionKind>(encoded).is_ok());
+    }
+    assert!(serde_json::from_str::<ManagerActionKind>("\"RepairFinding\"").is_err());
+    for template in [PromptRole::Manager.system(), PromptRole::Manager.user()] {
+        assert!(template.contains("`repair_finding`"));
+        for invalid_name in [
+            "`RepairPlan`",
+            "`AskUser`",
+            "`PromoteFollowUp`",
+            "`AcceptRisk`",
+            "`ContestFinding`",
+            "`RepairFinding`",
+        ] {
+            assert!(!template.contains(invalid_name), "{invalid_name}");
+        }
+    }
+}
+
 #[path = "opportunity/golden.rs"]
 mod golden;
 #[path = "opportunity/targets.rs"]

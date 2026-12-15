@@ -15,7 +15,7 @@ pub(super) fn fingerprint(
         dir,
         &state.task_repository,
     )?;
-    let task = serde_json::json!({
+    let mut task = serde_json::json!({
         "task_uid": &state.task_uid,
         "ticket": &state.ticket,
         "ticket_text": digest(state.ticket_text.as_bytes()),
@@ -39,9 +39,25 @@ pub(super) fn fingerprint(
         "auto_merge": state.auto_merge,
         "revision": &revision,
     });
+    add_repair_context_identity(&mut task, state.manager_repair_context.as_ref())?;
     Ok((digest(&serde_json::to_vec(&task)?), revision))
+}
+
+fn add_repair_context_identity(
+    task: &mut serde_json::Value,
+    repair: Option<&crate::core::implementation::ManagerRepairContextV1>,
+) -> anyhow::Result<()> {
+    if let Some(repair) = repair {
+        task["manager_repair_context_sha256"] =
+            serde_json::Value::String(digest(&serde_json::to_vec(repair)?));
+    }
+    Ok(())
 }
 
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
+
+#[cfg(test)]
+#[path = "binding_tests.rs"]
+mod tests;

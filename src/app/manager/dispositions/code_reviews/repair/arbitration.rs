@@ -77,6 +77,19 @@ pub(crate) fn next_arbitration(project: &mut Project) -> Option<CodeReviewArbitr
     };
     if summary.pass
         || summary.subject_hash != disposition.subject_hash
+        || task.code_review.as_ref().is_none_or(|review| {
+            review.subject_sha256 != summary.diff_hash
+                || task.planning_item_uid.as_deref() != Some(summary.task_uid.as_str())
+                || review.subject_uid != task.task_uid
+                || review.decision != crate::core::lifecycle::GateDecision::ChangesRequested
+                || review.reviewer_run_id.as_deref() != Some(summary.reviewer_run_id.as_str())
+                || review.reviewer_session_id.as_deref()
+                    != Some(summary.reviewer_session_id.as_str())
+                || review.author_run_id.as_deref() != Some(summary.author_run_id.as_str())
+                || review.author_session_id.as_deref() != Some(summary.author_session_id.as_str())
+                || review.actor != crate::core::lifecycle::GateActor::IndependentReviewer
+        })
+        || task.implementation_sha256.as_deref() != Some(summary.diff_hash.as_str())
         || summary.head_sha != state.verified_head.as_deref().unwrap_or_default()
     {
         return mark_attention(

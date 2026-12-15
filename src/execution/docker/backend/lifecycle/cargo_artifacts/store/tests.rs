@@ -1,5 +1,50 @@
 use super::*;
 
+#[test]
+fn publication_reserve_covers_docker_minimum_and_safety_headroom() {
+    use crate::execution::docker::prerequisites::DEFAULT_MINIMUM_FREE_BYTES;
+
+    assert_eq!(
+        FREE_SPACE_RESERVE_BYTES,
+        DEFAULT_MINIMUM_FREE_BYTES + FREE_SPACE_SAFETY_HEADROOM_BYTES
+    );
+    assert!(!has_publication_space(FREE_SPACE_RESERVE_BYTES - 1, 0));
+    assert!(has_publication_space(FREE_SPACE_RESERVE_BYTES, 0));
+}
+
+#[test]
+fn publication_skips_when_archive_would_consume_required_free_space() {
+    let archive_bytes = 128 * 1024;
+    assert!(!has_publication_space(
+        FREE_SPACE_RESERVE_BYTES + archive_bytes - 1,
+        archive_bytes,
+    ));
+    assert!(has_publication_space(
+        FREE_SPACE_RESERVE_BYTES + archive_bytes,
+        archive_bytes,
+    ));
+    assert!(!has_publication_space(u64::MAX - 1, u64::MAX));
+}
+
+#[test]
+fn paired_publication_skips_without_entries_when_capacity_is_insufficient() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let key = failure_key();
+    let archive = small_archive(b"capacity pressure fixture");
+    let available_bytes = FREE_SPACE_RESERVE_BYTES + archive.len() as u64 - 1;
+
+    let result =
+        store.put_pair_with_guard_and_space(&key, &archive, || true, || Ok(available_bytes));
+    let exact = key.id().unwrap();
+    let dependency = key.dependency_id().unwrap();
+
+    assert!(result.is_err());
+    assert!(!store.root.join(exact).exists());
+    assert!(!store.root.join(dependency).exists());
+    assert_eq!(store.item_count().unwrap(), 0);
+}
+
 fn failure_key() -> CargoArtifactKeyV1 {
     use crate::execution::{
         contract::{ExecutionModeV1, ResourceBudgetV1},

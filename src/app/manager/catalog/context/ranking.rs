@@ -28,17 +28,41 @@ fn evidence_cost(item: &EvidenceItem) -> usize {
 
 /// Builds an application-owned ordering hint. It is advisory only; evidence
 /// IDs bind every listed source to the already validated manifest.
+#[cfg(test)]
 pub(crate) fn resolve_sources(
     evidence: Vec<EvidenceItem>,
     goal: &str,
 ) -> (Vec<EvidenceItem>, Vec<String>) {
+    resolve_sources_with_events(evidence, goal, &[])
+}
+
+/// Event text can guide which already validated evidence is selected, but it
+/// never becomes the role's original goal or changes the authority category.
+pub(crate) fn resolve_sources_with_events(
+    evidence: Vec<EvidenceItem>,
+    goal: &str,
+    events: &[String],
+) -> (Vec<EvidenceItem>, Vec<String>) {
     let category = category(goal);
-    let goal_terms = terms(goal);
+    let mut relevance_terms = terms(goal);
+    let event_relevance = events
+        .iter()
+        .rev()
+        .take(8)
+        .map(|event| crate::core::context_build::clip(event, 1000))
+        .collect::<Vec<_>>()
+        .join(" ");
+    relevance_terms.extend(terms(&event_relevance));
+    relevance_terms.sort();
+    relevance_terms.dedup();
     let mut sources = evidence
         .iter()
         .map(|item| {
             let rank = rank(&item.id, category);
-            let relevance = overlap(&goal_terms, &format!("{} {}", item.source, item.content));
+            let relevance = overlap(
+                &relevance_terms,
+                &format!("{} {}", item.source, item.content),
+            );
             (rank, std::cmp::Reverse(relevance), item.id.clone())
         })
         .collect::<Vec<_>>();

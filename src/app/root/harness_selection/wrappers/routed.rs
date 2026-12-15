@@ -82,7 +82,20 @@ impl RoutedHarness {
             });
         }
         if expired {
-            if request.mode == crate::harness::ExecutionMode::Implementation
+            let code_review_dispatch = request.mode
+                == crate::harness::ExecutionMode::ReadOnlyAnalysis
+                && request.telemetry_phase.as_deref() == Some("independent_code_review")
+                && request.prompt_manifest.as_ref().is_some_and(|manifest| {
+                    crate::harness::prompt_catalog::validate_prompt_manifest(manifest)
+                        == Ok(crate::harness::prompt_catalog::PromptRole::CodeReviewer)
+                })
+                && request.review_identity.is_some()
+                && crate::harness::validate_review_invocation(request).is_ok()
+                && self.provenance.role == crate::execution::contract::HarnessRole::CodeReviewer
+                && self.provenance.work_category.as_deref()
+                    == Some(crate::persistence::harness_settings::QA);
+            if (request.mode == crate::harness::ExecutionMode::Implementation
+                || code_review_dispatch)
                 && let Some(mut binding) = self.capability_refresh_binding()
                 && binding.is_valid()
                 && let Some(proof) = self.provenance.capability_refresh_proof()

@@ -294,3 +294,29 @@ fn bounded_cargo_script_recognizer_rejects_inspection_and_composed_commands() {
     }
     assert!(!uses_bounded_cargo_script(None));
 }
+
+#[test]
+fn report_offline_rust_parser_accepts_only_the_two_canonical_shapes() {
+    use crate::execution::docker::sandbox::is_report_offline_rust_command as accepts;
+
+    for command in [
+        "cargo check --locked --offline --tests",
+        "cargo +1.98.1 check --locked --offline --tests",
+        "cargo test --locked --offline --lib issue_42::test_case",
+        "cargo +1.98.1 test --locked --offline --lib 42_case",
+    ] {
+        assert!(accepts(command), "rejected {command}");
+    }
+    for command in [
+        "cargo +stable check --locked --offline --tests",
+        "cargo check --locked --offline --tests --all-targets",
+        "cargo test --locked --offline --lib --ignored",
+        "cargo test --locked --offline --lib one two",
+        "cargo test --locked --offline --lib test-name",
+        "cargo test --offline --locked --lib case",
+        "cargo test --locked --offline --lib case; true",
+        "cargo test --locked --offline --lib case -- --exact",
+    ] {
+        assert!(!accepts(command), "accepted {command}");
+    }
+}
