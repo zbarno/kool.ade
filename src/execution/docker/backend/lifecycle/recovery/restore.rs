@@ -96,6 +96,15 @@ pub(super) async fn restore_record(
         super::reconcile_record(backend, record, &task_lock, false).await?;
         return Ok(());
     }
+    if record.state == execution_records::ExecutionRecordStateV1::Running
+        && !record.command_started
+        && backend.one_shot_recovery_scope.is_some()
+        && !super::one_shot_request_scope_matches(backend, record)
+    {
+        return Err(recovery_error(
+            "A conflicting execution for this task cannot be adopted by a one-shot session",
+        ));
+    }
     let request = record
         .request
         .clone()

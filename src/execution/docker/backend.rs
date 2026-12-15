@@ -8,7 +8,7 @@ use std::{
 
 use crate::execution::{
     backend::ExecutionHandleV1,
-    contract::WorkspaceRef,
+    contract::{ExecutionModeV1, WorkspaceRef},
     docker::{
         engine::{DockerEndpoint, EngineDiscovery},
         images::SelectedImage,
@@ -61,6 +61,7 @@ pub struct DockerExecutionBackend {
     pub(super) docker: Docker,
     engine: Arc<EngineDiscovery>,
     resolver: Arc<dyn TaskWorkspaceResolver>,
+    one_shot_recovery_scope: Option<(WorkspaceRef, ExecutionModeV1)>,
     identity: SandboxIdentity,
     authorization_verifier: Option<Arc<dyn AuthorizationGenerationVerifier>>,
     workspaces: Mutex<HashMap<String, Arc<Mutex<PreparedWorkspace>>>>,
@@ -91,6 +92,22 @@ impl DockerExecutionBackend {
         owner_instance_id: String,
         authorization_verifier: Option<Arc<dyn AuthorizationGenerationVerifier>>,
     ) -> Result<Self, ExecutionError> {
+        Self::connect_with_authorization_and_recovery_scope(
+            endpoint,
+            resolver,
+            owner_instance_id,
+            authorization_verifier,
+            None,
+        )
+    }
+
+    pub(crate) fn connect_with_authorization_and_recovery_scope(
+        endpoint: DockerEndpoint,
+        resolver: Arc<dyn TaskWorkspaceResolver>,
+        owner_instance_id: String,
+        authorization_verifier: Option<Arc<dyn AuthorizationGenerationVerifier>>,
+        one_shot_recovery_scope: Option<(WorkspaceRef, ExecutionModeV1)>,
+    ) -> Result<Self, ExecutionError> {
         if !endpoint.supports_application_execution() {
             return Err(ExecutionError::new(
                 ExecutionErrorKind::PolicyDenied,
@@ -104,6 +121,7 @@ impl DockerExecutionBackend {
             docker,
             engine: Arc::new(engine),
             resolver,
+            one_shot_recovery_scope,
             identity: SandboxIdentity {
                 owner_instance_id,
                 policy_version: "docker-sandbox-v1".into(),
