@@ -6,7 +6,7 @@ mod nul_records;
 #[cfg(test)]
 mod test_executor;
 mod verification;
-mod verification_command;
+pub(super) mod verification_command;
 #[cfg(test)]
 pub(super) use git_trace::capture_git_worktree_commands;
 #[cfg(test)]

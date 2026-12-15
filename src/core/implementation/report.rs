@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+mod verification;
+pub(super) use verification::validate_verification_commands;
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Report {
@@ -152,13 +155,10 @@ fn validate_contract(report: &Report, ticket: &str, require_commands: bool) -> a
         }
     }
     anyhow::ensure!(
-        (!require_commands || !report.verification.is_empty())
-            && report
-                .verification
-                .iter()
-                .all(|c| !c.trim().is_empty() && !matches!(c.trim(), "true" | ":" | "exit 0")),
+        !require_commands || !report.verification.is_empty(),
         "Report lacks meaningful verification commands"
     );
+    validate_verification_commands(&report.verification)?;
     Ok(())
 }
 
@@ -198,7 +198,7 @@ fn validate_human_choices(report: &Report) -> anyhow::Result<()> {
 }
 
 pub(crate) fn response_contract() -> &'static str {
-    "\n\nREPORT FORMAT: Include schemaVersion: 2 and blocker_disposition: `none` for complete, `machine_repair` for a code, test, or tool failure this task repository can repair, `human_action` for a decision that needs an operator, or `environment_prerequisite` when required host tools, dependencies, caches, or network access are unavailable to this sandbox. Environment prerequisites are not machine repairs: state the missing resource and the smallest action needed to provide it, then stop. Classify the actual cause, not the role name. Include the exact issue and consequence in summary. `verification` and `remaining` must each be JSON arrays of plain strings; do not use objects, maps, or command/result records in either array. For example, a valid verification entry is `\"verification\": [\"cargo test --locked\"]`. Return `human_choices` as an array of issue-specific `{id,label,meaning,consequence}` objects only when a person must choose between real alternatives; use an empty array for a single required action. Give each choice a unique short ID, explain what it means and what happens if chosen, and do not invent alternatives or impose a fixed option count. Put required human steps in `remaining`, separate from Kool.ad/e's follow-up.\n"
+    "\n\nREPORT FORMAT: Include schemaVersion: 2 and blocker_disposition: `none` for complete, `machine_repair` for a code, test, or tool failure this task repository can repair, `human_action` for a decision that needs an operator, or `environment_prerequisite` when required host tools, dependencies, caches, or network access are unavailable to this sandbox. Environment prerequisites are not machine repairs: state the missing resource and the smallest action needed to provide it, then stop. Classify the actual cause, not the role name. Include the exact issue and consequence in summary. `verification` and `remaining` must each be JSON arrays of plain strings; do not use objects, maps, or command/result records in either array. Verification entries must be exact runnable commands only: no pass/fail annotations, output, or broker tools such as `koolade_dependency`; put outcomes in summary. Do not strip, split, or silently omit an invalid entry: correct the report. Implementation reports must include at least one verification command. Reconciliation reports may use an empty verification array because Kool.ad/e runs mandatory gates. For example, a valid verification entry is `\"verification\": [\"cargo test --locked\"]`. Return `human_choices` as an array of issue-specific `{id,label,meaning,consequence}` objects only when a person must choose between real alternatives; use an empty array for a single required action. Give each choice a unique short ID, explain what it means and what happens if chosen, and do not invent alternatives or impose a fixed option count. Put required human steps in `remaining`, separate from Kool.ad/e's follow-up.\n"
 }
 
 pub(crate) fn required_response_shape() -> &'static str {

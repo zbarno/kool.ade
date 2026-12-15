@@ -28,6 +28,7 @@ pub(super) fn commands_to_run(
     task_gates: &[String],
     integration_gates: &[String],
 ) -> anyhow::Result<VerificationCommands> {
+    crate::core::implementation::report::validate_verification_commands(reported)?;
     let plan_gates =
         crate::core::implementation::initial_reconciliation::required_verification(dir)?;
     let mut required = plan_gates.clone();
@@ -82,5 +83,30 @@ mod tests {
         append_reported_check(&required, &mut commands, "cd -- 'ClientApp' && dotnet test");
 
         assert_eq!(commands, ["cd -- 'ClientApp' && dotnet test"]);
+    }
+
+    #[test]
+    fn command_planning_rejects_persisted_broker_entries_without_exposing_them() {
+        let directory = tempfile::tempdir().unwrap();
+        for entry in [
+            "koolade_dependency",
+            "koolade_dependency\tcargo fetch --locked",
+        ] {
+            let persisted = serde_json::json!({"verification": [entry]}).to_string();
+            let report: serde_json::Value = serde_json::from_str(&persisted).unwrap();
+            let reported = report["verification"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|command| command.as_str().unwrap().to_owned())
+                .collect::<Vec<_>>();
+            let error = match commands_to_run(directory.path(), &reported, &[], &[]) {
+                Ok(_) => panic!("accepted broker command"),
+                Err(error) => error.to_string(),
+            };
+            assert!(error.contains("Invalid verification entry 1"));
+            assert!(!error.contains("koolade_dependency"));
+            assert!(!error.contains("cargo fetch"));
+        }
     }
 }

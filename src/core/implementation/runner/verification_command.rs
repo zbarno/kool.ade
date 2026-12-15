@@ -1,4 +1,4 @@
-pub(super) fn validate(command: &str) -> anyhow::Result<()> {
+pub(in crate::core::implementation) fn validate(command: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         !contains_placeholder_path(command),
         "Verification command contains a placeholder path; replace it with a real path before running checks"
