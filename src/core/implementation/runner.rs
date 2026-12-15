@@ -6,7 +6,9 @@ mod nul_records;
 #[cfg(test)]
 mod test_executor;
 mod verification;
-pub(super) use verification::{CheckpointInput, CheckpointedOutput, VerificationInput};
+pub(super) use verification::{
+    CargoCacheContext, CheckpointInput, CheckpointedOutput, VerificationInput,
+};
 pub(super) mod verification_command;
 #[cfg(test)]
 pub(super) use git_trace::capture_git_worktree_commands;

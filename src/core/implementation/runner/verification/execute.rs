@@ -89,12 +89,31 @@ impl Runner {
             checkpoint_input,
             profile,
         } = input;
-        if cargo_cache::is_reuse_command(command)
-            && let Some((repo, state)) = cache_context
-        {
+        let selected_cache = match cache_context {
+            Some(crate::core::implementation::runner::CargoCacheContext::ApplicationGate {
+                repository,
+                state,
+            }) if cargo_cache::is_reuse_command(command) => Some((repository, state, false)),
+            Some(crate::core::implementation::runner::CargoCacheContext::ReportScratch {
+                activity_root,
+                state,
+            }) if cargo_cache::is_report_reuse_command(command) => {
+                Some((activity_root, state, true))
+            }
+            _ => None,
+        };
+        if let Some((repo, state, report_scratch)) = selected_cache {
             self.remaining().map_err(prelaunch_failure)?;
-            cargo_cache::stage_selected(&session, repo, state, cwd, workspace)
-                .map_err(prelaunch_failure)?;
+            cargo_cache::stage_selected(
+                &session,
+                repo,
+                state,
+                cwd,
+                workspace,
+                command,
+                report_scratch,
+            )
+            .map_err(prelaunch_failure)?;
         }
         let session_identity = session.verification_checkpoint_identity(command).ok();
         let input_revision = checkpoint_input
@@ -105,6 +124,7 @@ impl Runner {
             checkpoint::cacheable_command(
                 command,
                 profile == crate::execution::docker::images::RuntimeProfile::Rust,
+                checkpoint_input.is_some_and(|input| input.report_scratch),
             )
         }) {
             session
@@ -251,10 +271,7 @@ struct VerificationRunInput<'a> {
     cwd: &'a Path,
     command: &'a str,
     workspace: &'a crate::execution::contract::WorkspaceRef,
-    cache_context: Option<(
-        Option<&'a Path>,
-        &'a crate::core::implementation::Implementation,
-    )>,
+    cache_context: Option<super::CargoCacheContext<'a>>,
     receipt_dir: Option<&'a Path>,
     task_context: Option<&'a str>,
     checkpoint_input: Option<super::super::CheckpointInput<'a>>,

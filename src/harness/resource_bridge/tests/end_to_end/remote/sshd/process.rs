@@ -12,7 +12,7 @@ pub(super) fn terminate_worker_pid(
     let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
     if pidfd < 0 {
         let error = std::io::Error::last_os_error();
-        return if error.raw_os_error() == Some(libc::ESRCH) {
+        return if process_metadata_race(&error) {
             Ok(false)
         } else {
             Err(error)
@@ -21,7 +21,7 @@ pub(super) fn terminate_worker_pid(
     let pidfd = unsafe { fs::File::from_raw_fd(pidfd as std::os::fd::RawFd) };
     let command_line = match fs::read(format!("/proc/{pid}/cmdline")) {
         Ok(command_line) => command_line,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) if process_metadata_race(&error) => return Ok(false),
         Err(error) => return Err(error),
     };
     let arguments = command_line
@@ -38,7 +38,7 @@ pub(super) fn terminate_worker_pid(
     }
     let environment = match fs::read(format!("/proc/{pid}/environ")) {
         Ok(environment) => environment,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) if process_metadata_race(&error) => return Ok(false),
         Err(error) => return Err(error),
     };
     let marker = format!("KOOLADE_TEST_FIXTURE_WORKER_ID={worker_marker}");
@@ -66,5 +66,30 @@ pub(super) fn terminate_worker_pid(
         } else {
             Err(error)
         }
+    }
+}
+
+// A worker can exit between reading its recorded PID and opening /proc metadata.
+// Treat only disappearance and access denial as an unverified candidate; callers
+// retry until their existing deadline. No signal is sent without positive checks.
+fn process_metadata_race(error: &std::io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::ESRCH) | Some(libc::ENOENT) | Some(libc::EACCES) | Some(libc::EPERM)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn transient_process_metadata_errors_are_unverified_candidates() {
+        for code in [libc::ESRCH, libc::ENOENT, libc::EACCES, libc::EPERM] {
+            assert!(super::process_metadata_race(
+                &std::io::Error::from_raw_os_error(code)
+            ));
+        }
+        assert!(!super::process_metadata_race(
+            &std::io::Error::from_raw_os_error(libc::EIO)
+        ));
     }
 }

@@ -23,7 +23,7 @@ mod cache_snapshot;
 mod cargo;
 mod debian_repository;
 pub(crate) use debian_repository::{InstalledPackage, RepositoryPackagePlan};
-pub(crate) use dependency::cargo_lockfile_identity;
+pub(crate) use dependency::{cargo_lockfile_identity, cargo_lockfile_identity_from_contents};
 mod attention;
 pub(super) mod dependency;
 pub(crate) mod fetch;

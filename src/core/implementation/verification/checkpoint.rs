@@ -30,9 +30,13 @@ struct Receipt {
 pub(in crate::core::implementation) fn cacheable_command(
     command: &str,
     rust_profile: bool,
+    report_scratch: bool,
 ) -> bool {
     if !rust_profile {
         return false;
+    }
+    if report_scratch {
+        return crate::execution::docker::sandbox::is_report_offline_rust_command(command);
     }
     matches!(
         command,
@@ -49,6 +53,28 @@ pub(in crate::core::implementation) fn cacheable_command(
 }
 
 pub(in crate::core::implementation) fn task_context(
+    state: &crate::core::implementation::Implementation,
+) -> anyhow::Result<String> {
+    let context = serialized_task_context(state)?;
+    namespaced_task_context("application-gate", &context)
+}
+
+pub(in crate::core::implementation) fn report_task_context(
+    state: &crate::core::implementation::Implementation,
+) -> anyhow::Result<String> {
+    let context = serialized_task_context(state)?;
+    namespaced_task_context("report-scratch", &context)
+}
+
+fn namespaced_task_context(scope: &str, context: &str) -> anyhow::Result<String> {
+    serde_json::to_string(&serde_json::json!({
+        "verification_scope": scope,
+        "task_context": serde_json::from_str::<serde_json::Value>(context)?,
+    }))
+    .map_err(Into::into)
+}
+
+fn serialized_task_context(
     state: &crate::core::implementation::Implementation,
 ) -> anyhow::Result<String> {
     serde_json::to_string(&serde_json::json!({

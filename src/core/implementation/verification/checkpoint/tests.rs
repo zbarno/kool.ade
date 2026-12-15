@@ -1,6 +1,43 @@
 use super::*;
 
 #[test]
+fn report_checkpoint_context_cannot_match_application_gate_context() {
+    let task = r#"{"task_uid":"task-1"}"#;
+    assert_ne!(
+        namespaced_task_context("report-scratch", task).unwrap(),
+        namespaced_task_context("application-gate", task).unwrap()
+    );
+}
+
+#[test]
+fn application_check_tests_receipt_remains_separate_from_report_scratch() {
+    let command = "cargo +1.98.1 check --locked --offline --tests";
+    assert!(cacheable_command(command, true, false));
+    assert!(cacheable_command(command, true, true));
+    let tree = tempfile::tempdir().unwrap();
+    let task = r#"{"task_uid":"task-1"}"#;
+    let application = namespaced_task_context("application-gate", task).unwrap();
+    let report = namespaced_task_context("report-scratch", task).unwrap();
+    let application_fingerprint = fingerprint(
+        tree.path(),
+        command,
+        "same-execution-identity",
+        None,
+        &application,
+    )
+    .unwrap();
+    let report_fingerprint = fingerprint(
+        tree.path(),
+        command,
+        "same-execution-identity",
+        None,
+        &report,
+    )
+    .unwrap();
+    assert_ne!(application_fingerprint, report_fingerprint);
+}
+
+#[test]
 fn only_exact_pinned_sandbox_rust_gates_are_cacheable() {
     for command in [
         "cargo +1.98.1 fmt --all --check",
@@ -11,17 +48,46 @@ fn only_exact_pinned_sandbox_rust_gates_are_cacheable() {
         "cargo +1.98.1 test --locked --offline --doc",
         "cargo +1.98.1 clippy --locked --offline --all-targets -- -D warnings",
         "cargo +1.98.1 clippy --locked --all-targets --offline -- -D warnings",
-        "cargo +1.98.1 check --locked --offline --tests",
     ] {
         assert!(
-            cacheable_command(command, true),
+            cacheable_command(command, true, false),
             "rejected exact Rust gate: {command}"
         );
     }
-    assert!(!cacheable_command("cargo test --locked --offline", true));
-    assert!(!cacheable_command("cargo +1.98.1 fmt --all --check", false));
+    assert!(!cacheable_command(
+        "cargo test --locked --offline",
+        true,
+        false
+    ));
+    assert!(!cacheable_command(
+        "cargo +1.98.1 test --locked --offline --lib focused -- --ignored",
+        true,
+        true
+    ));
+    assert!(!cacheable_command(
+        "cargo +1.98.1 fmt --all --check",
+        false,
+        false
+    ));
     assert!(!cacheable_command(
         "cargo +1.98.1 nextest run --locked --all-targets",
+        true,
+        false
+    ));
+}
+
+#[test]
+fn report_commands_are_checkpointable_only_in_report_scratch_scope() {
+    for command in [
+        "cargo check --locked --offline --tests",
+        "cargo +1.98.1 test --locked --offline --lib module::case_7",
+    ] {
+        assert!(!cacheable_command(command, true, false));
+        assert!(cacheable_command(command, true, true));
+    }
+    assert!(!cacheable_command(
+        "cargo +1.98.1 test --locked --doc",
+        true,
         true
     ));
 }
