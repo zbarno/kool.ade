@@ -20,6 +20,7 @@ pub(crate) use payload::validate_payload;
 #[serde(rename_all = "snake_case")]
 pub enum PromptRole {
     Manager,
+    ManagerV10,
     ManagerV9,
     WorkflowAuthor,
     WorkflowDraft,
@@ -52,7 +53,8 @@ pub enum PromptRole {
 impl PromptRole {
     pub fn id(self) -> &'static str {
         match self {
-            Self::Manager => "manager/v10",
+            Self::Manager => "manager/v11",
+            Self::ManagerV10 => "manager/v10",
             Self::ManagerV9 => "manager/v9",
             Self::WorkflowAuthor => "workflow_author/v1",
             Self::WorkflowDraft => "workflow_draft/v1",
@@ -85,7 +87,7 @@ impl PromptRole {
 
     pub fn output_schema_version(self) -> &'static str {
         match self {
-            Self::Manager | Self::ManagerV9 => "ManagerOutputV3",
+            Self::Manager | Self::ManagerV10 | Self::ManagerV9 => "ManagerOutputV3",
             Self::WorkflowAuthor => "WorkflowSourceV1",
             Self::WorkflowDraft => "WorkflowDraftV1",
             Self::Planner | Self::PlannerV7 | Self::PlannerV8 => "PlannerOutputV2",
@@ -114,7 +116,8 @@ impl PromptRole {
 
     pub(crate) fn system(self) -> &'static str {
         match self {
-            Self::Manager => include_str!("../../../prompts/v10/manager.system.md"),
+            Self::Manager => include_str!("../../../prompts/v11/manager.system.md"),
+            Self::ManagerV10 => include_str!("../../../prompts/v10/manager.system.md"),
             Self::ManagerV9 => include_str!("../../../prompts/v9/manager.system.md"),
             Self::WorkflowAuthor => include_str!("../../../prompts/v1/workflow_author.system.md"),
             Self::WorkflowDraft => include_str!("../../../prompts/v1/workflow_draft.system.md"),
@@ -162,7 +165,8 @@ impl PromptRole {
 
     pub(crate) fn user(self) -> &'static str {
         match self {
-            Self::Manager => include_str!("../../../prompts/v10/manager.user.md"),
+            Self::Manager => include_str!("../../../prompts/v11/manager.user.md"),
+            Self::ManagerV10 => include_str!("../../../prompts/v10/manager.user.md"),
             Self::ManagerV9 => include_str!("../../../prompts/v9/manager.user.md"),
             Self::WorkflowAuthor => include_str!("../../../prompts/v1/workflow_author.user.md"),
             Self::WorkflowDraft => include_str!("../../../prompts/v1/workflow_draft.user.md"),
@@ -210,6 +214,7 @@ impl PromptRole {
     pub(crate) fn privileges(self) -> &'static str {
         match self {
             Self::Manager
+            | Self::ManagerV10
             | Self::ManagerV9
             | Self::WorkflowAuthor
             | Self::WorkflowDraft
@@ -244,7 +249,7 @@ impl PromptRole {
 
     pub(crate) fn policy(self) -> &'static str {
         match self {
-            Self::Manager | Self::ManagerV9 => {
+            Self::Manager | Self::ManagerV10 | Self::ManagerV9 => {
                 include_str!("../../../prompts/v2/manager.policy.md")
             }
             Self::PlannerConversationV6 => {

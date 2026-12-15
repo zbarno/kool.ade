@@ -153,7 +153,15 @@ fn capability_lookup_evidence(
     let content = match crate::core::product_capabilities::ProductCapabilityCatalogV1::compiled() {
         Ok(catalog) => {
             let answer = catalog.lookup_with_readiness(goal, readiness);
-            if answer.matches.is_empty() {
+            // Current route readiness is useful Manager context for every
+            // background batch, regardless of the original goal. Retrieve it
+            // with a fixed application query rather than chat or event text.
+            let manager_route = catalog
+                .lookup_with_readiness("provider routing and role isolation", readiness)
+                .matches
+                .into_iter()
+                .find(|matched| matched.capability.id == "provider-routing-and-role-isolation");
+            let goal_lookup = if answer.matches.is_empty() {
                 format!(
                     "Build version={:?} commit={:?}; catalog_sha256={}. Capability lookup is unknown: no matching catalog entry was found. This is not evidence that the capability is absent.",
                     answer.build_version, answer.build_commit, answer.catalog_sha256
@@ -174,14 +182,21 @@ fn capability_lookup_evidence(
                         matched.capability.limitations
                     )
                 }).collect::<Vec<_>>().join("; ");
-                crate::core::context_build::clip(
-                    &format!(
-                        "Build version={:?} commit={:?}; catalog_sha256={}. These are bounded capability lookup candidates, not proof of host readiness. Provider readiness, when present, reflects the selected Manager route's local discovery snapshot; stale or missing data stays Unknown and is not a live service check. Prefer an existing listed workflow when it addresses the goal. Unknown or absent evidence must not be described as confirmed absence. {matches}",
-                        answer.build_version, answer.build_commit, answer.catalog_sha256
-                    ),
-                    8_000,
+                format!(
+                    "Build version={:?} commit={:?}; catalog_sha256={}. These are bounded capability lookup candidates, not proof of host readiness. Prefer an existing listed workflow when it addresses the goal. Unknown or absent evidence must not be described as confirmed absence. {matches}",
+                    answer.build_version, answer.build_commit, answer.catalog_sha256
                 )
-            }
+            };
+            let route_readiness = manager_route.map_or_else(
+                || "Current selected Manager route readiness is unknown.".to_owned(),
+                |matched| {
+                    format!(
+                        "Current selected Manager route capability id={} state={:?}.",
+                        matched.capability.id, matched.state
+                    )
+                },
+            );
+            crate::core::context_build::clip(&format!("{goal_lookup} {route_readiness}"), 8_000)
         }
         Err(error) => format!(
             "Capability catalog validation failed; capability status is unknown and no absence claim is supported: {}",

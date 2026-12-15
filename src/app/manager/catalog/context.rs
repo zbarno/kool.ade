@@ -9,8 +9,10 @@ pub(super) use decisions::validated_decisions;
 pub(super) use published::published_candidates;
 pub(super) use published::published_spec_evidence;
 #[cfg(test)]
+pub(super) use ranking::resolve_sources;
+#[cfg(test)]
 pub(super) use ranking::terms;
-pub(super) use ranking::{resolve_sources, telemetry};
+pub(super) use ranking::{resolve_sources_with_events, telemetry};
 
 pub(super) fn authoritative_evidence(
     project: &Project,

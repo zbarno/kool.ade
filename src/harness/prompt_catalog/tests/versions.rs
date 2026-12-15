@@ -29,7 +29,7 @@ fn removed_manager_and_planner_manifests_are_unknown() {
 }
 
 #[test]
-fn manager_v9_manifest_remains_readable_beside_v10() {
+fn manager_v9_and_v10_manifests_remain_readable_beside_v11() {
     let legacy = render(&base(
         PromptRole::ManagerV9,
         RolePayloadV1::Manager {
@@ -52,6 +52,24 @@ fn manager_v9_manifest_remains_readable_beside_v10() {
         PromptRole::ManagerV9
     );
 
+    let version_ten = render(&base(
+        PromptRole::ManagerV10,
+        RolePayloadV1::Manager {
+            board_event_cursor: "cursor-1".into(),
+            work_graph: vec![],
+            unresolved_findings: vec![],
+            latest_review_receipts: vec![],
+            context_resolution: Vec::new(),
+        },
+    ))
+    .unwrap()
+    .manifest;
+    assert_eq!(version_ten.role_version, "manager/v10");
+    assert_eq!(
+        validate_prompt_manifest(&version_ten).unwrap(),
+        PromptRole::ManagerV10
+    );
+
     let current = render(&base(
         PromptRole::Manager,
         RolePayloadV1::Manager {
@@ -64,7 +82,7 @@ fn manager_v9_manifest_remains_readable_beside_v10() {
     ))
     .unwrap()
     .manifest;
-    assert_eq!(current.role_version, "manager/v10");
+    assert_eq!(current.role_version, "manager/v11");
 }
 
 #[test]
