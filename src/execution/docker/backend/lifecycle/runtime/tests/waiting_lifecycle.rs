@@ -88,6 +88,7 @@ fn waiting_lifecycle_states_persist_and_restore_without_collapsing() {
                 .unwrap()
                 .unwrap(),
             workspace_snapshot: None,
+            root_package_name: None,
         },
     );
     for state in [

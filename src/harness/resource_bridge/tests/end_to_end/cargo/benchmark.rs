@@ -7,7 +7,8 @@
 //! Enable with `KOOLADE_CARGO_CACHE_BENCHMARK=1` and
 //! `KOOLADE_DOCKER_BACKEND_INTEGRATION=1`. Add `KOOLADE_CARGO_CACHE_FAILURE_PROBE=1` to run a
 //! cold failing test followed by a same-size correction and unchanged warm retry. Cargo network
-//! fetches are denied on cache misses.
+//! fetches are denied on cache misses. Add `KOOLADE_CARGO_CACHE_COMPILER_ERROR_PROBE=1` to prove
+//! dependency reuse after a local Rust compiler error and correction.
 
 use super::super::support::{create_task_clone, task_home};
 mod cache;
@@ -36,6 +37,7 @@ use support::{durable_docker_usage, git, git_output};
 
 const MARKERS: [&str; 3] = ["focused_probe_a", "focused_probe_a", "focused_probe_b"];
 const TEST_COMMAND: &str = "cargo test --locked --offline --lib cargo_cache_benchmark_probe";
+const CHECK_COMMAND: &str = "cargo check --locked --offline --tests";
 
 #[test]
 fn opt_in_rootless_cargo_compiled_cache_benchmark() {
@@ -46,6 +48,12 @@ fn opt_in_rootless_cargo_compiled_cache_benchmark() {
         return;
     }
     let failure_probe = std::env::var("KOOLADE_CARGO_CACHE_FAILURE_PROBE").as_deref() == Ok("1");
+    let compiler_error_probe =
+        std::env::var("KOOLADE_CARGO_CACHE_COMPILER_ERROR_PROBE").as_deref() == Ok("1");
+    assert!(
+        !(failure_probe && compiler_error_probe),
+        "choose one failure probe"
+    );
 
     let root = tempfile::Builder::new()
         .prefix("koolade-cargo-cache-bench-")
@@ -87,9 +95,7 @@ fn opt_in_rootless_cargo_compiled_cache_benchmark() {
     let _task_home = task_home(&task_home_path);
     let task_repo = create_task_clone(&archive_repo, &task_home_path, "cargo-cache-benchmark");
     let library = task_repo.join("src/lib.rs");
-    let source = fs::read_to_string(&library).expect("repository library source should exist");
-    let probe = scenario::probe_source(MARKERS[0], failure_probe);
-    fs::write(&library, format!("{source}{probe}")).unwrap();
+    scenario::prepare_source(&library, MARKERS[0], failure_probe, compiler_error_probe);
 
     let task_id = uuid::Uuid::new_v4().hyphenated().to_string();
     let project_id = uuid::Uuid::new_v4().hyphenated().to_string();
@@ -121,23 +127,20 @@ fn opt_in_rootless_cargo_compiled_cache_benchmark() {
         crate::harness::resource_bridge::cargo_lockfile_identity(&task_repo).unwrap();
     let mut elapsed = Vec::new();
     let mut dependency_counts = None;
-    for (attempt, marker) in MARKERS.iter().enumerate() {
+    let attempts = if compiler_error_probe {
+        2
+    } else {
+        MARKERS.len()
+    };
+    for (attempt, &marker) in MARKERS.iter().take(attempts).enumerate() {
         let attempt_start = Instant::now();
-        if failure_probe && attempt == 1 {
-            let text = fs::read_to_string(&library).unwrap();
-            assert!(text.contains("assert_eq!(2 + 2, 5)"));
-            fs::write(
-                &library,
-                text.replace("assert_eq!(2 + 2, 5)", "assert_eq!(2 + 2, 4)"),
-            )
-            .unwrap();
-        } else if !failure_probe && attempt == 2 {
-            let mut text = fs::read_to_string(&library).unwrap();
-            assert_eq!(MARKERS[1].len(), marker.len());
-            assert!(text.contains(MARKERS[1]));
-            text = text.replacen(MARKERS[1], marker, 1);
-            fs::write(&library, text).unwrap();
-        }
+        scenario::correct_source(
+            &library,
+            failure_probe && attempt == 1,
+            compiler_error_probe && attempt == 1,
+            !failure_probe && !compiler_error_probe && attempt == 2,
+            marker,
+        );
 
         let session = Arc::new(
             ExecutionSession::connect_local(
@@ -171,7 +174,12 @@ fn opt_in_rootless_cargo_compiled_cache_benchmark() {
             package: None,
             version: None,
             source: Some("https://index.crates.io".into()),
-            command: TEST_COMMAND.into(),
+            command: if compiler_error_probe {
+                CHECK_COMMAND
+            } else {
+                TEST_COMMAND
+            }
+            .into(),
             reason: "Restore only the approved local cache for this task lockfile".into(),
             kind: DependencyKind::ExistingRestore,
             lockfile_identity: None,
@@ -218,45 +226,42 @@ fn opt_in_rootless_cargo_compiled_cache_benchmark() {
 
         let command_start = Instant::now();
         let output = session
-            .run_tool_command(TEST_COMMAND, Duration::from_secs(1_200))
+            .run_tool_command(
+                if compiler_error_probe {
+                    CHECK_COMMAND
+                } else {
+                    TEST_COMMAND
+                },
+                Duration::from_secs(1_200),
+            )
             .expect("run focused offline Cargo test in Docker");
         let command_wall = command_start.elapsed();
-        let should_fail = failure_probe && attempt == 0;
-        let expected_marker = if failure_probe { MARKERS[0] } else { *marker };
-        scenario::assert_test_result(&output, expected_marker, should_fail);
-        let compile_lines = output
-            .stderr
-            .lines()
-            .filter(|line| line.trim_start().starts_with("Compiling "))
-            .collect::<Vec<_>>();
-        let compiling = compile_lines.len();
-        let dependencies = compile_lines
-            .iter()
-            .filter(|line| {
-                line.split_whitespace()
-                    .nth(1)
-                    .is_some_and(|package| package != env!("CARGO_PKG_NAME"))
-            })
-            .count();
-        if attempt == 0 {
-            assert!(dependencies > 0, "cold attempt must compile dependencies");
+        let should_fail = (failure_probe || compiler_error_probe) && attempt == 0;
+        let expected_marker = if failure_probe { MARKERS[0] } else { marker };
+        if compiler_error_probe {
+            scenario::assert_compiler_result(&output, should_fail);
         } else {
-            assert_eq!(dependencies, 0, "warm attempt must compile no dependencies");
-            let expected_compiles =
-                usize::from((failure_probe && attempt == 1) || (!failure_probe && attempt == 2));
-            assert_eq!(
-                compiling, expected_compiles,
-                "warm attempt compilation count must match unchanged/edited expectation"
-            );
+            scenario::assert_test_result(&output, expected_marker, should_fail);
         }
+        let expected_compiles = usize::from(
+            (failure_probe && attempt == 1)
+                || (compiler_error_probe && attempt == 1)
+                || (!failure_probe && !compiler_error_probe && attempt == 2),
+        );
+        let (workspace_progress, dependencies) = scenario::assert_dependency_reuse_progress(
+            &output.stderr,
+            compiler_error_probe,
+            attempt,
+            expected_compiles,
+        );
 
         let usage = durable_docker_usage(&task_id, &output.result.execution_id);
         eprintln!(
-            "cargo-cache-bench attempt={} wall_with_setup_ms={} command_wall_ms={} compiling={} dependencies={} registry_hits={}/{} docker_usage={usage:?}",
+            "cargo-cache-bench attempt={} wall_with_setup_ms={} command_wall_ms={} workspace_progress={} dependency_progress={} registry_hits={}/{} docker_usage={usage:?}",
             attempt + 1,
             attempt_start.elapsed().as_millis(),
             command_wall.as_millis(),
-            compiling,
+            workspace_progress,
             dependencies,
             telemetry.cache_hits,
             telemetry.package_count,
@@ -266,7 +271,7 @@ fn opt_in_rootless_cargo_compiled_cache_benchmark() {
         drop(session);
     }
 
-    if !failure_probe {
+    if !failure_probe && !compiler_error_probe {
         eprintln!(
             "cargo-cache-bench unchanged_ratio={:.3} edited_ratio={:.3} lockfile_cache={dependency_counts:?}",
             elapsed[1].as_secs_f64() / elapsed[0].as_secs_f64(),
@@ -279,6 +284,6 @@ fn opt_in_rootless_cargo_compiled_cache_benchmark() {
             .lines()
             .count(),
         1,
-        "only the injected focused test in src/lib.rs may dirty the task clone"
+        "only the injected Cargo cache probe in src/lib.rs may dirty the task clone"
     );
 }

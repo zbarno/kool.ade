@@ -43,6 +43,9 @@ pub(super) fn new_execution(
                 manifest: snapshot.manifest.clone(),
                 scope_root: snapshot.scope_root.clone(),
             }),
+            root_package_name: super::super::super::cargo_artifacts::root_package_name(
+                request, snapshot,
+            ),
         },
     );
     execution.persist()?;
