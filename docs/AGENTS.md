@@ -3,6 +3,7 @@
 - [agent-prompts.md](./agent-prompts.md) - Read for Agent prompt catalog.
 - [artifact-layout.md](./artifact-layout.md) - Read for Application and repository data layout.
 - [bootstrap-release-validation-2026-10-27.md](./bootstrap-release-validation-2026-10-27.md) - Read for Bootstrap release validation record — 2026-10-27.
+- [cargo-artifact-cache.md](./cargo-artifact-cache.md) - Read for Local Cargo artifact reuse.
 - [chg-001-acceptance-evidence.md](./chg-001-acceptance-evidence.md) - Read for CHG-001 acceptance evidence.
 - [coding-tools.md](./coding-tools.md) - Read for Coding tool discovery.
 - [computer-use-architecture-v1.md](./computer-use-architecture-v1.md) - Read for Computer Use architecture decision and contracts (v1).
@@ -21,7 +22,6 @@
 - [docker-engine-prerequisites.md](./docker-engine-prerequisites.md) - Read for Docker Engine prerequisites.
 - [docker-release-evidence.md](./docker-release-evidence.md) - Read for Docker release evidence.
 - [docker-security-matrix.md](./docker-security-matrix.md) - Read for Docker execution security matrix.
-- [cargo-artifact-cache.md](./cargo-artifact-cache.md) - Read for private local Cargo artifact reuse in rootless execution.
 - [execution-architecture-v1.md](./execution-architecture-v1.md) - Read for Execution architecture v1.
 - [executor-image-promotion.md](./executor-image-promotion.md) - Read for Executor image digest promotion.
 - [harness-clean-launch-matrix.md](./harness-clean-launch-matrix.md) - Read for Clean CLI launch profiles.
