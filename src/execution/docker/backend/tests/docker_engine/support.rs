@@ -186,6 +186,15 @@ pub(super) fn backend_with_owner(
     workspace: WorkspaceRef,
     owner_id: String,
 ) -> (DockerExecutionBackend, PathBuf) {
+    backend_with_owner_and_recovery_scope(fixture, workspace, owner_id, None)
+}
+
+pub(super) fn backend_with_owner_and_recovery_scope(
+    fixture: &Fixture,
+    workspace: WorkspaceRef,
+    owner_id: String,
+    recovery_scope: Option<(WorkspaceRef, crate::execution::contract::ExecutionModeV1)>,
+) -> (DockerExecutionBackend, PathBuf) {
     let clone = fixture.task_clone(&workspace);
     let projects = fixture.projects_root();
     let resolver = Arc::new(
@@ -194,8 +203,14 @@ pub(super) fn backend_with_owner(
     );
     let endpoint = DockerEndpoint::from_process_environment(HostPlatform::Linux)
         .expect("opted-in test requires a supported local Docker Engine");
-    let backend = DockerExecutionBackend::connect(endpoint, resolver, owner_id)
-        .expect("connect to local Docker Engine");
+    let backend = DockerExecutionBackend::connect_with_authorization_and_recovery_scope(
+        endpoint,
+        resolver,
+        owner_id,
+        None,
+        recovery_scope,
+    )
+    .expect("connect to local Docker Engine");
     (backend, clone)
 }
 
