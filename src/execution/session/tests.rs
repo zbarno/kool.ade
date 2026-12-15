@@ -23,6 +23,7 @@ struct FakeBackend {
     events: Mutex<Vec<ExecutionEventV1>>,
     result: Mutex<ExecutionResultV1>,
     prepare_delay: Mutex<std::time::Duration>,
+    expire_deadline_during_exec: AtomicBool,
     invalidate_authorization_on_exec: Mutex<Option<Arc<AtomicBool>>>,
     invalidate_authorization_on_events: Mutex<Option<Arc<AtomicBool>>>,
     lifecycle_updates: Mutex<Vec<ExecutionLifecycleV1>>,
@@ -51,7 +52,9 @@ impl ExecutionBackend for FakeBackend {
     ) -> BackendFuture<'a, WorkspaceLeaseV1> {
         Box::pin(async move {
             let delay = *self.prepare_delay.lock().unwrap();
-            tokio::time::sleep(delay).await;
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
             let expires_unix_ms = if self.expired_lease.load(Ordering::Acquire) {
                 0
             } else {
@@ -111,7 +114,7 @@ impl ExecutionBackend for FakeBackend {
     fn exec<'a>(
         &'a self,
         _: &'a ExecutionHandleV1,
-        _: &'a ExecutionRequestV1,
+        request: &'a ExecutionRequestV1,
     ) -> BackendFuture<'a, ()> {
         if let Some(invalidated) = self
             .invalidate_authorization_on_exec
@@ -121,7 +124,18 @@ impl ExecutionBackend for FakeBackend {
         {
             invalidated.store(true, Ordering::Release);
         }
-        Box::pin(async { Ok(()) })
+        let expire_deadline = self.expire_deadline_during_exec.load(Ordering::Acquire);
+        let deadline_unix_ms = request.deadline_unix_ms;
+        Box::pin(async move {
+            if expire_deadline {
+                let remaining_ms = deadline_unix_ms.saturating_sub(now_unix_ms());
+                tokio::time::sleep(std::time::Duration::from_millis(
+                    remaining_ms.saturating_add(1_000),
+                ))
+                .await;
+            }
+            Ok(())
+        })
     }
 
     fn events<'a>(
@@ -261,6 +275,7 @@ fn backend() -> Arc<FakeBackend> {
             failure: None,
         }),
         prepare_delay: Mutex::new(std::time::Duration::ZERO),
+        expire_deadline_during_exec: AtomicBool::new(false),
         invalidate_authorization_on_exec: Mutex::new(None),
         invalidate_authorization_on_events: Mutex::new(None),
         lifecycle_updates: Mutex::new(Vec::new()),
