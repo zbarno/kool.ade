@@ -129,6 +129,10 @@ impl TaskWorkspaceResolver for OwnedTaskWorkspaceResolver {
     fn staging_root(&self) -> PathBuf {
         self.staging.clone()
     }
+
+    fn is_app_owned_task_clone(&self) -> bool {
+        true
+    }
 }
 
 fn safe_component(value: &str) -> bool {

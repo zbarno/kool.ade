@@ -1,5 +1,7 @@
 use std::path::Path;
 
+pub(crate) use super::cargo_git_snapshot::CargoGitSnapshot;
+
 use bollard::models::{Mount, MountBindOptions, MountType};
 
 use crate::execution::errors::{ExecutionError, ExecutionErrorKind};
@@ -28,6 +30,17 @@ pub(super) fn bind_mount(
     })
 }
 
+pub(crate) fn replace_git_metadata_mount(
+    body: &mut bollard::models::ContainerCreateBody,
+    source: &Path,
+) -> Result<(), ExecutionError> {
+    let host = body.host_config.get_or_insert_with(Default::default);
+    let mounts = host.mounts.get_or_insert_with(Vec::new);
+    mounts.retain(|mount| mount.target.as_deref() != Some("/workspace/.git"));
+    mounts.push(bind_mount(source, "/workspace/.git", true, false)?);
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 pub(super) fn append_local_verification_passwd(
     body: &mut bollard::models::ContainerCreateBody,
@@ -54,3 +67,7 @@ pub(super) fn validate_root(path: &Path) -> Result<(), ExecutionError> {
 fn denied(message: &str) -> ExecutionError {
     ExecutionError::new(ExecutionErrorKind::PolicyDenied, message, false)
 }
+
+#[cfg(test)]
+#[path = "private_files_tests.rs"]
+mod tests;

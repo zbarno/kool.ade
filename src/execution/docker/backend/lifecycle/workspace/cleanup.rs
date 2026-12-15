@@ -4,6 +4,20 @@ use bollard::query_parameters::InspectContainerOptionsBuilder;
 
 use crate::execution::docker::backend::DockerExecutionBackend;
 
+pub(in crate::execution::docker::backend::lifecycle) fn cleanup_cargo_git_snapshot(
+    backend: &DockerExecutionBackend,
+    execution_id: &str,
+) -> Result<(), crate::execution::errors::ExecutionError> {
+    if backend.resolver.is_app_owned_task_clone() {
+        crate::execution::docker::sandbox::cleanup_cargo_git_index(
+            &backend.resolver.staging_root(),
+            execution_id,
+        )
+    } else {
+        Ok(())
+    }
+}
+
 pub(super) async fn cleanup_created_container(
     backend: &DockerExecutionBackend,
     container_id: &str,
@@ -41,7 +55,7 @@ pub(super) async fn cleanup_created_container(
         )
         .await;
     }
-    let _ = tokio::time::timeout(
+    let removed = tokio::time::timeout(
         Duration::from_secs(3),
         backend.docker.remove_container(
             container_id,
@@ -51,7 +65,11 @@ pub(super) async fn cleanup_created_container(
             }),
         ),
     )
-    .await;
+    .await
+    .is_ok_and(|result| result.is_ok());
+    if removed {
+        let _ = cleanup_cargo_git_snapshot(backend, execution_id);
+    }
 }
 
 pub(super) async fn cleanup_named_container(
@@ -71,8 +89,15 @@ pub(super) async fn cleanup_named_container(
         ),
     )
     .await;
-    let Ok(Ok(info)) = inspected else {
-        return;
+    let info = match inspected {
+        Ok(Ok(info)) => info,
+        Ok(Err(bollard::errors::Error::DockerResponseServerError {
+            status_code: 404, ..
+        })) => {
+            let _ = cleanup_cargo_git_snapshot(backend, execution_id);
+            return;
+        }
+        _ => return,
     };
     let labels = info
         .config
@@ -89,7 +114,7 @@ pub(super) async fn cleanup_named_container(
     {
         return;
     }
-    let _ = tokio::time::timeout(
+    let removed = tokio::time::timeout(
         Duration::from_secs(3),
         backend.docker.remove_container(
             name,
@@ -99,5 +124,9 @@ pub(super) async fn cleanup_named_container(
             }),
         ),
     )
-    .await;
+    .await
+    .is_ok_and(|result| result.is_ok());
+    if removed {
+        let _ = cleanup_cargo_git_snapshot(backend, execution_id);
+    }
 }

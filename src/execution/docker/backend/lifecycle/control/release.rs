@@ -79,6 +79,10 @@ pub(super) async fn release_persisted(
                 ));
             }
         }
+        super::super::workspace::cleanup::cleanup_cargo_git_snapshot(
+            backend,
+            &record.execution_id,
+        )?;
         record.cleanup = ExecutionCleanupStateV1::Complete;
         record.phase_timings.cleanup_ms = Some(
             cleanup_started
@@ -91,6 +95,11 @@ pub(super) async fn release_persisted(
         execution_records::save(&record).map_err(|_| {
             super::internal_error_with_context("persisting completed execution cleanup")
         })?;
+    } else {
+        super::super::workspace::cleanup::cleanup_cargo_git_snapshot(
+            backend,
+            &record.execution_id,
+        )?;
     }
     if let Some(lease_id) = record.workspace_lease_id.as_deref() {
         let prepared = backend

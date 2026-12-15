@@ -200,6 +200,9 @@ async fn reconcile_record(
             "A private-file container could not be confirmed stopped; its staged files were retained",
         ));
     }
+    if removed {
+        super::workspace::cleanup::cleanup_cargo_git_snapshot(backend, &record.execution_id)?;
+    }
 
     mark_interrupted(
         record,
