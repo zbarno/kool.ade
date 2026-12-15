@@ -96,8 +96,46 @@ pub(in crate::core::implementation) fn verify(
         &workspace,
         destination_sha,
     );
-    after(runner, state, dir, before)?;
-    result
+    let after_result = after(runner, state, dir, before);
+    match (result, after_result) {
+        (Err(command_error), _) => Err(command_error),
+        (Ok(output), Ok(())) => Ok(output),
+        (Ok(_), Err(after_error)) => Err(after_error),
+    }
+}
+
+pub(in crate::core::implementation) fn verify_checkpointed(
+    runner: &Runner,
+    repo: Option<&Path>,
+    state: &Implementation,
+    dir: &Path,
+    command: &str,
+    require_existing_checkpoint: bool,
+) -> anyhow::Result<crate::core::implementation::runner::CheckpointedOutput> {
+    quarantine_untrusted_ignored(runner, state, dir)?;
+    let before = before(runner, state, dir)?;
+    let workspace = runner.workspace_ref_for(state)?;
+    let destination_sha = runner.destination_sha_for(state)?;
+    let task_context = super::super::verification::checkpoint::task_context(state)?;
+    let result =
+        runner.verify_checkpointed(crate::core::implementation::runner::VerificationInput {
+            cwd: &state.task_repository,
+            command,
+            workspace: &workspace,
+            destination_sha,
+            cache_context: Some((repo, state)),
+            checkpoint: Some(crate::core::implementation::runner::CheckpointInput {
+                receipt_dir: dir,
+                task_context: &task_context,
+                require_existing_checkpoint,
+            }),
+        });
+    let after_result = after(runner, state, dir, before);
+    match (result, after_result) {
+        (Err(command_error), _) => Err(command_error),
+        (Ok(output), Ok(())) => Ok(output),
+        (Ok(_), Err(after_error)) => Err(after_error),
+    }
 }
 
 pub(in crate::core::implementation) fn clean(

@@ -4,8 +4,33 @@ use crate::core::implementation::{Implementation, TaskRepositoryKind};
 use std::{path::Path, time::Duration};
 
 mod cargo_cache;
+mod execute;
 mod result_failure;
-use result_failure::{classify_execution_error, classify_result_failure};
+
+pub(in crate::core::implementation) struct CheckpointedOutput {
+    pub(in crate::core::implementation) output: String,
+    pub(in crate::core::implementation) reused: bool,
+    pub(in crate::core::implementation) execution_identity: Option<String>,
+    pub(in crate::core::implementation) input_revision: Option<String>,
+}
+
+#[derive(Clone)]
+pub(in crate::core::implementation) struct VerificationInput<'a> {
+    pub(in crate::core::implementation) cwd: &'a Path,
+    pub(in crate::core::implementation) command: &'a str,
+    pub(in crate::core::implementation) workspace: &'a crate::execution::contract::WorkspaceRef,
+    pub(in crate::core::implementation) destination_sha: Option<String>,
+    pub(in crate::core::implementation) cache_context:
+        Option<(Option<&'a Path>, &'a Implementation)>,
+    pub(in crate::core::implementation) checkpoint: Option<CheckpointInput<'a>>,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::core::implementation) struct CheckpointInput<'a> {
+    pub(in crate::core::implementation) receipt_dir: &'a Path,
+    pub(in crate::core::implementation) task_context: &'a str,
+    pub(in crate::core::implementation) require_existing_checkpoint: bool,
+}
 
 #[cfg(test)]
 pub(crate) use cargo_cache::CargoCacheSelection;
@@ -39,47 +64,15 @@ impl Runner {
         workspace: &crate::execution::contract::WorkspaceRef,
         destination_sha: Option<String>,
     ) -> anyhow::Result<String> {
-        self.verify_inner(
+        self.verify_inner(VerificationInput {
             cwd,
             command,
             workspace,
             destination_sha,
-            Some((repo, state)),
-        )
-    }
-
-    pub(in crate::core::implementation) fn check_storage(
-        &self,
-        _path: &Path,
-    ) -> anyhow::Result<()> {
-        #[cfg(unix)]
-        {
-            let existing = _path
-                .ancestors()
-                .find(|candidate| candidate.is_dir())
-                .ok_or_else(|| {
-                    anyhow::anyhow!("Cannot locate filesystem for {}", _path.display())
-                })?;
-            let output = self.command(existing, "df", &["-Pk", "."])?;
-            let available = output
-                .lines()
-                .last()
-                .and_then(|line| line.split_whitespace().nth(3))
-                .and_then(|value| value.parse::<u64>().ok())
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "Cannot determine available disk space for {}",
-                        _path.display()
-                    )
-                })?;
-            anyhow::ensure!(
-                available >= 1024 * 1024,
-                "Insufficient disk space at {}: {} MiB available; at least 1 GiB is required to start implementation or verification. Free rebuildable build caches, then Resume implementation. Existing work is preserved.",
-                _path.display(),
-                available / 1024
-            );
-        }
-        Ok(())
+            cache_context: Some((repo, state)),
+            checkpoint: None,
+        })
+        .map(|result| result.output)
     }
 
     pub(in crate::core::implementation) fn verify(
@@ -89,29 +82,41 @@ impl Runner {
         workspace: &crate::execution::contract::WorkspaceRef,
         destination_sha: Option<String>,
     ) -> anyhow::Result<String> {
-        self.verify_inner(cwd, command, workspace, destination_sha, None)
-    }
-
-    fn verify_inner(
-        &self,
-        cwd: &Path,
-        command: &str,
-        workspace: &crate::execution::contract::WorkspaceRef,
-        destination_sha: Option<String>,
-        cache_context: Option<(Option<&Path>, &Implementation)>,
-    ) -> anyhow::Result<String> {
-        verification_command::validate(command)?;
-        self.check_storage(cwd)?;
-        workspace.validate().map_err(|_| {
-            anyhow::anyhow!("Verification workspace identity is invalid; refusing host execution")
-        })?;
-        match self.verify_once(
+        self.verify_inner(VerificationInput {
             cwd,
             command,
             workspace,
-            destination_sha.clone(),
-            cache_context,
-        ) {
+            destination_sha,
+            cache_context: None,
+            checkpoint: None,
+        })
+        .map(|result| result.output)
+    }
+
+    pub(in crate::core::implementation) fn verify_checkpointed(
+        &self,
+        input: VerificationInput<'_>,
+    ) -> anyhow::Result<CheckpointedOutput> {
+        self.verify_inner(input)
+    }
+
+    fn verify_inner(&self, input: VerificationInput<'_>) -> anyhow::Result<CheckpointedOutput> {
+        let VerificationInput {
+            cwd,
+            command,
+            workspace,
+            ..
+        } = &input;
+        verification_command::validate(command)
+            .map_err(|error| anyhow::Error::new(super::VerificationPrelaunchFailure::new(error)))?;
+        self.check_storage(cwd)
+            .map_err(|error| anyhow::Error::new(super::VerificationPrelaunchFailure::new(error)))?;
+        workspace.validate().map_err(|_| {
+            anyhow::Error::new(super::VerificationPrelaunchFailure::new(
+                "Verification workspace identity is invalid; refusing host execution",
+            ))
+        })?;
+        match self.verify_once(input.clone()) {
             Ok(output) => Ok(output),
             Err(error) if is_nuget_audit_failure(&error) => {
                 self.update(
@@ -121,7 +126,7 @@ impl Runner {
                 crate::harness::refresh_nuget_audit_cache(timeout).map_err(|refresh_error| {
                     anyhow::anyhow!("{error}\nKool.ad/e could not refresh the public NuGet audit cache: {refresh_error:#}")
                 })?;
-                self.verify_once(cwd, command, workspace, destination_sha, cache_context).map_err(|retry_error| {
+                self.verify_once(input).map_err(|retry_error| {
                     if is_nuget_audit_failure(&retry_error) {
                         anyhow::anyhow!("{retry_error}\nKool.ad/e refreshed the public NuGet audit cache and retried verification, but the feed error remains.")
                     } else {
@@ -131,106 +136,6 @@ impl Runner {
             }
             Err(error) => Err(error),
         }
-    }
-
-    fn verify_once(
-        &self,
-        cwd: &Path,
-        command: &str,
-        workspace: &crate::execution::contract::WorkspaceRef,
-        destination_sha: Option<String>,
-        cache_context: Option<(Option<&Path>, &Implementation)>,
-    ) -> anyhow::Result<String> {
-        #[cfg(test)]
-        if let Some(executor) = super::test_verification_executor() {
-            return executor(cwd, command, workspace);
-        }
-        #[cfg(test)]
-        if let Some(result) = super::scoped_test_verification_executor(cwd, command, workspace) {
-            return result;
-        }
-        let profile = if cwd.join("Cargo.toml").is_file() {
-            crate::execution::docker::images::RuntimeProfile::Rust
-        } else if cwd.join("package.json").is_file() {
-            crate::execution::docker::images::RuntimeProfile::Node
-        } else if cwd.join("pyproject.toml").is_file() || cwd.join("requirements.txt").is_file() {
-            crate::execution::docker::images::RuntimeProfile::Python
-        } else if cwd.join("go.mod").is_file() {
-            crate::execution::docker::images::RuntimeProfile::Go
-        } else {
-            crate::execution::docker::images::RuntimeProfile::General
-        };
-        let session =
-            crate::execution::session::ExecutionSession::connect_local_with_destination_sha_and_authorization(
-                workspace.clone(),
-                cwd,
-                crate::execution::contract::ExecutionModeV1::Verification,
-                profile,
-                crate::execution::contract::ResourceBudgetV1 {
-                    cpu_millis: 4_000,
-                    memory_bytes: 4 * 1024 * 1024 * 1024,
-                    process_count: 256,
-                    temporary_disk_bytes: 4 * 1024 * 1024 * 1024,
-                    output_bytes: 8 * 1024 * 1024,
-                },
-                destination_sha,
-                self.authorization_verifier.clone(),
-            )
-            .map_err(classify_execution_error)?;
-        if cargo_cache::is_reuse_command(command)
-            && let Some((repo, state)) = cache_context
-        {
-            self.remaining()?;
-            cargo_cache::stage_selected(&session, repo, state, cwd, workspace)?;
-        }
-        let mut announced_capacity_wait = false;
-        self.remaining()?;
-        let output = loop {
-            match session
-                .run_tool_command(command, self.remaining()?.min(Duration::from_secs(1200)))
-            {
-                Ok(output) => break output,
-                Err(error) if error.is_retryable_local_capacity_rejection() => {
-                    if !announced_capacity_wait {
-                        self.update(
-                            "Waiting for local Docker CPU and memory capacity before verification…",
-                        );
-                        announced_capacity_wait = true;
-                    }
-                    std::thread::sleep(self.remaining()?.min(Duration::from_millis(250)));
-                }
-                Err(error) => {
-                    return Err(classify_execution_error(error));
-                }
-            }
-        };
-        let mut text = output.stdout;
-        if !output.stderr.is_empty() {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(&output.stderr);
-        }
-        if let Some(error) = classify_result_failure(output.result.failure.as_ref()) {
-            // A health disconnect reported in the completed result means the
-            // verification command may already have run. Preserve its typed
-            // uncertainty so the caller blocks without dispatching a repair.
-            return Err(error);
-        }
-        if let Some(code) = output.result.unsuccessful_command_exit() {
-            return Err(anyhow::Error::msg(super::VerificationCommandFailed {
-                code,
-                detail: format!("Docker verification command failed: {command}\n{text}"),
-            }));
-        }
-        anyhow::ensure!(
-            output.result.exit_code == Some(0)
-                && output.result.failure.is_none()
-                && !output.result.timed_out
-                && !output.result.cancelled,
-            "Docker verification command failed: {command}\n{text}"
-        );
-        Ok(text)
     }
 
     /// Resolve the selected destination branch at the point immediately before
