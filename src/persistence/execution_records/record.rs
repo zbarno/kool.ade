@@ -67,10 +67,15 @@ pub struct ExecutionRecordV1 {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecutionWorkspaceEntryV1 {
+    #[serde(rename = "p", alias = "relative_path")]
     pub relative_path: String,
+    #[serde(rename = "k", alias = "kind")]
     pub kind: ExecutionWorkspaceEntryKindV1,
+    #[serde(rename = "h", alias = "sha256")]
     pub sha256: Option<String>,
+    #[serde(rename = "s", alias = "size_bytes")]
     pub size_bytes: u64,
+    #[serde(rename = "m", alias = "mode")]
     pub mode: u32,
 }
 

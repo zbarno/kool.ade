@@ -21,6 +21,7 @@
 - [docker-engine-prerequisites.md](./docker-engine-prerequisites.md) - Read for Docker Engine prerequisites.
 - [docker-release-evidence.md](./docker-release-evidence.md) - Read for Docker release evidence.
 - [docker-security-matrix.md](./docker-security-matrix.md) - Read for Docker execution security matrix.
+- [cargo-artifact-cache.md](./cargo-artifact-cache.md) - Read for private local Cargo artifact reuse in rootless execution.
 - [execution-architecture-v1.md](./execution-architecture-v1.md) - Read for Execution architecture v1.
 - [executor-image-promotion.md](./executor-image-promotion.md) - Read for Executor image digest promotion.
 - [harness-clean-launch-matrix.md](./harness-clean-launch-matrix.md) - Read for Clean CLI launch profiles.

@@ -154,6 +154,55 @@ fn execution_workspace_baseline_is_bounded_unique_and_path_safe() {
 }
 
 #[test]
+fn execution_workspace_entries_use_compact_keys_and_accept_legacy_keys() {
+    let expected_hash = "c".repeat(64);
+    let legacy = format!(
+        r#"{{"relative_path":"src/main.rs","kind":"file","sha256":"{}","size_bytes":12,"mode":420}}"#,
+        expected_hash
+    );
+    let entry: ExecutionWorkspaceEntryV1 = serde_json::from_str(&legacy).unwrap();
+    assert_eq!(entry.relative_path, "src/main.rs");
+    assert_eq!(entry.kind, ExecutionWorkspaceEntryKindV1::File);
+    assert_eq!(entry.sha256.as_deref(), Some(expected_hash.as_str()));
+    assert_eq!(entry.size_bytes, 12);
+    assert_eq!(entry.mode, 420);
+
+    let compact = serde_json::to_value(&entry).unwrap();
+    assert_eq!(compact["p"], "src/main.rs");
+    assert_eq!(compact["k"], "file");
+    assert_eq!(compact["h"], expected_hash);
+    assert_eq!(compact["s"], 12);
+    assert_eq!(compact["m"], 420);
+    assert!(compact.get("relative_path").is_none());
+    assert!(compact.get("sha256").is_none());
+
+    let round_tripped: ExecutionWorkspaceEntryV1 =
+        serde_json::from_value(compact).expect("compact persisted entries should load");
+    assert_eq!(round_tripped, entry);
+
+    let mut existing_record = record();
+    existing_record.workspace_manifest = Some(vec![entry]);
+    let mut old_record = serde_json::to_value(&existing_record).unwrap();
+    let old_entry = old_record["workspace_manifest"][0].as_object_mut().unwrap();
+    for (short, long) in [
+        ("p", "relative_path"),
+        ("k", "kind"),
+        ("h", "sha256"),
+        ("s", "size_bytes"),
+        ("m", "mode"),
+    ] {
+        let value = old_entry.remove(short).unwrap();
+        old_entry.insert(long.to_owned(), value);
+    }
+    let loaded_record: ExecutionRecordV1 = serde_json::from_value(old_record)
+        .expect("existing execution records should load with their original manifest keys");
+    assert_eq!(loaded_record, existing_record);
+    let round_tripped: ExecutionRecordV1 =
+        serde_json::from_slice(&serde_json::to_vec(&loaded_record).unwrap()).unwrap();
+    assert_eq!(round_tripped, existing_record);
+}
+
+#[test]
 fn execution_record_loader_rejects_non_regular_files() {
     let root = tempfile::tempdir().unwrap();
     let record = record();

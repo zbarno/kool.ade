@@ -1,5 +1,9 @@
 use crate::execution::contract::ExecutionModeV1;
 
+pub(crate) fn incremental_profile(mode: ExecutionModeV1, memory_bytes: u64) -> bool {
+    mode == ExecutionModeV1::Implementation && memory_bytes > 8 * 1024 * 1024 * 1024
+}
+
 pub(crate) fn uses_bounded_rust_build(
     mode: ExecutionModeV1,
     argv: &[String],

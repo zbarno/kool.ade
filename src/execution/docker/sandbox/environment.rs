@@ -33,7 +33,13 @@ pub(super) fn variables(
         environment.extend([
             "CARGO_PROFILE_DEV_DEBUG=0".into(),
             "CARGO_PROFILE_TEST_DEBUG=0".into(),
-            "CARGO_INCREMENTAL=0".into(),
+            format!(
+                "CARGO_INCREMENTAL={}",
+                u8::from(super::incremental_profile(
+                    request.mode,
+                    request.resource_budget.memory_bytes
+                ))
+            ),
         ]);
         let jobs = if request.mode == crate::execution::contract::ExecutionModeV1::Verification
             || (request.mode == crate::execution::contract::ExecutionModeV1::Implementation

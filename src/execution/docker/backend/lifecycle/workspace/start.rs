@@ -161,6 +161,11 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
     let synthetic_passwd = crate::execution::docker::sandbox::local_passwd::LocalVerificationPasswd::attach_if_eligible(
         &mut body, request, &image, quality_tools.is_some(),
     )?;
+    let cargo_target_staged = body.env.as_ref().is_some_and(|environment| {
+        environment
+            .iter()
+            .any(|variable| variable == "CARGO_TARGET_DIR=/run/koolade-runtime-qa/cargo-target")
+    });
     let mut execution = execution::new_execution(
         backend,
         lease,
@@ -294,6 +299,20 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
             execution.fail_start(error.clone())?;
             return Err(error);
         }
+    }
+    if cargo_target_staged
+        && let Err(error) = super::super::cargo_artifacts::restore_if_available(
+            backend,
+            &created.id,
+            request,
+            &snapshot,
+            deadline,
+        )
+        .await
+    {
+        cleanup_created_container(backend, &created.id, &request.execution_id).await;
+        execution.fail_start(error.clone())?;
+        return Err(error);
     }
     let handle = ExecutionHandleV1 {
         execution_id: request.execution_id.clone(),

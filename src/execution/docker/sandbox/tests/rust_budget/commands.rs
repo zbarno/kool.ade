@@ -98,9 +98,17 @@ fn rust_implementation_cargo_defaults_are_scoped_to_that_mode_and_profile() {
         assert!(env.iter().any(|entry| entry == expected));
     }
 
-    for (memory_bytes, expected_jobs) in [
-        (8 * 1024 * 1024 * 1024, "CARGO_BUILD_JOBS=1"),
-        (9 * 1024 * 1024 * 1024, "CARGO_BUILD_JOBS=2"),
+    for (memory_bytes, expected_jobs, expected_incremental) in [
+        (
+            8 * 1024 * 1024 * 1024,
+            "CARGO_BUILD_JOBS=1",
+            "CARGO_INCREMENTAL=0",
+        ),
+        (
+            9 * 1024 * 1024 * 1024,
+            "CARGO_BUILD_JOBS=2",
+            "CARGO_INCREMENTAL=1",
+        ),
     ] {
         let mut request = implementation_request.clone();
         request.resource_budget.memory_bytes = memory_bytes;
@@ -112,7 +120,9 @@ fn rust_implementation_cargo_defaults_are_scoped_to_that_mode_and_profile() {
         .unwrap()
         .without_scoped_workspace_write();
         let body = create_body(&request, &workspace, &identity(), &rust).unwrap();
-        assert!(body.env.unwrap().iter().any(|entry| entry == expected_jobs));
+        let env = body.env.unwrap();
+        assert!(env.iter().any(|entry| entry == expected_jobs));
+        assert!(env.iter().any(|entry| entry == expected_incremental));
     }
 
     for (mode, profile) in [

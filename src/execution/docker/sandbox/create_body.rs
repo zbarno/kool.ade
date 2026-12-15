@@ -218,6 +218,19 @@ pub(super) fn create_body_inner(
     if local_build.stage_quality_tools {
         environment.push(STAGED_QUALITY_PATH.into());
     }
+    let mut runtime_directories = vec![
+        "/home/executor/.npm",
+        "/home/executor/.cargo",
+        "/home/executor/.cache/koolade/pip/wheels",
+        "/home/executor/go",
+    ];
+    if staged_rust_target {
+        runtime_directories.push("/run/koolade-runtime-qa/cargo-target");
+    }
+    let entrypoint_setup = format!(
+        "mkdir -p {} && while :; do sleep 3600; done",
+        runtime_directories.join(" ")
+    );
     // `/workspace/.git` is protected by a nested read-only mount, never by command filtering.
     Ok(ContainerCreateBody {
         user: Some("10001:10001".into()),
@@ -233,7 +246,7 @@ pub(super) fn create_body_inner(
         entrypoint: Some(vec![
             "/bin/sh".into(),
             "-c".into(),
-            "mkdir -p /home/executor/.npm /home/executor/.cargo /home/executor/.cache/koolade/pip/wheels /home/executor/go && while :; do sleep 3600; done".into(),
+            entrypoint_setup,
             format!("koolade-keeper-{}", request.execution_id),
         ]),
         labels: Some(labels),
@@ -252,14 +265,16 @@ pub(super) fn create_body_inner(
                 i64::try_from(request.resource_budget.memory_bytes)
                     .map_err(|_| denied("Memory limit is out of range"))?,
             ),
-            memory_swap: Some(i64::try_from(
-                request
-                    .resource_budget
-                    .memory_bytes
-                    .checked_add(swap_bytes)
-                    .ok_or_else(|| denied("Memory plus swap limit is out of range"))?,
-            )
-            .map_err(|_| denied("Memory plus swap limit is out of range"))?),
+            memory_swap: Some(
+                i64::try_from(
+                    request
+                        .resource_budget
+                        .memory_bytes
+                        .checked_add(swap_bytes)
+                        .ok_or_else(|| denied("Memory plus swap limit is out of range"))?,
+                )
+                .map_err(|_| denied("Memory plus swap limit is out of range"))?,
+            ),
             cpu_period: Some(100_000),
             cpu_quota: Some(i64::from(request.resource_budget.cpu_millis) * 100),
             pids_limit: Some(i64::from(request.resource_budget.process_count)),
