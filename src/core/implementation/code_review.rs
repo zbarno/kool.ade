@@ -154,7 +154,14 @@ pub(super) fn persist_lifecycle_review(
     // legacy fallback when no lifecycle task exists; keep review persistence
     // consistent with that contract. Existing records remain strictly gated.
     let lifecycle_store = crate::core::lifecycle::LifecycleStore::new(planning_store);
-    if lifecycle_store.task_for_planning_item(task_uid)?.is_none() {
+    let Some(task) = lifecycle_store.task_for_planning_item(task_uid)? else {
+        return Ok(false);
+    };
+    // Retrying an already recorded failed review can re-encounter its receipt
+    // before a fresh author identity is installed. Skip only this exact prior
+    // failure; stale successful receipts and unrecorded failures still fail
+    // the author identity check in lifecycle persistence.
+    if skip_recorded_failed_review_retry(&task, &receipt) {
         return Ok(false);
     }
     lifecycle::record_lifecycle_review(
@@ -166,6 +173,26 @@ pub(super) fn persist_lifecycle_review(
         &receipt,
     )?;
     Ok(true)
+}
+
+fn skip_recorded_failed_review_retry(
+    task: &crate::core::lifecycle::TaskRecord,
+    receipt: &CodeReviewReceiptV1,
+) -> bool {
+    !receipt.verdict.pass
+        && task.planning_item_uid.as_deref() == Some(receipt.task_uid.as_str())
+        && task.reviewed_code_subject_sha256.as_deref() == Some(receipt.subject_hash.as_str())
+        && task.reviewed_code_head_sha.as_deref() == Some(receipt.head_sha.as_str())
+        && task.code_review.as_ref().is_some_and(|gate| {
+            gate.decision == crate::core::lifecycle::GateDecision::ChangesRequested
+                && gate.actor == crate::core::lifecycle::GateActor::IndependentReviewer
+                && gate.subject_uid == task.task_uid
+                && gate.subject_sha256 == receipt.diff_hash
+                && gate.author_run_id.as_deref() == Some(receipt.author_run_id.as_str())
+                && gate.author_session_id.as_deref() == Some(receipt.author_session_id.as_str())
+                && gate.reviewer_run_id.as_deref() == Some(receipt.reviewer_run_id.as_str())
+                && gate.reviewer_session_id.as_deref() == Some(receipt.reviewer_session_id.as_str())
+        })
 }
 #[cfg(test)]
 #[path = "code_review/tests.rs"]

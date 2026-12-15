@@ -60,10 +60,7 @@ pub(crate) fn next_repair(project: &mut Project) -> Option<(String, String)> {
             "The task exhausted its bounded repair attempts. Review the recurring finding and current diff, then re-plan the task or choose an explicit follow-up decision; no further repair was dispatched.",
         );
     }
-    if task.phase != TaskPhase::Repairing
-        || state.verified_head.as_deref() != Some(task.reviewed_code_head_sha.as_deref()?)
-        || task.reviewed_code_subject_sha256.as_deref() != Some(disposition.subject_hash.as_str())
-    {
+    if !task_review_matches_repair(&task, &disposition, state.verified_head.as_deref()?) {
         return mark_dispatch_attention(
             project,
             work_index,
@@ -84,13 +81,17 @@ pub(crate) fn next_repair(project: &mut Project) -> Option<(String, String)> {
             );
         }
     };
-    if summary.pass
-        || summary.subject_hash != disposition.subject_hash
-        || summary.head_sha != state.verified_head.as_deref().unwrap_or_default()
-        || !summary.findings.iter().any(|finding| {
-            finding.id == disposition.finding_id && finding.scope == Some(FindingScopeV1::Blocking)
-        })
-    {
+    if !receipt_matches_repair(
+        &task,
+        &summary,
+        &disposition,
+        state.verified_head.as_deref().unwrap_or_default(),
+    ) || !summary.findings.iter().any(|finding| {
+        finding.id == disposition.finding_id
+            && disposition.finding_fingerprint.as_deref()
+                == Some(implementation::finding_fingerprint(finding).as_str())
+            && finding.scope == Some(FindingScopeV1::Blocking)
+    }) {
         return mark_dispatch_attention(
             project,
             work_index,
@@ -106,6 +107,11 @@ pub(crate) fn next_repair(project: &mut Project) -> Option<(String, String)> {
                 item.id == disposition.evidence_ref
                     && current.task_uid == task_uid
                     && current.finding_id == disposition.finding_id
+                    && current.finding_fingerprint
+                        == disposition
+                            .finding_fingerprint
+                            .as_deref()
+                            .unwrap_or_default()
                     && current.subject_hash == disposition.subject_hash
                     && current.scope == FindingScopeV1::Blocking
             })
@@ -198,6 +204,44 @@ pub(crate) fn next_repair(project: &mut Project) -> Option<(String, String)> {
     ));
     Some((ticket, work_id))
 }
+
+fn task_review_matches_repair(
+    task: &crate::core::lifecycle::TaskRecord,
+    disposition: &crate::core::planning_work::CodeReviewFindingDispositionV1,
+    verified_head: &str,
+) -> bool {
+    task.phase == TaskPhase::Repairing
+        && task.reviewed_code_head_sha.as_deref() == Some(verified_head)
+        && task.reviewed_code_subject_sha256.as_deref() == Some(disposition.subject_hash.as_str())
+}
+
+fn receipt_matches_repair(
+    task: &crate::core::lifecycle::TaskRecord,
+    summary: &implementation::ManagerCodeReviewFindings,
+    disposition: &crate::core::planning_work::CodeReviewFindingDispositionV1,
+    verified_head: &str,
+) -> bool {
+    !summary.pass
+        && summary.subject_hash == disposition.subject_hash
+        && summary.head_sha == verified_head
+        && task.planning_item_uid.as_deref() == Some(summary.task_uid.as_str())
+        && task.implementation_sha256.as_deref() == Some(summary.diff_hash.as_str())
+        && task.code_review.as_ref().is_some_and(|review| {
+            review.subject_sha256 == summary.diff_hash
+                && review.subject_uid == task.task_uid
+                && review.decision == crate::core::lifecycle::GateDecision::ChangesRequested
+                && review.reviewer_run_id.as_deref() == Some(summary.reviewer_run_id.as_str())
+                && review.reviewer_session_id.as_deref()
+                    == Some(summary.reviewer_session_id.as_str())
+                && review.author_run_id.as_deref() == Some(summary.author_run_id.as_str())
+                && review.author_session_id.as_deref() == Some(summary.author_session_id.as_str())
+                && review.actor == crate::core::lifecycle::GateActor::IndependentReviewer
+        })
+}
+
+#[cfg(test)]
+#[path = "repair/tests.rs"]
+mod tests;
 
 fn mark_dispatch_attention(
     project: &mut Project,

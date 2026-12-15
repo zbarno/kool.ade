@@ -50,7 +50,22 @@ pub(crate) fn finish_repair(project: &mut Project, ticket: &str) {
             &review.subject_hash,
             task.reviewed_code_head_sha.as_deref(),
             task.reviewed_code_subject_sha256.as_deref(),
-        )
+        ) && task.code_review.as_ref().is_some_and(|gate| {
+            gate.subject_sha256 == review.diff_hash
+                && gate.subject_uid == task.task_uid
+                && gate.decision
+                    == if review.pass {
+                        crate::core::lifecycle::GateDecision::Approved
+                    } else {
+                        crate::core::lifecycle::GateDecision::ChangesRequested
+                    }
+                && gate.reviewer_run_id.as_deref() == Some(review.reviewer_run_id.as_str())
+                && gate.reviewer_session_id.as_deref() == Some(review.reviewer_session_id.as_str())
+                && gate.author_run_id.as_deref() == Some(review.author_run_id.as_str())
+                && gate.author_session_id.as_deref() == Some(review.author_session_id.as_str())
+                && gate.actor == crate::core::lifecycle::GateActor::IndependentReviewer
+        }) && task.planning_item_uid.as_deref() == Some(review.task_uid.as_str())
+            && task.implementation_sha256.as_deref() == Some(review.diff_hash.as_str())
     });
     if !review_is_current {
         mark_attention(

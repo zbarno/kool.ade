@@ -111,12 +111,6 @@ pub(in crate::app::manager) fn current_findings(
         let Some(reviewed) = current.code_review.as_ref() else {
             continue;
         };
-        if current.reviewed_code_head_sha.as_deref() != state.verified_head.as_deref()
-            || current.reviewed_code_subject_sha256.as_deref()
-                != Some(reviewed.subject_sha256.as_str())
-        {
-            continue;
-        }
         let Some(summary) = implementation::manager_findings_for_task(
             &project.state.planning_store.root,
             &state.ticket,
@@ -138,9 +132,26 @@ pub(in crate::app::manager) fn current_findings(
         };
         if !actionable_review
             || summary.findings.is_empty()
-            || summary.subject_hash != reviewed.subject_sha256
+            || current.reviewed_code_head_sha.as_deref() != state.verified_head.as_deref()
+            || current.reviewed_code_subject_sha256.as_deref()
+                != Some(summary.subject_hash.as_str())
+            || reviewed.subject_sha256 != summary.diff_hash
+            || current.implementation_sha256.as_deref() != Some(summary.diff_hash.as_str())
+            || reviewed.reviewer_run_id.as_deref() != Some(summary.reviewer_run_id.as_str())
+            || reviewed.reviewer_session_id.as_deref() != Some(summary.reviewer_session_id.as_str())
+            || reviewed.author_run_id.as_deref() != Some(summary.author_run_id.as_str())
+            || reviewed.author_session_id.as_deref() != Some(summary.author_session_id.as_str())
+            || reviewed.actor != crate::core::lifecycle::GateActor::IndependentReviewer
+            || reviewed.decision
+                != if summary.pass {
+                    crate::core::lifecycle::GateDecision::Approved
+                } else {
+                    crate::core::lifecycle::GateDecision::ChangesRequested
+                }
+            || reviewed.subject_uid != current.task_uid
+            || current.planning_item_uid.as_deref() != Some(task_uid)
+            || summary.task_uid != task_uid
             || summary.head_sha != state.verified_head.as_deref().unwrap_or_default()
-            || summary.diff_hash != current.implementation_sha256.as_deref().unwrap_or_default()
         {
             continue;
         }
