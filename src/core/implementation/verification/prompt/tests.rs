@@ -1,0 +1,280 @@
+use super::{Context, build, history_section};
+use crate::core::implementation::{
+    Implementation, TaskRepositoryKind, status::ImplementationStatus,
+};
+use std::path::Path;
+
+#[test]
+fn resumed_prompt_keeps_latest_redacted_criterion_correction_only() {
+    let mut state = Implementation {
+        ticket: "T-1".into(),
+        task_uid: None,
+        ticket_text: "AC-9: preserve every requirement ID and include REQ-17".into(),
+        approved_specification: None,
+        approved_product_context: None,
+        completed_dependency_context: None,
+        manager_repair_context: None,
+        branch: "fix/test".into(),
+        source_branch: None,
+        destination_branch: None,
+        source_ref: None,
+        source_commit: None,
+        repository_id: None,
+        project_id: None,
+        workspace_uid: None,
+        repository_identity: None,
+        push_repository: None,
+        repository_cache: None,
+        task_repository_allocation_key: None,
+        base: "main".into(),
+        base_commit: "base".into(),
+        task_repository: Path::new("/task").into(),
+        task_repository_kind: TaskRepositoryKind::Clone,
+        task_repository_ready: false,
+        task_repositories: vec![],
+        task_repository_commits: Default::default(),
+        status: ImplementationStatus::Implementing,
+        detail: String::new(),
+        pr_url: None,
+        verified_head: None,
+        auto_merge: false,
+        merged_commit: None,
+        pr_state: None,
+        pr_details: None,
+        pr_checked_at: None,
+        pr_check_attempted_at: None,
+        pr_check_error: None,
+        independent_check: None,
+        cleanup: Default::default(),
+    };
+    let secret = "https://synthetic-user:synthetic-secret@example.test";
+    let long_latest = format!(
+        "Missing evidence: AC-9 omitted requirement REQ-17. Copy the exact criterion and add REQ-17 with evidence. {secret} {}",
+        "é🙂".repeat(20_000)
+    );
+    let latest = super::super::correction_context::expired_dispatch_context(
+        Some(("report", &long_latest)),
+        "",
+        false,
+        "",
+        "CLI proof expired before dispatch.",
+    )
+    .unwrap();
+    state.detail = "stale earlier correction REQ-OLD".into();
+    let mut typed_failure = crate::core::implementation::Failure::new(
+        crate::core::implementation::FailureKind::ProviderCapabilityMismatch,
+        crate::core::implementation::RecoveryDisposition::UserAction,
+        "CLI proof expired before dispatch.",
+    );
+    typed_failure.resume_context = Some(latest.clone());
+    let typed_error = anyhow::Error::new(crate::core::implementation::status::FailureCause(
+        typed_failure,
+    ));
+    let rendered_failure =
+        crate::core::implementation::execution::terminal_failure_detail(&typed_error);
+    let resumed = super::super::super::queries::resume_failure_context(&rendered_failure);
+    let (prompt, _) = build(Context {
+        state: &state,
+        status: "status",
+        log: "log",
+        specification: "spec",
+        history_evidence: "",
+        user_context: None,
+        prior_failure: &resumed,
+        feedback: "",
+        previous_response: "",
+        dir: Path::new("/task"),
+        stamp: 3,
+    });
+    assert!(prompt.contains("AC-9 omitted requirement REQ-17"));
+    assert!(
+        prompt.contains("Copy the exact acceptance criterion text, including every requirement ID")
+    );
+    assert!(!prompt.contains("synthetic-secret"));
+    assert!(latest.chars().count() <= 3_000);
+    assert!(
+        latest.chars().count() + "CLI proof expired before dispatch.".chars().count() + 2 <= 3_000
+    );
+    assert!(latest.is_char_boundary(latest.len()));
+
+    let current_only = super::super::correction_context::expired_dispatch_context(
+        Some(("report", "Missing evidence for AC-9; no correction text")),
+        "",
+        false,
+        "",
+        "CLI proof expired before dispatch.",
+    )
+    .unwrap();
+    assert!(
+        super::super::correction_context::expired_dispatch_context(
+            None,
+            "",
+            false,
+            "",
+            "CLI proof expired before dispatch."
+        )
+        .is_none()
+    );
+    let (prompt, _) = build(Context {
+        state: &state,
+        status: "status",
+        log: "log",
+        specification: "spec",
+        history_evidence: "",
+        user_context: None,
+        prior_failure: &current_only,
+        feedback: "",
+        previous_response: "",
+        dir: Path::new("/task"),
+        stamp: 4,
+    });
+    assert!(!prompt.contains("REQ-OLD"));
+    assert!(!prompt.contains("Copy the exact criterion and add REQ-17"));
+
+    let machine_only = "Summary: repair the local harness.\nRemaining:\nResume the repair.";
+    let with_machine = super::super::correction_context::expired_dispatch_context(
+        Some(("verification", &"é🙂".repeat(10_000))),
+        machine_only,
+        true,
+        "",
+        "CLI proof expired before dispatch.",
+    )
+    .unwrap();
+    assert!(with_machine.contains("Saved machine_repair correction context"));
+    assert!(with_machine.contains("Summary: repair the local harness."));
+    assert!(with_machine.contains("Resume the repair."));
+    assert!(
+        with_machine.chars().count() + "CLI proof expired before dispatch.".chars().count() + 2
+            <= 3_000
+    );
+}
+
+#[test]
+fn built_prompt_context_maps_every_value_and_requires_valid_status() {
+    let mut state = Implementation {
+        ticket: "TICKET_PATH_SENTINEL".into(),
+        task_uid: None,
+        ticket_text: "TICKET_CONTENT_SENTINEL".into(),
+        approved_specification: None,
+        approved_product_context: Some("PRODUCT_MODULES_SENTINEL".into()),
+        completed_dependency_context: None,
+        manager_repair_context: None,
+        branch: "topic/test".into(),
+        source_branch: None,
+        destination_branch: None,
+        source_ref: None,
+        source_commit: None,
+        repository_id: None,
+        project_id: None,
+        workspace_uid: None,
+        repository_identity: None,
+        push_repository: None,
+        repository_cache: None,
+        task_repository_allocation_key: None,
+        base: "main".into(),
+        base_commit: "base".into(),
+        task_repository: Path::new("/task").into(),
+        task_repository_kind: TaskRepositoryKind::Clone,
+        task_repository_ready: false,
+        task_repositories: vec![],
+        task_repository_commits: Default::default(),
+        status: ImplementationStatus::Implementing,
+        detail: String::new(),
+        pr_url: None,
+        verified_head: None,
+        auto_merge: false,
+        merged_commit: None,
+        pr_state: None,
+        pr_details: None,
+        pr_checked_at: None,
+        pr_check_attempted_at: None,
+        pr_check_error: None,
+        independent_check: None,
+        cleanup: Default::default(),
+    };
+    let (prompt, _) = build(Context {
+        state: &state,
+        status: "CURRENT_STATUS_SENTINEL",
+        log: "RECENT_COMMITS_SENTINEL",
+        specification: "APPROVED_SPEC_SENTINEL",
+        history_evidence: "",
+        user_context: Some(&format!(
+            "Validated task directions\n{}\n-decision=last-id LAST_DIRECTION_SENTINEL",
+            "constraint ".repeat(900)
+        )),
+        prior_failure: "",
+        feedback: "",
+        previous_response: "",
+        dir: Path::new("/task"),
+        stamp: 1,
+    });
+    assert!(prompt.contains("TICKET PATH: TICKET_PATH_SENTINEL\nTICKET CONTENT:\nTICKET_CONTENT_SENTINEL\n\nAPPROVED SPECIFICATION:\nAPPROVED_SPEC_SENTINEL"));
+    assert!(prompt.contains("AFFECTED PRODUCT MODULES (FROZEN AT TASK APPROVAL):\nPRODUCT_MODULES_SENTINEL\n\nCURRENT STATUS:\nCURRENT_STATUS_SENTINEL\nRECENT COMMITS:\nRECENT_COMMITS_SENTINEL"));
+    assert!(prompt.contains(crate::core::implementation::report::required_response_shape()));
+    assert!(prompt.contains("decision=last-id LAST_DIRECTION_SENTINEL"));
+    assert!(prompt.contains(
+        "The status value must be exactly `complete` or `blocked`; no other status is valid."
+    ));
+
+    let realistic_ticket = format!(
+        "{}\n",
+        "A realistic approved implementation requirement.".repeat(100)
+    );
+    state.ticket_text = realistic_ticket.clone();
+    let feedback = "The previous report omitted retry feedback; preserve the implementation and correct the failed criterion.";
+    let previous_response = "Prior response with the full correction context.";
+    let (retry_prompt, _) = build(Context {
+        state: &state,
+        status: "retry status",
+        log: "retry log",
+        specification: &realistic_ticket,
+        history_evidence: "inline history facts",
+        user_context: Some("Validated task directions: preserve the approved change."),
+        prior_failure: "prior failure context",
+        feedback,
+        previous_response,
+        dir: Path::new("/task"),
+        stamp: 2,
+    });
+    assert_eq!(retry_prompt.matches(&realistic_ticket).count(), 1);
+    assert!(retry_prompt.contains(&format!(
+            "TICKET CONTENT:\n{realistic_ticket}\n\nAPPROVED SPECIFICATION:\nSee TICKET CONTENT above; it is the complete approved specification (byte-identical)."
+        )));
+    assert!(retry_prompt.contains("\n\nAPPROVED SPECIFICATION:\n"));
+    assert!(retry_prompt.contains("APPLICATION-VALIDATED TASK DECISIONS:"));
+    assert!(retry_prompt.contains(feedback));
+    assert!(retry_prompt.contains(previous_response));
+
+    let whitespace_distinct = format!(" {realistic_ticket}");
+    let (distinct_prompt, _) = build(Context {
+        state: &state,
+        status: "retry status",
+        log: "retry log",
+        specification: &whitespace_distinct,
+        history_evidence: "inline history facts",
+        user_context: None,
+        prior_failure: "",
+        feedback,
+        previous_response,
+        dir: Path::new("/task"),
+        stamp: 3,
+    });
+    assert!(distinct_prompt.contains(&format!(
+        "TICKET CONTENT:\n{realistic_ticket}\n\nAPPROVED SPECIFICATION:\n{whitespace_distinct}"
+    )));
+    assert!(distinct_prompt.contains(feedback));
+    assert!(distinct_prompt.contains(previous_response));
+}
+
+#[test]
+fn history_prompt_keeps_facts_inline_without_advertising_host_path() {
+    let section = history_section("reachable files: src/lib.rs (2 commits)");
+
+    assert!(section.contains("all history facts are inline below"));
+    assert!(section.contains("reachable files: src/lib.rs (2 commits)"));
+    assert!(section.contains("Do not try to read any host paths"));
+    assert!(section.contains("Save edits in a separate tool call before building or testing"));
+    assert!(section.contains("Oversized build output can prevent workspace synchronization and discard edits made in the same call"));
+    assert!(!section.contains("history-preflight.txt"));
+    assert!(!section.contains("also saved at"));
+}

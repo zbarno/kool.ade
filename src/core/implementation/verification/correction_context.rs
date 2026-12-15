@@ -33,6 +33,76 @@ pub(super) fn bounded_diagnostic(input: &str) -> String {
     excerpt(input, MAX_CONTEXT_BYTES)
 }
 
+pub(in crate::core::implementation) fn expired_dispatch_context(
+    latest_correction: Option<(&'static str, &str)>,
+    machine_repair: &str,
+    keep_machine_repair: bool,
+    prior_failure: &str,
+    expiry_message: &str,
+) -> Option<String> {
+    let context_budget = 3_000usize.saturating_sub(expiry_message.chars().count() + 2);
+    let latest = latest_correction
+        .map(|(_, correction)| correction.trim())
+        .unwrap_or_default();
+    let machine_repair = if keep_machine_repair {
+        machine_repair.trim()
+    } else {
+        ""
+    };
+    if latest.is_empty() && machine_repair.is_empty() {
+        return opaque_saved_context(prior_failure).map(|saved| {
+            let safe = crate::error::redact_secrets(saved);
+            crate::core::context_build::clip(&safe, context_budget)
+        });
+    }
+    // Redact before clipping. Reserve the larger share for machine repair so a
+    // long report/verification failure cannot crowd out its actionable work.
+    Some(if machine_repair.is_empty() {
+        let labeled = format!(
+            "Saved {} correction context (untrusted diagnostic):\n{latest}",
+            latest_correction.unwrap().0
+        );
+        let safe = crate::error::redact_secrets(&labeled);
+        crate::core::context_build::clip(&safe, context_budget)
+    } else {
+        let machine_labeled = format!(
+            "Saved machine_repair correction context (untrusted report data):\n{machine_repair}"
+        );
+        let machine_safe = crate::error::redact_secrets(&machine_labeled);
+        let machine = crate::core::context_build::clip(&machine_safe, context_budget.min(2_300));
+        let report = if latest.is_empty() {
+            String::new()
+        } else {
+            let report_labeled = format!(
+                "\n\nSaved {} correction context (untrusted diagnostic):\n{latest}",
+                latest_correction.unwrap().0
+            );
+            let report_safe = crate::error::redact_secrets(&report_labeled);
+            let report_budget = context_budget
+                .saturating_sub(machine.chars().count() + 2)
+                .min(650);
+            if report_budget > 20 {
+                crate::core::context_build::clip(&report_safe, report_budget)
+            } else {
+                String::new()
+            }
+        };
+        format!("{machine}{report}")
+    })
+}
+
+pub(in crate::core::implementation) fn opaque_saved_context(input: &str) -> Option<&str> {
+    [
+        "Saved machine_repair correction context (untrusted report data):",
+        "Saved report correction context (untrusted diagnostic):",
+        "Saved verification correction context (untrusted diagnostic):",
+    ]
+    .iter()
+    .filter_map(|marker| input.find(marker))
+    .min()
+    .map(|start| &input[start..])
+}
+
 fn excerpt(input: &str, budget: usize) -> String {
     if input.len() <= budget {
         return input.to_owned();

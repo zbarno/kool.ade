@@ -46,8 +46,24 @@ pub fn load_with_store(
 }
 
 pub(super) fn resume_failure_context(detail: &str) -> String {
-    // Also unwrap legacy errors whose complete correction histories were nested
-    // on every resume. Keep only the newest diagnostic in the active prompt.
+    let Some(saved) = super::verification::correction_context::opaque_saved_context(detail) else {
+        return legacy_resume_failure_context(detail);
+    };
+
+    // Preserve legacy extraction on the outer failure only. The labeled saved
+    // section is opaque report/diagnostic data, including embedded markers.
+    let prefix = &detail[..detail.len() - saved.len()];
+    let outer = legacy_resume_failure_context(prefix);
+    let mut result = outer;
+    if !result.trim().is_empty() {
+        result.push_str("\n\n");
+    }
+    result.push_str(saved);
+    crate::core::context_build::clip(&result, 4000)
+}
+
+fn legacy_resume_failure_context(detail: &str) -> String {
+    // Keep the historical extraction behavior unchanged for unlabeled state.
     let start = detail
         .rfind("\nAttempt ")
         .into_iter()

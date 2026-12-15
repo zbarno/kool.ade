@@ -6,6 +6,8 @@ mod branch_intent;
 mod interrupted_retry;
 #[path = "resume_and_pr/pull_request_state.rs"]
 mod pull_request_state;
+#[path = "resume_and_pr/repeated_expiry.rs"]
+mod repeated_expiry;
 #[path = "resume_and_pr/task_clone_resume.rs"]
 mod task_clone_resume;
 
@@ -70,7 +72,7 @@ fn accepting_resume_moves_blocked_state_to_preparing_and_keeps_failure_history()
         &s.planning_store.root,
         &s.ticket,
         "CLI proof expired before dispatch.",
-        Some("Summary: repair the local harness.\nRemaining:\nResume the repair."),
+        Some("Saved machine_repair correction context (untrusted report data):\nSummary: repair the local harness.\nRemaining:\nResume the repair."),
     )
     .unwrap()
     .unwrap();

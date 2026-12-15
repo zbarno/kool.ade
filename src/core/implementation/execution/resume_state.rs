@@ -136,21 +136,14 @@ pub(crate) fn record_failed_attempt(
     state.status = ImplementationStatus::Blocked;
     state.detail = resume_context.map_or_else(
         || detail.to_owned(),
-        |context| {
-            crate::core::context_build::clip(
-                &format!(
-                    "{detail}\n\nSaved machine_repair correction context (untrusted report data):\n{context}"
-                ),
-                4_000,
-            )
-        },
+        |context| render_resume_detail(detail, context),
     );
     let dir = super::super::state_dir_for_task(repo, ticket, state.task_uid.as_deref())?;
     super::super::save(&dir, &state)?;
     Ok(Some(state))
 }
 
-pub(super) fn terminal_failure_detail(error: &anyhow::Error) -> String {
+pub(crate) fn terminal_failure_detail(error: &anyhow::Error) -> String {
     let detail = format!("{error:#}");
     let Some(context) = error
         .downcast_ref::<crate::core::implementation::status::FailureCause>()
@@ -158,13 +151,12 @@ pub(super) fn terminal_failure_detail(error: &anyhow::Error) -> String {
     else {
         return detail;
     };
+    render_resume_detail(&detail, context)
+}
+
+pub(crate) fn render_resume_detail(detail: &str, context: &str) -> String {
     let context = crate::error::redact_secrets(context);
-    crate::core::context_build::clip(
-        &format!(
-            "{detail}\n\nSaved machine_repair correction context (untrusted report data):\n{context}"
-        ),
-        4_000,
-    )
+    crate::core::context_build::clip(&format!("{detail}\n\n{context}"), 4_000)
 }
 
 #[cfg(test)]
