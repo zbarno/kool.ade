@@ -1,6 +1,6 @@
 use super::{
-    CargoArtifactKeyV1, CargoArtifactStore, FREE_SPACE_RESERVE_BYTES, Header, MAX_ARCHIVE_BYTES,
-    MAX_ITEMS, MAX_STORE_BYTES, SCHEMA,
+    CargoArtifactKeyV1, CargoArtifactStore, Header, MAX_ARCHIVE_BYTES, MAX_ITEMS, MAX_STORE_BYTES,
+    SCHEMA, has_publication_space,
 };
 use super::{files, validation::validate_archive};
 use sha2::{Digest, Sha256};
@@ -22,6 +22,18 @@ impl CargoArtifactStore {
         archive: &[u8],
         guard: impl Fn() -> bool,
     ) -> anyhow::Result<()> {
+        self.put_pair_with_guard_and_space(key, archive, guard, || {
+            fs2::available_space(&self.root).map_err(Into::into)
+        })
+    }
+
+    pub(in crate::execution::docker::backend::lifecycle::cargo_artifacts) fn put_pair_with_guard_and_space(
+        &self,
+        key: &CargoArtifactKeyV1,
+        archive: &[u8],
+        guard: impl Fn() -> bool,
+        available_space: impl Fn() -> anyhow::Result<u64>,
+    ) -> anyhow::Result<()> {
         validate_input(archive)?;
         let exact = key.id()?;
         let dependency = key.dependency_id()?;
@@ -30,8 +42,16 @@ impl CargoArtifactStore {
         let lock = self.lock()?;
         anyhow::ensure!(guard(), "Cargo artifact publication authorization expired");
         let result = self
-            .put_validated_locked(&exact, archive, &digest, &guard)
-            .and_then(|_| self.put_validated_locked(&dependency, archive, &digest, &guard));
+            .put_validated_locked_with_space(&exact, archive, &digest, &guard, &available_space)
+            .and_then(|_| {
+                self.put_validated_locked_with_space(
+                    &dependency,
+                    archive,
+                    &digest,
+                    &guard,
+                    &available_space,
+                )
+            });
         let _ = fs2::FileExt::unlock(&lock);
         result
     }
@@ -75,6 +95,19 @@ impl CargoArtifactStore {
         archive_sha256: &str,
         guard: &impl Fn() -> bool,
     ) -> anyhow::Result<()> {
+        self.put_validated_locked_with_space(id, archive, archive_sha256, guard, &|| {
+            fs2::available_space(&self.root).map_err(Into::into)
+        })
+    }
+
+    fn put_validated_locked_with_space(
+        &self,
+        id: &str,
+        archive: &[u8],
+        archive_sha256: &str,
+        guard: &impl Fn() -> bool,
+        available_space: &impl Fn() -> anyhow::Result<u64>,
+    ) -> anyhow::Result<()> {
         anyhow::ensure!(guard(), "Cargo artifact publication authorization expired");
         if self.intact_locked(id).unwrap_or(false) {
             return Ok(());
@@ -91,8 +124,7 @@ impl CargoArtifactStore {
             let within_store =
                 self.root_size()?.saturating_add(archive.len() as u64) <= MAX_STORE_BYTES;
             let within_items = self.item_count()? < MAX_ITEMS;
-            let enough_space = fs2::available_space(&self.root)?
-                >= FREE_SPACE_RESERVE_BYTES.saturating_add(archive.len() as u64);
+            let enough_space = has_publication_space(available_space()?, archive.len() as u64);
             if within_store && within_items && enough_space {
                 break;
             }

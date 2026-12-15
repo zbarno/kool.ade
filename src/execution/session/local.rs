@@ -16,6 +16,7 @@ use crate::execution::{
 use super::{
     AuthorizationGenerationVerifier, ExecutionSession, RuntimeProvenance, current_platform,
 };
+mod capacity;
 
 impl ExecutionSession {
     /// Creates a local Docker session for an application-selected task clone.
@@ -182,11 +183,7 @@ pub(crate) fn connect_local_with_image_selection(
         runtime.block_on(backend.probe(&ExecutionTarget::local()))
     })?;
     if !probe.available || !probe.compatible {
-        return Err(ExecutionError::new(
-            ExecutionErrorKind::EnvironmentUnavailable,
-            "Docker Engine does not meet the local execution requirements",
-            true,
-        ));
+        return Err(capacity::local_environment_unavailable(&probe));
     }
     let architecture = probe.architecture.ok_or_else(prerequisite_message)?;
     let lock = ImageLock::bundled().map_err(|error| {
@@ -325,11 +322,7 @@ fn connect_with_resolver(
         .map_err(|_| prerequisite_message())?
         .block_on(backend.probe(&ExecutionTarget::local()))?;
     if !probe.available || !probe.compatible {
-        return Err(ExecutionError::new(
-            ExecutionErrorKind::EnvironmentUnavailable,
-            "Docker Engine does not meet the local execution requirements",
-            true,
-        ));
+        return Err(capacity::local_environment_unavailable(&probe));
     }
     let architecture = probe.architecture.ok_or_else(prerequisite_message)?;
     let image = ImageLock::bundled()
