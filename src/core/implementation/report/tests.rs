@@ -62,6 +62,11 @@ fn strict_report_validation_and_guidance_require_string_arrays() {
     for guidance in [
         "`verification` and `remaining` must each be JSON arrays of plain strings",
         "do not use objects, maps, or command/result records",
+        "Verification entries must be exact runnable commands only",
+        "no pass/fail annotations, output, or broker tools",
+        "Do not strip, split, or silently omit an invalid entry",
+        "Implementation reports must include at least one verification command",
+        "Reconciliation reports may use an empty verification array",
         r#""verification": ["cargo test --locked"]"#,
     ] {
         assert!(contract.contains(guidance), "missing guidance: {guidance}");
@@ -74,6 +79,84 @@ fn strict_report_validation_and_guidance_require_string_arrays() {
 
     let object_entry = r#"{"schemaVersion":2,"status":"blocked","blocker_disposition":"machine_repair","summary":"A test failed.","acceptance_criteria":[],"verification":[{"command":"cargo test --locked","result":"failed"}],"remaining":[],"human_choices":[]}"#;
     assert!(parse_report(object_entry).is_err());
+}
+
+#[test]
+fn native_report_verification_rejects_annotations_and_broker_tools_before_planning() {
+    let entries = [
+        "cargo check --locked --offline --tests — passed",
+        "cargo test --lib — passed: 3 synthetic tests, 0 failed",
+        "koolade_dependency cargo fetch --locked --offline — prepared synthetic cache; verified 3 synthetic crates",
+    ];
+    for entry in entries {
+        let json = serde_json::json!({
+            "schemaVersion": 2,
+            "status": "complete",
+            "blocker_disposition": "none",
+            "summary": "Checks completed.",
+            "acceptance_criteria": [{"criterion": "Implement the change", "evidence": "Implemented."}],
+            "verification": [entry],
+            "remaining": [],
+            "human_choices": []
+        });
+        let report = parse_report(&json.to_string()).unwrap();
+        let assert_rejected = |result: anyhow::Result<()>| {
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("exact runnable command"), "{error}");
+            assert!(error.contains("Put outcomes in summary"), "{error}");
+            assert!(
+                !error.contains(entry),
+                "raw untrusted entry leaked: {error}"
+            );
+        };
+        assert_rejected(validate_report(&report, ""));
+        assert_rejected(validate_reconciliation_report(&report, ""));
+    }
+}
+
+#[test]
+fn native_report_verification_keeps_valid_quoted_scoped_commands_and_allows_empty() {
+    let quoted = "cd -- 'Source — App' && cargo test --locked --offline --lib";
+    let valid = serde_json::json!({
+        "schemaVersion": 2,
+        "status": "complete",
+        "blocker_disposition": "none",
+        "summary": "The scoped test passed.",
+        "acceptance_criteria": [{"criterion": "Implement the change", "evidence": "Implemented."}],
+        "verification": [quoted],
+        "remaining": [],
+        "human_choices": []
+    });
+    let report = parse_report(&valid.to_string()).unwrap();
+    validate_report(&report, "").unwrap();
+    assert_eq!(report.verification, [quoted]);
+
+    let dashed_option = serde_json::json!({
+        "schemaVersion": 2,
+        "status": "complete",
+        "blocker_disposition": "none",
+        "summary": "An option value includes a Unicode dash.",
+        "acceptance_criteria": [{"criterion": "Implement the change", "evidence": "Implemented."}],
+        "verification": ["printf -- 'value — passed'"],
+        "remaining": [],
+        "human_choices": []
+    });
+    let report = parse_report(&dashed_option.to_string()).unwrap();
+    validate_report(&report, "").unwrap();
+
+    let empty = serde_json::json!({
+        "schemaVersion": 2,
+        "status": "complete",
+        "blocker_disposition": "none",
+        "summary": "The application owns mandatory gates.",
+        "acceptance_criteria": [{"criterion": "Implement the change", "evidence": "Implemented."}],
+        "verification": [],
+        "remaining": [],
+        "human_choices": []
+    });
+    let report = parse_report(&empty.to_string()).unwrap();
+    assert!(validate_report(&report, "").is_err());
+    validate_reconciliation_report(&report, "").unwrap();
 }
 
 #[test]
