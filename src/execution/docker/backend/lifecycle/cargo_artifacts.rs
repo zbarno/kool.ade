@@ -1,12 +1,14 @@
 //! Bounded private storage for Cargo target archives and safe isolated restore.
 
 mod container;
+mod failure;
 mod key;
 mod store;
 #[cfg(test)]
 mod tests;
 
 pub(super) use container::{publish_after_success, restore_if_available};
+pub(in crate::execution::docker::backend::lifecycle) use failure::root_package_name;
 use key::CargoArtifactKeyV1;
 #[cfg(test)]
 use key::workspace_fingerprints;
@@ -14,86 +16,17 @@ use store::CargoArtifactStore;
 #[cfg(test)]
 use store::validate_archive;
 
-pub(super) fn focused_implementation_cargo_test(
-    request: &crate::execution::contract::ExecutionRequestV1,
-    snapshot: &crate::execution::docker::sandbox::WorkspaceSnapshot,
-) -> bool {
-    use crate::execution::contract::ExecutionModeV1;
-    if request.mode != ExecutionModeV1::Implementation
-        || CargoArtifactKeyV1::for_request(request, snapshot).is_none()
-    {
-        return false;
-    }
-    request
-        .stdin
-        .as_deref()
-        .is_some_and(is_focused_cargo_test_script)
-}
-
-fn is_focused_cargo_test_script(script: &str) -> bool {
-    let command = [
-        "export KOOLADE_TASK_REPOSITORY=/workspace; export CARGO_BUILD_JOBS=1; /bin/sh -c '",
-        "export KOOLADE_TASK_REPOSITORY=/workspace; /bin/sh -c '",
-    ]
-    .iter()
-    .find_map(|prefix| script.strip_prefix(prefix)?.strip_suffix('\''))
-    .unwrap_or(script);
-    let words = command.split_ascii_whitespace().collect::<Vec<_>>();
-    let mut index = 1;
-    if words.get(index) == Some(&"+1.98.1") {
-        index += 1;
-    }
-    if words.first() != Some(&"cargo") || words.get(index) != Some(&"test") {
-        return false;
-    }
-    index += 1;
-    if words.get(index) != Some(&"--locked") {
-        return false;
-    }
-    index += 1;
-    if words.get(index) == Some(&"--offline") {
-        index += 1;
-    }
-    if words.get(index) != Some(&"--lib") || words.len() != index + 2 {
-        return false;
-    }
-    let filter = words[index + 1];
-    !filter.is_empty()
-        && filter
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b':'))
-}
-
-pub(super) fn has_failed_test_summary(
-    events: &[crate::execution::contract::ExecutionEventV1],
-) -> bool {
-    let output = events
-        .iter()
-        .filter_map(|event| match &event.event {
-            crate::execution::contract::ExecutionEventKindV1::Stdout { chunk } => {
-                Some(chunk.as_str())
-            }
-            _ => None,
-        })
-        .collect::<String>();
-    output_has_failed_test_summary(&output)
-}
-
-fn output_has_failed_test_summary(output: &str) -> bool {
-    output
-        .lines()
-        .any(|line| line.trim_start().starts_with("test result: FAILED."))
-}
-
-pub(super) async fn publish_failed_test_dependencies(
+pub(super) async fn publish_failed_command_dependencies(
     backend: &crate::execution::docker::backend::DockerExecutionBackend,
     execution: &std::sync::Arc<std::sync::Mutex<super::runtime::RuntimeExecution>>,
     container_id: &str,
     request: &crate::execution::contract::ExecutionRequestV1,
     snapshot: &crate::execution::docker::sandbox::WorkspaceSnapshot,
+    root_package_name: Option<&str>,
+    events: &[crate::execution::contract::ExecutionEventV1],
 ) {
     use std::sync::atomic::Ordering;
-    if !focused_implementation_cargo_test(request, snapshot) {
+    if !failure::failed_command_can_publish_dependencies(request, root_package_name, events) {
         return;
     }
     let Some(key) = CargoArtifactKeyV1::for_request(request, snapshot) else {
@@ -203,7 +136,7 @@ pub(super) async fn publish_failed_test_dependencies(
     .await;
     match published {
         Ok(Ok(Ok(bytes))) => eprintln!(
-            "cargo_artifact_cache result=dependency_layer_after_test_failure bytes={bytes} elapsed_ms={}",
+            "cargo_artifact_cache result=dependency_layer_after_failed_command bytes={bytes} elapsed_ms={}",
             started.elapsed().as_millis()
         ),
         Err(_) => log_dependency_publish_issue("publication_timeout", started),
@@ -217,39 +150,4 @@ fn log_dependency_publish_issue(reason: &'static str, started: std::time::Instan
         "cargo_artifact_cache result=dependency_publish_skipped reason={reason} elapsed_ms={}",
         started.elapsed().as_millis()
     );
-}
-
-#[cfg(test)]
-mod dependency_layer_tests {
-    use super::{is_focused_cargo_test_script, output_has_failed_test_summary};
-
-    #[test]
-    fn only_bounded_focused_lib_tests_are_eligible() {
-        assert!(is_focused_cargo_test_script(
-            "cargo +1.98.1 test --locked --offline --lib focused_test"
-        ));
-        assert!(is_focused_cargo_test_script(
-            "export KOOLADE_TASK_REPOSITORY=/workspace; export CARGO_BUILD_JOBS=1; /bin/sh -c 'cargo test --locked --lib focused_test'"
-        ));
-        assert!(!is_focused_cargo_test_script("cargo test --locked --lib"));
-        assert!(!is_focused_cargo_test_script(
-            "cargo check --locked --tests"
-        ));
-        assert!(!is_focused_cargo_test_script(
-            "cargo test --locked --lib focused; touch /tmp/x"
-        ));
-    }
-
-    #[test]
-    fn only_a_failed_rust_test_harness_summary_qualifies() {
-        assert!(output_has_failed_test_summary(
-            "test result: FAILED. 1 failed; 0 ignored\n"
-        ));
-        assert!(!output_has_failed_test_summary(
-            "error: could not compile package\n"
-        ));
-        assert!(!output_has_failed_test_summary(
-            "test result: ok. 0 failed\n"
-        ));
-    }
 }

@@ -9,12 +9,19 @@ path or Docker socket is mounted into a task container.
 The cache applies to app-assigned local Implementation and Verification
 commands accepted by the bounded Rust build policy. After a successful command,
 eligible builds can publish exact-source and dependency-layer outputs. A failed
-test can publish only a dependency layer, and only for a bounded focused
-Implementation `cargo test --locked [--offline] --lib <filter>` command whose
-Rust test harness output includes a `test result: FAILED.` summary. Compilation
-failures, other failed commands, and Verification tests do not qualify for this
-failed-test path. The cache is unavailable to remote workers, recipe commands,
-scoped writes, and requests with attached private files. The backend verifies
+command can publish only a dependency layer in two bounded Implementation cases:
+a focused `cargo test --locked [--offline] --lib <filter>` with a Rust harness
+failure summary, or compiler errors from that focused test command and the exact
+`cargo check --locked --offline --tests` command. Compiler errors qualify only
+when stderr contains anchored Rust error-code diagnostics located in workspace
+source and Cargo reports a failed target matching the root package name parsed
+from the staged manifest. The request must carry valid task-scoped Cargo cache
+references. Dependency diagnostics, build-script failures, download and
+build-command failures, and resource-failure markers disqualify publication.
+Other command failures and Verification failures do not qualify. Neither
+failed-command path records passing verification evidence. The cache is unavailable to
+remote workers, recipe commands, scoped writes, and requests with attached private
+files. The backend verifies
 the current authorization generation before lookup and again before restoring
 a hit. The key includes project and task identity, policy, locked image digest,
 Cargo command and options (including an explicit `+toolchain` and wrapper
@@ -73,6 +80,9 @@ warm commands for Implementation and Verification. The resource-bridge test,
 `opt_in_rootless_cargo_compiled_cache_benchmark`, measures cold, unchanged, and
 small-edit runs against the application workspace. It requires
 `KOOLADE_CARGO_CACHE_BENCHMARK=1` in addition to the Docker opt-in and an
-available local Cargo registry cache. To run the cold assertion failure
-variant, also set `KOOLADE_CARGO_CACHE_FAILURE_PROBE=1`. Both tests remain
-skipped unless explicitly opted in.
+available local Cargo registry cache. Set `KOOLADE_CARGO_CACHE_FAILURE_PROBE=1`
+for the assertion-failure correction path, or
+`KOOLADE_CARGO_CACHE_COMPILER_ERROR_PROBE=1` for a local type-error correction
+using `cargo check --locked --offline --tests`; the latter confirms correction
+recompiles the workspace target without rebuilding dependencies. Both variants
+are opt-in and mutually exclusive.

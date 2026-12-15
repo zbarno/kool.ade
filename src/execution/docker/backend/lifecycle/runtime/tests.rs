@@ -128,6 +128,7 @@ fn lifecycle_updates_replace_the_durable_cursor_and_state() {
                 .unwrap()
                 .unwrap(),
             workspace_snapshot: None,
+            root_package_name: None,
         },
     );
     execution
