@@ -14,8 +14,15 @@ mod tests;
 pub(super) const MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const SCHEMA: u16 = 1;
 const MAX_STORE_BYTES: u64 = 24 * 1024 * 1024 * 1024;
-const FREE_SPACE_RESERVE_BYTES: u64 = 1024 * 1024 * 1024;
+const FREE_SPACE_SAFETY_HEADROOM_BYTES: u64 = 1024 * 1024 * 1024;
+const FREE_SPACE_RESERVE_BYTES: u64 =
+    crate::execution::docker::prerequisites::DEFAULT_MINIMUM_FREE_BYTES
+        + FREE_SPACE_SAFETY_HEADROOM_BYTES;
 const MAX_ITEMS: usize = 48;
+
+fn has_publication_space(available_bytes: u64, archive_bytes: u64) -> bool {
+    available_bytes >= FREE_SPACE_RESERVE_BYTES.saturating_add(archive_bytes)
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct CargoArtifactStore {
