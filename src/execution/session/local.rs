@@ -156,12 +156,20 @@ pub(crate) fn connect_local_with_image_selection(
     )?);
     let owner_instance_id = crate::persistence::execution_records::owner_instance_id()
         .map_err(|_| prerequisite_message())?;
-    let backend = Arc::new(DockerExecutionBackend::connect_with_authorization(
-        endpoint,
-        resolver,
-        owner_instance_id,
-        authorization_verifier.clone(),
-    )?);
+    let recovery_workspace = matches!(
+        mode,
+        ExecutionModeV1::Implementation | ExecutionModeV1::Verification
+    )
+    .then(|| (workspace.clone(), mode));
+    let backend = Arc::new(
+        DockerExecutionBackend::connect_with_authorization_and_recovery_scope(
+            endpoint,
+            resolver,
+            owner_instance_id,
+            authorization_verifier.clone(),
+            recovery_workspace,
+        )?,
+    );
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

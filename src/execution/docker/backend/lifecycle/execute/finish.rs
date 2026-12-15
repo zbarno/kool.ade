@@ -229,6 +229,18 @@ pub(super) async fn finish_command(
     #[cfg(test)]
     run_stage_out_test_hook(&request.execution_id).await;
     let failure = (code != 0).then(ExecutionError::unsuccessful_command);
+    let failed_command_events = if code == 101 {
+        execution.lock().ok().and_then(|state| {
+            (!state.terminal
+                && state
+                    .cancellation_requests
+                    .load(std::sync::atomic::Ordering::Acquire)
+                    == 0)
+                .then(|| state.events.clone())
+        })
+    } else {
+        None
+    };
     if code == 0 {
         super::super::cargo_artifacts::publish_after_success(
             backend,
@@ -238,26 +250,22 @@ pub(super) async fn finish_command(
         )
         .await;
     } else if code == 101
-        && snapshot.is_some_and(|snapshot| {
-            super::super::cargo_artifacts::focused_implementation_cargo_test(request, snapshot)
-        })
         && !cleanup::remaining(request.deadline_unix_ms).is_zero()
-        && execution.lock().is_ok_and(|state| {
-            !state.terminal
-                && state
-                    .cancellation_requests
-                    .load(std::sync::atomic::Ordering::Acquire)
-                    == 0
-                && super::super::cargo_artifacts::has_failed_test_summary(&state.events)
-        })
         && let Some(snapshot) = snapshot
+        && let Some(events) = failed_command_events.as_deref()
     {
-        super::super::cargo_artifacts::publish_failed_test_dependencies(
+        let root_package_name = execution
+            .lock()
+            .ok()
+            .and_then(|state| state.root_package_name.clone());
+        super::super::cargo_artifacts::publish_failed_command_dependencies(
             backend,
             execution,
             container_id,
             request,
             snapshot,
+            root_package_name.as_deref(),
+            events,
         )
         .await;
     }

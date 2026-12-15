@@ -135,12 +135,14 @@ fn expired_publication_cannot_evict_valid_entries_from_a_full_store() {
 }
 
 #[test]
-fn failed_test_dependency_publication_never_promotes_or_replaces_a_valid_layer() {
+fn failed_dependency_publication_preserves_exact_hit_and_valid_dependency_layer() {
     let temp = tempfile::tempdir().unwrap();
     let store = CargoArtifactStore::at(temp.path().join("cache"));
     let key = failure_key();
+    let exact_hit = small_archive(b"previously successful exact source");
     let first = small_archive(b"previously validated dependency");
     let candidate = small_archive(b"candidate after failed test");
+    store.put(&key, &exact_hit).unwrap();
     store
         .put_dependency_with_guard(&key, &first, || true)
         .unwrap();
@@ -152,9 +154,13 @@ fn failed_test_dependency_publication_never_promotes_or_replaces_a_valid_layer()
     let dependency = key.dependency_id().unwrap();
     let lock = store.lock().unwrap();
     let cached = store.get_locked(&dependency).unwrap().unwrap();
+    let cached_exact = store.get_locked(&exact).unwrap().unwrap();
     fs2::FileExt::unlock(&lock).unwrap();
     assert_eq!(cached, first);
-    assert!(!store.root.join(exact).exists());
+    assert_eq!(
+        cached_exact, exact_hit,
+        "a failed compiler/test run cannot replace a good exact hit"
+    );
 }
 
 #[cfg(unix)]

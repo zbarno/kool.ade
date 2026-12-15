@@ -17,6 +17,7 @@ pub(in crate::execution::docker::backend) struct RuntimeExecution {
     pub lease_id: String,
     pub _workspace: ValidatedWorkspace,
     pub workspace_snapshot: Option<WorkspaceSnapshot>,
+    pub root_package_name: Option<String>,
     pub events: Vec<ExecutionEventV1>,
     pub result: Option<ExecutionResultV1>,
     pub artifacts: Vec<ArtifactManifestEntryV1>,
@@ -54,6 +55,7 @@ pub(super) struct RuntimeExecutionContext {
     pub started_at_unix_ms: u64,
     pub task_lock: crate::persistence::execution_records::ExecutionTaskLock,
     pub workspace_snapshot: Option<WorkspaceSnapshot>,
+    pub root_package_name: Option<String>,
 }
 
 mod events;
@@ -70,6 +72,7 @@ impl RuntimeExecution {
             lease_id: context.lease_id,
             _workspace: context.workspace,
             workspace_snapshot: context.workspace_snapshot,
+            root_package_name: context.root_package_name,
             events: Vec::new(),
             result: None,
             artifacts: Vec::new(),
@@ -204,6 +207,7 @@ impl RuntimeExecution {
             lease_id,
             _workspace: workspace,
             workspace_snapshot,
+            root_package_name: None,
             events,
             result: record.result.clone(),
             artifacts,

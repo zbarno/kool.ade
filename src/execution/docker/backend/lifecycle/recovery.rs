@@ -24,11 +24,18 @@ pub(super) use restore::reconcile_missing_container_404;
 pub(super) async fn reconcile(backend: &DockerExecutionBackend) -> Result<(), ExecutionError> {
     let records = execution_records::unfinished_for_owner(&backend.identity.owner_instance_id)
         .map_err(|_| recovery_error("Durable execution state could not be read"))?;
-    for mut record in records {
+    for scanned_record in records {
+        if backend
+            .one_shot_recovery_scope
+            .as_ref()
+            .is_some_and(|(workspace, _)| scanned_record.task_id != workspace.task_id)
+        {
+            continue;
+        }
         let private_mount_recovery =
             crate::execution::remote::staging::lock_private_file_execution_for_recovery(
                 &crate::persistence::state_root(),
-                &record.execution_id,
+                &scanned_record.execution_id,
             )
             .map_err(|_| recovery_error("Private-file recovery state could not be read"))?;
         if matches!(
@@ -44,7 +51,7 @@ pub(super) async fn reconcile(backend: &DockerExecutionBackend) -> Result<(), Ex
         // Keep an orphaned mount's owner lock until the container and durable
         // execution record have both been reconciled.
         let _private_mount_recovery = private_mount_recovery;
-        let task_lock = execution_records::try_task_guard(&record.task_id)
+        let task_lock = execution_records::try_task_guard(&scanned_record.task_id)
             .map_err(|_| recovery_error("Task execution ownership could not be checked"))?;
         let Some(task_lock) = task_lock else {
             if private_mount_needs_recovery {
@@ -54,10 +61,33 @@ pub(super) async fn reconcile(backend: &DockerExecutionBackend) -> Result<(), Ex
             }
             continue;
         };
+        let Some(mut record) =
+            execution_records::load(&scanned_record.task_id, &scanned_record.execution_id)
+                .map_err(|_| recovery_error("Durable execution state could not be reread"))?
+        else {
+            continue;
+        };
+        if record.owner_instance_id != backend.identity.owner_instance_id
+            || record.task_id != scanned_record.task_id
+            || record.execution_id != scanned_record.execution_id
+            || (matches!(
+                record.state,
+                execution_records::ExecutionRecordStateV1::Succeeded
+                    | execution_records::ExecutionRecordStateV1::Failed
+                    | execution_records::ExecutionRecordStateV1::Cancelled
+                    | execution_records::ExecutionRecordStateV1::Interrupted
+            ) && record.cleanup == execution_records::ExecutionCleanupStateV1::Complete)
+        {
+            continue;
+        }
         if record.target_id != "local" {
             return Err(recovery_error(
                 "A pending execution targets an unsupported recovery backend",
             ));
+        }
+        if one_shot_local_precommand_matches(backend, &record) {
+            reconcile_record(backend, &mut record, &task_lock, true).await?;
+            continue;
         }
         if private_mount_needs_recovery || lease_expired(&record, now_unix_ms())? {
             reconcile_record(
@@ -72,6 +102,41 @@ pub(super) async fn reconcile(backend: &DockerExecutionBackend) -> Result<(), Ex
         }
     }
     Ok(())
+}
+
+fn one_shot_local_precommand_matches(
+    backend: &DockerExecutionBackend,
+    record: &ExecutionRecordV1,
+) -> bool {
+    one_shot_request_scope_matches(backend, record)
+        && record.state == execution_records::ExecutionRecordStateV1::Running
+        && !record.command_started
+        && record.command_id.is_none()
+        && record.result.is_none()
+        && record.cleanup == execution_records::ExecutionCleanupStateV1::Pending
+        && record.container_id.is_some()
+}
+
+pub(super) fn one_shot_request_scope_matches(
+    backend: &DockerExecutionBackend,
+    record: &ExecutionRecordV1,
+) -> bool {
+    let Some((workspace, session_mode)) = backend.one_shot_recovery_scope.as_ref() else {
+        return false;
+    };
+    let request = record.request.as_ref();
+    record.owner_instance_id == backend.identity.owner_instance_id
+        && record.target_id == "local"
+        && record.controller_target_id.is_none()
+        && record.project_id == workspace.project_id
+        && record.task_id == workspace.task_id
+        && record.workspace_source_sha == workspace.source_sha
+        && request.is_some_and(|request| {
+            request.workspace == *workspace
+                && request.mode == *session_mode
+                && request.target == crate::execution::contract::ExecutionTarget::local()
+                && request.controller_target_id.is_none()
+        })
 }
 
 async fn reconcile_record(
