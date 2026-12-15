@@ -6,6 +6,7 @@ mod nul_records;
 #[cfg(test)]
 mod test_executor;
 mod verification;
+pub(super) use verification::{CheckpointInput, CheckpointedOutput, VerificationInput};
 pub(super) mod verification_command;
 #[cfg(test)]
 pub(super) use git_trace::capture_git_worktree_commands;
@@ -45,6 +46,34 @@ impl std::fmt::Display for VerificationOutcomeUnknown {
 }
 
 impl std::error::Error for VerificationOutcomeUnknown {}
+
+#[derive(Debug)]
+pub(super) struct VerificationReceiptStale;
+
+impl std::fmt::Display for VerificationReceiptStale {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Accepted verification receipt no longer matches the active runtime")
+    }
+}
+
+impl std::error::Error for VerificationReceiptStale {}
+
+#[derive(Debug)]
+pub(super) struct VerificationPrelaunchFailure(String);
+
+impl VerificationPrelaunchFailure {
+    pub(super) fn new(error: impl std::fmt::Display) -> Self {
+        Self(crate::error::redact_secrets(&error.to_string()))
+    }
+}
+
+impl std::fmt::Display for VerificationPrelaunchFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Verification did not start: {}", self.0)
+    }
+}
+
+impl std::error::Error for VerificationPrelaunchFailure {}
 
 /// A completed verification process returned a nonzero exit status.
 #[derive(Debug)]

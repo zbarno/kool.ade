@@ -1,0 +1,146 @@
+use super::*;
+
+pub(super) enum ReportCheckResult {
+    Passed(Report),
+    Failed {
+        detail: String,
+        verification_failure: bool,
+    },
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run(
+    activity_root: Option<&Path>,
+    dir: &Path,
+    state: &mut Implementation,
+    runner: &Runner,
+    report_path: &Path,
+    stamp: i64,
+    approved_reference: Option<&str>,
+    user_context: Option<&str>,
+    latest_decision_uid: Option<&str>,
+    report: anyhow::Result<Report>,
+) -> anyhow::Result<ReportCheckResult> {
+    let mut failure = None;
+    let mut verification_failure = false;
+    let mut report = match report {
+        Ok(report) => report,
+        Err(error) => {
+            return Ok(ReportCheckResult::Failed {
+                detail: error.to_string(),
+                verification_failure,
+            });
+        }
+    };
+    if external_blocker(&report) {
+        let detail = external_blocker_detail(&report, report_path);
+        state.detail = detail.clone();
+        save(dir, state)?;
+        return Err(anyhow::Error::new(status::FailureCause(Failure::new(
+            FailureKind::ExternalPrerequisite,
+            RecoveryDisposition::UserAction,
+            detail,
+        ))));
+    }
+    if let Err(error) = validate_report(&report, &state.ticket_text) {
+        return Ok(ReportCheckResult::Failed {
+            detail: error.to_string(),
+            verification_failure,
+        });
+    }
+
+    state.status = ImplementationStatus::Verifying;
+    save(dir, state)?;
+    let task_gates = initial_reconciliation::support::required_task_checks_at_commit(
+        &state.task_repository,
+        runner,
+        &state.base_commit,
+    )?;
+    let plan = match plan_commands(dir, &report.verification, &task_gates, &[]) {
+        Ok(plan) => Some(plan),
+        Err(error) => {
+            failure = Some(error.to_string());
+            None
+        }
+    };
+    if let Some(plan) = &plan {
+        let (candidate_binding, candidate_revision) = recovery::binding(
+            runner,
+            dir,
+            state,
+            approved_reference,
+            user_context,
+            latest_decision_uid,
+        )?;
+        let mut candidate = recovery::AcceptedCandidate::new(
+            candidate_binding,
+            candidate_revision,
+            report.clone(),
+            plan.commands.clone(),
+        )?;
+        candidate.save(dir)?;
+        initial_reconciliation::support::generated::quarantine_untrusted_ignored(
+            runner, state, dir,
+        )?;
+        let mut evidence = Vec::new();
+        match checks::run(checks::Run {
+            runner, activity_root, state, dir, plan, stamp,
+            evidence: &mut evidence, candidate: &mut candidate,
+        }) {
+            Ok(Some(error)) => {
+                recovery::AcceptedCandidate::clear(dir)?;
+                verification_failure = true;
+                failure = Some(error);
+            }
+            Ok(None) => {}
+            Err(error)
+                if error
+                    .downcast_ref::<crate::core::implementation::runner::VerificationOutcomeUnknown>()
+                    .is_some() =>
+            {
+                return Err(anyhow::Error::new(status::FailureCause(Failure::new(
+                    FailureKind::Verification,
+                    RecoveryDisposition::DoNotRetry,
+                    format!("Verification outcome unknown; implementation is preserved and no correction was dispatched. {error}"),
+                ))));
+            }
+            Err(error)
+                if error
+                    .downcast_ref::<recovery::AcceptedInputStale>()
+                    .is_some()
+                    || error
+                        .downcast_ref::<crate::core::implementation::runner::VerificationReceiptStale>()
+                        .is_some() =>
+            {
+                return Err(anyhow::Error::new(status::FailureCause(Failure::new(
+                    FailureKind::Verification,
+                    RecoveryDisposition::DoNotRetry,
+                    format!("Verification checkpoint is stale and its outcome may be unresolved. {error}"),
+                ))));
+            }
+            Err(error) => return Err(error),
+        }
+        if failure.is_none() {
+            report.verification.clone_from(&plan.commands);
+        }
+    }
+
+    anyhow::ensure!(
+        runner.git(&state.task_repository, &["symbolic-ref", "--short", "HEAD"])? == state.branch,
+        "Implementation changed branches; refusing to publish"
+    );
+    if failure.is_none()
+        && let Err(error) = runner.git(&state.task_repository, &["diff", "--check"])
+    {
+        recovery::AcceptedCandidate::clear(dir)?;
+        verification_failure = true;
+        failure = Some(format!("git diff --check failed: {error}"));
+    }
+    if let Some(detail) = failure {
+        return Ok(ReportCheckResult::Failed {
+            detail,
+            verification_failure,
+        });
+    }
+    Ok(ReportCheckResult::Passed(report))
+}
