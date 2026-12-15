@@ -37,8 +37,12 @@ pub(super) fn is_reuse_command(command: &str) -> bool {
     matches!(
         command,
         "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast"
+            | "cargo +1.98.1 nextest run --locked --offline --all-targets --no-fail-fast"
             | "cargo +1.98.1 test --locked --doc"
+            | "cargo +1.98.1 test --locked --offline --doc"
             | "cargo +1.98.1 clippy --locked --all-targets -- -D warnings"
+            | "cargo +1.98.1 clippy --locked --offline --all-targets -- -D warnings"
+            | "cargo +1.98.1 clippy --locked --all-targets --offline -- -D warnings"
     )
 }
 

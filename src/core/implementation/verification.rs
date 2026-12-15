@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 mod approved_reference;
 mod catalog;
+pub(super) mod checkpoint;
 mod commit;
 pub(super) mod correction_context;
 pub(super) mod prompt;

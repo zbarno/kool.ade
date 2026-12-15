@@ -1,0 +1,231 @@
+use super::*;
+use serde::{Deserialize, Serialize};
+
+const MAX_CANDIDATE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_REPORT_BYTES: usize = 1024 * 1024;
+const MAX_PLAN_COMMANDS: usize = 128;
+const MAX_RECEIPT_OUTPUT_BYTES: usize = 4096;
+const CANDIDATE_NAME: &str = "verification-recovery/accepted-report.json";
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::core::implementation::verification::prepare) struct AcceptedCandidate {
+    version: u32,
+    pub(super) binding: String,
+    revision: String,
+    pub(super) report: Report,
+    pub(super) commands: Vec<String>,
+    completed: Vec<SuccessfulCheck>,
+    pub(in crate::core::implementation::verification::prepare) in_flight: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::core::implementation::verification::prepare) struct SuccessfulCheck {
+    pub(super) command: String,
+    pub(super) execution_identity: Option<String>,
+    pub(super) input_revision: Option<String>,
+    pub(super) output: String,
+}
+
+impl AcceptedCandidate {
+    pub(in crate::core::implementation::verification::prepare) fn has_unresolved_marker(
+        &self,
+    ) -> bool {
+        self.in_flight.is_some()
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn binding_matches(
+        &self,
+        value: &str,
+    ) -> bool {
+        self.binding == value
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn revision_matches(
+        &self,
+        value: &str,
+    ) -> bool {
+        self.revision == value
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn new(
+        binding: String,
+        revision: String,
+        report: Report,
+        commands: Vec<String>,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            commands.len() <= MAX_PLAN_COMMANDS,
+            "Verification plan exceeds candidate command limit"
+        );
+        let candidate = Self {
+            version: 1,
+            binding,
+            revision,
+            report,
+            commands,
+            completed: Vec::new(),
+            in_flight: None,
+        };
+        candidate.ensure_bounded()?;
+        Ok(candidate)
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn load(
+        dir: &Path,
+        expected_binding: &str,
+        expected_revision: &str,
+    ) -> anyhow::Result<Option<Self>> {
+        let path = dir.join(CANDIDATE_NAME);
+        let Some(bytes) = storage::read(&path, MAX_CANDIDATE_BYTES)? else {
+            return Ok(None);
+        };
+        let candidate = match serde_json::from_slice::<Self>(&bytes) {
+            Ok(candidate) if candidate.version == 1 => candidate,
+            _ => {
+                storage::remove(&path)?;
+                return Ok(None);
+            }
+        };
+        if candidate.ensure_bounded().is_err() {
+            storage::remove(&path)?;
+            return Ok(None);
+        }
+        // An in-flight marker records a command whose outcome may be unknown.
+        // Keep it even when inputs drift so the caller can stop safely instead
+        // of turning the unknown outcome into a fresh dispatch.
+        if candidate.in_flight.is_none()
+            && (candidate.binding != expected_binding || candidate.revision != expected_revision)
+        {
+            storage::remove(&path)?;
+            return Ok(None);
+        }
+        Ok(Some(candidate))
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn save(
+        &self,
+        dir: &Path,
+    ) -> anyhow::Result<()> {
+        self.ensure_bounded()?;
+        let bytes = serde_json::to_vec(self)?;
+        storage::write(&dir.join(CANDIDATE_NAME), &bytes)
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn clear(
+        dir: &Path,
+    ) -> anyhow::Result<()> {
+        storage::remove(&dir.join(CANDIDATE_NAME))
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn before_check(
+        &mut self,
+        dir: &Path,
+        command: &str,
+        current_revision: &str,
+    ) -> anyhow::Result<(bool, bool)> {
+        anyhow::ensure!(self.revision == current_revision, AcceptedInputStale);
+        let was_completed = self.completed.iter().any(|check| check.command == command);
+        let require_existing = match self.in_flight.as_deref() {
+            Some(current) if current == command => return Ok((true, false)),
+            Some(_) if was_completed => return Ok((true, false)),
+            Some(_) => {
+                anyhow::bail!("Accepted verification candidate has a mismatched in-flight command")
+            }
+            None => false,
+        };
+        self.in_flight = Some(command.to_owned());
+        self.save(dir)?;
+        Ok((require_existing, true))
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn completed(
+        &mut self,
+        dir: &Path,
+        command: &str,
+        output: &str,
+        execution_identity: Option<String>,
+        input_revision: Option<String>,
+    ) -> anyhow::Result<()> {
+        if self.in_flight.as_deref() != Some(command) {
+            anyhow::ensure!(
+                self.completed.iter().any(|check| check.command == command),
+                "Verification completion did not match its in-flight command"
+            );
+        }
+        let output = bounded_output(&crate::error::redact_secrets(output));
+        self.completed.retain(|check| check.command != command);
+        self.completed.push(SuccessfulCheck {
+            command: command.to_owned(),
+            execution_identity,
+            input_revision,
+            output,
+        });
+        if self.in_flight.as_deref() == Some(command) {
+            self.in_flight = None;
+        }
+        self.save(dir)
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn reset_prelaunch(
+        &mut self,
+        dir: &Path,
+        command: &str,
+    ) -> anyhow::Result<()> {
+        if self.in_flight.as_deref() == Some(command) {
+            self.in_flight = None;
+            self.save(dir)?;
+        }
+        Ok(())
+    }
+
+    fn ensure_bounded(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.commands.len() <= MAX_PLAN_COMMANDS,
+            "Verification candidate command count exceeds limit"
+        );
+        anyhow::ensure!(
+            self.completed.len() <= self.commands.len(),
+            "Verification candidate has too many completion receipts"
+        );
+        anyhow::ensure!(
+            serde_json::to_vec(&self.report)?.len() <= MAX_REPORT_BYTES,
+            "Accepted verification report exceeds private recovery limit"
+        );
+        anyhow::ensure!(
+            self.completed
+                .iter()
+                .all(|item| item.output.len() <= MAX_RECEIPT_OUTPUT_BYTES),
+            "Verification receipt output exceeds limit"
+        );
+        anyhow::ensure!(
+            serde_json::to_vec(self)?.len() <= MAX_CANDIDATE_BYTES,
+            "Verification recovery candidate exceeds private storage limit"
+        );
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(in crate::core::implementation::verification::prepare) struct AcceptedInputStale;
+
+impl std::fmt::Display for AcceptedInputStale {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Accepted verification candidate inputs changed")
+    }
+}
+
+impl std::error::Error for AcceptedInputStale {}
+
+fn bounded_output(output: &str) -> String {
+    if output.len() <= MAX_RECEIPT_OUTPUT_BYTES {
+        return output.to_owned();
+    }
+    const MARKER: &str = "[earlier verification output omitted]\n";
+    let mut start = output.len() - (MAX_RECEIPT_OUTPUT_BYTES - MARKER.len());
+    while !output.is_char_boundary(start) {
+        start += 1;
+    }
+    format!("{MARKER}{}", &output[start..])
+}

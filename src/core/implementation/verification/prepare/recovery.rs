@@ -1,0 +1,182 @@
+use super::*;
+mod binding;
+mod storage;
+
+use crate::core::implementation::report::validate_report;
+
+mod candidate;
+pub(in crate::core::implementation::verification::prepare) use candidate::{
+    AcceptedCandidate, AcceptedInputStale,
+};
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resume_if_present(
+    planning_store: Option<&crate::artifacts::planning_store::PlanningStore>,
+    activity_root: Option<&Path>,
+    dir: &Path,
+    state: &mut Implementation,
+    runner: &Runner,
+    user_context: Option<&str>,
+    latest_decision_uid: Option<&str>,
+    expected_head: &str,
+) -> anyhow::Result<bool> {
+    let approved_reference = super::super::approved_reference::for_task(planning_store, state)?;
+    let (binding, revision) = binding(
+        runner,
+        dir,
+        state,
+        approved_reference.as_deref(),
+        user_context,
+        latest_decision_uid,
+    )?;
+    let Some(mut candidate) = AcceptedCandidate::load(dir, &binding, &revision)? else {
+        return Ok(false);
+    };
+    if candidate.has_unresolved_marker()
+        && (!candidate.binding_matches(&binding) || !candidate.revision_matches(&revision))
+    {
+        return Err(do_not_retry(
+            "Verification inputs changed while a command outcome was unresolved",
+        ));
+    }
+    if validate_report(&candidate.report, &state.ticket_text).is_err() {
+        if candidate.has_unresolved_marker() {
+            return Err(do_not_retry(
+                "Accepted verification report changed while a command outcome was unresolved",
+            ));
+        }
+        AcceptedCandidate::clear(dir)?;
+        return Ok(false);
+    }
+    let task_gates = initial_reconciliation::support::required_task_checks_at_commit(
+        &state.task_repository,
+        runner,
+        &state.base_commit,
+    )?;
+    let plan =
+        match super::super::plan_commands(dir, &candidate.report.verification, &task_gates, &[]) {
+            Ok(plan) if plan.commands == candidate.commands => plan,
+            _ => {
+                if candidate.has_unresolved_marker() {
+                    return Err(do_not_retry(
+                        "Verification plan changed while a command outcome was unresolved",
+                    ));
+                }
+                AcceptedCandidate::clear(dir)?;
+                return Ok(false);
+            }
+        };
+    state.status = ImplementationStatus::Verifying;
+    save(dir, state)?;
+    initial_reconciliation::support::generated::quarantine_untrusted_ignored(runner, state, dir)?;
+    let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default();
+    let mut evidence = Vec::new();
+    match super::checks::run(super::checks::Run {
+        runner,
+        activity_root,
+        state,
+        dir,
+        plan: &plan,
+        stamp,
+        evidence: &mut evidence,
+        candidate: &mut candidate,
+    }) {
+        Ok(Some(_failure)) => {
+            if candidate.has_unresolved_marker() {
+                return Err(do_not_retry(
+                    "A verification command failed while a later command outcome remained unresolved",
+                ));
+            }
+            AcceptedCandidate::clear(dir)?;
+            return Ok(false);
+        }
+        Ok(None) => {}
+        Err(error)
+            if error
+                .downcast_ref::<crate::core::implementation::runner::VerificationOutcomeUnknown>()
+                .is_some() =>
+        {
+            return Err(do_not_retry(format!(
+                "Verification outcome unknown; no command or implementer was replayed. {error}"
+            )));
+        }
+        Err(error)
+            if error
+                .downcast_ref::<crate::core::implementation::runner::VerificationReceiptStale>()
+                .is_some() =>
+        {
+            return Err(do_not_retry(format!(
+                "Verification checkpoint is stale while its outcome may be unresolved. {error}"
+            )));
+        }
+        Err(error) if error.downcast_ref::<AcceptedInputStale>().is_some() => {
+            return Err(do_not_retry(format!(
+                "Verification inputs changed while its outcome may be unresolved. {error}"
+            )));
+        }
+        Err(error) => return Err(error),
+    }
+    ensure_same_head(runner, state, expected_head)?;
+    if let Err(error) = runner.git(&state.task_repository, &["diff", "--check"]) {
+        AcceptedCandidate::clear(dir)?;
+        return Err(error);
+    }
+    candidate.report.verification = plan.commands;
+    let result = super::super::commit::finalize_verified(
+        planning_store,
+        dir,
+        state,
+        runner,
+        candidate.report,
+        expected_head,
+    );
+    AcceptedCandidate::clear(dir)?;
+    result?;
+    Ok(true)
+}
+
+fn do_not_retry(message: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(status::FailureCause(Failure::new(
+        FailureKind::Verification,
+        RecoveryDisposition::DoNotRetry,
+        message.into(),
+    )))
+}
+
+fn ensure_same_head(
+    runner: &Runner,
+    state: &Implementation,
+    expected_head: &str,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        runner.git(&state.task_repository, &["symbolic-ref", "--short", "HEAD"])? == state.branch,
+        "Implementation changed branches; refusing to publish"
+    );
+    anyhow::ensure!(
+        runner.git(&state.task_repository, &["rev-parse", "HEAD"])? == expected_head,
+        "Implementation changed commit history; refusing to publish"
+    );
+    Ok(())
+}
+
+pub(super) fn binding(
+    runner: &Runner,
+    dir: &Path,
+    state: &Implementation,
+    approved_reference: Option<&str>,
+    user_context: Option<&str>,
+    latest_decision_uid: Option<&str>,
+) -> anyhow::Result<(String, String)> {
+    binding::fingerprint(
+        runner,
+        dir,
+        state,
+        approved_reference,
+        user_context,
+        latest_decision_uid,
+    )
+}
+
+#[cfg(test)]
+#[path = "recovery_tests.rs"]
+mod tests;

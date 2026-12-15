@@ -2,6 +2,10 @@ use super::*;
 
 #[path = "tests/authorization.rs"]
 mod authorization;
+#[path = "tests/checkpoint_fixture.rs"]
+mod checkpoint_fixture;
+#[path = "tests/checkpoint_identity.rs"]
+mod checkpoint_identity;
 #[path = "tests/persistent.rs"]
 mod persistent;
 #[path = "tests/validation.rs"]
@@ -13,6 +17,7 @@ use crate::execution::{
         ResourceMetricsV1,
     },
 };
+pub(crate) use checkpoint_fixture::verification_checkpoint_test_session;
 
 struct FakeBackend {
     request: Mutex<Option<ExecutionRequestV1>>,
@@ -29,6 +34,7 @@ struct FakeBackend {
     lifecycle_updates: Mutex<Vec<ExecutionLifecycleV1>>,
     workspace_result_applied: AtomicBool,
     start_error: Mutex<Option<ExecutionError>>,
+    exec_calls: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl ExecutionBackend for FakeBackend {
@@ -116,6 +122,7 @@ impl ExecutionBackend for FakeBackend {
         _: &'a ExecutionHandleV1,
         request: &'a ExecutionRequestV1,
     ) -> BackendFuture<'a, ()> {
+        self.exec_calls.fetch_add(1, Ordering::SeqCst);
         if let Some(invalidated) = self
             .invalidate_authorization_on_exec
             .lock()
@@ -281,6 +288,7 @@ fn backend() -> Arc<FakeBackend> {
         lifecycle_updates: Mutex::new(Vec::new()),
         workspace_result_applied: AtomicBool::new(false),
         start_error: Mutex::new(None),
+        exec_calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
     })
 }
 
