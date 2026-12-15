@@ -3,6 +3,9 @@ use std::path::Path;
 
 impl Runner {
     pub(in crate::core::implementation) fn check_storage(&self, path: &Path) -> anyhow::Result<()> {
+        #[cfg(not(unix))]
+        let _ = path;
+
         #[cfg(unix)]
         {
             let existing = path
