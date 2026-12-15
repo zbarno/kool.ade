@@ -123,11 +123,17 @@ pub(in crate::core::implementation) fn verify_checkpointed(
             command,
             workspace: &workspace,
             destination_sha,
-            cache_context: Some((repo, state)),
+            cache_context: Some(
+                crate::core::implementation::runner::CargoCacheContext::ApplicationGate {
+                    repository: repo,
+                    state,
+                },
+            ),
             checkpoint: Some(crate::core::implementation::runner::CheckpointInput {
                 receipt_dir: dir,
                 task_context: &task_context,
                 require_existing_checkpoint,
+                report_scratch: false,
             }),
         });
     let after_result = after(runner, state, dir, before);

@@ -1,21 +1,21 @@
-//! Reuse an explicitly selected, previously prepared Cargo snapshot for the
-//! three repository quality commands. This path never prepares or downloads.
+//! Reuse an explicitly selected, previously prepared Cargo snapshot for
+//! approved commands. This path never prepares or downloads.
 
 use crate::core::implementation::Implementation;
 use crate::execution::contract::WorkspaceRef;
 use crate::execution::session::ExecutionSession;
-use crate::harness::{
-    DependencyAuthorizationSource, DependencyDecision, DependencyPreparationStatus,
-    DependencyRequestStatus,
-};
 use std::path::Path;
 
 mod approval;
+mod report;
 mod selection;
 use approval::{
     automatic_restore_is_approved, manifest_matches_reference, valid_manifest_approval,
     validate_automatic_selection,
 };
+#[cfg(test)]
+use report::read_validated_cargo_lock;
+use report::{read_validated_report_locks, validate_user_restore_authorization};
 use selection::{
     cache_reference_matches, later_matching_denial_blocks, request_matches_identity,
     selected_request, selection_is_out_of_scope, selection_matches_task, unicode_selection,
@@ -33,6 +33,16 @@ pub(crate) struct CargoCacheSelection<'a> {
     pub approved_manifest_sha256: Option<&'a str>,
 }
 
+pub(super) struct CargoCacheStage<'a> {
+    pub session: &'a ExecutionSession,
+    pub repo: Option<&'a Path>,
+    pub state: &'a Implementation,
+    pub cwd: &'a Path,
+    pub workspace: &'a WorkspaceRef,
+    pub command: &'a str,
+    pub report_scratch: bool,
+}
+
 pub(super) fn is_reuse_command(command: &str) -> bool {
     matches!(
         command,
@@ -46,12 +56,18 @@ pub(super) fn is_reuse_command(command: &str) -> bool {
     )
 }
 
+pub(super) fn is_report_reuse_command(command: &str) -> bool {
+    crate::execution::docker::sandbox::is_report_offline_rust_command(command)
+}
+
 pub(super) fn stage_selected(
     session: &ExecutionSession,
     repo: Option<&Path>,
     state: &Implementation,
     cwd: &Path,
     workspace: &WorkspaceRef,
+    command: &str,
+    report_scratch: bool,
 ) -> anyhow::Result<()> {
     let selection = unicode_selection(std::env::var_os(REQUEST_ID_ENV), "request ID")?;
     let selected_task = unicode_selection(std::env::var_os(TASK_ID_ENV), "task ID")?;
@@ -60,11 +76,15 @@ pub(super) fn stage_selected(
         "manifest digest",
     )?;
     stage_selected_with_selection(
-        session,
-        repo,
-        state,
-        cwd,
-        workspace,
+        CargoCacheStage {
+            session,
+            repo,
+            state,
+            cwd,
+            workspace,
+            command,
+            report_scratch,
+        },
         CargoCacheSelection {
             request_id: selection.as_deref(),
             task_id: selected_task.as_deref(),
@@ -74,13 +94,18 @@ pub(super) fn stage_selected(
 }
 
 pub(super) fn stage_selected_with_selection(
-    session: &ExecutionSession,
-    repo: Option<&Path>,
-    state: &Implementation,
-    cwd: &Path,
-    workspace: &WorkspaceRef,
+    input: CargoCacheStage<'_>,
     selectors: CargoCacheSelection<'_>,
 ) -> anyhow::Result<()> {
+    let CargoCacheStage {
+        session,
+        repo,
+        state,
+        cwd,
+        workspace,
+        command,
+        report_scratch,
+    } = input;
     let CargoCacheSelection {
         request_id: selection,
         task_id: selected_task,
@@ -139,7 +164,22 @@ pub(super) fn stage_selected_with_selection(
         activity.task_uid.as_deref() == Some(task_uid),
         "Dependency authorization belongs to a different task"
     );
-    let identity = crate::harness::resource_bridge::cargo_lockfile_identity(cwd)?;
+    let identity = if report_scratch {
+        anyhow::ensure!(
+            is_report_reuse_command(command),
+            "Report scratch cache command is outside the bounded offline Rust command set"
+        );
+        let scratch_lock = read_validated_report_locks(cwd, &state.task_repository)?;
+        crate::harness::resource_bridge::cargo_lockfile_identity_from_contents(
+            std::str::from_utf8(&scratch_lock.bytes)?,
+        )?
+    } else {
+        anyhow::ensure!(
+            is_reuse_command(command),
+            "Application cache reuse command is outside the existing gate allowlist"
+        );
+        crate::harness::resource_bridge::cargo_lockfile_identity(cwd)?
+    };
     anyhow::ensure!(
         state.workspace_uid.as_deref() == Some(workspace.project_id.as_str())
             && workspace.task_id == task_uid,
@@ -172,28 +212,7 @@ pub(super) fn stage_selected_with_selection(
             "Selected cache request lacks valid automatic restore evidence"
         );
     } else {
-        anyhow::ensure!(
-            request.decision == DependencyDecision::UserAuthorizeForTask,
-            "Selected cache request lacks task-scoped user authorization"
-        );
-        anyhow::ensure!(
-            request.status == DependencyRequestStatus::Prepared,
-            "Selected cache request was not prepared successfully"
-        );
-        let preparation = request
-            .preparation
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Selected request has no preparation evidence"))?;
-        anyhow::ensure!(
-            matches!(
-                preparation.status,
-                Some(
-                    DependencyPreparationStatus::Prepared
-                        | DependencyPreparationStatus::AlreadyAvailable
-                )
-            ) && preparation.authorization_source == Some(DependencyAuthorizationSource::User),
-            "Selected cache request preparation or authorization evidence is invalid"
-        );
+        validate_user_restore_authorization(request)?;
     }
     let target_arch = session
         .cache_target_arch()

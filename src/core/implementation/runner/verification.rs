@@ -20,9 +20,20 @@ pub(in crate::core::implementation) struct VerificationInput<'a> {
     pub(in crate::core::implementation) command: &'a str,
     pub(in crate::core::implementation) workspace: &'a crate::execution::contract::WorkspaceRef,
     pub(in crate::core::implementation) destination_sha: Option<String>,
-    pub(in crate::core::implementation) cache_context:
-        Option<(Option<&'a Path>, &'a Implementation)>,
+    pub(in crate::core::implementation) cache_context: Option<CargoCacheContext<'a>>,
     pub(in crate::core::implementation) checkpoint: Option<CheckpointInput<'a>>,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::core::implementation) enum CargoCacheContext<'a> {
+    ApplicationGate {
+        repository: Option<&'a Path>,
+        state: &'a Implementation,
+    },
+    ReportScratch {
+        activity_root: Option<&'a Path>,
+        state: &'a Implementation,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -30,6 +41,7 @@ pub(in crate::core::implementation) struct CheckpointInput<'a> {
     pub(in crate::core::implementation) receipt_dir: &'a Path,
     pub(in crate::core::implementation) task_context: &'a str,
     pub(in crate::core::implementation) require_existing_checkpoint: bool,
+    pub(in crate::core::implementation) report_scratch: bool,
 }
 
 #[cfg(test)]
@@ -45,11 +57,15 @@ pub(crate) fn stage_selected_cargo_cache_for_test(
     selection: CargoCacheSelection<'_>,
 ) -> anyhow::Result<()> {
     cargo_cache::stage_selected_with_selection(
-        session,
-        Some(repo),
-        state,
-        cwd,
-        workspace,
+        cargo_cache::CargoCacheStage {
+            session,
+            repo: Some(repo),
+            state,
+            cwd,
+            workspace,
+            command: "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast",
+            report_scratch: false,
+        },
         selection,
     )
 }
@@ -69,7 +85,10 @@ impl Runner {
             command,
             workspace,
             destination_sha,
-            cache_context: Some((repo, state)),
+            cache_context: Some(CargoCacheContext::ApplicationGate {
+                repository: repo,
+                state,
+            }),
             checkpoint: None,
         })
         .map(|result| result.output)

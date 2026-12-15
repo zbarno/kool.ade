@@ -309,6 +309,16 @@ process with both selections when deliberately choosing a cache for a new
 verification; replaying or resuming an existing `Once` action does not create a
 new selection or authorize a different request.
 
+Report verification in its disposable scratch clone may reuse that same
+explicitly selected snapshot only for `cargo +1.98.1 check --locked --offline
+--tests` and a single-filter `cargo +1.98.1 test --locked --offline --lib
+<filter>` command; the Rust toolchain prefix may be omitted. A filter may
+contain only ASCII letters, digits, underscores, and colons, and must be one
+non-flag token. The original task identity must match the selection, and the
+scratch `Cargo.lock` must be byte-identical to the original task lock before
+its package identity and snapshot integrity are checked. These checks remain
+report-only and never replace or satisfy application-owned required gates.
+
 An operator may also explicitly approve reuse of a previously automatic
 ExistingRestore by adding
 `KOOLADE_RUST_VERIFICATION_APPROVE_AUTOMATIC_MANIFEST_SHA256=<64-lowercase-hex>`

@@ -1,6 +1,9 @@
 use super::*;
 use crate::execution::contract::DependencyCacheEcosystemV1;
-use crate::harness::{DependencyKind, DependencyRequest, PackageEcosystem};
+use crate::harness::{
+    DependencyAuthorizationSource, DependencyDecision, DependencyKind, DependencyPreparationStatus,
+    DependencyRequest, DependencyRequestStatus, PackageEcosystem,
+};
 
 fn request(id: &str, task_id: &str) -> DependencyRequest {
     DependencyRequest {
@@ -64,6 +67,18 @@ fn non_unicode_selection_is_rejected_without_disclosing_its_value() {
 #[test]
 fn command_match_is_exact() {
     assert!(is_reuse_command("cargo +1.98.1 test --locked --doc"));
+    assert!(!is_reuse_command(
+        "cargo +1.98.1 check --locked --offline --tests"
+    ));
+    assert!(!is_reuse_command(
+        "cargo test --locked --offline --lib module::test_9"
+    ));
+    assert!(is_report_reuse_command(
+        "cargo +1.98.1 check --locked --offline --tests"
+    ));
+    assert!(is_report_reuse_command(
+        "cargo test --locked --offline --lib module::test_9"
+    ));
     assert!(is_reuse_command(
         "cargo +1.98.1 clippy --locked --offline --all-targets -- -D warnings"
     ));
@@ -72,6 +87,56 @@ fn command_match_is_exact() {
     ));
     assert!(!is_reuse_command(" cargo +1.98.1 test --locked --doc"));
     assert!(!is_reuse_command("cargo +1.98.1 test --locked --doc\n"));
+    assert!(!is_report_reuse_command(
+        "cargo +1.98.1 test --locked --offline --lib focused -- --ignored"
+    ));
+    assert!(!is_report_reuse_command(
+        "cargo test --locked --offline --lib --ignored"
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn report_scratch_lock_must_match_original_task_lock() {
+    let original = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    std::fs::write(original.path().join("Cargo.lock"), b"version = 3\n").unwrap();
+    std::fs::write(scratch.path().join("Cargo.lock"), b"version = 3\n").unwrap();
+    assert!(read_validated_report_locks(scratch.path(), original.path()).is_ok());
+    std::fs::write(scratch.path().join("Cargo.lock"), b"version = 4\n").unwrap();
+    assert!(read_validated_report_locks(scratch.path(), original.path()).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn report_lock_reader_rejects_symlinks_fifos_and_oversized_files() {
+    use std::os::unix::fs::symlink;
+
+    let root = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    std::fs::write(target.path().join("Cargo.lock"), b"version = 3\n").unwrap();
+    symlink(
+        target.path().join("Cargo.lock"),
+        root.path().join("Cargo.lock"),
+    )
+    .unwrap();
+    assert!(read_validated_cargo_lock(root.path()).is_err());
+
+    std::fs::remove_file(root.path().join("Cargo.lock")).unwrap();
+    let fifo = std::ffi::CString::new(
+        root.path()
+            .join("Cargo.lock")
+            .as_os_str()
+            .as_encoded_bytes(),
+    )
+    .unwrap();
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    assert!(read_validated_cargo_lock(root.path()).is_err());
+
+    std::fs::remove_file(root.path().join("Cargo.lock")).unwrap();
+    let file = std::fs::File::create(root.path().join("Cargo.lock")).unwrap();
+    file.set_len(32 * 1024 * 1024 + 1).unwrap();
+    assert!(read_validated_cargo_lock(root.path()).is_err());
 }
 
 #[test]
@@ -150,6 +215,50 @@ fn automatic_reuse_requires_broker_policy_and_matching_provenance() {
     request = automatic_request();
     request.need.command = "cargo fetch --locked --target-dir=/tmp/example".into();
     assert!(!automatic_restore_is_approved(&request));
+}
+
+#[test]
+fn selected_report_restore_requires_task_scoped_user_authorization() {
+    let mut request = request("request-1", "task-1");
+    request.preparation = Some(crate::harness::DependencyPreparationTelemetry {
+        status: Some(DependencyPreparationStatus::Prepared),
+        authorization_source: Some(DependencyAuthorizationSource::User),
+        ..Default::default()
+    });
+    assert!(validate_user_restore_authorization(&request).is_ok());
+    request.decision = DependencyDecision::AutoAuthorize;
+    assert_eq!(
+        validate_user_restore_authorization(&request)
+            .unwrap_err()
+            .to_string(),
+        "Selected cache request lacks task-scoped user authorization"
+    );
+    request.decision = DependencyDecision::UserAuthorizeForTask;
+    request.preparation.as_mut().unwrap().authorization_source =
+        Some(DependencyAuthorizationSource::Automatic);
+    assert!(
+        validate_user_restore_authorization(&request)
+            .unwrap_err()
+            .to_string()
+            .contains("preparation or authorization evidence is invalid")
+    );
+    request.preparation.as_mut().unwrap().authorization_source =
+        Some(DependencyAuthorizationSource::User);
+    request.status = DependencyRequestStatus::Denied;
+    assert_eq!(
+        validate_user_restore_authorization(&request)
+            .unwrap_err()
+            .to_string(),
+        "Selected cache request was not prepared successfully"
+    );
+    request.status = DependencyRequestStatus::Prepared;
+    request.preparation = None;
+    assert_eq!(
+        validate_user_restore_authorization(&request)
+            .unwrap_err()
+            .to_string(),
+        "Selected request has no preparation evidence"
+    );
 }
 
 #[test]

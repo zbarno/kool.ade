@@ -28,11 +28,18 @@ remote execution, QA, custom resource budgets, or requests with private files.
 
 The setting applies only when a local Rust implementation or verification
 session uses the default resource profile. Implementation retains its bounded
-locked test, check, and nextest forms. Verification opts in only for
+locked test, check, and nextest forms. Verification opts in for
 `cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast`,
 `cargo +1.98.1 test --locked --doc`, and
-`cargo +1.98.1 clippy --locked --all-targets -- -D warnings`. These commands
-use the bounded cargo target tmpfs; Verification sets `CARGO_BUILD_JOBS=1`.
+`cargo +1.98.1 clippy --locked --all-targets -- -D warnings`, plus report
+scratch checks in only these additional offline forms:
+`cargo check --locked --offline --tests` or
+`cargo +1.98.1 check --locked --offline --tests`; and
+`cargo test --locked --offline --lib <filter>` or
+`cargo +1.98.1 test --locked --offline --lib <filter>`. A test filter is one
+non-flag ASCII alphanumeric, underscore, or colon token. No extra flags,
+targets, or shell composition qualify. These commands use the bounded cargo
+target tmpfs; Verification sets `CARGO_BUILD_JOBS=1`.
 The exact all-targets nextest command also uses an executor-owned, private,
 executable `/t` tmpfs as
 `TMPDIR`, with page-aligned shares of the selected disk budget: 52% cargo target,

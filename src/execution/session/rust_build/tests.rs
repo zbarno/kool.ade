@@ -126,10 +126,11 @@ fn local_rust_build_budget_applies_to_exact_raw_implementation_clippy() {
 }
 
 #[test]
-fn local_rust_build_budget_applies_to_only_the_three_locked_verification_commands() {
+fn local_rust_build_budget_applies_to_existing_and_exact_report_verification_commands() {
     let default = ResourceBudgetV1::default();
     let opted_in_budget = ResourceBudgetV1 {
         memory_bytes: 8192 * 1024 * 1024,
+        temporary_disk_bytes: 8192 * 1024 * 1024,
         ..default.clone()
     };
     let opted_in = LocalRustBuildResources {
@@ -142,6 +143,10 @@ fn local_rust_build_budget_applies_to_only_the_three_locked_verification_command
         "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast",
         "cargo +1.98.1 test --locked --doc",
         "cargo +1.98.1 clippy --locked --all-targets -- -D warnings",
+        "cargo check --locked --offline --tests",
+        "cargo +1.98.1 check --locked --offline --tests",
+        "cargo test --locked --offline --lib module::case_9",
+        "cargo +1.98.1 test --locked --offline --lib module::case_9",
     ] {
         assert_eq!(
             resources_for_request(
@@ -154,11 +159,27 @@ fn local_rust_build_budget_applies_to_only_the_three_locked_verification_command
             ),
             &opted_in_budget
         );
+        assert_eq!(
+            resources_for_request(
+                &default,
+                None,
+                &argv,
+                Some(command),
+                ExecutionModeV1::Verification,
+                true
+            ),
+            &default,
+            "unset opt-in changed resources for {command}"
+        );
     }
     for command in [
         "cargo test --locked --doc",
         "cargo +1.98.1 test --locked --all-targets",
         "cargo +1.98.1 test --locked --doc && echo done",
+        "cargo check --locked --offline --tests --all-targets",
+        "cargo test --locked --offline --lib --ignored",
+        "cargo test --locked --offline --lib first second",
+        "cargo test --locked --offline --lib module::bad-filter",
     ] {
         assert_eq!(
             resources_for_request(

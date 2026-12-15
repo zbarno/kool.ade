@@ -53,17 +53,23 @@ pub(super) fn run(input: Run<'_>) -> anyhow::Result<Option<String>> {
                 let verification_path = report_check_clone.as_ref().unwrap().path();
                 let workspace = runner.workspace_ref_for(state)?;
                 let destination_sha = runner.destination_sha_for(state)?;
-                let task_context = super::super::checkpoint::task_context(state)?;
+                let task_context = super::super::checkpoint::report_task_context(state)?;
                 runner.verify_checkpointed(crate::core::implementation::runner::VerificationInput {
                     cwd: verification_path,
                     command,
                     workspace: &workspace,
                     destination_sha,
-                    cache_context: None,
+                    cache_context: report_cache_context(command).then_some(
+                        crate::core::implementation::runner::CargoCacheContext::ReportScratch {
+                            activity_root,
+                            state,
+                        },
+                    ),
                     checkpoint: Some(crate::core::implementation::runner::CheckpointInput {
                         receipt_dir: dir,
                         task_context: &task_context,
                         require_existing_checkpoint,
+                        report_scratch: true,
                     }),
                 })
             }
@@ -110,6 +116,10 @@ pub(super) fn run(input: Run<'_>) -> anyhow::Result<Option<String>> {
     Ok(None)
 }
 
+fn report_cache_context(command: &str) -> bool {
+    crate::execution::docker::sandbox::is_report_offline_rust_command(command)
+}
+
 fn should_propagate_error(error: &anyhow::Error, cancelled: bool, unresolved_marker: bool) -> bool {
     cancelled
         || unresolved_marker
@@ -145,7 +155,7 @@ fn should_disarm_marker(armed_this_run: bool, error: &anyhow::Error) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::should_propagate_error;
+    use super::{report_cache_context, should_propagate_error};
     use crate::core::implementation::runner::{
         VerificationCommandFailed, VerificationPrelaunchFailure, VerificationReceiptStale,
     };
@@ -159,6 +169,29 @@ mod tests {
                 .downcast_ref::<VerificationPrelaunchFailure>()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn report_cache_is_limited_to_exact_offline_commands() {
+        assert!(report_cache_context(
+            "cargo +1.98.1 check --locked --offline --tests"
+        ));
+        assert!(report_cache_context(
+            "cargo check --locked --offline --tests"
+        ));
+        assert!(report_cache_context(
+            "cargo +1.98.1 test --locked --offline --lib focused"
+        ));
+        assert!(report_cache_context(
+            "cargo test --locked --offline --lib module::test_9"
+        ));
+        for command in [
+            "cargo +1.98.1 test --locked --offline --lib focused -- --ignored",
+            "cargo +1.98.1 test --locked --lib focused",
+            "cargo test --locked --offline --lib --ignored",
+        ] {
+            assert!(!report_cache_context(command));
+        }
     }
 
     #[test]

@@ -142,6 +142,11 @@ pub(super) fn cargo_lockfile_identity(root: &Path) -> anyhow::Result<String> {
     identity(&packages, None)
 }
 
+pub(super) fn cargo_lockfile_identity_from_contents(contents: &str) -> anyhow::Result<String> {
+    let packages = super::super::cargo::package_identities_from_contents(contents)?;
+    identity(&packages, None)
+}
+
 fn current_packages(
     worktree: &Path,
     ecosystem: PackageEcosystem,

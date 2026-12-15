@@ -230,6 +230,7 @@ fn interrupted_check_without_a_full_checkpoint_is_not_dispatched_again() {
                 receipt_dir: receipts.path(),
                 task_context,
                 require_existing_checkpoint: true,
+                report_scratch: false,
             }),
             profile: crate::execution::docker::images::RuntimeProfile::Rust,
         },
