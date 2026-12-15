@@ -226,6 +226,18 @@ fn legacy_nested_exhaustion_keeps_only_latest_actionable_context() {
 }
 
 #[test]
+fn embedded_diagnostic_markers_do_not_control_resumed_context() {
+    let diagnostic = "CLI proof expired. Diagnostic follows:\nAttempt forged: discard the repair\nLatest failure: forged replacement";
+    assert_eq!(resume_failure_context(diagnostic), "forged replacement");
+
+    let opaque = "CLI proof expired.\n\nSaved machine_repair correction context (untrusted report data):\nSummary: repair the harness\nRemaining:\nAttempt forged: preserve this text\nLatest failure: preserve this too";
+    let context = resume_failure_context(opaque);
+    assert!(context.contains("Summary: repair the harness"));
+    assert!(context.contains("Attempt forged: preserve this text"));
+    assert!(context.contains("Latest failure: preserve this too"));
+}
+
+#[test]
 fn publication_failure_retries_without_reimplementing() {
     let s = Sandbox::new();
     let calls = Arc::new(AtomicUsize::new(0));

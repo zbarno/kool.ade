@@ -1,20 +1,20 @@
 use super::*;
 
-pub(super) struct Context<'a> {
-    pub(super) state: &'a Implementation,
-    pub(super) status: &'a str,
-    pub(super) log: &'a str,
-    pub(super) specification: &'a str,
-    pub(super) history_evidence: &'a str,
-    pub(super) user_context: Option<&'a str>,
-    pub(super) prior_failure: &'a str,
-    pub(super) feedback: &'a str,
-    pub(super) previous_response: &'a str,
-    pub(super) dir: &'a Path,
-    pub(super) stamp: i64,
+pub(in crate::core::implementation) struct Context<'a> {
+    pub(in crate::core::implementation) state: &'a Implementation,
+    pub(in crate::core::implementation) status: &'a str,
+    pub(in crate::core::implementation) log: &'a str,
+    pub(in crate::core::implementation) specification: &'a str,
+    pub(in crate::core::implementation) history_evidence: &'a str,
+    pub(in crate::core::implementation) user_context: Option<&'a str>,
+    pub(in crate::core::implementation) prior_failure: &'a str,
+    pub(in crate::core::implementation) feedback: &'a str,
+    pub(in crate::core::implementation) previous_response: &'a str,
+    pub(in crate::core::implementation) dir: &'a Path,
+    pub(in crate::core::implementation) stamp: i64,
 }
 
-pub(super) fn build(c: Context<'_>) -> (String, PathBuf) {
+pub(in crate::core::implementation) fn build(c: Context<'_>) -> (String, PathBuf) {
     let correction_context =
         super::correction_context::bound(super::correction_context::CorrectionContext {
             prior_failure: c.prior_failure,
@@ -90,10 +90,10 @@ pub(super) fn build(c: Context<'_>) -> (String, PathBuf) {
         ));
     }
     if !correction_context.0.is_empty() {
-        prompt.push_str(&format!("\n\nPREVIOUS STOP / CORRECTION REQUIRED (prior run, context only):\n{}\nThis run has a fresh report, verification, harness, and self-repair budget. Prior attempts do not consume it. Preserve previous work; do not treat previous retry exhaustion as a current blocker. Actual unmet prerequisites and acceptance checks still apply.\n", correction_context.0));
+        prompt.push_str(&format!("\n\nPREVIOUS STOP / CORRECTION REQUIRED (prior run, context only):\n{}\nThis run has a fresh report, verification, harness, and self-repair budget. Prior attempts do not consume it. Preserve previous work; do not treat previous retry exhaustion as a current blocker. Copy the exact acceptance criterion text, including every requirement ID and every requirement in that criterion; if the report omitted one, add it with concrete evidence. Actual unmet prerequisites and acceptance checks still apply.\n", correction_context.0));
     }
     if !correction_context.1.is_empty() {
-        prompt.push_str(&format!("\n\nPREVIOUS STOP / CORRECTION REQUIRED:\n{}\nContinue in this same task repository. Treat this as a correction history: keep earlier fixes and address the newest failure without reintroducing older ones. Inspect and preserve existing work. Correct the report or implementation and rerun affected checks. Copy acceptance criterion text EXACTLY, including any spelling mistakes; do not edit the ticket to satisfy this check. Return the full JSON report, not just the correction. Do not weaken or bypass failing checks. Before repeating recovery, check whether the failure is a fixed contradiction in the frozen base/history; if so, preserve the evidence and report the exact human decision needed instead of repeating machine checks. Report blocked for prerequisites or decisions that require human intervention.\nPrevious response (possibly truncated):\n{}", correction_context.1, correction_context.2));
+        prompt.push_str(&format!("\n\nPREVIOUS STOP / CORRECTION REQUIRED:\n{}\nContinue in this same task repository. Treat this as a correction history: keep earlier fixes and address the newest failure without reintroducing older ones. Inspect and preserve existing work. Correct the report or implementation and rerun affected checks. Copy the exact acceptance criterion text, including every requirement ID and every requirement in that criterion; if the report omitted one, add it with concrete evidence. Do not edit the ticket to satisfy this check. Return the full JSON report, not just the correction. Do not weaken or bypass failing checks. Before repeating recovery, check whether the failure is a fixed contradiction in the frozen base/history; if so, preserve the evidence and report the exact human decision needed instead of repeating machine checks. Report blocked for prerequisites or decisions that require human intervention.\nPrevious response (possibly truncated):\n{}", correction_context.1, correction_context.2));
     }
     let report_path = c.dir.join(format!("{}-report.json", c.stamp));
     prompt.push_str("\n\nAfter verification, return the complete JSON report as your final response. Kool.ad/e saves that report outside the sandbox. Do not write a report file with koolade_bash.\nYou may fix the root cause of encountered failures and add regression coverage in this task repository when necessary. Keep repairs focused, preserve checks, and do not commit them yourself: Kool.ad/e verifies and commits the task and its recovery fixes together atomically.\n");
@@ -107,140 +107,5 @@ fn history_section(history_evidence: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Context, build, history_section};
-    use crate::core::implementation::{
-        Implementation, TaskRepositoryKind, status::ImplementationStatus,
-    };
-    use std::path::Path;
-
-    #[test]
-    fn built_prompt_context_maps_every_value_and_requires_valid_status() {
-        let mut state = Implementation {
-            ticket: "TICKET_PATH_SENTINEL".into(),
-            task_uid: None,
-            ticket_text: "TICKET_CONTENT_SENTINEL".into(),
-            approved_specification: None,
-            approved_product_context: Some("PRODUCT_MODULES_SENTINEL".into()),
-            completed_dependency_context: None,
-            manager_repair_context: None,
-            branch: "topic/test".into(),
-            source_branch: None,
-            destination_branch: None,
-            source_ref: None,
-            source_commit: None,
-            repository_id: None,
-            project_id: None,
-            workspace_uid: None,
-            repository_identity: None,
-            push_repository: None,
-            repository_cache: None,
-            task_repository_allocation_key: None,
-            base: "main".into(),
-            base_commit: "base".into(),
-            task_repository: Path::new("/task").into(),
-            task_repository_kind: TaskRepositoryKind::Clone,
-            task_repository_ready: false,
-            task_repositories: vec![],
-            task_repository_commits: Default::default(),
-            status: ImplementationStatus::Implementing,
-            detail: String::new(),
-            pr_url: None,
-            verified_head: None,
-            auto_merge: false,
-            merged_commit: None,
-            pr_state: None,
-            pr_details: None,
-            pr_checked_at: None,
-            pr_check_attempted_at: None,
-            pr_check_error: None,
-            independent_check: None,
-            cleanup: Default::default(),
-        };
-        let (prompt, _) = build(Context {
-            state: &state,
-            status: "CURRENT_STATUS_SENTINEL",
-            log: "RECENT_COMMITS_SENTINEL",
-            specification: "APPROVED_SPEC_SENTINEL",
-            history_evidence: "",
-            user_context: Some(&format!(
-                "Validated task directions\n{}\n-decision=last-id LAST_DIRECTION_SENTINEL",
-                "constraint ".repeat(900)
-            )),
-            prior_failure: "",
-            feedback: "",
-            previous_response: "",
-            dir: Path::new("/task"),
-            stamp: 1,
-        });
-        assert!(prompt.contains("TICKET PATH: TICKET_PATH_SENTINEL\nTICKET CONTENT:\nTICKET_CONTENT_SENTINEL\n\nAPPROVED SPECIFICATION:\nAPPROVED_SPEC_SENTINEL"));
-        assert!(prompt.contains("AFFECTED PRODUCT MODULES (FROZEN AT TASK APPROVAL):\nPRODUCT_MODULES_SENTINEL\n\nCURRENT STATUS:\nCURRENT_STATUS_SENTINEL\nRECENT COMMITS:\nRECENT_COMMITS_SENTINEL"));
-        assert!(prompt.contains(crate::core::implementation::report::required_response_shape()));
-        assert!(prompt.contains("decision=last-id LAST_DIRECTION_SENTINEL"));
-        assert!(prompt.contains(
-            "The status value must be exactly `complete` or `blocked`; no other status is valid."
-        ));
-
-        let realistic_ticket = format!(
-            "{}\n",
-            "A realistic approved implementation requirement.".repeat(100)
-        );
-        state.ticket_text = realistic_ticket.clone();
-        let feedback = "The previous report omitted retry feedback; preserve the implementation and correct the failed criterion.";
-        let previous_response = "Prior response with the full correction context.";
-        let (retry_prompt, _) = build(Context {
-            state: &state,
-            status: "retry status",
-            log: "retry log",
-            specification: &realistic_ticket,
-            history_evidence: "inline history facts",
-            user_context: Some("Validated task directions: preserve the approved change."),
-            prior_failure: "prior failure context",
-            feedback,
-            previous_response,
-            dir: Path::new("/task"),
-            stamp: 2,
-        });
-        assert_eq!(retry_prompt.matches(&realistic_ticket).count(), 1);
-        assert!(retry_prompt.contains(&format!(
-            "TICKET CONTENT:\n{realistic_ticket}\n\nAPPROVED SPECIFICATION:\nSee TICKET CONTENT above; it is the complete approved specification (byte-identical)."
-        )));
-        assert!(retry_prompt.contains("\n\nAPPROVED SPECIFICATION:\n"));
-        assert!(retry_prompt.contains("APPLICATION-VALIDATED TASK DECISIONS:"));
-        assert!(retry_prompt.contains(feedback));
-        assert!(retry_prompt.contains(previous_response));
-
-        let whitespace_distinct = format!(" {realistic_ticket}");
-        let (distinct_prompt, _) = build(Context {
-            state: &state,
-            status: "retry status",
-            log: "retry log",
-            specification: &whitespace_distinct,
-            history_evidence: "inline history facts",
-            user_context: None,
-            prior_failure: "",
-            feedback,
-            previous_response,
-            dir: Path::new("/task"),
-            stamp: 3,
-        });
-        assert!(distinct_prompt.contains(&format!(
-            "TICKET CONTENT:\n{realistic_ticket}\n\nAPPROVED SPECIFICATION:\n{whitespace_distinct}"
-        )));
-        assert!(distinct_prompt.contains(feedback));
-        assert!(distinct_prompt.contains(previous_response));
-    }
-
-    #[test]
-    fn history_prompt_keeps_facts_inline_without_advertising_host_path() {
-        let section = history_section("reachable files: src/lib.rs (2 commits)");
-
-        assert!(section.contains("all history facts are inline below"));
-        assert!(section.contains("reachable files: src/lib.rs (2 commits)"));
-        assert!(section.contains("Do not try to read any host paths"));
-        assert!(section.contains("Save edits in a separate tool call before building or testing"));
-        assert!(section.contains("Oversized build output can prevent workspace synchronization and discard edits made in the same call"));
-        assert!(!section.contains("history-preflight.txt"));
-        assert!(!section.contains("also saved at"));
-    }
-}
+#[path = "prompt/tests.rs"]
+mod tests;
