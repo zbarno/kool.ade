@@ -1,6 +1,8 @@
 use super::*;
 use std::collections::BTreeSet;
 
+const CANONICAL_CARGO_FORMAT_GATE: &str = "cargo +1.98.1 fmt --all --check";
+
 pub(super) fn already_verified(
     dir: &Path,
     state: &Implementation,
@@ -54,7 +56,14 @@ pub(super) fn commands_to_run(
         append_reported_check(&required, &mut reported_commands, command);
     }
     reported_commands.retain(|command| !required.contains(command));
-    let mut commands = reported_commands;
+    let format_gate_first = required
+        .first()
+        .is_some_and(|gate| gate == CANONICAL_CARGO_FORMAT_GATE);
+    let mut commands = Vec::new();
+    if format_gate_first {
+        commands.push(CANONICAL_CARGO_FORMAT_GATE.to_owned());
+    }
+    commands.extend(reported_commands);
     for command in &required {
         if !commands.contains(command) {
             commands.push(command.clone());
@@ -184,10 +193,10 @@ mod tests {
     }
 
     #[test]
-    fn focused_checks_precede_exact_required_gates_and_gates_are_application_owned() {
+    fn required_format_gate_precedes_scratch_cargo_checks_and_required_order_is_preserved() {
         let directory = tempfile::tempdir().unwrap();
         let mandatory = [
-            "cargo +1.98.1 fmt --all --check",
+            CANONICAL_CARGO_FORMAT_GATE,
             "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast",
             "cargo +1.98.1 test --locked --doc",
             "cargo +1.98.1 clippy --locked --all-targets -- -D warnings",
@@ -195,6 +204,7 @@ mod tests {
         let plan = commands_to_run(
             directory.path(),
             &[
+                mandatory[0].into(),
                 mandatory[1].into(),
                 "cargo +1.98.1 test --locked --offline --lib focused".into(),
             ],
@@ -205,17 +215,17 @@ mod tests {
             &[],
         )
         .unwrap();
+        assert_eq!(plan.commands[0], CANONICAL_CARGO_FORMAT_GATE);
         assert_eq!(
-            plan.commands[0],
-            "cargo +1.98.1 test --locked --offline --lib focused"
+            plan.commands,
+            [
+                CANONICAL_CARGO_FORMAT_GATE,
+                "cargo +1.98.1 test --locked --offline --lib focused",
+                mandatory[1],
+                mandatory[2],
+                mandatory[3],
+            ]
         );
-        let planned_gates = plan
-            .commands
-            .iter()
-            .skip(1)
-            .map(String::as_str)
-            .collect::<Vec<_>>();
-        assert_eq!(planned_gates.as_slice(), mandatory.as_slice());
         for gate in mandatory {
             assert!(plan.application_owned.contains(gate));
             assert_eq!(
@@ -226,6 +236,40 @@ mod tests {
                 1
             );
         }
+    }
+
+    #[test]
+    fn non_cargo_scratch_checks_keep_their_existing_order() {
+        let directory = tempfile::tempdir().unwrap();
+        let required = ["dotnet test", "npm test"];
+        let plan = commands_to_run(
+            directory.path(),
+            &["npm run focused".into()],
+            &required.map(str::to_owned),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            plan.commands,
+            ["npm run focused", "dotnet test", "npm test"]
+        );
+    }
+
+    #[test]
+    fn format_gate_is_not_moved_ahead_when_it_is_not_first_required() {
+        let directory = tempfile::tempdir().unwrap();
+        let required = ["cargo test --locked", CANONICAL_CARGO_FORMAT_GATE];
+        let plan = commands_to_run(
+            directory.path(),
+            &["cargo check --locked --offline".into()],
+            &required.map(str::to_owned),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            plan.commands,
+            ["cargo check --locked --offline", required[0], required[1]]
+        );
     }
 
     #[test]
