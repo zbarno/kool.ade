@@ -2,7 +2,9 @@ use super::*;
 use crate::artifacts::planning_store::PlanningStore;
 use sha2::{Digest, Sha256};
 
+mod review_result;
 mod task_progress;
+use review_result::{LifecycleReviewResult, persist_lifecycle_review_result};
 pub(in crate::core::implementation) use task_progress::record_implementation_finished;
 
 #[cfg(test)]
@@ -26,47 +28,65 @@ pub(super) fn execute(
     let planning_store = context.planning_store;
     let publication_mode = policy.publication_mode;
     let auto_publish_gate = policy.auto_publish_gate;
-    if publication_mode == PublicationMode::CreatePullRequest
+    let review_refresh_resume = crate::core::implementation::load_code_review_refresh_for_state(
+        dir,
+        state.verified_head.as_deref(),
+    )?
+    .is_some();
+    if review_refresh_resume {
+        super::code_review::validate_review_retry_inputs(dir, state, runner)?;
+    }
+    if !review_refresh_resume
+        && publication_mode == PublicationMode::CreatePullRequest
         && publication::implementation_is_done(planning_store, state)?
     {
         // PR work resumes from frozen Done evidence. Re-running an author and
         // reviewer here would attempt to mutate an already completed task.
         return prepare_and_publish(planning_store, repo, dir, state, harness, runner, &policy);
     }
-    if dir.join("base-reconciliation.json").exists() {
-        super::initial_reconciliation::prepare(
+    if !review_refresh_resume {
+        if dir.join("base-reconciliation.json").exists() {
+            super::initial_reconciliation::prepare(
+                repo,
+                dir,
+                state,
+                harness,
+                runner,
+                policy.user_context,
+                policy.accrual.as_ref(),
+            )?;
+        }
+        integration::integrate_reviewed_dependencies(
+            planning_store,
+            context.state_root,
             repo,
+            dir,
+            state,
+            runner,
+        )?;
+        integration::integrate_subtasks(
+            planning_store,
+            context.state_root,
+            repo,
+            dir,
+            state,
+            runner,
+        )?;
+        verification::prepare_verified(
+            Some(planning_store),
+            repo,
+            policy.verification_activity_root(repo),
             dir,
             state,
             harness,
             runner,
             policy.user_context,
+            policy.latest_decision_uid,
             policy.accrual.as_ref(),
+            policy.computer_use,
         )?;
     }
-    integration::integrate_reviewed_dependencies(
-        planning_store,
-        context.state_root,
-        repo,
-        dir,
-        state,
-        runner,
-    )?;
-    integration::integrate_subtasks(planning_store, context.state_root, repo, dir, state, runner)?;
-    verification::prepare_verified(
-        Some(planning_store),
-        repo,
-        policy.verification_activity_root(repo),
-        dir,
-        state,
-        harness,
-        runner,
-        policy.user_context,
-        policy.latest_decision_uid,
-        policy.accrual.as_ref(),
-        policy.computer_use,
-    )?;
-    let author_identity = harness.current_execution_identity();
+    let author_identity = super::code_review::verified_author_identity(dir, state, harness)?;
     let lifecycle_task = state
         .task_uid
         .as_deref()
@@ -78,13 +98,26 @@ pub(super) fn execute(
         .flatten();
     let review_result =
         super::code_review::review_verified(dir, state, lifecycle_task.as_ref(), harness, runner);
-    super::code_review::persist_lifecycle_review(
-        planning_store,
-        dir,
-        state,
-        runner,
-        author_identity.as_ref(),
-    )?;
+    let review_result = match persist_lifecycle_review_result(review_result, || {
+        super::code_review::persist_lifecycle_review(
+            planning_store,
+            dir,
+            state,
+            runner,
+            Some(&author_identity),
+        )?;
+        Ok(())
+    })? {
+        LifecycleReviewResult::Expired(error) => return Err(error),
+        LifecycleReviewResult::Verdict(result) => result,
+    };
+    if review_refresh_resume {
+        crate::core::implementation::clear_code_review_refresh_resume(dir)?;
+        if review_result.is_ok() {
+            return publication::hold_for_review(dir, state);
+        }
+        save(dir, state)?;
+    }
     review_result?;
     if let Some(task_uid) = state.task_uid.as_deref()
         && let Some(task) = crate::core::lifecycle::LifecycleStore::new(planning_store)

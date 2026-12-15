@@ -13,7 +13,6 @@ fn expired_implementation_proof_is_typed_with_the_dispatch_route() {
         model: Some("selected-model".into()),
         provenance,
     };
-
     let error = harness.execute(&request(None)).unwrap_err();
     let crate::error::AppError::ProviderCapabilityEvidenceExpired { binding, .. } = error else {
         panic!("Implementation pre-dispatch expiry should be typed")
@@ -101,6 +100,204 @@ fn repair_route_expiry_and_auth_or_version_changes_require_explicit_resume() {
     );
     auth_changed.capability_expires_at_unix_ms = Some(0);
     assert_resume_required(auth_changed, None);
+}
+
+#[test]
+fn only_exact_read_only_code_review_dispatch_gets_typed_expiry() {
+    let mut provenance = test_route_provenance("pi");
+    provenance.role = crate::execution::contract::HarnessRole::CodeReviewer;
+    provenance.work_category = Some(crate::persistence::harness_settings::QA.into());
+    provenance.selected_model = Some("selected-model".into());
+    provenance.requested_model = Some("selected-model".into());
+    provenance.capability_expires_at_unix_ms = Some(0);
+    provenance.profile_evidence_id = Some(
+        crate::execution::contract::profile_evidence_id_for_snapshot(
+            "pi",
+            Some("supported"),
+            provenance.authentication_mode.unwrap(),
+            provenance.role.harness_mode().profile(),
+        ),
+    );
+    let calls = Arc::new(AtomicUsize::new(0));
+    let qa_route = RoutedHarness {
+        inner: Box::new(CountHarness(calls.clone(), "supported")),
+        harness_id: "pi".into(),
+        model: Some("selected-model".into()),
+        provenance,
+    };
+    let harness = ImplementationQaHarness {
+        implementation: Box::new(CountHarness(
+            Arc::new(AtomicUsize::new(0)),
+            "implementation",
+        )),
+        qa: Box::new(qa_route),
+        repair: None,
+    };
+    let (request, identity) = rendered_code_review_request();
+    let provenance = harness.route_provenance(&request).unwrap();
+    assert_eq!(
+        provenance.role,
+        crate::execution::contract::HarnessRole::CodeReviewer
+    );
+    assert_eq!(
+        provenance.work_category.as_deref(),
+        Some(crate::persistence::harness_settings::QA)
+    );
+    assert_eq!(provenance.provider_id, "pi");
+    assert_eq!(provenance.selected_model.as_deref(), Some("selected-model"));
+    let error = crate::harness::with_uncontained_provider_test_execution(|| {
+        harness.execute_review(&request, &identity)
+    })
+    .unwrap_err();
+    let crate::error::AppError::ProviderCapabilityEvidenceExpired { binding, proof } = error else {
+        panic!("Exact CodeReviewer expiry should retain typed route evidence")
+    };
+    assert_eq!(
+        binding.role,
+        crate::execution::contract::HarnessRole::CodeReviewer
+    );
+    assert_eq!(
+        binding.work_category,
+        crate::persistence::harness_settings::QA
+    );
+    let failure = crate::core::implementation::Failure::awaiting_capability_refresh_with_proof(
+        "expired review proof",
+        *binding,
+        *proof,
+    );
+    assert_eq!(
+        failure.recovery,
+        crate::core::implementation::RecoveryDisposition::AwaitCapabilityRefresh
+    );
+    assert!(matches!(
+        crate::harness::with_uncontained_provider_test_execution(|| harness.execute(&request)),
+        Err(crate::error::AppError::ProviderCapabilityEvidenceExpired { .. })
+    ));
+    assert!(matches!(
+        crate::harness::with_uncontained_provider_test_execution(|| {
+            harness.execute_with_model(&request, Some("selected-model"))
+        }),
+        Err(crate::error::AppError::ProviderCapabilityEvidenceExpired { .. })
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn code_review_expiry_without_review_phase_stays_user_action() {
+    let mut provenance = test_route_provenance("pi");
+    provenance.role = crate::execution::contract::HarnessRole::CodeReviewer;
+    provenance.work_category = Some(crate::persistence::harness_settings::QA.into());
+    provenance.capability_expires_at_unix_ms = Some(0);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let harness = RoutedHarness {
+        inner: Box::new(CountHarness(calls.clone(), "supported")),
+        harness_id: "pi".into(),
+        model: Some("selected-model".into()),
+        provenance,
+    };
+    let mut request = request(Some("runtime_qa_review"));
+    request.mode = crate::harness::ExecutionMode::ReadOnlyAnalysis;
+    assert!(matches!(
+        harness.execute(&request),
+        Err(crate::error::AppError::ProviderCapabilityMismatch { .. })
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn read_only_expiry_without_the_code_reviewer_role_stays_user_action() {
+    let mut provenance = test_route_provenance("pi");
+    provenance.capability_expires_at_unix_ms = Some(0);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let harness = RoutedHarness {
+        inner: Box::new(CountHarness(calls.clone(), "supported")),
+        harness_id: "pi".into(),
+        model: Some("selected-model".into()),
+        provenance,
+    };
+    let (request, identity) = rendered_code_review_request();
+    assert!(matches!(
+        crate::harness::with_uncontained_provider_test_execution(
+            || harness.execute_review(&request, &identity)
+        ),
+        Err(crate::error::AppError::ProviderCapabilityMismatch { .. })
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+fn rendered_code_review_request() -> (
+    crate::harness::PlanningRequest,
+    crate::harness::ReviewExecutionIdentity,
+) {
+    use crate::harness::prompt_catalog::{
+        EvidenceConfidentiality, EvidenceItem, EvidenceOrigin, PromptRole, RoleInputV1,
+        RolePayloadV1,
+    };
+    let reviewer = uuid::Uuid::new_v4().hyphenated().to_string();
+    let reviewer_session = uuid::Uuid::new_v4().hyphenated().to_string();
+    let author = uuid::Uuid::new_v4().hyphenated().to_string();
+    let author_session = uuid::Uuid::new_v4().hyphenated().to_string();
+    let role = PromptRole::CodeReviewer;
+    let rendered = crate::harness::prompt_catalog::render(&RoleInputV1 {
+        role,
+        workspace_uid: "synthetic-workspace".into(),
+        feature_uid: "synthetic-feature".into(),
+        task_uid: Some("synthetic-task".into()),
+        original_goal: "Review the verified synthetic change".into(),
+        approved_spec_ref: Some("approved-task-specification".into()),
+        approved_spec_hash: Some("a".repeat(64)),
+        decision_refs: Vec::new(),
+        evidence_manifest: vec![EvidenceItem {
+            id: "verified-test-report-0".into(),
+            workspace_uid: "synthetic-workspace".into(),
+            origin: EvidenceOrigin::Application,
+            confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+            source: "validated verification report".into(),
+            content: "synthetic verification passed".into(),
+        }],
+        execution_policy_ref: "code-review/read-only-immutable-diff/v1".into(),
+        output_schema_version: role.output_schema_version().into(),
+        payload: RolePayloadV1::Review {
+            subject_revision: "base...head".into(),
+            subject_hash: "b".repeat(64),
+            author_run_id: author,
+            reviewer_run_id: reviewer.clone(),
+            author_session_id: Some(author_session),
+            reviewer_session_id: Some(reviewer_session.clone()),
+            requirements_matrix: vec!["Synthetic requirement".into()],
+            explicit_exclusions: Vec::new(),
+        },
+    })
+    .unwrap();
+    let (progress_tx, _progress_rx) = std::sync::mpsc::channel();
+    let identity = crate::harness::ReviewExecutionIdentity {
+        execution_id: reviewer,
+        session_id: reviewer_session,
+        runtime_qa_screenshot_review: None,
+    };
+    let request = crate::harness::PlanningRequest {
+        investigation_authorization: None,
+        mode: crate::harness::ExecutionMode::ReadOnlyAnalysis,
+        task_id: Some("synthetic-task".into()),
+        execution_workspace: None,
+        destination_sha: None,
+        authorization_verifier: None,
+        prompt_manifest: Some(rendered.manifest),
+        reasoning_level: "high".into(),
+        telemetry_phase: Some("independent_code_review".into()),
+        repo_root: std::path::PathBuf::from("/synthetic/project"),
+        runtime_config_source: None,
+        prompt_body: rendered.user,
+        system_instructions: rendered.system,
+        timeout: std::time::Duration::from_secs(1),
+        progress_tx,
+        cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        review_identity: Some(identity.clone()),
+        selected_reference: None,
+        planner_reference_context: None,
+        computer_use: None,
+    };
+    (request, identity)
 }
 
 fn assert_resume_required(

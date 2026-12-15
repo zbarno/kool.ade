@@ -88,9 +88,13 @@ impl Failure {
         binding: crate::harness::CapabilityRefreshBindingV1,
         proof: crate::harness::CapabilityRefreshProofV1,
     ) -> Self {
-        if binding.role != crate::execution::contract::HarnessRole::Implementer
-            || binding.work_category != crate::persistence::harness_settings::IMPLEMENTATION
-        {
+        let implementation_route = binding.role
+            == crate::execution::contract::HarnessRole::Implementer
+            && binding.work_category == crate::persistence::harness_settings::IMPLEMENTATION;
+        let code_review_route = binding.role
+            == crate::execution::contract::HarnessRole::CodeReviewer
+            && binding.work_category == crate::persistence::harness_settings::QA;
+        if !implementation_route && !code_review_route {
             return Self::new(
                 FailureKind::ProviderCapabilityMismatch,
                 RecoveryDisposition::UserAction,

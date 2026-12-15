@@ -1,4 +1,7 @@
 use super::*;
+mod author_identity;
+pub(super) use author_identity::resolve_review_author;
+pub(in crate::core::implementation) use author_identity::validate_review_retry_inputs;
 
 pub(super) fn review_verified_inner(
     dir: &Path,
@@ -36,12 +39,7 @@ pub(super) fn review_verified_inner(
                 "Independent code review is blocked: approved task specification is missing"
             )
         })?;
-    let author = arbitration_author
-        .cloned()
-        .or_else(|| harness.current_execution_identity())
-        .ok_or_else(|| {
-        anyhow::anyhow!("Independent code review is blocked: controller author run/session receipt is unavailable")
-    })?;
+    let author = resolve_review_author(dir, head, harness, arbitration_author)?;
     ensure_identity(&author, "author")?;
     anyhow::ensure!(
         git_head(runner, &state.task_repository)? == head,

@@ -19,6 +19,12 @@ pub(in crate::core::implementation) fn prepare_verified(
 ) -> anyhow::Result<()> {
     let (clean, head) = workspace::prepare_workspace(repo, dir, state, runner)?;
     let already_verified = requirements::already_verified(dir, state, clean, &head)?;
+    let review_refresh_resume = crate::core::implementation::load_code_review_refresh_for_state(
+        dir,
+        state.verified_head.as_deref(),
+    )?
+    .is_some();
+    enforce_review_refresh_verified(review_refresh_resume, already_verified)?;
     if already_verified {
         recovery::AcceptedCandidate::clear(dir)?;
     }
@@ -56,3 +62,18 @@ pub(in crate::core::implementation) fn prepare_verified(
     }
     Ok(())
 }
+
+fn enforce_review_refresh_verified(
+    review_refresh_resume: bool,
+    already_verified: bool,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !review_refresh_resume || already_verified,
+        "The saved verified code-review subject changed before reviewer-proof refresh. Automatic recovery stopped before implementation or verification; inspect the task and explicitly Resume it."
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "prepare/review_refresh_tests.rs"]
+mod review_refresh_tests;

@@ -124,7 +124,7 @@ fn stale_selected_route_exposes_the_exact_binding_while_proof_refreshes() {
 #[test]
 fn capability_refresh_state_requires_fresh_proof_and_rejects_route_changes() {
     use crate::persistence::harness_settings::{
-        DetectedHarness, HarnessSettings, IMPLEMENTATION, MANAGER, WorkRoute,
+        DetectedHarness, HarnessSettings, IMPLEMENTATION, MANAGER, QA, WorkRoute,
     };
     let stale_settings = HarnessSettings {
         work_routes: std::collections::BTreeMap::from([(
@@ -193,6 +193,73 @@ fn capability_refresh_state_requires_fresh_proof_and_rejects_route_changes() {
             ),
             CapabilityRefreshRouteState::Ready
         );
+
+        let code_review_binding = crate::harness::CapabilityRefreshBindingV1 {
+            provider_id: "pi".into(),
+            role: crate::execution::contract::HarnessRole::CodeReviewer,
+            work_category: QA.into(),
+            selected_model: "pinned-model".into(),
+            requested_model: Some("pinned-model".into()),
+            observed_at_unix_ms: 1,
+        };
+        let code_review_proof = crate::harness::CapabilityRefreshProofV1 {
+            cli_version: snapshot.cli_version.clone().unwrap(),
+            authentication_mode: snapshot.authentication_mode,
+            profile_evidence_id: snapshot.worker_profile_id.clone(),
+        };
+        let mut code_review_settings = fresh.clone();
+        code_review_settings.work_routes.insert(
+            QA.into(),
+            WorkRoute {
+                harness: "pi".into(),
+                model: Some("pinned-model".into()),
+            },
+        );
+        crate::persistence::harness_settings::save(&code_review_settings).unwrap();
+        assert_eq!(
+            capability_refresh_route_state_with_proof(
+                &code_review_binding,
+                None,
+                &Default::default(),
+                &Default::default()
+            ),
+            CapabilityRefreshRouteState::Failed
+        );
+        let invalid_review_proof = crate::harness::CapabilityRefreshProofV1 {
+            cli_version: String::new(),
+            authentication_mode: crate::execution::contract::AuthenticationModeV1::Unknown,
+            profile_evidence_id: String::new(),
+        };
+        assert_eq!(
+            capability_refresh_route_state_with_proof(
+                &code_review_binding,
+                Some(&invalid_review_proof),
+                &Default::default(),
+                &Default::default()
+            ),
+            CapabilityRefreshRouteState::Failed
+        );
+        assert_eq!(
+            capability_refresh_route_state_with_proof(
+                &code_review_binding,
+                Some(&code_review_proof),
+                &Default::default(),
+                &Default::default()
+            ),
+            CapabilityRefreshRouteState::Ready
+        );
+        let mut changed_review_proof = code_review_proof.clone();
+        changed_review_proof.cli_version = "changed-version".into();
+        assert_eq!(
+            capability_refresh_route_state_with_proof(
+                &code_review_binding,
+                Some(&changed_review_proof),
+                &Default::default(),
+                &Default::default()
+            ),
+            CapabilityRefreshRouteState::EvidenceChanged
+        );
+        crate::persistence::harness_settings::save(&fresh).unwrap();
 
         let mut no_newer_proof = binding.clone();
         no_newer_proof.observed_at_unix_ms = fresh.discovered["pi"].checked_at_unix_ms;

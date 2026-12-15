@@ -10,6 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "persisted_v1_retry/expired_new_head.rs"]
+mod expired_new_head;
+
 struct NoReviewCalls {
     calls: AtomicUsize,
     identity: ReviewExecutionIdentity,

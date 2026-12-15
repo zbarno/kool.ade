@@ -34,7 +34,14 @@ mod recovery;
 mod repair_context;
 pub(crate) mod report;
 mod repository_cache;
+mod review_refresh;
 pub(crate) use repository_cache::{prepare_planning_assessment_clone, prepare_workflow_clone};
+#[cfg(test)]
+pub(crate) use review_refresh::CodeReviewRefreshResumeV1;
+pub(crate) use review_refresh::{
+    clear as clear_code_review_refresh_resume, is_review_failure as is_code_review_refresh_failure,
+    load_for_state as load_code_review_refresh_for_state, save as save_code_review_refresh_resume,
+};
 mod runner;
 #[cfg(test)]
 pub(crate) use runner::install_scoped_test_verification_executor;
