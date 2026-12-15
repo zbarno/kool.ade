@@ -53,25 +53,7 @@ pub(super) fn render(
         .as_ref()
         .map(|(id, _)| id.clone())
         .unwrap_or_else(|| workspace_uid.clone());
-    let original_goal = project
-        .chat
-        .iter()
-        .rev()
-        .find(|message| message.role == crate::domain::chatlog::ChatRole::User)
-        .map(|message| crate::core::context_build::clip(&message.text, 4000))
-        .or_else(|| {
-            project
-                .state
-                .active_feature
-                .as_ref()
-                .map(|(_, text)| crate::core::workflow::feature_contract(text))
-        })
-        .unwrap_or_else(|| "Provide an accurate update on current workspace activity.".into());
-    let original_goal = if original_goal.trim().is_empty() {
-        "Provide an accurate update on current workspace activity.".into()
-    } else {
-        crate::core::context_build::clip_bytes(&original_goal, 16 * 1024)
-    };
+    let original_goal = original_goal(project);
     let approved_spec = project.state.active_feature.as_ref().filter(|(id, _)| {
         crate::core::workflow::feature_approved(
             &project.state.planning_store,
@@ -135,7 +117,7 @@ pub(super) fn render(
         .collect();
     evidence_manifest = deduplicate_evidence(evidence_manifest)?;
     let (evidence_manifest, context_resolution) =
-        context::resolve_sources(evidence_manifest, &original_goal);
+        context::resolve_sources_with_events(evidence_manifest, &original_goal, events);
     let context_telemetry = context::telemetry(
         &evidence_manifest,
         &context_resolution,
@@ -225,6 +207,23 @@ pub(super) fn render(
         code_review_targets,
         context_telemetry,
     })
+}
+
+fn original_goal(project: &super::super::session::Project) -> String {
+    // A Manager batch is background work, not a continuation of whichever
+    // planner message or queued event happened to be supplied. Events remain evidence in the prompt;
+    // only structured feature state can supply a non-neutral goal.
+    let goal = project
+        .state
+        .active_feature
+        .as_ref()
+        .map(|(_, text)| crate::core::workflow::feature_contract(text))
+        .unwrap_or_else(|| "Provide an accurate update on current workspace activity.".into());
+    if goal.trim().is_empty() {
+        "Provide an accurate update on current workspace activity.".into()
+    } else {
+        crate::core::context_build::clip_bytes(&goal, 16 * 1024)
+    }
 }
 
 fn deduplicate_evidence(items: Vec<EvidenceItem>) -> Result<Vec<EvidenceItem>, String> {

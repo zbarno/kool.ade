@@ -15,7 +15,10 @@ pub(super) fn validate(
     };
     let required_capability_evidence = match &proposal.target {
         OpportunityTarget::KooladeProduct
-            if matches!(role, PromptRole::Manager | PromptRole::ManagerV9) =>
+            if matches!(
+                role,
+                PromptRole::Manager | PromptRole::ManagerV10 | PromptRole::ManagerV9
+            ) =>
         {
             "koolade-product-capability-inventory"
         }
@@ -78,8 +81,10 @@ pub(super) fn validate(
     {
         return Err("opportunity proposal is incomplete, inconsistent, or exceeds bounds".into());
     }
-    if matches!(role, PromptRole::Manager | PromptRole::ManagerV9)
-        && matches!(&proposal.target, OpportunityTarget::KooladeProduct)
+    if matches!(
+        role,
+        PromptRole::Manager | PromptRole::ManagerV10 | PromptRole::ManagerV9
+    ) && matches!(&proposal.target, OpportunityTarget::KooladeProduct)
         && !proposal
             .evidence_refs
             .iter()

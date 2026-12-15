@@ -15,6 +15,7 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
     );
     let roles = [
         PromptRole::Manager,
+        PromptRole::ManagerV10,
         PromptRole::ManagerV9,
         PromptRole::WorkflowAuthor,
         PromptRole::Planner,
@@ -101,6 +102,11 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         ),
         (
             PromptRole::Manager,
+            "7c8537a9185f1d27146cb6c698dc12b4c246703056bba484e8a9eaa8692b2e8c",
+            "7210416e197d86e613fd1337315686f52ebf6a2a2cb5a7bc064060f205ea6e03",
+        ),
+        (
+            PromptRole::ManagerV10,
             "bfe8d0c6d05b8ff795af2b6f8aa6d0d256fede7c5dd6da3fea69978cf6dfe5ad",
             "30cd1a4c17f1eaaca94a3274b52f251bc757d3a902bf0601f48813b49e9315ac",
         ),

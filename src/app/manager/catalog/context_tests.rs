@@ -44,6 +44,45 @@ fn manager_context_ranks_sources_by_authority_and_question_type() {
 }
 
 #[test]
+fn current_event_text_guides_relevance_without_changing_the_goal_category() {
+    let mut event_evidence = item("zzz-event-evidence:current");
+    event_evidence.source = "fresh zebra lynx evidence".into();
+    event_evidence.content = "This source matches the newest record".into();
+    let evidence = vec![
+        item("workspace-summary"),
+        item("code-review-finding:current"),
+        item("repository-architecture-profile"),
+    ]
+    .into_iter()
+    .chain((0..12).map(|index| item(&format!("a-evidence-{index:02}"))))
+    .chain([event_evidence])
+    .collect();
+    let events = (0..8)
+        .map(|index| format!("older historical details {index}"))
+        .chain(std::iter::once(
+            "fresh zebra lynx requests review evidence".into(),
+        ))
+        .collect::<Vec<_>>();
+    let (selected, ranked) = resolve_sources_with_events(
+        evidence,
+        "Provide an accurate update on current workspace activity.",
+        &events,
+    );
+    assert!(ranked[0].contains("code-review-finding:current"));
+    assert!(selected.iter().any(|item| item.id == "workspace-summary"));
+    assert!(
+        selected
+            .iter()
+            .any(|item| item.id == "zzz-event-evidence:current"),
+        "the relevant source sorts last alphabetically but fits through newest-event relevance"
+    );
+    assert!(
+        !selected.iter().any(|item| item.id == "a-evidence-11"),
+        "the budget should omit an irrelevant source before the relevant last-sorting source"
+    );
+}
+
+#[test]
 fn manager_context_records_omitted_source_count_under_the_cap() {
     let evidence = (0..14)
         .map(|index| item(&format!("evidence-{index}")))
