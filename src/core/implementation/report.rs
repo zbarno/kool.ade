@@ -4,7 +4,7 @@ use std::path::Path;
 mod verification;
 pub(super) use verification::validate_verification_commands;
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Report {
     pub(crate) status: ReportStatus,
@@ -51,7 +51,7 @@ pub(crate) enum BlockerDisposition {
     EnvironmentPrerequisite,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Criterion {
     pub(crate) criterion: String,

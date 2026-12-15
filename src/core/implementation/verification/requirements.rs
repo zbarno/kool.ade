@@ -37,14 +37,72 @@ pub(super) fn commands_to_run(
             required.push(gate.clone());
         }
     }
-    let mut commands = required.clone();
+    for reported_command in reported {
+        let is_required = required.contains(reported_command)
+            || crate::core::implementation::initial_reconciliation::required_command_for_report(
+                &required,
+                reported_command,
+            )
+            .is_some();
+        anyhow::ensure!(
+            is_required || !is_scratch_git_diff_check(reported_command),
+            "Do not run `git diff --check` as a reported scratch verification command; Kool.ad/e checks the candidate repository directly after verification. Remove it from the report and provide a runnable focused check instead."
+        );
+    }
+    let mut reported_commands = Vec::new();
     for command in reported {
-        append_reported_check(&required, &mut commands, command);
+        append_reported_check(&required, &mut reported_commands, command);
+    }
+    reported_commands.retain(|command| !required.contains(command));
+    let mut commands = reported_commands;
+    for command in &required {
+        if !commands.contains(command) {
+            commands.push(command.clone());
+        }
     }
     Ok(VerificationCommands {
         commands,
         application_owned: required.into_iter().collect(),
     })
+}
+
+fn is_scratch_git_diff_check(command: &str) -> bool {
+    let mut segment = String::new();
+    let mut quote = None;
+    let mut escaped = false;
+    let mut found = false;
+    for character in command.chars() {
+        if escaped {
+            segment.push(character);
+            escaped = false;
+            continue;
+        }
+        if character == '\\' && quote != Some('\'') {
+            escaped = true;
+            continue;
+        }
+        if let Some(delimiter) = quote {
+            if character == delimiter {
+                quote = None;
+            } else {
+                segment.push(character);
+            }
+            continue;
+        }
+        if matches!(character, '\'' | '"' | '`') {
+            quote = Some(character);
+        } else if matches!(character, ';' | '|' | '&' | '\n' | '\r') {
+            found |= is_exact_diff_check(&segment);
+            segment.clear();
+        } else {
+            segment.push(character);
+        }
+    }
+    found || is_exact_diff_check(&segment)
+}
+
+fn is_exact_diff_check(segment: &str) -> bool {
+    segment.split_whitespace().eq(["git", "diff", "--check"])
 }
 
 fn append_reported_check(required: &[String], commands: &mut Vec<String>, reported: &str) {
@@ -86,6 +144,21 @@ mod tests {
     }
 
     #[test]
+    fn equivalent_reported_gate_is_deduplicated_when_moved_ahead_of_required_gates() {
+        let directory = tempfile::tempdir().unwrap();
+        let required = "cd -- 'Source' && dotnet test";
+        let plan = commands_to_run(
+            directory.path(),
+            &["dotnet test".into(), required.into()],
+            &[required.into()],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(plan.commands, vec![required.to_owned()]);
+        assert!(plan.application_owned.contains(required));
+    }
+
+    #[test]
     fn command_planning_rejects_persisted_broker_entries_without_exposing_them() {
         let directory = tempfile::tempdir().unwrap();
         for entry in [
@@ -108,5 +181,90 @@ mod tests {
             assert!(!error.contains("koolade_dependency"));
             assert!(!error.contains("cargo fetch"));
         }
+    }
+
+    #[test]
+    fn focused_checks_precede_exact_required_gates_and_gates_are_application_owned() {
+        let directory = tempfile::tempdir().unwrap();
+        let mandatory = [
+            "cargo +1.98.1 fmt --all --check",
+            "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast",
+            "cargo +1.98.1 test --locked --doc",
+            "cargo +1.98.1 clippy --locked --all-targets -- -D warnings",
+        ];
+        let plan = commands_to_run(
+            directory.path(),
+            &[
+                mandatory[1].into(),
+                "cargo +1.98.1 test --locked --offline --lib focused".into(),
+            ],
+            &mandatory
+                .iter()
+                .map(|gate| (*gate).to_owned())
+                .collect::<Vec<_>>(),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            plan.commands[0],
+            "cargo +1.98.1 test --locked --offline --lib focused"
+        );
+        let planned_gates = plan
+            .commands
+            .iter()
+            .skip(1)
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        assert_eq!(planned_gates.as_slice(), mandatory.as_slice());
+        for gate in mandatory {
+            assert!(plan.application_owned.contains(gate));
+            assert_eq!(
+                plan.commands
+                    .iter()
+                    .filter(|command| command.as_str() == gate)
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn scratch_report_rejects_exact_git_diff_check_with_correction_guidance() {
+        let directory = tempfile::tempdir().unwrap();
+        let error = match commands_to_run(directory.path(), &["git diff --check".into()], &[], &[])
+        {
+            Ok(_) => panic!("accepted scratch git diff check"),
+            Err(error) => error.to_string(),
+        };
+        assert!(error.contains("candidate repository directly"));
+        assert!(error.contains("focused check"));
+    }
+
+    #[test]
+    fn required_git_diff_check_is_preserved_and_suffix_text_is_not_rejected() {
+        let directory = tempfile::tempdir().unwrap();
+        let required = "git diff --check";
+        let plan = commands_to_run(
+            directory.path(),
+            &[required.into()],
+            &[required.into()],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(plan.commands, vec![required.to_owned()]);
+        let plan = commands_to_run(
+            directory.path(),
+            &["echo git diff --check".into()],
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(plan.commands, ["echo git diff --check"]);
+        assert!(!is_scratch_git_diff_check("echo 'git diff --check'"));
+        assert!(!is_scratch_git_diff_check("git diff --check --cached"));
+        assert!(!is_scratch_git_diff_check("git diff --checker"));
+        assert!(!is_scratch_git_diff_check("printf 'x;git diff --check;y'"));
+        assert!(is_scratch_git_diff_check("printf x\ngit diff --check"));
+        assert!(is_scratch_git_diff_check("echo ok && git diff --check"));
     }
 }

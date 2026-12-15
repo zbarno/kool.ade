@@ -25,10 +25,17 @@ pub(crate) fn paths_with_source(
     root: &Path,
     runtime_source: Option<&Path>,
 ) -> anyhow::Result<BTreeSet<String>> {
-    Ok(bindings(root, runtime_source)?
+    Ok(files_with_source(root, runtime_source)?
         .into_iter()
         .map(|(relative, _)| relative)
         .collect())
+}
+
+pub(crate) fn files_with_source(
+    root: &Path,
+    runtime_source: Option<&Path>,
+) -> anyhow::Result<Vec<(String, PathBuf)>> {
+    bindings(root, runtime_source)
 }
 
 /// A local project-config grant never authorizes sending those files to a

@@ -64,6 +64,12 @@ fn non_unicode_selection_is_rejected_without_disclosing_its_value() {
 #[test]
 fn command_match_is_exact() {
     assert!(is_reuse_command("cargo +1.98.1 test --locked --doc"));
+    assert!(is_reuse_command(
+        "cargo +1.98.1 clippy --locked --offline --all-targets -- -D warnings"
+    ));
+    assert!(is_reuse_command(
+        "cargo +1.98.1 clippy --locked --all-targets --offline -- -D warnings"
+    ));
     assert!(!is_reuse_command(" cargo +1.98.1 test --locked --doc"));
     assert!(!is_reuse_command("cargo +1.98.1 test --locked --doc\n"));
 }
