@@ -2,16 +2,36 @@
 //! three repository quality commands. This path never prepares or downloads.
 
 use crate::core::implementation::Implementation;
-use crate::execution::contract::{DependencyCacheEcosystemV1, WorkspaceRef};
+use crate::execution::contract::WorkspaceRef;
 use crate::execution::session::ExecutionSession;
 use crate::harness::{
-    DependencyAuthorizationSource, DependencyDecision, DependencyKind, DependencyPreparationStatus,
-    DependencyRequest, DependencyRequestStatus, PackageEcosystem,
+    DependencyAuthorizationSource, DependencyDecision, DependencyPreparationStatus,
+    DependencyRequestStatus,
 };
 use std::path::Path;
 
+mod approval;
+mod selection;
+use approval::{
+    automatic_restore_is_approved, manifest_matches_reference, valid_manifest_approval,
+    validate_automatic_selection,
+};
+use selection::{
+    cache_reference_matches, later_matching_denial_blocks, request_matches_identity,
+    selected_request, selection_is_out_of_scope, selection_matches_task, unicode_selection,
+};
+
 const REQUEST_ID_ENV: &str = "KOOLADE_RUST_VERIFICATION_CACHE_REQUEST_ID";
 const TASK_ID_ENV: &str = "KOOLADE_RUST_VERIFICATION_CACHE_TASK_ID";
+const APPROVE_AUTOMATIC_MANIFEST_ENV: &str =
+    "KOOLADE_RUST_VERIFICATION_APPROVE_AUTOMATIC_MANIFEST_SHA256";
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CargoCacheSelection<'a> {
+    pub request_id: Option<&'a str>,
+    pub task_id: Option<&'a str>,
+    pub approved_manifest_sha256: Option<&'a str>,
+}
 
 pub(super) fn is_reuse_command(command: &str) -> bool {
     matches!(
@@ -20,90 +40,6 @@ pub(super) fn is_reuse_command(command: &str) -> bool {
             | "cargo +1.98.1 test --locked --doc"
             | "cargo +1.98.1 clippy --locked --all-targets -- -D warnings"
     )
-}
-
-fn selected_request<'a>(
-    requests: &'a [DependencyRequest],
-    selection: Option<&str>,
-) -> anyhow::Result<Option<&'a DependencyRequest>> {
-    let Some(selection) = selection.filter(|value| !value.is_empty()) else {
-        return Ok(None);
-    };
-    let request = requests
-        .iter()
-        .filter(|request| request.id == selection)
-        .collect::<Vec<_>>();
-    anyhow::ensure!(
-        request.len() <= 1,
-        "Selected Cargo cache request ID is duplicated"
-    );
-    let request = request
-        .into_iter()
-        .next()
-        .ok_or_else(|| anyhow::anyhow!("Selected Cargo cache request ID was not found"))?;
-    Ok(Some(request))
-}
-
-fn cache_reference_matches(
-    reference: &crate::execution::contract::DependencyCacheRefV1,
-    task_uid: &str,
-    project_id: &str,
-    target_arch: &str,
-    lock_identity: &str,
-) -> bool {
-    reference.ecosystem == DependencyCacheEcosystemV1::Cargo
-        && reference.task_id == task_uid
-        && reference.project_id == project_id
-        && reference.target_id == "local"
-        && reference.target_arch == target_arch
-        && reference.resolved_integrity == lock_identity
-}
-
-fn selection_matches_task(selected_task: Option<&str>, task_uid: &str) -> bool {
-    selected_task == Some(task_uid)
-}
-
-fn selection_is_out_of_scope(selected_task: Option<&str>, task_uid: &str) -> bool {
-    selected_task.is_some_and(|selected_task| selected_task != task_uid)
-}
-
-fn unicode_selection(
-    value: Option<std::ffi::OsString>,
-    name: &str,
-) -> anyhow::Result<Option<String>> {
-    value
-        .map(|value| {
-            value
-                .into_string()
-                .map_err(|_| anyhow::anyhow!("Selected Cargo cache {name} is not valid Unicode"))
-        })
-        .transpose()
-}
-
-fn request_matches_identity(
-    request: &DependencyRequest,
-    task_uid: &str,
-    lock_identity: &str,
-) -> bool {
-    request.task_id == task_uid
-        && request.need.ecosystem == PackageEcosystem::Cargo
-        && request.need.kind == DependencyKind::ExistingRestore
-        && request.need.lockfile_identity.as_deref() == Some(lock_identity)
-}
-
-fn later_matching_denial_blocks(
-    requests: &[DependencyRequest],
-    selected_index: usize,
-    task_uid: &str,
-    lock_identity: &str,
-) -> bool {
-    requests.iter().skip(selected_index + 1).any(|candidate| {
-        candidate.task_id == task_uid
-            && candidate.need.ecosystem == PackageEcosystem::Cargo
-            && candidate.need.kind == DependencyKind::ExistingRestore
-            && candidate.need.lockfile_identity.as_deref() == Some(lock_identity)
-            && candidate.status == DependencyRequestStatus::Denied
-    })
 }
 
 pub(super) fn stage_selected(
@@ -115,14 +51,21 @@ pub(super) fn stage_selected(
 ) -> anyhow::Result<()> {
     let selection = unicode_selection(std::env::var_os(REQUEST_ID_ENV), "request ID")?;
     let selected_task = unicode_selection(std::env::var_os(TASK_ID_ENV), "task ID")?;
+    let approved_manifest = unicode_selection(
+        std::env::var_os(APPROVE_AUTOMATIC_MANIFEST_ENV),
+        "manifest digest",
+    )?;
     stage_selected_with_selection(
         session,
         repo,
         state,
         cwd,
         workspace,
-        selection.as_deref(),
-        selected_task.as_deref(),
+        CargoCacheSelection {
+            request_id: selection.as_deref(),
+            task_id: selected_task.as_deref(),
+            approved_manifest_sha256: approved_manifest.as_deref(),
+        },
     )
 }
 
@@ -132,9 +75,13 @@ pub(super) fn stage_selected_with_selection(
     state: &Implementation,
     cwd: &Path,
     workspace: &WorkspaceRef,
-    selection: Option<&str>,
-    selected_task: Option<&str>,
+    selectors: CargoCacheSelection<'_>,
 ) -> anyhow::Result<()> {
+    let CargoCacheSelection {
+        request_id: selection,
+        task_id: selected_task,
+        approved_manifest_sha256: approved_manifest,
+    } = selectors;
     if let Some(task_id) = selected_task {
         crate::execution::contract::validate_identifier(task_id)
             .map_err(|_| anyhow::anyhow!("Selected Cargo cache task ID is malformed"))?;
@@ -143,14 +90,21 @@ pub(super) fn stage_selected_with_selection(
         crate::execution::contract::validate_dependency_request_id(request_id)
             .map_err(|_| anyhow::anyhow!("Selected Cargo cache request ID is malformed"))?;
     }
+    if let Some(digest) = approved_manifest {
+        anyhow::ensure!(
+            valid_manifest_approval(digest),
+            "Selected Cargo cache manifest approval must be 64 lowercase hexadecimal characters"
+        );
+    }
+    validate_automatic_selection(selection, selected_task, approved_manifest)?;
     let Some(task_uid) = state.task_uid.as_deref() else {
         anyhow::ensure!(
-            selection.is_none() && selected_task.is_none(),
+            selection.is_none() && selected_task.is_none() && approved_manifest.is_none(),
             "Verification task identity is missing"
         );
         return Ok(());
     };
-    if selection.is_none() && selected_task.is_none() {
+    if selection.is_none() && selected_task.is_none() && approved_manifest.is_none() {
         return Ok(());
     }
     anyhow::ensure!(
@@ -208,31 +162,42 @@ pub(super) fn stage_selected_with_selection(
         ),
         "A later matching dependency denial blocks selected Cargo cache reuse"
     );
-    anyhow::ensure!(
-        request.decision == DependencyDecision::UserAuthorizeForTask,
-        "Selected cache request lacks task-scoped user authorization"
-    );
-    anyhow::ensure!(
-        request.status == DependencyRequestStatus::Prepared,
-        "Selected cache request was not prepared successfully"
-    );
-    let preparation = request
-        .preparation
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("Selected request has no preparation evidence"))?;
-    anyhow::ensure!(
-        matches!(
-            preparation.status,
-            Some(
-                DependencyPreparationStatus::Prepared
-                    | DependencyPreparationStatus::AlreadyAvailable
-            )
-        ) && preparation.authorization_source == Some(DependencyAuthorizationSource::User),
-        "Selected cache request preparation or authorization evidence is invalid"
-    );
+    if approved_manifest.is_some() {
+        anyhow::ensure!(
+            automatic_restore_is_approved(request),
+            "Selected cache request lacks valid automatic restore evidence"
+        );
+    } else {
+        anyhow::ensure!(
+            request.decision == DependencyDecision::UserAuthorizeForTask,
+            "Selected cache request lacks task-scoped user authorization"
+        );
+        anyhow::ensure!(
+            request.status == DependencyRequestStatus::Prepared,
+            "Selected cache request was not prepared successfully"
+        );
+        let preparation = request
+            .preparation
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Selected request has no preparation evidence"))?;
+        anyhow::ensure!(
+            matches!(
+                preparation.status,
+                Some(
+                    DependencyPreparationStatus::Prepared
+                        | DependencyPreparationStatus::AlreadyAvailable
+                )
+            ) && preparation.authorization_source == Some(DependencyAuthorizationSource::User),
+            "Selected cache request preparation or authorization evidence is invalid"
+        );
+    }
     let target_arch = session
         .cache_target_arch()
         .ok_or_else(|| anyhow::anyhow!("Cargo cache target architecture is unavailable"))?;
+    let preparation = request
+        .preparation
+        .as_ref()
+        .expect("preparation was validated");
     let references: Vec<_> = preparation
         .cache_refs
         .iter()
@@ -251,6 +216,12 @@ pub(super) fn stage_selected_with_selection(
         "Selected request does not contain exactly one matching Cargo cache reference"
     );
     let reference = references[0];
+    if let Some(approved_manifest) = approved_manifest {
+        anyhow::ensure!(
+            manifest_matches_reference(reference, approved_manifest),
+            "Selected Cargo cache manifest does not match the approved digest"
+        );
+    }
     reference.validate()?;
     let store = crate::execution::DependencyCacheSnapshotStore::new(
         crate::persistence::state_root().join("runtime-qa-dependency-caches"),

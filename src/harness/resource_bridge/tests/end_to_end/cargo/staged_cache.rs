@@ -1,6 +1,6 @@
 use super::support::CrateFixture;
 use crate::{
-    core::implementation::stage_selected_cargo_cache_for_test,
+    core::implementation::{CargoCacheSelection, stage_selected_cargo_cache_for_test},
     execution::{
         contract::{DependencyCacheEcosystemV1, ExecutionModeV1, ResourceBudgetV1, WorkspaceRef},
         docker::images::RuntimeProfile,
@@ -21,14 +21,13 @@ use std::{
     time::Duration,
 };
 
+mod automatic_approval;
 mod negative;
-
-/// Proves persisted task activity selects the retained broker cache and stages it into a distinct
-/// Verification Docker session, where the exact offline rustdoc command resolves the synthetic
-/// locked dependency. Unit tests cannot prove activity reload, retained snapshot lookup, Docker
-/// cache staging, or Cargo's offline resolution together. It requires Linux rootless Docker and
-/// the pinned Rust image/toolchain; setup creates one synthetic crate and starts implementation
-/// and verification containers.
+/// Boundary/invariant: persisted activity selects its retained cache; automatic reuse requires an
+/// exact manifest approval before Docker staging, and offline rustdoc proves Cargo resolution.
+/// Unit tests cannot prove activity reload, cache lookup/staging, and real Cargo resolution.
+/// Requires Linux rootless Docker and the pinned Rust image; setup creates a synthetic crate and
+/// starts one implementation container plus two verification sessions.
 #[test]
 fn persisted_cargo_activity_stages_retained_cache_into_offline_verification() {
     if !cfg!(target_os = "linux")
@@ -252,7 +251,7 @@ fn persisted_cargo_activity_stages_retained_cache_into_offline_verification() {
         &task_repository,
         ExecutionModeV1::Verification,
         RuntimeProfile::Rust,
-        resources,
+        resources.clone(),
     )
     .unwrap();
     negative::assert_rejected_activity_variants(
@@ -276,28 +275,26 @@ fn persisted_cargo_activity_stages_retained_cache_into_offline_verification() {
         &state,
         &task_repository,
         &workspace_ref,
-        &prepared.id,
-        &task_id,
+        CargoCacheSelection {
+            request_id: Some(&prepared.id),
+            task_id: Some(&task_id),
+            approved_manifest_sha256: None,
+        },
     )
     .unwrap();
-    let result = verification_session
-        .run_tool_command(
-            "cargo +1.98.1 test --locked --doc",
-            Duration::from_secs(300),
-        )
-        .unwrap();
-    assert_eq!(
-        result.result.exit_code,
-        Some(0),
-        "offline rustdoc verification failed: {:?}; stdout: {}\nstderr: {}",
-        result.result,
-        result.stdout,
-        result.stderr
-    );
-    assert!(
-        result.stdout.contains("1 passed"),
-        "offline rustdoc verification did not report a successful doctest: {}",
-        result.stdout
-    );
+    automatic_approval::assert_offline_doctest(&verification_session);
     drop(verification_session);
+
+    automatic_approval::assert_automatic_restore_reuse(
+        automatic_approval::AutomaticApprovalFixture {
+            repository: &task_repository,
+            task_id: &task_id,
+            workspace: &workspace_ref,
+            resources,
+            state: &state,
+            request_id: &prepared.id,
+            prepared: &persisted.dependency_requests[0],
+            cache_ref: &cache_ref,
+        },
+    );
 }

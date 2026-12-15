@@ -85,7 +85,7 @@ pub use repair_context::ManagerRepairContextV1;
 pub(crate) use report::{BlockerDisposition, Report, ReportStatus, parse_report};
 use report::{external_blocker, external_blocker_detail, validate_report};
 #[cfg(test)]
-pub(crate) use runner::stage_selected_cargo_cache_for_test;
+pub(crate) use runner::{CargoCacheSelection, stage_selected_cargo_cache_for_test};
 use runner::{Runner, append_tail};
 pub(crate) use state::read_state_file;
 pub(crate) use state::save;
