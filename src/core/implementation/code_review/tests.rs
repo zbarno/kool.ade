@@ -80,6 +80,81 @@ fn receipt_for_role(role: crate::harness::prompt_catalog::PromptRole) -> CodeRev
 }
 
 #[test]
+fn retry_skips_only_the_exact_failed_receipt_already_recorded_by_lifecycle() {
+    use crate::core::lifecycle::{GateActor, GateDecision, GateReceipt, TaskPhase, TaskRecord};
+
+    let mut receipt = receipt();
+    receipt.verdict.pass = false;
+    receipt.verdict.outcome =
+        Some(crate::harness::prompt_catalog::ReviewOutcomeV1::BlockingFindings);
+    let task = TaskRecord {
+        schema_version: 1,
+        task_uid: "00000000-0000-4000-8000-000000000008".into(),
+        feature_uid: receipt.feature_uid.clone(),
+        planning_item_uid: Some(receipt.task_uid.clone()),
+        task_spec_sha256: None,
+        parent_task_uid: None,
+        subtask_uids: Vec::new(),
+        dependency_task_uids: Vec::new(),
+        approved_requirement_ids: Vec::new(),
+        phase: TaskPhase::Repairing,
+        revision: 1,
+        approved_plan_sha256: "b".repeat(64),
+        implementation_sha256: Some(receipt.diff_hash.clone()),
+        reviewed_code_head_sha: Some(receipt.head_sha.clone()),
+        reviewed_code_subject_sha256: Some(receipt.subject_hash.clone()),
+        code_review: Some(GateReceipt {
+            receipt_uid: "00000000-0000-4000-8000-000000000007".into(),
+            subject_uid: "00000000-0000-4000-8000-000000000008".into(),
+            subject_sha256: receipt.diff_hash.clone(),
+            actor: GateActor::IndependentReviewer,
+            decision: GateDecision::ChangesRequested,
+            recorded_at_unix_ms: 1,
+            evidence_refs: receipt.evidence_ids.clone(),
+            prompt_sha256: None,
+            prompt_manifest: None,
+            reviewer_run_id: Some(receipt.reviewer_run_id.clone()),
+            author_run_id: Some(receipt.author_run_id.clone()),
+            reviewer_session_id: Some(receipt.reviewer_session_id.clone()),
+            author_session_id: Some(receipt.author_session_id.clone()),
+        }),
+        review_history: Vec::new(),
+        repair_attempts: 0,
+        runtime_qa: None,
+        qa_execution: None,
+        spec_reconciliation: None,
+        spec_reconciliation_blocker: None,
+        spec_reconciliation_proposal_sha256: None,
+        spec_reconciliation_spec_sha256: None,
+        spec_reconciliation_proposal_json: None,
+        pr_work_item_uid: None,
+    };
+
+    assert!(skip_recorded_failed_review_retry(&task, &receipt));
+    let mut stale_success = receipt.clone();
+    stale_success.verdict.pass = true;
+    assert!(!skip_recorded_failed_review_retry(&task, &stale_success));
+    let mut mismatched_author = receipt.clone();
+    mismatched_author.author_session_id = "00000000-0000-4000-8000-000000000099".into();
+    assert!(!skip_recorded_failed_review_retry(
+        &task,
+        &mismatched_author
+    ));
+    let mut wrong_gate_subject = task.clone();
+    wrong_gate_subject.code_review.as_mut().unwrap().subject_uid = receipt.task_uid.clone();
+    assert!(!skip_recorded_failed_review_retry(
+        &wrong_gate_subject,
+        &receipt
+    ));
+    let mut wrong_planning_item = task.clone();
+    wrong_planning_item.planning_item_uid = Some("00000000-0000-4000-8000-000000000099".into());
+    assert!(!skip_recorded_failed_review_retry(
+        &wrong_planning_item,
+        &receipt
+    ));
+}
+
+#[test]
 fn legacy_v1_receipts_remain_readable_but_do_not_meet_the_v2_approval_rule() {
     let mut value = receipt_for_role(crate::harness::prompt_catalog::PromptRole::CodeReviewerV1);
     value.verdict.pass = true;

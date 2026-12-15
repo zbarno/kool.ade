@@ -77,6 +77,8 @@ fn repair_is_not_resolved_when_the_same_finding_returns_with_a_new_id() {
         prompt_hash: "a".repeat(64),
         reviewer_run_id: "reviewer-run".into(),
         reviewer_session_id: "reviewer-session".into(),
+        author_run_id: "author-run".into(),
+        author_session_id: "author-session".into(),
         pass: true,
         outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::Pass),
         coverage: Vec::new(),

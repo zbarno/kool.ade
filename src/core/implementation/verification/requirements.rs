@@ -10,12 +10,20 @@ pub(super) fn already_verified(
     let pending =
         crate::core::implementation::initial_reconciliation::pending_required_verification(dir)?;
     Ok(clean
+        && !state
+            .manager_repair_context
+            .as_ref()
+            .is_some_and(|repair| !repair.is_runtime_qa() && repair.reviewed_head_sha == head)
         && state.verified_head.as_deref() == Some(head)
         && crate::core::implementation::initial_reconciliation::verified_report_covers(
             dir, &pending,
         )
         && (!state.auto_merge || dir.join("verified-report.json").exists()))
 }
+
+#[cfg(test)]
+#[path = "requirements_tests.rs"]
+mod repair_tests;
 
 pub(super) struct VerificationCommands {
     pub(super) commands: Vec<String>,

@@ -20,6 +20,33 @@ pub(super) fn repair_assignment(machine_repair: bool) -> &'static str {
     }
 }
 
+fn repair_worker_role(
+    manager_repair_assigned: bool,
+    verification_corrections: usize,
+    attempt: usize,
+) -> crate::harness::prompt_catalog::PromptRole {
+    if manager_repair_assigned || verification_corrections > 0 || attempt > 1 {
+        crate::harness::prompt_catalog::PromptRole::RepairWorker
+    } else {
+        crate::harness::prompt_catalog::PromptRole::Implementer
+    }
+}
+
+fn manager_repair_assignment(
+    repair: &crate::core::implementation::ManagerRepairContextV1,
+    task_uid: Option<&str>,
+) -> anyhow::Result<String> {
+    repair.validate()?;
+    anyhow::ensure!(
+        task_uid == Some(repair.task_uid.as_str()),
+        "Manager repair assignment belongs to a different implementation task"
+    );
+    Ok(format!(
+        "Manager work_id={} assigns repair of finding_id={} for reviewed_head_sha={}. Address only this finding, preserve the approved task baseline and specification, and produce fresh verification and independent review.",
+        repair.work_id, repair.finding_id, repair.reviewed_head_sha
+    ))
+}
+
 pub(super) fn machine_repair_report(report: &crate::core::implementation::report::Report) -> bool {
     report.status == crate::core::implementation::report::ReportStatus::Blocked
         && report.blocker_disposition
@@ -37,11 +64,16 @@ pub(super) fn build(
     use crate::harness::prompt_catalog::{PromptRole, RoleInputV1, RolePayloadV1};
     use sha2::Digest;
 
-    let role = if dispatch.verification_corrections > 0 || dispatch.attempt > 1 {
-        PromptRole::RepairWorker
-    } else {
-        PromptRole::Implementer
-    };
+    let typed_manager_assignment = state
+        .manager_repair_context
+        .as_ref()
+        .map(|repair| manager_repair_assignment(repair, state.task_uid.as_deref()))
+        .transpose()?;
+    let role = repair_worker_role(
+        state.manager_repair_context.is_some(),
+        dispatch.verification_corrections,
+        dispatch.attempt,
+    );
     let workspace_uid = state
         .workspace_uid
         .clone()
@@ -57,21 +89,22 @@ pub(super) fn build(
         "koolade_resource".into(),
         "koolade_dependency".into(),
     ];
-    let payload = match role {
-        PromptRole::RepairWorker => RolePayloadV1::Repair {
-            assigned_blocking_findings: vec![
-                repair_assignment(dispatch.machine_repair_assignment).into(),
-            ],
-            approved_task_baseline: state.base_commit.clone(),
-            allowed_execution_tools,
-        },
-        _ => RolePayloadV1::Worker {
-            assigned_task: state.ticket_text.clone(),
-            assigned_subtasks: Vec::new(),
-            immutable_baseline: state.base_commit.clone(),
-            allowed_execution_tools,
-        },
-    };
+    let payload =
+        match role {
+            PromptRole::RepairWorker => RolePayloadV1::Repair {
+                assigned_blocking_findings: vec![typed_manager_assignment.unwrap_or_else(|| {
+                    repair_assignment(dispatch.machine_repair_assignment).into()
+                })],
+                approved_task_baseline: state.base_commit.clone(),
+                allowed_execution_tools,
+            },
+            _ => RolePayloadV1::Worker {
+                assigned_task: state.ticket_text.clone(),
+                assigned_subtasks: Vec::new(),
+                immutable_baseline: state.base_commit.clone(),
+                allowed_execution_tools,
+            },
+        };
     let evidence_manifest = evidence_manifest(&workspace_uid, prompt, approved_reference);
     let prompt_input = RoleInputV1 {
         role,
@@ -123,7 +156,7 @@ pub(super) fn build(
         destination_sha: runner.destination_sha_for(state)?,
         reasoning_level: "medium".into(),
         telemetry_phase: Some(
-            if dispatch.verification_corrections > 0 {
+            if state.manager_repair_context.is_some() || dispatch.verification_corrections > 0 {
                 "repair"
             } else if dispatch.attempt == 1 {
                 "implementation"
