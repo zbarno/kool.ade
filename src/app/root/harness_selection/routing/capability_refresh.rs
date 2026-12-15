@@ -91,10 +91,16 @@ pub(crate) fn capability_refresh_route_state_with_proof(
         crate::persistence::harness_settings::WorkRoute,
     >,
 ) -> CapabilityRefreshRouteState {
+    let reviewer_role = binding.role == crate::execution::contract::HarnessRole::CodeReviewer;
     if !binding.is_valid()
+        || (reviewer_role
+            && (binding.work_category != crate::persistence::harness_settings::QA
+                || !expected_proof.is_some_and(|proof| proof.is_valid())))
         || (expected_proof.is_some()
-            && (binding.work_category != crate::persistence::harness_settings::IMPLEMENTATION
-                || binding.role != crate::execution::contract::HarnessRole::Implementer))
+            && !((binding.work_category == crate::persistence::harness_settings::IMPLEMENTATION
+                && binding.role == crate::execution::contract::HarnessRole::Implementer)
+                || (binding.work_category == crate::persistence::harness_settings::QA
+                    && binding.role == crate::execution::contract::HarnessRole::CodeReviewer)))
     {
         return CapabilityRefreshRouteState::Failed;
     }

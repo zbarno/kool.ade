@@ -1,0 +1,8 @@
+use super::*;
+
+#[test]
+fn reviewer_refresh_retry_requires_the_saved_verified_subject() {
+    assert!(enforce_review_refresh_verified(true, true).is_ok());
+    assert!(enforce_review_refresh_verified(false, false).is_ok());
+    assert!(enforce_review_refresh_verified(true, false).is_err());
+}
