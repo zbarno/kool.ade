@@ -106,7 +106,8 @@ jobs:
           approved_socket="$XDG_RUNTIME_DIR/docker.sock"
           if [ "$rootless_socket" != "$approved_socket" ]; then
             test ! -e "$approved_socket"
-            socat "UNIX-LISTEN:$approved_socket,fork,mode=0600" \
+            # Docker exec half-closes stdin while awaiting output; socat's default 0.5s EOF linger cuts long responses short.
+            socat -t 1800 "UNIX-LISTEN:$approved_socket,fork,mode=0600" \
               "UNIX-CONNECT:$rootless_socket" \
               >"$RUNNER_TEMP/docker-socket-proxy.log" 2>&1 &
             proxy_pid=$!
@@ -367,7 +368,8 @@ jobs:
           approved_socket="$XDG_RUNTIME_DIR/docker.sock"
           if [ "$rootless_socket" != "$approved_socket" ]; then
             test ! -e "$approved_socket"
-            socat "UNIX-LISTEN:$approved_socket,fork,mode=0600" \
+            # Docker exec half-closes stdin while awaiting output; socat's default 0.5s EOF linger cuts long responses short.
+            socat -t 1800 "UNIX-LISTEN:$approved_socket,fork,mode=0600" \
               "UNIX-CONNECT:$rootless_socket" \
               >"$RUNNER_TEMP/docker-socket-proxy.log" 2>&1 &
             proxy_pid=$!
@@ -430,7 +432,8 @@ jobs:
           approved_socket="$XDG_RUNTIME_DIR/docker.sock"
           if [ "$rootless_socket" != "$approved_socket" ]; then
             test ! -e "$approved_socket"
-            socat "UNIX-LISTEN:$approved_socket,fork,mode=0600" \
+            # Docker exec half-closes stdin while awaiting output; socat's default 0.5s EOF linger cuts long responses short.
+            socat -t 1800 "UNIX-LISTEN:$approved_socket,fork,mode=0600" \
               "UNIX-CONNECT:$rootless_socket" \
               >"$RUNNER_TEMP/docker-socket-proxy.log" 2>&1 &
             proxy_pid=$!

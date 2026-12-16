@@ -45,6 +45,11 @@ pub trait TaskWorkspaceResolver: Send + Sync {
     fn resolve_owned_clone(&self, workspace: &WorkspaceRef) -> Result<PathBuf, ExecutionError>;
     fn staging_root(&self) -> PathBuf;
 
+    /// Only registered private task clones receive the minimal Cargo Git view.
+    fn is_app_owned_task_clone(&self) -> bool {
+        false
+    }
+
     /// Return a separately staged private-file directory for this exact run.
     /// Implementations must bind it to an active, unrevoked receipt matching
     /// the execution, workspace, enrolled worker identity, and expiry. A

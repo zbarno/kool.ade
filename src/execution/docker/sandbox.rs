@@ -7,13 +7,59 @@ use crate::execution::errors::{ExecutionError, ExecutionErrorKind};
 pub(crate) mod staging;
 pub(crate) use staging::WorkspaceSnapshot;
 mod bounded_cargo;
+mod cargo_git_snapshot;
 mod environment;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod git_access;
 #[cfg(target_os = "linux")]
 pub(crate) mod local_passwd;
 mod private_files;
+pub(crate) use private_files::CargoGitSnapshot;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod workspace_git;
 mod workspace_identity;
 
 pub const WORKSPACE_TARGET: &str = "/workspace";
+
+pub(crate) fn stage_cargo_git_index(
+    request: &crate::execution::contract::ExecutionRequestV1,
+    workspace: &ValidatedWorkspace,
+    staging_root: &Path,
+    app_owned_task_clone: bool,
+    body: &mut bollard::models::ContainerCreateBody,
+) -> Result<Option<CargoGitSnapshot>, ExecutionError> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (request, workspace, staging_root, app_owned_task_clone, body);
+        Ok(None)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if !app_owned_task_clone
+            || !bounded_cargo::uses_bounded_rust_build(
+                request.mode,
+                &request.argv,
+                request.stdin.as_deref(),
+            )
+        {
+            return Ok(None);
+        }
+        #[cfg(unix)]
+        if workspace.git_metadata_readable_to_rootless_user() {
+            return Ok(None);
+        }
+        let snapshot = CargoGitSnapshot::plan(staging_root, &request.execution_id)?;
+        private_files::replace_git_metadata_mount(body, &snapshot.git_path())?;
+        Ok(Some(snapshot))
+    }
+}
+
+pub(crate) fn cleanup_cargo_git_index(
+    staging_root: &Path,
+    execution_id: &str,
+) -> Result<(), ExecutionError> {
+    CargoGitSnapshot::cleanup(staging_root, execution_id)
+}
 pub const OWNER_LABEL: &str = "com.koolade.owner";
 pub const EXECUTION_LABEL: &str = "com.koolade.execution";
 pub const TASK_LABEL: &str = "com.koolade.task";
