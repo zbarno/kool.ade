@@ -247,7 +247,6 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
     }
     // The snapshot remains in execution staging until verified container
     // removal, so an interrupted start can be reconciled after restart.
-    drop(cargo_git_snapshot);
     #[cfg(target_os = "linux")]
     drop(synthetic_passwd);
     quality_stage::stage_if_enabled(
