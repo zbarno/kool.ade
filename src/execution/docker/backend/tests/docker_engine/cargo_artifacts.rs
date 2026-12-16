@@ -13,7 +13,7 @@ use super::support::{
 };
 
 const DEPENDENCIES: usize = 128;
-const MAX_DIAGNOSTIC_BYTES: usize = 8 * 1024;
+pub(super) const MAX_DIAGNOSTIC_BYTES: usize = 8 * 1024;
 const IMPLEMENTATION: &str = "cargo test --locked --offline --lib focused_cache_fixture";
 const VERIFICATION: &str = "cargo +1.98.1 test --locked --doc";
 
@@ -238,7 +238,7 @@ async fn run_cargo(
     elapsed
 }
 
-fn bounded_synthetic_output(output: &str, max_bytes: usize) -> String {
+pub(super) fn bounded_synthetic_output(output: &str, max_bytes: usize) -> String {
     let sanitized = output
         .replace(std::env::temp_dir().to_string_lossy().as_ref(), "<tmp>")
         .replace('\0', "�");

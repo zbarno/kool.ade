@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 mod files;
 use files::{open_existing_private, private, private_file, read_limited, real_dir, touch};
+mod objects;
 mod validation;
 pub(super) use validation::validate_archive;
 mod publish;
@@ -36,6 +37,8 @@ struct Header {
     key: String,
     archive_sha256: String,
     archive_bytes: u64,
+    #[serde(default)]
+    archive_object: Option<String>,
 }
 
 impl CargoArtifactStore {
@@ -52,14 +55,17 @@ impl CargoArtifactStore {
 
     pub(super) fn get(&self, key: &CargoArtifactKeyV1) -> anyhow::Result<Option<Vec<u8>>> {
         let id = key.id()?;
+        let scope = key.dependency_id()?;
         let lock = self.lock()?;
-        let result = self.get_locked(&id);
+        let result = self.get_locked(&id, Some(&scope), Some(&id));
         let output = match result {
             Ok(value) => Ok(value),
-            Err(_) => {
-                let _ = fs::remove_dir_all(self.root.join(&id));
+            Err(error) if !has_transient_io_error(&error) => {
+                let _ = self.retire_entry(&self.root.join(&id));
+                let _ = self.collect_orphan_objects();
                 Ok(None)
             }
+            Err(_) => Ok(None),
         };
         let _ = fs2::FileExt::unlock(&lock);
         output
@@ -76,8 +82,17 @@ impl CargoArtifactStore {
             real_dir(&dir)?;
             let header: Header =
                 serde_json::from_slice(&read_limited(&dir.join("manifest.json"), 16 * 1024)?)?;
-            let archive = dir.join("target.tar.gz");
-            let metadata = fs::symlink_metadata(&archive)?;
+            if let Some(object) = &header.archive_object {
+                anyhow::ensure!(
+                    object.starts_with(&format!("{}-", key.dependency_id()?))
+                        && object.starts_with(&format!("{}-{}-", key.dependency_id()?, id))
+                        && object.ends_with(&format!("-{}", header.archive_sha256)),
+                    "Cargo cache object scope mismatch"
+                );
+            }
+            let archive = self.archive_path(&dir, &header)?;
+            let archive_file = open_existing_private(&archive)?;
+            let metadata = archive_file.metadata()?;
             anyhow::ensure!(
                 metadata.is_file()
                     && !metadata.file_type().is_symlink()
@@ -104,20 +119,27 @@ impl CargoArtifactStore {
         }
         let id = key.dependency_id()?;
         let lock = self.lock()?;
-        let result = self.get_locked(&id);
+        let result = self.get_locked(&id, Some(&id), None);
         let output = match result {
             Ok(Some(archive)) => Ok(Some((archive, false))),
             Ok(None) => Ok(None),
-            Err(_) => {
-                let _ = fs::remove_dir_all(self.root.join(id));
+            Err(error) if !has_transient_io_error(&error) => {
+                let _ = self.retire_entry(&self.root.join(&id));
+                let _ = self.collect_orphan_objects();
                 Ok(None)
             }
+            Err(_) => Ok(None),
         };
         let _ = fs2::FileExt::unlock(&lock);
         output
     }
 
-    fn get_locked(&self, id: &str) -> anyhow::Result<Option<Vec<u8>>> {
+    fn get_locked(
+        &self,
+        id: &str,
+        scope: Option<&str>,
+        producer: Option<&str>,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
         let dir = self.root.join(id);
         if !dir.exists() {
             return Ok(None);
@@ -131,7 +153,22 @@ impl CargoArtifactStore {
                 && header.archive_bytes <= MAX_ARCHIVE_BYTES,
             "Cargo cache header mismatch"
         );
-        let archive = read_limited(&dir.join("target.tar.gz"), MAX_ARCHIVE_BYTES as usize)?;
+        if let Some(object) = &header.archive_object {
+            anyhow::ensure!(
+                scope.is_some_and(|scope| object.starts_with(&format!("{scope}-")))
+                    && producer.is_none_or(|producer| {
+                        scope.is_some_and(|scope| {
+                            object.starts_with(&format!("{scope}-{producer}-"))
+                        })
+                    })
+                    && object.ends_with(&format!("-{}", header.archive_sha256)),
+                "Cargo cache object scope mismatch"
+            );
+        }
+        let archive = read_limited(
+            &self.archive_path(&dir, &header)?,
+            MAX_ARCHIVE_BYTES as usize,
+        )?;
         anyhow::ensure!(
             archive.len() as u64 == header.archive_bytes
                 && format!("{:x}", Sha256::digest(&archive)) == header.archive_sha256,
@@ -182,20 +219,51 @@ impl CargoArtifactStore {
         };
         private_file(&file)?;
         fs2::FileExt::lock_exclusive(&file)?;
-        for entry in fs::read_dir(&self.root)? {
-            let path = entry?.path();
-            if path
-                .file_name()
-                .is_some_and(|name| name.to_string_lossy().starts_with(".stage-"))
-            {
-                let metadata = fs::symlink_metadata(&path)?;
-                if metadata.is_dir() && !metadata.file_type().is_symlink() {
-                    fs::remove_dir_all(path)?;
-                } else {
-                    fs::remove_file(path)?;
+        if let Ok(entries) = fs::read_dir(&self.root) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with(".stage-"))
+                    && let Ok(metadata) = fs::symlink_metadata(&path)
+                {
+                    if metadata.is_dir() && !metadata.file_type().is_symlink() {
+                        let _ = fs::remove_dir_all(path);
+                    } else {
+                        let _ = fs::remove_file(path);
+                    }
                 }
             }
         }
         Ok(file)
     }
+
+    fn archive_path(&self, dir: &std::path::Path, header: &Header) -> anyhow::Result<PathBuf> {
+        match &header.archive_object {
+            Some(name) => {
+                anyhow::ensure!(
+                    name.len() == 194
+                        && name.as_bytes()[64] == b'-'
+                        && name.as_bytes()[129] == b'-'
+                        && name
+                            .bytes()
+                            .enumerate()
+                            .all(|(i, b)| i == 64 || i == 129 || b.is_ascii_hexdigit()),
+                    "Invalid Cargo cache object reference"
+                );
+                let objects = self.root.join("objects");
+                real_dir(&objects)?;
+                Ok(objects.join(name))
+            }
+            None => Ok(dir.join("target.tar.gz")),
+        }
+    }
+}
+
+fn has_transient_io_error(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() != std::io::ErrorKind::NotFound)
+    })
 }

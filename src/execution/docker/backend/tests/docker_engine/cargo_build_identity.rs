@@ -11,6 +11,7 @@ use crate::execution::{
     policy::ExecutionPolicyV1,
 };
 
+use super::cargo_artifacts::{MAX_DIAGNOSTIC_BYTES, bounded_synthetic_output};
 use super::support::{
     Fixture, OPT_IN, container_cleanup, container_id, native_docker_arch, now_unix_ms,
     prepare_and_start, workspace,
@@ -177,7 +178,6 @@ async fn run_cargo(
         .collect_artifacts(&handle)
         .await
         .expect("collect Cargo test result");
-    assert_eq!(result.exit_code, Some(0), "Cargo test failed: {result:?}");
     let events = engine
         .events(&handle, EventPageRequestV1::new(0, 256).unwrap())
         .await
@@ -191,13 +191,20 @@ async fn run_cargo(
             _ => None,
         })
         .collect::<String>();
+    let diagnostic = bounded_synthetic_output(&transcript, MAX_DIAGNOSTIC_BYTES);
+    assert_eq!(
+        result.exit_code,
+        Some(0),
+        "synthetic Cargo fixture failed with exit {:?}; bounded fixture transcript:\n{diagnostic}",
+        result.exit_code,
+    );
     assert!(
         transcript.contains("2 passed"),
-        "Cargo did not run the identity and mount protection assertions: {transcript}"
+        "Cargo did not run the identity and mount protection assertions; bounded fixture transcript:\n{diagnostic}"
     );
     assert!(
         transcript.contains(&format!("observed-build-commit={expected_identity}")),
-        "synthetic metadata must not report a clean build identity: {transcript}"
+        "synthetic metadata must not report a clean build identity; bounded fixture transcript:\n{diagnostic}"
     );
     engine.release(&handle).await.unwrap();
 }
