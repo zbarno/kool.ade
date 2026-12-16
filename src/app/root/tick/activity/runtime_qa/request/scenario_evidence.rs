@@ -9,6 +9,7 @@ pub(in crate::app::root::tick::activity::runtime_qa) fn scenario_synthesis_evide
         || current.build_receipt != prepared.build_receipt
         || current.target != prepared.target
         || current.artifact_paths != prepared.artifact_paths
+        || current.functional_test_evidence != prepared.functional_test_evidence
     {
         return Err(
             "Runtime QA build, target, or artifact set changed during scenario synthesis.".into(),
@@ -160,5 +161,8 @@ pub(in crate::app::root::tick::activity::runtime_qa) fn source_evidence(
             content,
         )?;
     }
-    Ok(evidence)
+    evidence.with_functional_test_evidence(
+        &current.request.code_head_sha,
+        &current.functional_test_evidence,
+    )
 }

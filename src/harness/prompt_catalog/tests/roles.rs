@@ -36,6 +36,7 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         PromptRole::RuntimeQaReviewerV2,
         PromptRole::RuntimeQaReviewerV3,
         PromptRole::RuntimeQaScenarioSynthesizer,
+        PromptRole::RuntimeQaScenarioSynthesizerV3,
         PromptRole::SpecReconciler,
         PromptRole::SpecReconcilerV2,
         PromptRole::RepairWorker,

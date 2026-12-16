@@ -3,12 +3,17 @@ use std::io::Read;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::super::QaRunRequestV1;
-
 const MAX_ARTIFACTS: usize = 32;
 const MAX_ARTIFACT_BYTES: usize = 12 * 1024;
 const MAX_TOTAL_BYTES: usize = 256 * 1024;
 const MAX_APPROVED_CONTEXT_BYTES: usize = 12 * 1024;
+mod functional;
+mod integrity;
+use functional::QaFunctionalScenarioEvidenceV1;
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -37,12 +42,22 @@ pub(crate) struct QaScenarioSourceEvidenceV1 {
     pub artifacts: Vec<QaScenarioArtifactEvidenceV1>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved_requirement_context: Option<QaApprovedRequirementContextV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub functional_test_evidence: Option<QaFunctionalScenarioEvidenceV1>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub functional_test_evidence_checked: bool,
     pub sha256: String,
 }
 
 impl QaScenarioSourceEvidenceV1 {
     pub(crate) const MAX_FEEDBACK_SOURCE_BYTES: usize = 4096;
     pub(crate) const OBSERVATIONS_SEPARATOR: &'static str = "\n\nObserved build controls:\n";
+
+    fn reseal(&mut self) -> Result<(), String> {
+        self.sha256.clear();
+        self.sha256 = digest(&serde_json::to_vec(self).map_err(|e| e.to_string())?);
+        self.validate_integrity()
+    }
 
     const MAX_COMBINED_FEEDBACK_BYTES: usize =
         2 * Self::MAX_FEEDBACK_SOURCE_BYTES + Self::OBSERVATIONS_SEPARATOR.len();
@@ -185,6 +200,8 @@ impl QaScenarioSourceEvidenceV1 {
             artifacts,
             operator_feedback: None,
             approved_requirement_context: None,
+            functional_test_evidence: None,
+            functional_test_evidence_checked: false,
             sha256: String::new(),
         };
         evidence.sha256 =
@@ -201,86 +218,10 @@ impl QaScenarioSourceEvidenceV1 {
                 return Err("invalid scenario revision feedback".into());
             }
             self.operator_feedback = Some(note);
-            self.sha256.clear();
-            self.sha256 = digest(&serde_json::to_vec(&self).map_err(|error| error.to_string())?);
+            self.reseal()?;
         }
         self.validate_integrity()?;
         Ok(self)
-    }
-
-    pub(crate) fn validate_for(&self, request: &QaRunRequestV1) -> Result<(), String> {
-        request.validate()?;
-        self.validate_integrity()?;
-        if self
-            .approved_requirement_context
-            .as_ref()
-            .is_some_and(|context| {
-                context.feature_uid != request.feature_uid
-                    || context.approved_spec_hash != request.approved_spec_hash
-            })
-        {
-            return Err(
-                "approved lifecycle requirement context does not match the QA request".into(),
-            );
-        }
-        Ok(())
-    }
-
-    fn validate_integrity(&self) -> Result<(), String> {
-        if self.artifacts.is_empty() || self.artifacts.len() > MAX_ARTIFACTS {
-            return Err("scenario synthesis evidence has no bounded build artifacts".into());
-        }
-        let mut total = 0usize;
-        if self.operator_feedback.as_ref().is_some_and(|note| {
-            note.trim().is_empty()
-                || note.len() > Self::MAX_COMBINED_FEEDBACK_BYTES
-                || note.contains('\0')
-        }) {
-            return Err("scenario synthesis feedback is invalid or oversized".into());
-        }
-        total = total.saturating_add(self.operator_feedback.as_ref().map_or(0, String::len));
-        let mut previous: Option<&str> = None;
-        for artifact in &self.artifacts {
-            let bytes = artifact.content.as_bytes();
-            total += bytes.len();
-            if artifact.path.is_empty()
-                || artifact.sha256 != digest(bytes)
-                || bytes.is_empty()
-                || bytes.len() > MAX_ARTIFACT_BYTES
-                || total > MAX_TOTAL_BYTES
-                || previous.is_some_and(|path| path >= artifact.path.as_str())
-            {
-                return Err("scenario synthesis artifact evidence is invalid or oversized".into());
-            }
-            previous = Some(&artifact.path);
-        }
-        if let Some(context) = &self.approved_requirement_context {
-            if context.feature_uid.is_empty()
-                || context.approved_spec_hash.len() != 64
-                || !context
-                    .approved_spec_hash
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit())
-                || context.content.trim().is_empty()
-                || context.content.len() > MAX_APPROVED_CONTEXT_BYTES
-                || context.sha256 != digest(context.content.as_bytes())
-            {
-                return Err(
-                    "approved lifecycle requirement context is invalid or oversized".into(),
-                );
-            }
-            total = total.saturating_add(context.content.len());
-            if total > MAX_TOTAL_BYTES {
-                return Err("scenario synthesis evidence exceeds its total byte bound".into());
-            }
-        }
-        let mut unsigned = self.clone();
-        let expected = unsigned.sha256.clone();
-        unsigned.sha256.clear();
-        if expected != digest(&serde_json::to_vec(&unsigned).map_err(|error| error.to_string())?) {
-            return Err("scenario synthesis evidence digest does not match its content".into());
-        }
-        Ok(())
     }
 }
 

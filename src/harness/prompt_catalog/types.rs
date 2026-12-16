@@ -43,6 +43,7 @@ pub enum PromptRole {
     RuntimeQaReviewerV3,
     RuntimeQaScenarioSynthesizerV1,
     RuntimeQaScenarioSynthesizer,
+    RuntimeQaScenarioSynthesizerV3,
     SpecReconciler,
     SpecReconcilerV2,
     RepairWorker,
@@ -77,6 +78,7 @@ impl PromptRole {
             Self::RuntimeQaReviewerV3 => "runtime_qa/v3",
             Self::RuntimeQaScenarioSynthesizerV1 => "runtime_qa_scenarios/v1",
             Self::RuntimeQaScenarioSynthesizer => "runtime_qa_scenarios/v2",
+            Self::RuntimeQaScenarioSynthesizerV3 => "runtime_qa_scenarios/v3",
             Self::SpecReconciler => "spec_sync/v1",
             Self::SpecReconcilerV2 => "spec_sync/v2",
             Self::RepairWorker => "repair/v1",
@@ -103,9 +105,9 @@ impl PromptRole {
             | Self::RuntimeQaReviewer
             | Self::RuntimeQaReviewerV2
             | Self::RuntimeQaReviewerV3 => "ReviewVerdictV1",
-            Self::RuntimeQaScenarioSynthesizerV1 | Self::RuntimeQaScenarioSynthesizer => {
-                "QaScenarioDraftV1"
-            }
+            Self::RuntimeQaScenarioSynthesizerV1
+            | Self::RuntimeQaScenarioSynthesizer
+            | Self::RuntimeQaScenarioSynthesizerV3 => "QaScenarioDraftV1",
             Self::Decomposer => "TaskGraphV1",
             Self::Implementer | Self::RepairWorker => "WorkResultV1",
             Self::SpecReconciler | Self::SpecReconcilerV2 => "SpecDeltaV1",
@@ -153,6 +155,9 @@ impl PromptRole {
             Self::RuntimeQaScenarioSynthesizer => {
                 include_str!("../../prompts/v2/runtime_qa_scenarios.system.md")
             }
+            Self::RuntimeQaScenarioSynthesizerV3 => {
+                include_str!("../../prompts/v3/runtime_qa_scenarios.system.md")
+            }
             Self::SpecReconciler => include_str!("../../../prompts/v1/spec_sync.system.md"),
             Self::SpecReconcilerV2 => include_str!("../../../prompts/v2/spec_sync.system.md"),
             Self::RepairWorker => include_str!("../../../prompts/v1/repair.system.md"),
@@ -191,7 +196,9 @@ impl PromptRole {
             Self::RuntimeQaReviewer => include_str!("../../../prompts/v1/runtime_qa.user.md"),
             Self::RuntimeQaReviewerV2 => include_str!("../../../prompts/v2/runtime_qa.user.md"),
             Self::RuntimeQaReviewerV3 => include_str!("../../../prompts/v3/runtime_qa.user.md"),
-            Self::RuntimeQaScenarioSynthesizerV1 | Self::RuntimeQaScenarioSynthesizer => {
+            Self::RuntimeQaScenarioSynthesizerV1
+            | Self::RuntimeQaScenarioSynthesizer
+            | Self::RuntimeQaScenarioSynthesizerV3 => {
                 include_str!("../../prompts/v1/runtime_qa_scenarios.user.md")
             }
             Self::SpecReconciler => include_str!("../../../prompts/v1/spec_sync.user.md"),
@@ -238,9 +245,9 @@ impl PromptRole {
             | Self::RuntimeQaReviewer
             | Self::RuntimeQaReviewerV2
             | Self::RuntimeQaReviewerV3 => "read_only; isolated_fresh_review_context",
-            Self::RuntimeQaScenarioSynthesizerV1 | Self::RuntimeQaScenarioSynthesizer => {
-                "no_tools; propose_typed_actions_only"
-            }
+            Self::RuntimeQaScenarioSynthesizerV1
+            | Self::RuntimeQaScenarioSynthesizer
+            | Self::RuntimeQaScenarioSynthesizerV3 => "no_tools; propose_typed_actions_only",
             Self::Implementer | Self::RepairWorker => {
                 "bounded_task_execution; no_publish_or_self_approval"
             }
