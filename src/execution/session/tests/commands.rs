@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 #[path = "commands/recipe_retry.rs"]
 mod recipe_retry;
+#[path = "commands/recipe_revocation.rs"]
+mod recipe_revocation;
 
 #[test]
 fn script_session_uses_stdin_collects_validated_streams_and_releases() {

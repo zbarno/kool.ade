@@ -188,7 +188,12 @@ impl ExecutionSession {
             }
         };
         self.verify_authorization()?;
-        let result = self.runtime.block_on(self.run_request(request));
+        let result = self
+            .runtime
+            .block_on(self.run_local_recipe_request(request, || {
+                self.verify_local_recipe_approval(runtime, target_id, recipe, Some(target_root))
+                    .map(|_| ())
+            }));
         self.clear_active();
         let confirmed_loss = result
             .as_ref()

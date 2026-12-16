@@ -7,7 +7,16 @@ pub struct RuntimeCapabilityView {
     pub selected_target_id: Option<String>,
     pub targets: Vec<RuntimeTargetChoice>,
     pub prepared_dependencies: Vec<PreparedDependencyChoice>,
+    pub legacy_test_retry: Option<LegacyTestRetryView>,
     pub message: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct LegacyTestRetryView {
+    pub task_id: String,
+    pub task_revision: u64,
+    pub target_id: String,
+    pub receipt_id: String,
 }
 
 #[derive(Clone)]

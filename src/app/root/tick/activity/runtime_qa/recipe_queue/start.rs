@@ -6,12 +6,15 @@ use std::sync::{
 use crate::{
     app::session::Project,
     core::lifecycle::TaskRecord,
-    execution::contract::ResourceBudgetV1,
     project_runtime::{
         ProjectRuntimeExecutor, ProjectRuntimeStore, RuntimeOperation, RuntimeReceiptState,
         RuntimeReceiptV1,
     },
 };
+
+mod budget;
+mod retry;
+pub(crate) use retry::retry_legacy_test;
 
 use super::{candidate::now_unix_ms, completion, prerequisites};
 
@@ -87,6 +90,7 @@ pub(super) fn start_bound(
         project_relative_root,
         required_dependencies: _,
         allowed_untracked_outputs,
+        retry_receipt_id,
     } = candidate;
     let store = ProjectRuntimeStore::new(&planning_store);
     let manifest = store
@@ -112,6 +116,10 @@ pub(super) fn start_bound(
         .into_iter()
         .map(str::to_owned)
         .collect::<Vec<_>>();
+    if retry_receipt_id.is_some() && (operation != RuntimeOperation::Test || recipe_ids.len() != 1)
+    {
+        return Err("A one-time Test retry requires exactly one approved Test recipe.".into());
+    }
     let mut claim_time = store
         .receipts_for_task(&workspace.task_id)
         .map_err(|error| error.to_string())?
@@ -122,9 +130,13 @@ pub(super) fn start_bound(
         .saturating_add(1)
         .max(now_unix_ms());
     for recipe_id in &recipe_ids {
-        if let Err(error) = store.append_receipt(&RuntimeReceiptV1 {
+        let claim_receipt_id = match retry_receipt_id.as_deref() {
+            Some(failed_receipt_id) => retry::retry_claim_receipt_id(failed_receipt_id)?,
+            None => uuid::Uuid::new_v4().hyphenated().to_string(),
+        };
+        let claim = RuntimeReceiptV1 {
             schema_version: 1,
-            receipt_id: uuid::Uuid::new_v4().hyphenated().to_string(),
+            receipt_id: claim_receipt_id,
             operation,
             task_id: workspace.task_id.clone(),
             target_id: target_id.clone(),
@@ -136,7 +148,21 @@ pub(super) fn start_bound(
             prepared_dependency_ids: Vec::new(),
             log_reference: None,
             observed_at_unix_ms: claim_time,
-        }) {
+        };
+        let append_result = if retry_receipt_id.is_some() {
+            match retry::append_retry_claim_once(&store, &claim) {
+                Ok(true) => Ok(()),
+                Ok(false) => {
+                    return Err(
+                        "This one-time Test retry was already claimed by another request.".into(),
+                    );
+                }
+                Err(error) => Err(error),
+            }
+        } else {
+            store.append_receipt(&claim)
+        };
+        if let Err(error) = append_result {
             let reason = format!("runtime recipe attempt could not be claimed: {error}");
             return match completion::fail_unfinished_claims(
                 &planning_store,
@@ -170,7 +196,7 @@ pub(super) fn start_bound(
                 if worker_cancel.load(Ordering::Acquire) {
                     return Err("runtime recipe was cancelled before session creation".into());
                 }
-                let limits = recipe_resource_budget(operation, &required_tools);
+                let limits = budget::recipe_resource_budget(operation, &required_tools);
                 let expected_source_sha = workspace.source_sha.clone();
                 crate::project_runtime::verify_source_checkout(
                     &clone_path,
@@ -257,50 +283,4 @@ pub(super) fn start_bound(
         progress,
         result,
     ))
-}
-
-fn recipe_resource_budget(
-    operation: RuntimeOperation,
-    required_tools: &[String],
-) -> ResourceBudgetV1 {
-    const GIB: u64 = 1024 * 1024 * 1024;
-    let cargo_compilation = matches!(operation, RuntimeOperation::Build | RuntimeOperation::Test)
-        && required_tools.iter().any(|tool| tool == "cargo");
-    // Cargo unpacks crates in the home mount and compiles in the workspace mount.
-    let (memory, temporary_disk) = if cargo_compilation { (8, 25) } else { (4, 2) };
-    ResourceBudgetV1 {
-        cpu_millis: 2_000,
-        memory_bytes: memory * GIB,
-        process_count: 128,
-        temporary_disk_bytes: temporary_disk * GIB,
-        output_bytes: 64 * 1024 * 1024,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cargo_compilation_has_larger_bounded_mounts_while_start_and_other_tools_keep_defaults() {
-        let cargo = ["cargo".to_owned()];
-        let python = ["python".to_owned()];
-        let standard = recipe_resource_budget(RuntimeOperation::Build, &python);
-        assert_eq!(standard.memory_bytes, 4 << 30);
-        assert_eq!(standard.temporary_disk_bytes, 2 << 30);
-        assert_eq!(
-            recipe_resource_budget(RuntimeOperation::Start, &cargo),
-            standard
-        );
-
-        for operation in [RuntimeOperation::Build, RuntimeOperation::Test] {
-            let budget = recipe_resource_budget(operation, &cargo);
-            assert_eq!(budget.memory_bytes, 8 << 30);
-            assert_eq!(budget.temporary_disk_bytes, 25 << 30);
-            assert_eq!(budget.cpu_millis, standard.cpu_millis);
-            assert_eq!(budget.process_count, standard.process_count);
-            assert_eq!(budget.output_bytes, standard.output_bytes);
-            budget.validate().unwrap();
-        }
-    }
 }

@@ -10,7 +10,22 @@ use crate::{
     },
 };
 
+mod retry;
 mod tools;
+
+pub(super) fn qa_state_allows_legacy_test_retry(
+    qa: Option<&crate::core::lifecycle::QaExecutionStateV1>,
+) -> bool {
+    retry::qa_state_allows_legacy_test_retry(qa)
+}
+
+pub(super) fn legacy_ambiguous_test_receipt<'a>(
+    target: &AppTargetV1,
+    receipts: &'a [RuntimeReceiptV1],
+    source_sha: &str,
+) -> Option<&'a RuntimeReceiptV1> {
+    retry::legacy_ambiguous_test_receipt(target, receipts, source_sha)
+}
 
 pub(super) fn supports_recipe_surface(surface: AppSurface) -> bool {
     matches!(
@@ -42,6 +57,7 @@ pub(super) struct ApprovedCandidate {
     pub(super) project_relative_root: String,
     pub(super) required_dependencies: Vec<String>,
     pub(super) allowed_untracked_outputs: Vec<String>,
+    pub(super) retry_receipt_id: Option<String>,
 }
 
 pub(super) fn approved_candidate(
@@ -119,6 +135,7 @@ pub(super) fn approved_candidate(
         project_relative_root: target.project_relative_root.clone(),
         required_dependencies: target.required_dependencies.clone(),
         allowed_untracked_outputs,
+        retry_receipt_id: None,
     }))
 }
 
