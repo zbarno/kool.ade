@@ -94,7 +94,7 @@ fn render(requirements: &[(String, String)], criteria: &[String]) -> String {
     )
 }
 
-pub(super) fn for_task(
+pub(in crate::core::implementation) fn for_task(
     store: Option<&PlanningStore>,
     state: &Implementation,
 ) -> anyhow::Result<Option<String>> {

@@ -10,28 +10,53 @@ use std::{
 const MAX_EVIDENCE_ITEM: usize = 12 * 1024;
 const RECEIPT_FILE: &str = "code-review-v1.json";
 
+mod recovery;
 mod subject;
 mod verdict;
+pub(in crate::core::implementation) use recovery::{
+    ReviewUnableRetryProof, resume_review_unable_without_verification,
+};
 use subject::ReviewSubject;
 
 pub(super) fn review_verified(
+    planning_store: Option<&crate::artifacts::planning_store::PlanningStore>,
     dir: &Path,
     state: &Implementation,
     lifecycle_task: Option<&crate::core::lifecycle::TaskRecord>,
     harness: &dyn AiHarness,
     runner: &Runner,
+    author_identity: Option<&ReviewExecutionIdentity>,
 ) -> anyhow::Result<()> {
-    review_verified_inner(dir, state, lifecycle_task, harness, runner, None, None)
+    review_verified_inner(review::ReviewInvocation {
+        planning_store,
+        dir,
+        state,
+        lifecycle_task,
+        harness,
+        runner,
+        arbitration: None,
+        arbitration_author: author_identity,
+    })
 }
 
 pub(super) fn verified_author_identity(
     dir: &Path,
     state: &Implementation,
     harness: &dyn AiHarness,
+    retry_proof: Option<&ReviewUnableRetryProof>,
 ) -> anyhow::Result<ReviewExecutionIdentity> {
     let head = state.verified_head.as_deref().ok_or_else(|| {
         anyhow::anyhow!("Independent code review is blocked: verified task head is missing")
     })?;
+    if let Some(proof) = retry_proof {
+        let author = ReviewExecutionIdentity {
+            execution_id: proof.author_run_id.clone(),
+            session_id: proof.author_session_id.clone(),
+            runtime_qa_screenshot_review: None,
+        };
+        review::validate_author_report_binding(dir, head, &author)?;
+        return Ok(author);
+    }
     review::resolve_review_author(dir, head, harness, None)
 }
 
@@ -87,9 +112,15 @@ pub(super) fn arbitrate_persisted_finding(
         session_id: prior.author_session_id.clone(),
         runtime_qa_screenshot_review: None,
     };
-    if let Err(error) =
-        review_verified_for_arbitration(&dir, &state, Some(&task), harness, runner, context)
-        && is_provider_capability_expiry(&error)
+    if let Err(error) = review_verified_for_arbitration(
+        planning_store,
+        &dir,
+        &state,
+        Some(&task),
+        harness,
+        runner,
+        context,
+    ) && is_provider_capability_expiry(&error)
     {
         return Err(error);
     }
@@ -102,12 +133,13 @@ pub(super) fn arbitrate_persisted_finding(
             && reviewed.diff_hash == prior.diff_hash,
         "Code-review arbitration did not create a new independent current-subject receipt"
     );
-    persist_lifecycle_review(planning_store, &dir, &state, runner, Some(&author))?;
+    persist_lifecycle_review(planning_store, &dir, &state, runner, Some(&author), None)?;
     manager_findings_for_task(state_root, ticket, &context.task_uid)?
         .ok_or_else(|| anyhow::anyhow!("Code-review arbitration receipt could not be loaded"))
 }
 
 pub(super) fn review_verified_for_arbitration(
+    planning_store: &crate::artifacts::planning_store::PlanningStore,
     dir: &Path,
     state: &Implementation,
     lifecycle_task: Option<&crate::core::lifecycle::TaskRecord>,
@@ -134,15 +166,16 @@ pub(super) fn review_verified_for_arbitration(
         session_id: prior.author_session_id,
         runtime_qa_screenshot_review: None,
     };
-    review_verified_inner(
+    review_verified_inner(review::ReviewInvocation {
+        planning_store: Some(planning_store),
         dir,
         state,
         lifecycle_task,
         harness,
         runner,
-        Some(context),
-        Some(&author),
-    )
+        arbitration: Some(context),
+        arbitration_author: Some(&author),
+    })
 }
 
 mod review;
@@ -166,6 +199,7 @@ pub(super) fn persist_lifecycle_review(
     state: &Implementation,
     runner: &Runner,
     expected_author: Option<&ReviewExecutionIdentity>,
+    retry_proof: Option<&ReviewUnableRetryProof>,
 ) -> anyhow::Result<bool> {
     let Some(task_uid) = state.task_uid.as_deref() else {
         return Ok(false);
@@ -195,7 +229,9 @@ pub(super) fn persist_lifecycle_review(
         runner,
         expected_author,
         &receipt,
+        retry_proof,
     )?;
+    recovery::clear_retry_prior_receipt(dir)?;
     Ok(true)
 }
 

@@ -27,6 +27,51 @@ fn verified_report_sha256(dir: &Path) -> anyhow::Result<String> {
     Ok(digest(&report))
 }
 
+pub(super) fn load_bound_verified_report(
+    dir: &Path,
+    head: &str,
+    expected_author: Option<&ReviewExecutionIdentity>,
+) -> anyhow::Result<String> {
+    let path = dir.join("verified-author-identity-v1.json");
+    let metadata = fs::symlink_metadata(&path)?;
+    anyhow::ensure!(
+        metadata.is_file() && !metadata.file_type().is_symlink() && metadata.len() <= 2048,
+        "Independent code review is blocked: saved author identity is missing or invalid"
+    );
+    let identity: VerifiedAuthorIdentityV1 = serde_json::from_slice(&fs::read(path)?)?;
+    let report_path = dir.join("verified-report.json");
+    let report_metadata = fs::symlink_metadata(&report_path)?;
+    anyhow::ensure!(
+        report_metadata.is_file()
+            && !report_metadata.file_type().is_symlink()
+            && report_metadata.len() <= 4 * 1024 * 1024,
+        "Independent code review is blocked: verified report is missing or invalid"
+    );
+    let bytes = fs::read(report_path)?;
+    anyhow::ensure!(
+        identity.schema_version == 1
+            && identity.verified_head == head
+            && identity.verified_report_sha256 == digest(&bytes),
+        "Independent code review is blocked: verified report is not bound to the saved verified author and head"
+    );
+    if let Some(expected_author) = expected_author {
+        anyhow::ensure!(
+            identity.execution_id == expected_author.execution_id
+                && identity.session_id == expected_author.session_id,
+            "Independent code review is blocked: author identity does not match the bound verified report"
+        );
+    }
+    ensure_identity(
+        &ReviewExecutionIdentity {
+            execution_id: identity.execution_id,
+            session_id: identity.session_id,
+            runtime_qa_screenshot_review: None,
+        },
+        "saved verified author",
+    )?;
+    String::from_utf8(bytes).map_err(Into::into)
+}
+
 pub(in crate::core::implementation) fn validate_review_retry_inputs(
     dir: &Path,
     state: &Implementation,

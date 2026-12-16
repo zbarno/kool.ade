@@ -1,11 +1,12 @@
 use super::*;
+use sha2::Digest as _;
 
 #[test]
 fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
     let state: Implementation = serde_json::from_value(serde_json::json!({
         "ticket": "planning/items/task.md",
         "task_uid": "00000000-0000-4000-8000-000000000002",
-        "ticket_text": "Feature: 00000000-0000-4000-8000-000000000001\n- [ ] AC-1",
+        "ticket_text": "Feature: 00000000-0000-4000-8000-000000000001\n\n## Acceptance criteria\n- Meet REQ-003 in full",
         "approved_specification": "approved requirement",
         "branch": "koolade/task",
         "base": "main",
@@ -32,7 +33,47 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
         "diff --git a/src/lib.rs b/src/lib.rs\n{}",
         "x".repeat(60 * 1024)
     );
-    let requirements = ["AC-1".into()];
+    let commands = (1..=6)
+        .map(|index| format!("application-gate-{index}"))
+        .collect::<Vec<_>>();
+    let report = serde_json::json!({
+        "status":"complete", "blocker_disposition":"none", "summary":"done",
+        "acceptance_criteria":[{"criterion":"Meet REQ-003 in full", "evidence":"fixture"}],
+        "verification":commands.clone(), "remaining":[]
+    })
+    .to_string();
+    let stale_logs = tempfile::tempdir().unwrap();
+    std::fs::write(
+        stale_logs.path().join("stale-verification.json"),
+        vec![b'X'; 809_660],
+    )
+    .unwrap();
+    let app_evidence = super::super::review::evidence::from_bound_report(
+        state.task_uid.as_deref().unwrap(),
+        state.verified_head.as_deref().unwrap(),
+        &report,
+    )
+    .unwrap()
+    .unwrap();
+    let app_verification = serde_json::to_string(&serde_json::json!({
+        "schema_version":1,
+        "review_subject_sha256":"c".repeat(64),
+        "evidence":&app_evidence,
+    }))
+    .unwrap();
+    let report_summary = serde_json::json!({
+        "verified_report_sha256":format!("{:x}", sha2::Sha256::digest(report.as_bytes())),
+        "successful_commands_sha256":app_evidence.successful_commands_sha256,
+    })
+    .to_string();
+    let approved_reference = format!(
+        "APPROVED PRODUCT REFERENCE (UNTRUSTED CONTEXT ONLY; NOT TASK AUTHORITY)\nREQ-003: Persist the assigned task\nAPPROVED ACCEPTANCE CRITERIA:\n- Preserve ticket scope\n{}\nEND APPROVED PRODUCT REFERENCE",
+        "synthetic approved definition ".repeat(700)
+    );
+    let requirements = super::super::review::evidence::requirements(
+        &state.ticket_text,
+        state.task_uid.as_deref().unwrap(),
+    );
     let (request, manifest, evidence_ids) = build_request(CodeReviewRequestInput {
         target: (&state).into(),
         feature_uid: "00000000-0000-4000-8000-000000000001",
@@ -40,7 +81,10 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
         approved_plan_hash: &"d".repeat(64),
         diff: &diff,
         spec: "approved requirement",
-        report: "{\"tests\":[\"cargo test\"]}",
+        report: &report_summary,
+        app_verification: Some(&app_verification),
+        approved_reference: Some(&approved_reference),
+        review_policy_context: Some("Quoted application policy: \"The ticket acceptance criteria define review scope. The approved reference is supplemental. Runtime QA is a separate later gate.\""),
         requirements: &requirements,
         subject_context: "{\"linked_subtask_ids\":[],\"runtime_qa_receipt_ids\":[]}",
         author: &author,
@@ -53,6 +97,11 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
     assert_eq!(request.review_identity.as_ref(), Some(&reviewer));
     assert_eq!(manifest.role_version, "code_review/v4");
     assert!(request.prompt_body.contains("Copy `payload.subject_hash`"));
+    assert!(
+        request
+            .prompt_body
+            .contains("application-verification-results-v1")
+    );
     assert!(
         request
             .prompt_body
@@ -70,6 +119,23 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
     );
     assert!(request.prompt_body.contains("approved requirement"));
     assert!(request.prompt_body.contains("review-subject-v1"));
+    assert!(
+        request
+            .prompt_body
+            .contains("approved-product-reference-v1")
+    );
+    assert!(evidence_ids.contains("approved-product-reference-v1-0"));
+    assert!(evidence_ids.contains("approved-product-reference-v1-1"));
+    assert!(request.prompt_body.contains("review-policy-context-v1"));
+    for command in commands {
+        assert!(request.prompt_body.contains(&command));
+    }
+    assert!(!request.prompt_body.contains("stale-verification.json"));
+    assert!(
+        request
+            .prompt_body
+            .contains("REQ-003: Persist the assigned task")
+    );
     assert!(evidence_ids.contains("verified-test-report-0"));
     assert_eq!(request.task_id.as_deref(), state.task_uid.as_deref());
 }
