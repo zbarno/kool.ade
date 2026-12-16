@@ -12,7 +12,7 @@ const CANDIDATE_NAME: &str = "verification-recovery/accepted-report.json";
 pub(in crate::core::implementation::verification::prepare) struct AcceptedCandidate {
     version: u32,
     pub(super) binding: String,
-    revision: String,
+    pub(super) revision: String,
     pub(super) report: Report,
     pub(super) commands: Vec<String>,
     completed: Vec<SuccessfulCheck>,

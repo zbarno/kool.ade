@@ -43,6 +43,9 @@ pub(crate) fn mark_resume_started_for_action(
     if explicit_user_action && interrupted_retry {
         increment_interrupted_resume_budget(&dir, budget)?;
     }
+    if explicit_user_action {
+        crate::core::implementation::verification::clear_known_test_failure(&dir);
+    }
     let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default();
     let history_name = format!("{stamp}-resume-context.txt");
     crate::artifacts::atomic_write(&dir.join(&history_name), &state.detail)?;

@@ -101,6 +101,13 @@ pub(super) fn run(input: Run<'_>) -> anyhow::Result<Option<String>> {
             &serde_json::to_vec_pretty(evidence)?,
         )?;
         if let Err(error) = result {
+            super::recovery::record_known_test_failure(
+                dir,
+                state.task_uid.as_deref(),
+                candidate,
+                command,
+                &error,
+            );
             if should_propagate_error(
                 &error,
                 runner.cancel.load(std::sync::atomic::Ordering::SeqCst),
@@ -137,15 +144,15 @@ fn should_propagate_error(error: &anyhow::Error, cancelled: bool, unresolved_mar
             .is_some()
 }
 
-fn is_confirmed_terminal_failure(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<crate::core::implementation::runner::VerificationCommandFailed>()
-        .is_some()
-}
-
 fn is_proven_prelaunch_failure(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<crate::core::implementation::runner::VerificationPrelaunchFailure>()
+        .is_some()
+}
+
+fn is_confirmed_terminal_failure(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<crate::core::implementation::runner::VerificationCommandFailed>()
         .is_some()
 }
 

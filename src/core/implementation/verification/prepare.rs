@@ -3,6 +3,10 @@ mod attempts;
 mod checks;
 mod recovery;
 
+pub(super) fn clear_known_test_failure(dir: &Path) {
+    recovery::clear_for_explicit_retry(dir);
+}
+
 #[allow(clippy::too_many_arguments)] // These are run-scoped policies passed through verification.
 pub(in crate::core::implementation) fn prepare_verified(
     planning_store: Option<&crate::artifacts::planning_store::PlanningStore>,

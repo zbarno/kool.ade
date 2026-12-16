@@ -36,3 +36,7 @@ pub(super) fn plan_commands(
 
 mod prepare;
 pub(super) use prepare::prepare_verified;
+
+pub(super) fn clear_known_test_failure(dir: &Path) {
+    prepare::clear_known_test_failure(dir);
+}

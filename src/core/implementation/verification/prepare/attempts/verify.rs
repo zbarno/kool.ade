@@ -2,6 +2,10 @@ use super::*;
 
 pub(super) enum ReportCheckResult {
     Passed(Report),
+    CorrectiveFeedback {
+        detail: String,
+        feedback_id: String,
+    },
     Failed {
         detail: String,
         verification_failure: bool,
@@ -19,6 +23,7 @@ pub(super) fn run(
     approved_reference: Option<&str>,
     user_context: Option<&str>,
     latest_decision_uid: Option<&str>,
+    delivered_known_failure_feedback: Option<&str>,
     report: anyhow::Result<Report>,
 ) -> anyhow::Result<ReportCheckResult> {
     let mut failure = None;
@@ -78,6 +83,17 @@ pub(super) fn run(
             report.clone(),
             plan.commands.clone(),
         )?;
+        if let Some(detail) = recovery::known_failure_feedback(
+            dir,
+            state.task_uid.as_deref(),
+            &candidate,
+            delivered_known_failure_feedback,
+        ) {
+            return Ok(ReportCheckResult::CorrectiveFeedback {
+                detail: detail.detail,
+                feedback_id: detail.id,
+            });
+        }
         candidate.save(dir)?;
         initial_reconciliation::support::generated::quarantine_untrusted_ignored(
             runner, state, dir,

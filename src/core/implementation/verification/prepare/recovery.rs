@@ -5,8 +5,13 @@ mod storage;
 use crate::core::implementation::report::validate_report;
 
 mod candidate;
+mod known_failure;
 pub(in crate::core::implementation::verification::prepare) use candidate::{
     AcceptedCandidate, AcceptedInputStale,
+};
+pub(in crate::core::implementation::verification::prepare) use known_failure::{
+    clear_for_explicit_retry, confirm_feedback_delivery,
+    corrective_feedback as known_failure_feedback, record_exit_100 as record_known_test_failure,
 };
 
 #[allow(clippy::too_many_arguments)]
