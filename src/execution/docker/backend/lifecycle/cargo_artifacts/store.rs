@@ -7,6 +7,8 @@ use files::{open_existing_private, private, private_file, read_limited, real_dir
 mod objects;
 mod validation;
 pub(super) use validation::validate_archive;
+#[cfg(test)]
+pub(super) use validation::validate_archive_with_guards;
 mod publish;
 mod retention;
 #[cfg(test)]
@@ -28,6 +30,21 @@ fn has_publication_space(available_bytes: u64, archive_bytes: u64) -> bool {
 #[derive(Clone, Debug)]
 pub(super) struct CargoArtifactStore {
     pub(super) root: PathBuf,
+}
+
+pub(super) struct PublicationGuards<'a> {
+    pub(super) full: &'a dyn Fn() -> bool,
+    pub(super) poll: &'a dyn Fn() -> bool,
+}
+
+impl PublicationGuards<'_> {
+    pub(super) fn verify(&self) -> bool {
+        (self.full)() && (self.poll)()
+    }
+
+    pub(super) fn poll(&self) -> bool {
+        (self.poll)()
+    }
 }
 
 #[derive(Serialize, Deserialize)]

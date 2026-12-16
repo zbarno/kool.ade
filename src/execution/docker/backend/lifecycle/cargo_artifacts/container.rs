@@ -188,10 +188,11 @@ pub(in crate::execution::docker::backend::lifecycle) async fn publish_after_succ
     };
     let publication_cancellation = std::sync::Arc::clone(&cancellation);
     let guard_cancellation = std::sync::Arc::clone(&cancellation);
+    let poll_cancellation = std::sync::Arc::clone(&cancellation);
     let authorization_verifier = backend.authorization_verifier.clone();
     let authorization_generation = request.authorization_generation.clone();
     let publication_deadline =
-        deadline.min(tokio::time::Instant::now() + std::time::Duration::from_secs(60));
+        deadline.min(tokio::time::Instant::now() + publication_budget(archive.len() as u64));
     let publication_guard = move || {
         tokio::time::Instant::now() < publication_deadline
             && guard_cancellation.load(std::sync::atomic::Ordering::Acquire) == 0
@@ -200,12 +201,16 @@ pub(in crate::execution::docker::backend::lifecycle) async fn publish_after_succ
                     && verifier.verify(&authorization_generation).is_ok()
             })
     };
+    let publication_poll = move || {
+        tokio::time::Instant::now() < publication_deadline
+            && poll_cancellation.load(std::sync::atomic::Ordering::Acquire) == 0
+    };
     let store = CargoArtifactStore::app_default();
     let published = tokio::time::timeout_at(
         publication_deadline,
         tokio::task::spawn_blocking(move || {
             store
-                .put_pair_with_guard(&key, &archive, publication_guard)
+                .put_pair_with_guards(&key, &archive, publication_guard, publication_poll)
                 .and_then(|_| store.usage_bytes())
                 .map(|store_bytes| (archive.len(), store_bytes))
         }),
@@ -249,4 +254,29 @@ pub(super) fn request_deadline(
         .min(u128::from(u64::MAX)) as u64;
     tokio::time::Instant::now()
         + std::time::Duration::from_millis(request.deadline_unix_ms.saturating_sub(now))
+}
+
+fn publication_budget(archive_bytes: u64) -> std::time::Duration {
+    const BASE_SECONDS: u64 = 60;
+    const SECONDS_PER_64_MIB: u64 = 10;
+    const CHUNK_BYTES: u64 = 64 * 1024 * 1024;
+    const MAX_SECONDS: u64 = 300;
+    let chunks = archive_bytes.saturating_add(CHUNK_BYTES - 1) / CHUNK_BYTES;
+    std::time::Duration::from_secs(
+        BASE_SECONDS
+            .saturating_add(chunks.saturating_mul(SECONDS_PER_64_MIB))
+            .min(MAX_SECONDS),
+    )
+}
+
+#[cfg(test)]
+mod publication_budget_tests {
+    use super::publication_budget;
+
+    #[test]
+    fn bounded_large_archive_receives_size_scaled_budget() {
+        assert_eq!(publication_budget(0).as_secs(), 60);
+        assert!(publication_budget(2 * 1024 * 1024 * 1024).as_secs() > 60);
+        assert!(publication_budget(u64::MAX).as_secs() <= 300);
+    }
 }

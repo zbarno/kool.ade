@@ -83,6 +83,24 @@ fallbacks, publication, eviction, archive bytes, store size, and elapsed time.
 The store is local build state and does not become execution evidence or a
 dependency authorization grant.
 
+Publication validates the bounded archive before taking the store lock and
+checks the request cancellation/authorization guard before and after validation.
+Cheap deadline/cancellation polls run every 16 MiB or 256 entries; full lease
+verification runs at validation boundaries, every 256 MiB or 32,768 entries,
+and before mutations. Each full lease check is followed by another cheap
+deadline/cancellation poll. Validation reuses one bounded buffer, and object
+digest checks stream with the same bounded guard cadence.
+Within one locked publication, the staging step reuses that digest result after
+rechecking the object's safe type and size; restore still verifies the full
+object digest and archive contents.
+Successful paired publication uses a maintenance window that starts at 60
+seconds, adds 10 seconds per 64 MiB of compressed archive, and is capped at
+five minutes and the original request deadline. Failed-command dependency
+publication retains its existing fixed 60-second cap. Paired publication
+performs recovery once under the same lock and collects orphan objects after
+both manifests are handled. An expired guard prevents retiring an entry or
+evicting cache content.
+
 Two opt-in production-path tests exercise the cache. The Docker backend test,
 `repeated_focused_cargo_test_reuses_private_compiled_artifacts`, requires native
 Linux amd64 and rootless Docker with

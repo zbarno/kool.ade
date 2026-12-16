@@ -116,7 +116,8 @@ pub(super) async fn publish_failed_command_dependencies(
     let authorization_verifier = backend.authorization_verifier.clone();
     let authorization_generation = request.authorization_generation.clone();
     let guard_cancellation = std::sync::Arc::clone(&cancellation);
-    let guard = move || {
+    let poll_cancellation = std::sync::Arc::clone(&cancellation);
+    let full_guard = move || {
         tokio::time::Instant::now() < publication_deadline
             && guard_cancellation.load(Ordering::Acquire) == 0
             && authorization_verifier.as_ref().is_none_or(|verifier| {
@@ -124,12 +125,16 @@ pub(super) async fn publish_failed_command_dependencies(
                     && verifier.verify(&authorization_generation).is_ok()
             })
     };
+    let poll_guard = move || {
+        tokio::time::Instant::now() < publication_deadline
+            && poll_cancellation.load(Ordering::Acquire) == 0
+    };
     let store = CargoArtifactStore::app_default();
     let published = tokio::time::timeout_at(
         publication_deadline,
         tokio::task::spawn_blocking(move || {
             store
-                .put_dependency_with_guard(&key, &archive, guard)
+                .put_dependency_with_guards(&key, &archive, &full_guard, &poll_guard)
                 .map(|()| archive.len())
         }),
     )
