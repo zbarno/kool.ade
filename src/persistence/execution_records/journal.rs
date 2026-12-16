@@ -1,25 +1,28 @@
 use std::{
     collections::BTreeMap,
     fs,
-    io::Read,
     path::{Path, PathBuf},
 };
 
-use crate::execution::contract::{EventPageRequestV1, EventStreamValidator, ExecutionEventV1};
+use crate::execution::contract::{EventPageRequestV1, ExecutionEventV1};
 
 #[cfg(test)]
 #[path = "journal/tests.rs"]
 mod tests;
 
+mod entries;
+mod reader;
+mod validation;
+
+use entries::{
+    event_filename, inspect_journal_entry, is_atomic_temp_name, parse_event_filename,
+    within_journal_limits,
+};
+use reader::{load_events_and_digest_with_root, read_event_bytes};
+
 const MAX_JOURNAL_EVENTS: usize = 65_536;
 const MAX_JOURNAL_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_EVENT_RECORD_BYTES: usize = 512 * 1024;
-
-fn within_journal_limits(event_count: usize, current_bytes: u64, added_bytes: usize) -> bool {
-    event_count <= MAX_JOURNAL_EVENTS
-        && added_bytes <= MAX_EVENT_RECORD_BYTES
-        && current_bytes.saturating_add(added_bytes as u64) <= MAX_JOURNAL_BYTES
-}
 
 fn journal_path(state_root: &Path, task_id: &str, execution_id: &str) -> Result<PathBuf, String> {
     if !super::record::is_canonical_uuid(task_id) || !super::record::is_canonical_uuid(execution_id)
@@ -150,99 +153,8 @@ pub(crate) fn load_events_with_root(
     execution_id: &str,
     page: EventPageRequestV1,
 ) -> Result<Vec<ExecutionEventV1>, String> {
-    if !(1..=256).contains(&page.max_events) {
-        return Err("execution journal page size is invalid".into());
-    }
-    let path = journal_path(state_root, task_id, execution_id)?;
-    let metadata = match fs::symlink_metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(_) => return Err("execution journal path could not be inspected".into()),
-    };
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err("execution journal path is not a real directory".into());
-    }
-    let mut entries = BTreeMap::new();
-    let mut total_bytes = 0_u64;
-    for entry in fs::read_dir(path).map_err(|_| "execution journal could not be scanned")? {
-        let entry = entry.map_err(|_| "execution journal could not be scanned")?;
-        let Some((name, metadata)) = inspect_journal_entry(&entry)? else {
-            continue;
-        };
-        let sequence = parse_event_filename(&name)?;
-        if !metadata.is_file() || metadata.file_type().is_symlink() {
-            return Err("execution journal entry is not a regular file".into());
-        }
-        if metadata.len() > MAX_EVENT_RECORD_BYTES as u64 {
-            return Err("execution journal event exceeds its size limit".into());
-        }
-        total_bytes = total_bytes
-            .checked_add(metadata.len())
-            .ok_or_else(|| "execution journal size overflowed".to_owned())?;
-        entries.insert(sequence, entry.path());
-    }
-    if entries.len() > MAX_JOURNAL_EVENTS || total_bytes > MAX_JOURNAL_BYTES {
-        return Err("execution journal exceeds its retention limit".into());
-    }
-    let mut events = Vec::new();
-    let mut validator = EventStreamValidator::default();
-    for (expected, (sequence, file)) in entries.iter().enumerate() {
-        if *sequence != expected as u64 + 1 {
-            return Err("execution journal sequence has a gap".into());
-        }
-        let event: ExecutionEventV1 = serde_json::from_slice(
-            &read_event_bytes(file).map_err(|_| "execution journal event could not be read")?,
-        )
-        .map_err(|_| "execution journal event is malformed")?;
-        event
-            .validate()
-            .map_err(|_| "execution journal event is invalid")?;
-        validator
-            .accept(&event)
-            .map_err(|error| format!("execution journal event order is invalid: {error}"))?;
-        if event.sequence != *sequence || event.execution_id != execution_id {
-            return Err("execution journal event identity does not match its path".into());
-        }
-        if event.sequence > page.after_sequence && events.len() < usize::from(page.max_events) {
-            events.push(event);
-        }
-    }
-    Ok(events)
-}
-
-fn read_event_bytes(path: &Path) -> Result<Vec<u8>, String> {
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    let file = options.open(path).map_err(|error| error.to_string())?;
-    let metadata = file.metadata().map_err(|error| error.to_string())?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
-        return Err("execution journal event is not a regular file".into());
-    }
-    if metadata.len() > MAX_EVENT_RECORD_BYTES as u64 {
-        return Err("execution journal event exceeds its size limit".into());
-    }
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    file.take(MAX_EVENT_RECORD_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
-    if bytes.len() > MAX_EVENT_RECORD_BYTES {
-        return Err("execution journal event exceeds its size limit".into());
-    }
-    Ok(bytes)
-}
-
-pub(super) fn validate_journal(task_id: &str, execution_id: &str) -> Result<(), String> {
-    validate_journal_with_root(&crate::persistence::state_root(), task_id, execution_id)
+    load_events_and_digest_with_root(state_root, task_id, execution_id, page)
+        .map(|(events, _)| events)
 }
 
 pub(super) fn validate_journal_with_root(
@@ -250,7 +162,41 @@ pub(super) fn validate_journal_with_root(
     task_id: &str,
     execution_id: &str,
 ) -> Result<(), String> {
-    let _ = load_events_with_root(
+    let current_digest = validation::content_digest(state_root, task_id, execution_id)?;
+    if current_digest.as_ref().is_some_and(|digest| {
+        super::validation_cache::journal_valid(state_root, task_id, execution_id, digest)
+    }) {
+        return Ok(());
+    }
+    let (_, validated_digest) = load_events_and_digest_with_root(
+        state_root,
+        task_id,
+        execution_id,
+        EventPageRequestV1 {
+            after_sequence: 0,
+            max_events: 1,
+        },
+    )?;
+    if let Some(current_digest) = current_digest {
+        if current_digest != validated_digest {
+            return Err("execution journal changed during validation".into());
+        }
+        super::validation_cache::remember_journal(
+            state_root,
+            task_id,
+            execution_id,
+            &validated_digest,
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn validate_journal_uncached_with_root(
+    state_root: &Path,
+    task_id: &str,
+    execution_id: &str,
+) -> Result<(), String> {
+    let _ = load_events_and_digest_with_root(
         state_root,
         task_id,
         execution_id,
@@ -290,52 +236,4 @@ pub fn journal_cursor(task_id: &str, execution_id: &str) -> Result<u64, String> 
         last = last.max(parse_event_filename(&name)?);
     }
     Ok(last)
-}
-
-fn event_filename(sequence: u64) -> String {
-    format!("{sequence:020}.json")
-}
-
-fn parse_event_filename(value: &str) -> Result<u64, String> {
-    let stem = value
-        .strip_suffix(".json")
-        .ok_or_else(|| "execution journal filename is invalid".to_owned())?;
-    let sequence = stem
-        .parse::<u64>()
-        .map_err(|_| "execution journal filename is invalid".to_owned())?;
-    if sequence == 0 || event_filename(sequence) != value {
-        return Err("execution journal filename is invalid".into());
-    }
-    Ok(sequence)
-}
-
-fn is_atomic_temp_name(value: &str) -> bool {
-    let Some(value) = value.strip_prefix('.') else {
-        return false;
-    };
-    let Some(value) = value.strip_suffix(".koolade.tmp") else {
-        return false;
-    };
-    let Some((event_name, writer)) = value.rsplit_once('.') else {
-        return false;
-    };
-    let Some((pid, sequence)) = writer.split_once('-') else {
-        return false;
-    };
-    parse_event_filename(event_name).is_ok()
-        && pid.bytes().all(|byte| byte.is_ascii_digit())
-        && sequence.bytes().all(|byte| byte.is_ascii_digit())
-}
-
-fn inspect_journal_entry(entry: &fs::DirEntry) -> Result<Option<(String, fs::Metadata)>, String> {
-    let name = entry
-        .file_name()
-        .into_string()
-        .map_err(|_| "execution journal filename is invalid")?;
-    if is_atomic_temp_name(&name) {
-        return Ok(None);
-    }
-    let metadata = fs::symlink_metadata(entry.path())
-        .map_err(|_| "execution journal entry could not be inspected")?;
-    Ok(Some((name, metadata)))
 }

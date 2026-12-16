@@ -1,8 +1,6 @@
 use std::fs;
 
-use super::{
-    ExecutionCleanupStateV1, ExecutionRecordStateV1, ExecutionRecordV1, record::is_canonical_uuid,
-};
+use super::{ExecutionRecordV1, record::is_canonical_uuid};
 
 const OWNER_FILE: &str = "owner-instance-id";
 const MAX_RECORD_COUNT: usize = 10_000;
@@ -221,20 +219,19 @@ fn scan_unfinished_for_owner_at(
             {
                 return Err("execution record filename is invalid".into());
             }
-            let Some(record) = super::store::load_at(state_root, &task_id, execution_id)? else {
+            let Some(scanned) = super::store::load_for_scan_at(state_root, &task_id, execution_id)?
+            else {
                 return Err("execution record disappeared during recovery scan".into());
             };
-            let terminal_and_clean = matches!(
-                record.state,
-                ExecutionRecordStateV1::Succeeded
-                    | ExecutionRecordStateV1::Failed
-                    | ExecutionRecordStateV1::Cancelled
-                    | ExecutionRecordStateV1::Interrupted
-            ) && record.cleanup == ExecutionCleanupStateV1::Complete;
-            if record.owner_instance_id == owner_instance_id && !terminal_and_clean {
-                records.push(record);
-                if records.len() > MAX_RECORD_COUNT {
-                    return Err("execution recovery record count exceeds its limit".into());
+            match scanned {
+                super::store::ScannedRecord::Terminal(_) => {}
+                super::store::ScannedRecord::Other(record) => {
+                    if record.owner_instance_id == owner_instance_id {
+                        records.push(*record);
+                        if records.len() > MAX_RECORD_COUNT {
+                            return Err("execution recovery record count exceeds its limit".into());
+                        }
+                    }
                 }
             }
         }

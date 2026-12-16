@@ -9,6 +9,7 @@ mod owner;
 mod record;
 mod retention;
 mod store;
+mod validation_cache;
 
 #[cfg(test)]
 #[path = "execution_records/tests.rs"]
