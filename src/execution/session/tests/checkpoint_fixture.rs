@@ -2,6 +2,18 @@ use super::*;
 
 pub(crate) fn verification_checkpoint_test_session()
 -> (ExecutionSession, Arc<std::sync::atomic::AtomicUsize>) {
+    verification_checkpoint_test_session_with_optional_destination(None)
+}
+
+pub(crate) fn verification_checkpoint_test_session_with_destination_sha(
+    destination_sha: &str,
+) -> (ExecutionSession, Arc<std::sync::atomic::AtomicUsize>) {
+    verification_checkpoint_test_session_with_optional_destination(Some(destination_sha))
+}
+
+fn verification_checkpoint_test_session_with_optional_destination(
+    destination_sha: Option<&str>,
+) -> (ExecutionSession, Arc<std::sync::atomic::AtomicUsize>) {
     let backend = super::backend();
     let calls = backend.exec_calls.clone();
     let workspace = WorkspaceRef {
@@ -9,7 +21,7 @@ pub(crate) fn verification_checkpoint_test_session()
         task_id: "00000000-0000-4000-8000-000000000002".into(),
         source_sha: "a".repeat(40),
     };
-    let session = ExecutionSession::new(
+    let mut session = ExecutionSession::new(
         backend,
         workspace,
         ExecutionTarget::local(),
@@ -24,5 +36,6 @@ pub(crate) fn verification_checkpoint_test_session()
         },
     )
     .unwrap();
+    session.destination_sha = destination_sha.map(str::to_owned);
     (session, calls)
 }

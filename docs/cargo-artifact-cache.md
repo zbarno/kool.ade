@@ -83,6 +83,34 @@ fallbacks, publication, eviction, archive bytes, store size, and elapsed time.
 The store is local build state and does not become execution evidence or a
 dependency authorization grant.
 
+## Successful verification checkpoint reuse
+
+Successful command receipts are separate from compiled-artifact reuse and are
+limited to exact pinned Rust verification commands accepted by the verification
+policy. For an isolated local Verification target, a destination branch SHA
+advance alone does not invalidate that command receipt: the SHA is still
+resolved immediately before dispatch, included in the execution request, and
+retained in the receipt's original execution identity and integrity checksum.
+Destination-independent matching requires a valid recorded SHA. When the
+current destination SHA is absent or malformed, comparison keeps the full
+identity. The reuse comparison omits only a valid destination SHA. Remote
+targets, report scratch, other modes, and commands outside the exact allowlist
+retain destination-sensitive identity or do not reuse a receipt.
+Legacy version 2 receipts remain eligible only through their original
+destination-bound fingerprint and status/output digest checks.
+
+Reuse also requires current authorization and equality of the workspace,
+allowlisted command and environment, image, resource and execution policy,
+dependency references, runtime provenance, task context, and full verification
+workspace fingerprint. Tracked edits, untracked files, file modes, runtime
+configuration, and generated or included source inputs remain relevant; an
+unreadable or over-budget input fails closed. Restart recovery separately binds
+the accepted report and plan to the task checkout revision and checks each
+command's durable receipt. An unresolved in-flight command is never dispatched
+again. These checkpoints cover local verification only; mandatory review,
+current integration verification, approvals, and merge continue through their
+existing gates.
+
 Two opt-in production-path tests exercise the cache. The Docker backend test,
 `repeated_focused_cargo_test_reuses_private_compiled_artifacts`, requires native
 Linux amd64 and rootless Docker with
@@ -100,3 +128,12 @@ for the assertion-failure correction path, or
 using `cargo check --locked --offline --tests`; the latter confirms correction
 recompiles the workspace target without rebuilding dependencies. Both variants
 are opt-in and mutually exclusive.
+
+On Linux, eligible app-owned local Verification runs also retain a newly
+generated `target/nextest/default/nextest.xml` outside the task clone, under
+`KOOLADE_HOME/execution-staging/nextest-reports/<execution-uuid>.xml`. The
+owner-only store is bounded to 64 MiB per report, 64 reports, and 256 MiB
+total. It evicts older reports under a nonblocking store lock. If private
+storage is unavailable, stage-out keeps its normal behavior. A report already
+present in the pre-execution snapshot, including a tracked report, is not
+diverted and follows ordinary workspace synchronization.

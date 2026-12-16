@@ -180,6 +180,11 @@ pub(super) async fn finish_command(
     }
     let stage_out_expected = sync::workspace_stage_out_enabled(request);
     let stage_out_started = Instant::now();
+    #[cfg(target_os = "linux")]
+    let retain_nextest_report =
+        sync::nextest_report_eligible(request, backend.resolver.is_app_owned_task_clone());
+    #[cfg(not(target_os = "linux"))]
+    let retain_nextest_report = false;
     let synchronized = sync::sync_workspace_if_active(
         execution,
         sync::WorkspaceSyncRequest {
@@ -196,6 +201,8 @@ pub(super) async fn finish_command(
                 .approved_recipe_command()
                 .map(|_| request.policy.source_output_paths()),
             authorization_generation: &request.authorization_generation,
+            execution_id: &request.execution_id,
+            retain_nextest_report,
         },
     )
     .await;

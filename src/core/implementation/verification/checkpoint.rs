@@ -5,10 +5,48 @@ use std::{
     path::Path,
 };
 mod path_bytes;
+mod receipt;
 mod storage;
 mod workspace;
 use path_bytes::os_str_bytes;
+pub(in crate::core::implementation) use receipt::save;
 pub(in crate::core::implementation) use workspace::revision as workspace_revision;
+
+pub(in crate::core::implementation) struct CheckpointReceipt {
+    pub output: String,
+    pub execution_identity: String,
+}
+
+pub(in crate::core::implementation) fn load_v4(
+    dir: &Path,
+    fingerprint: &str,
+    expected_execution_identity: &str,
+) -> Option<CheckpointReceipt> {
+    receipt::load_v4(dir, fingerprint, expected_execution_identity).map(|receipt| {
+        CheckpointReceipt {
+            output: receipt.output,
+            execution_identity: receipt.execution_identity,
+        }
+    })
+}
+
+pub(in crate::core::implementation) fn load_v2(
+    dir: &Path,
+    full_fingerprint: &str,
+    full_execution_identity: &str,
+) -> Option<CheckpointReceipt> {
+    let identity: serde_json::Value = serde_json::from_str(full_execution_identity).ok()?;
+    if !identity
+        .as_object()
+        .is_some_and(|object| object.contains_key("destination_sha"))
+    {
+        return None;
+    }
+    receipt::load_v2(dir, full_fingerprint).map(|output| CheckpointReceipt {
+        output,
+        execution_identity: full_execution_identity.to_owned(),
+    })
+}
 
 const MAX_FINGERPRINT_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_FINGERPRINT_ENTRIES: usize = 100_000;
@@ -16,15 +54,6 @@ const MAX_FINGERPRINT_ENTRIES: usize = 100_000;
 struct FingerprintBudget {
     remaining_bytes: u64,
     remaining_entries: usize,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Receipt {
-    version: u32,
-    status: String,
-    fingerprint: String,
-    output: String,
-    output_sha256: String,
 }
 
 pub(in crate::core::implementation) fn cacheable_command(
@@ -132,56 +161,6 @@ pub(in crate::core::implementation) fn fingerprint(
         hash_file(&mut hash, &path, &mut budget)?;
     }
     Ok(lower_hex(&hash.finalize()))
-}
-
-pub(in crate::core::implementation) fn load(dir: &Path, fingerprint: &str) -> Option<String> {
-    let key = Sha256::digest(fingerprint.as_bytes());
-    let checkpoint_dir = dir.join("verification-checkpoints");
-    let dir_metadata = fs::symlink_metadata(&checkpoint_dir).ok()?;
-    if !dir_metadata.is_dir() || dir_metadata.file_type().is_symlink() {
-        return None;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if dir_metadata.permissions().mode() & 0o077 != 0 {
-            return None;
-        }
-    }
-    let path = checkpoint_dir.join(format!("{}.json", lower_hex(&key)));
-    let file_metadata = fs::symlink_metadata(&path).ok()?;
-    if !file_metadata.is_file() || file_metadata.file_type().is_symlink() {
-        return None;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if file_metadata.permissions().mode() & 0o077 != 0 {
-            return None;
-        }
-    }
-    let receipt: Receipt = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    (receipt.version == 2
-        && receipt.status == "passed"
-        && receipt.fingerprint == fingerprint
-        && receipt.output_sha256 == lower_hex(&Sha256::digest(receipt.output.as_bytes())))
-    .then_some(receipt.output)
-}
-
-pub(in crate::core::implementation) fn save(
-    dir: &Path,
-    fingerprint: String,
-    output: String,
-) -> anyhow::Result<()> {
-    let key = Sha256::digest(fingerprint.as_bytes());
-    let receipt = Receipt {
-        version: 2,
-        status: "passed".into(),
-        fingerprint,
-        output_sha256: lower_hex(&Sha256::digest(output.as_bytes())),
-        output,
-    };
-    storage::save(dir, &lower_hex(&key), &serde_json::to_vec(&receipt)?)
 }
 
 fn hash_tree(

@@ -71,7 +71,9 @@ pub(crate) use controller::original_worker_state;
 pub(crate) use execution::arbitrate_code_review_finding;
 #[cfg(test)]
 pub(crate) use execution::mark_resume_started;
+#[cfg(test)]
 pub(crate) use execution::mark_resume_started_for_action;
+pub(crate) use execution::mark_resume_started_for_action_with_verification_recovery;
 pub(crate) use execution::record_failed_attempt;
 pub use execution::run;
 pub(crate) use execution::run_with_code_root_and_task_repo_options;

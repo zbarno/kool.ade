@@ -1,5 +1,30 @@
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
+fn same_code_failed_review_requires_manager_resolution(
+    receipt: &CodeReviewReceiptV1,
+    base_sha: &str,
+    head_sha: &str,
+    diff_hash: &str,
+    current_subject_hash: &str,
+    current_review_evidence_sha256: &str,
+    current_evidence_ids: &[&str],
+    authorized_arbitration: bool,
+) -> bool {
+    super::receipt::same_code_failed_review_requires_manager_resolution(
+        receipt,
+        receipt::ReviewRetryEvidence {
+            base_sha,
+            head_sha,
+            diff_hash,
+            subject_hash: current_subject_hash,
+            evidence_sha256: current_review_evidence_sha256,
+            evidence_ids: current_evidence_ids,
+            authorized_arbitration,
+        },
+    )
+}
+
 #[path = "tests/persisted_v1_retry.rs"]
 mod persisted_v1_retry;
 #[path = "tests/reviewer_failure.rs"]
@@ -61,6 +86,7 @@ fn receipt_for_role(role: crate::harness::prompt_catalog::PromptRole) -> CodeRev
         requirements: vec!["AC-1".into()],
         affected_paths: Vec::new(),
         evidence_ids: vec!["verified-test-report-0".into()],
+        review_evidence_sha256: "e".repeat(64),
         verdict: crate::harness::prompt_catalog::ReviewVerdictV1 {
             subject_hash,
             examined_files: Vec::new(),
@@ -217,6 +243,21 @@ fn persisted_scoped_review_receipts_round_trip_and_are_bound_to_their_subject() 
 }
 
 #[test]
+fn original_v4_review_receipt_still_loads_after_evidence_context_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let value = receipt_for_role(crate::harness::prompt_catalog::PromptRole::CodeReviewer);
+    let path = root.path().join(RECEIPT_FILE);
+    crate::artifacts::atomic_write_bytes(&path, &serde_json::to_vec(&value).unwrap()).unwrap();
+
+    let loaded = load_receipt(root.path(), &value.task_uid).unwrap().unwrap();
+    assert_eq!(
+        crate::harness::prompt_catalog::validate_prompt_manifest(&loaded.prompt).unwrap(),
+        crate::harness::prompt_catalog::PromptRole::CodeReviewer
+    );
+    assert!(uses_current_prompt(&loaded));
+}
+
+#[test]
 fn unchanged_failed_review_requires_manager_disposition_before_retry() {
     let mut failed = receipt();
     failed.subject_hash = "c".repeat(64);
@@ -228,6 +269,9 @@ fn unchanged_failed_review_requires_manager_disposition_before_retry() {
         &failed.base_sha,
         &failed.head_sha,
         &failed.diff_hash,
+        &failed.subject_hash,
+        &failed.review_evidence_sha256,
+        &[],
         false,
     ));
     assert!(
@@ -236,6 +280,9 @@ fn unchanged_failed_review_requires_manager_disposition_before_retry() {
             &failed.base_sha,
             &failed.head_sha,
             &failed.diff_hash,
+            &failed.subject_hash,
+            &failed.review_evidence_sha256,
+            &[],
             true,
         ),
         "an independently authorized contest arbitration may re-review the frozen code"
@@ -248,6 +295,129 @@ fn unchanged_failed_review_requires_manager_disposition_before_retry() {
         &repaired.base_sha,
         &repaired.head_sha,
         &repaired.diff_hash,
+        &repaired.subject_hash,
+        &repaired.review_evidence_sha256,
+        &[],
+        false,
+    ));
+}
+
+#[test]
+fn review_unable_can_receive_a_fresh_independent_review_after_evidence_is_repaired() {
+    let mut unable = receipt();
+    unable.verdict.pass = false;
+    unable.verdict.outcome = Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable);
+    unable.verdict.findings.clear();
+    unable.verdict.untested = vec!["AC-1".into()];
+    unable.verdict.coverage[0].status = crate::harness::prompt_catalog::CoverageStatus::Untested;
+
+    assert!(same_code_failed_review_requires_manager_resolution(
+        &unable,
+        &unable.base_sha,
+        &unable.head_sha,
+        &unable.diff_hash,
+        &unable.subject_hash,
+        &unable.review_evidence_sha256,
+        &[],
+        false,
+    ));
+    assert!(same_code_failed_review_requires_manager_resolution(
+        &unable,
+        &unable.base_sha,
+        &unable.head_sha,
+        &unable.diff_hash,
+        &"f".repeat(64),
+        &"d".repeat(64),
+        &[],
+        false,
+    ));
+    let corrected_subject = "f".repeat(64);
+    let corrected_evidence = "d".repeat(64);
+    assert!(same_code_failed_review_requires_manager_resolution(
+        &unable,
+        &unable.base_sha,
+        &unable.head_sha,
+        &unable.diff_hash,
+        &corrected_subject,
+        &unable.review_evidence_sha256,
+        &["application-verification-results-v1"],
+        false,
+    ));
+    assert!(!same_code_failed_review_requires_manager_resolution(
+        &unable,
+        &unable.base_sha,
+        &unable.head_sha,
+        &unable.diff_hash,
+        &corrected_subject,
+        &corrected_evidence,
+        &["application-verification-results-v1"],
+        false,
+    ));
+
+    let mut legacy = unable.clone();
+    legacy.review_evidence_sha256.clear();
+    let history_only_subject = "b".repeat(64);
+    assert_ne!(history_only_subject, legacy.subject_hash);
+    assert!(same_code_failed_review_requires_manager_resolution(
+        &legacy,
+        &legacy.base_sha,
+        &legacy.head_sha,
+        &legacy.diff_hash,
+        &history_only_subject,
+        &corrected_evidence,
+        &[],
+        false,
+    ));
+    assert!(!same_code_failed_review_requires_manager_resolution(
+        &legacy,
+        &legacy.base_sha,
+        &legacy.head_sha,
+        &legacy.diff_hash,
+        &history_only_subject,
+        &corrected_evidence,
+        &["application-verification-results-v1"],
+        false,
+    ));
+
+    let mut finding = unable;
+    finding
+        .verdict
+        .findings
+        .push(crate::harness::prompt_catalog::ReviewFindingV1 {
+            id: "F-1".into(),
+            requirement: "AC-1".into(),
+            severity: crate::harness::prompt_catalog::Severity::High,
+            kind: crate::harness::prompt_catalog::FindingKind::Correctness,
+            scope: Some(crate::harness::prompt_catalog::FindingScopeV1::Blocking),
+            location: "src/lib.rs:1".into(),
+            location_detail: None,
+            evidence: vec!["verified-test-report-0".into()],
+            repro: None,
+            proposed_correction: "Fix the defect".into(),
+            rationale: "Confirmed".into(),
+            affected_requirement_ids: vec!["AC-1".into()],
+            suggested_action: Some(crate::harness::prompt_catalog::ReviewFindingActionV1::Repair),
+        });
+    assert!(same_code_failed_review_requires_manager_resolution(
+        &finding,
+        &finding.base_sha,
+        &finding.head_sha,
+        &finding.diff_hash,
+        &corrected_subject,
+        &corrected_evidence,
+        &["application-verification-results-v1"],
+        false,
+    ));
+    finding.verdict.outcome =
+        Some(crate::harness::prompt_catalog::ReviewOutcomeV1::BlockingFindings);
+    assert!(same_code_failed_review_requires_manager_resolution(
+        &finding,
+        &finding.base_sha,
+        &finding.head_sha,
+        &finding.diff_hash,
+        &finding.subject_hash,
+        &corrected_evidence,
+        &["application-verification-results-v1"],
         false,
     ));
 }

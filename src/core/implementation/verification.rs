@@ -2,7 +2,7 @@ use super::*;
 use crate::core::implementation::repository_cache::RepositoryCache;
 use std::collections::BTreeSet;
 
-mod approved_reference;
+pub(in crate::core::implementation) mod approved_reference;
 mod catalog;
 pub(super) mod checkpoint;
 mod commit;
@@ -35,6 +35,7 @@ pub(super) fn plan_commands(
 }
 
 mod prepare;
+pub(in crate::core::implementation) use prepare::arm_explicit_deadline_resume;
 pub(super) use prepare::prepare_verified;
 
 pub(super) fn clear_known_test_failure(dir: &Path) {

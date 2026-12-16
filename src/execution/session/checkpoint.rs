@@ -63,4 +63,33 @@ impl ExecutionSession {
         });
         serde_json::to_string(&identity).map_err(|_| internal_error())
     }
+
+    /// Build the cache comparison identity while preserving the full identity
+    /// above for execution and receipt provenance. Only the caller can request
+    /// destination-independent reuse, after checking the verification scope.
+    pub(crate) fn verification_checkpoint_reuse_identity(
+        &self,
+        script: &str,
+        isolated_local_rust_gate: bool,
+    ) -> Result<String, ExecutionError> {
+        let identity = self.verification_checkpoint_identity(script)?;
+        if !isolated_local_rust_gate
+            || self.target.location != crate::execution::contract::TargetLocation::Local
+            || self.mode != ExecutionModeV1::Verification
+        {
+            return Ok(identity);
+        }
+        let mut value: serde_json::Value =
+            serde_json::from_str(&identity).map_err(|_| internal_error())?;
+        let Some(destination_sha) = value["destination_sha"].as_str() else {
+            return Ok(identity);
+        };
+        if !crate::execution::contract::is_valid_sha(destination_sha) {
+            return Ok(identity);
+        }
+        if let Some(object) = value.as_object_mut() {
+            object.remove("destination_sha");
+        }
+        serde_json::to_string(&value).map_err(|_| internal_error())
+    }
 }

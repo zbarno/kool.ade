@@ -583,6 +583,132 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
 }
 
 #[test]
+fn typed_fresh_evidence_review_reenters_from_repairing_without_a_repair_attempt() {
+    let task_uid = id();
+    let mut task = TaskRecord {
+        schema_version: 1,
+        task_uid: task_uid.clone(),
+        feature_uid: id(),
+        planning_item_uid: None,
+        task_spec_sha256: None,
+        parent_task_uid: None,
+        subtask_uids: Vec::new(),
+        dependency_task_uids: Vec::new(),
+        approved_requirement_ids: Vec::new(),
+        phase: TaskPhase::Ready,
+        revision: 0,
+        approved_plan_sha256: "b".repeat(64),
+        implementation_sha256: None,
+        reviewed_code_head_sha: None,
+        reviewed_code_subject_sha256: None,
+        code_review: None,
+        review_history: Vec::new(),
+        repair_attempts: 0,
+        runtime_qa: None,
+        qa_execution: None,
+        spec_reconciliation: None,
+        spec_reconciliation_blocker: None,
+        spec_reconciliation_proposal_sha256: None,
+        spec_reconciliation_spec_sha256: None,
+        spec_reconciliation_proposal_json: None,
+        pr_work_item_uid: None,
+    };
+    let code_sha = "c".repeat(64);
+    task.apply(0, TaskEvent::Start).unwrap();
+    task.apply(
+        1,
+        TaskEvent::ImplementationFinished {
+            code_sha256: code_sha.clone(),
+        },
+    )
+    .unwrap();
+    let mut prior = receipt(
+        GateActor::IndependentReviewer,
+        GateDecision::ChangesRequested,
+        &task_uid,
+    );
+    prior.subject_sha256 = code_sha.clone();
+    let prior_reviewer_run = prior.reviewer_run_id.clone().unwrap();
+    let prior_reviewer_session = prior.reviewer_session_id.clone().unwrap();
+    let prior_receipt_sha = format!(
+        "{:x}",
+        sha2::Sha256::digest(serde_json::to_vec(&prior).unwrap())
+    );
+    let author_run = prior.author_run_id.clone().unwrap();
+    let author_session = prior.author_session_id.clone().unwrap();
+    let head = "1".repeat(40);
+    let prior_subject = "2".repeat(64);
+    task.apply(
+        task.revision,
+        TaskEvent::CodeReview {
+            receipt: prior,
+            reviewed_head_sha: head.clone(),
+            review_subject_sha256: prior_subject.clone(),
+        },
+    )
+    .unwrap();
+    let repairing = task.clone();
+
+    let mut next = receipt(
+        GateActor::IndependentReviewer,
+        GateDecision::Approved,
+        &task_uid,
+    );
+    next.subject_sha256 = code_sha;
+    next.author_run_id = Some(author_run);
+    next.author_session_id = Some(author_session);
+    while next.reviewer_run_id.as_deref() == Some(prior_reviewer_run.as_str()) {
+        next.reviewer_run_id = Some(id());
+    }
+    while next.reviewer_session_id.as_deref() == Some(prior_reviewer_session.as_str()) {
+        next.reviewer_session_id = Some(id());
+    }
+    let verification_sha = "f".repeat(64);
+    next.evidence_refs
+        .push("application-verification-results-v1".into());
+    next.evidence_refs
+        .push(format!("verification-sha256:{verification_sha}"));
+    let retry = TaskEvent::ReviewEvidenceRetry {
+        receipt: next.clone(),
+        reviewed_head_sha: head.clone(),
+        review_subject_sha256: "3".repeat(64),
+        prior_receipt_sha256: prior_receipt_sha,
+        prior_lifecycle_receipt_uid: repairing.code_review.as_ref().unwrap().receipt_uid.clone(),
+        prior_review_subject_sha256: prior_subject,
+        prior_reviewer_run_id: prior_reviewer_run,
+        prior_reviewer_session_id: prior_reviewer_session,
+        prior_outcome: crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable,
+        prior_findings_count: 0,
+        verification_sha256: verification_sha,
+    };
+    task.apply(task.revision, retry.clone()).unwrap();
+    assert_eq!(task.phase, TaskPhase::AwaitingRuntimeQa);
+    assert_eq!(task.repair_attempts, 0);
+    assert!(
+        task.apply(task.revision, retry).is_err(),
+        "retry event replay must fail"
+    );
+
+    let mut spoof = next;
+    spoof
+        .evidence_refs
+        .push("evidence-only-review-retry-v1:spoof".into());
+    assert!(
+        repairing
+            .clone()
+            .apply(
+                repairing.revision,
+                TaskEvent::CodeReview {
+                    receipt: spoof,
+                    reviewed_head_sha: head,
+                    review_subject_sha256: "5".repeat(64),
+                },
+            )
+            .is_err()
+    );
+}
+
+#[test]
 fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
     let task_uid = id();
     let mut task = TaskRecord {
