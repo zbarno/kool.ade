@@ -63,9 +63,18 @@ impl QaScenarioProposalV1 {
         &self,
         evidence: &crate::runtime_qa::scenario_synthesis::QaScenarioSourceEvidenceV1,
     ) -> Result<(), String> {
-        if self.source_evidence_sha256.as_deref() == Some(evidence.sha256.as_str())
-            && self.source_evidence.as_ref() == Some(evidence)
-        {
+        let Some(saved) = self.source_evidence.as_ref() else {
+            return Err(
+                "runtime QA scenario proposal is not bound to the current source evidence".into(),
+            );
+        };
+        let exact_match = self.source_evidence_sha256.as_deref() == Some(evidence.sha256.as_str())
+            && saved == evidence;
+        let legacy_match = self.source_evidence_sha256.as_deref() == Some(saved.sha256.as_str())
+            && evidence.matches_legacy_without_functional_evidence(saved);
+        if exact_match || legacy_match {
+            // Pre-feature proposals bind their exact original source-evidence
+            // shape. Only that legacy absence may ignore newly collected tests.
             Ok(())
         } else {
             Err("runtime QA scenario proposal is not bound to the current source evidence".into())
@@ -92,13 +101,16 @@ impl QaScenarioProposalV1 {
         ) {
             (Some(evidence), Some(hash), Some(manifest)) => {
                 evidence.validate_for(request)?;
-                if evidence.sha256 != *hash
-                    || !matches!(
-                        crate::harness::prompt_catalog::validate_prompt_manifest(manifest)?,
-                        crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizerV1
-                            | crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizer
-                    )
-                {
+                let role = crate::harness::prompt_catalog::validate_prompt_manifest(manifest)?;
+                let valid_role = matches!(
+                    role,
+                    crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizerV1
+                        | crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizer
+                ) || (role
+                    == crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizerV3
+                    && request.relevant_platforms.as_slice()
+                        == [super::super::QaPlatform::LinuxDesktop]);
+                if evidence.sha256 != *hash || !valid_role {
                     return Err("runtime QA scenario proposal source provenance is invalid".into());
                 }
             }

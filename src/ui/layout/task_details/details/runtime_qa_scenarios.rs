@@ -69,7 +69,7 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
         }
         if proposal.scenarios.is_empty() {
             ui.label("No scenario proposal is available for this QA request. Generate scenarios from the approved criteria and finished build evidence, then review and approve before any QA run.");
-            ui.label("Generating sends up to 256 KiB of receipt-verified build evidence to the selected QA model. This can include target artifact text, bounded startup ELF metadata (never executable bytes), and explicitly linked approved requirement definitions. Check build outputs and linked definitions for secrets or personal data first.");
+            ui.label("Generating sends up to 256 KiB of bounded evidence to the selected QA model: receipt-verified build artifact text, bounded startup ELF metadata (never executable bytes), explicitly linked approved requirement definitions, and validated passing functional test evidence. Functional evidence includes the passing receipt count, safe passing test names, receipt SHA-256 hashes, and approved recipe hashes; large name or hash lists may be explicitly truncated. Raw test logs are not sent. Check build outputs and linked definitions for secrets or personal data first.");
             if proposal.headless_workflow {
                 if ui.button("Send approved build evidence and generate scenarios").clicked() {
                     surface.dispatch(crate::ui::ApplicationCommand::GenerateRuntimeQaScenarios { ticket: ticket.to_owned() });

@@ -213,7 +213,9 @@ fn decode(
         | PromptRole::RuntimeQaReviewer
         | PromptRole::RuntimeQaReviewerV2
         | PromptRole::RuntimeQaReviewerV3 => parse!(ReviewVerdictV1, Review),
-        PromptRole::RuntimeQaScenarioSynthesizerV1 | PromptRole::RuntimeQaScenarioSynthesizer => {
+        PromptRole::RuntimeQaScenarioSynthesizerV1
+        | PromptRole::RuntimeQaScenarioSynthesizer
+        | PromptRole::RuntimeQaScenarioSynthesizerV3 => {
             parse!(QaScenarioDraftV1, QaScenarioDraft)
         }
         PromptRole::BootstrapConversation => {

@@ -285,4 +285,35 @@ fn runtime_qa_scenario_synthesizer_has_a_distinct_versioned_proposal_role() {
         validate_prompt_manifest(&manifest).unwrap(),
         PromptRole::RuntimeQaScenarioSynthesizer
     );
+
+    let v3 = render(&base(
+        PromptRole::RuntimeQaScenarioSynthesizerV3,
+        RolePayloadV1::QaScenarioSynthesis {
+            immutable_request_json: "{}".into(),
+        },
+    ))
+    .unwrap()
+    .manifest;
+    assert_eq!(v3.role_version, "runtime_qa_scenarios/v3");
+    assert_eq!(v3.output_schema_version, "QaScenarioDraftV1");
+    assert_ne!(v3.system_template_sha256, manifest.system_template_sha256);
+    let v3_system = PromptRole::RuntimeQaScenarioSynthesizerV3.system();
+    for guidance in [
+        "observable aspect of the requested platform",
+        "browser aspect for web requests",
+        "browser_open",
+        "negative paths",
+        "not final acceptance",
+        "test names alone are never proof",
+        "fail closed",
+    ] {
+        assert!(
+            v3_system.contains(guidance),
+            "v3 guidance missing: {guidance}"
+        );
+    }
+    assert_eq!(
+        validate_prompt_manifest(&v3).unwrap(),
+        PromptRole::RuntimeQaScenarioSynthesizerV3
+    );
 }

@@ -8,7 +8,8 @@ mod tests;
 mod types;
 
 pub(crate) use render::{
-    ASSIGNED_PLAN_REVIEW_PRIVILEGES, render_assigned_plan_review, render_assigned_planner,
+    ASSIGNED_PLAN_REVIEW_PRIVILEGES, MAX_EVIDENCE_BYTES, quoted_evidence_size,
+    render_assigned_plan_review, render_assigned_planner,
 };
 pub use render::{PromptManifest, RenderedPrompt, render, validate_prompt_manifest};
 pub use schemas::*;

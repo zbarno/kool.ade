@@ -159,8 +159,7 @@ pub(in crate::app::root::surface) fn for_request(
         supplemental_evidence: proposal
             .as_ref()
             .and_then(|proposal| proposal.source_evidence.as_ref())
-            .and_then(|evidence| evidence.approved_requirement_context.as_ref())
-            .map(|context| vec![context.content.clone()])
+            .map(|evidence| evidence.disclosure_items())
             .unwrap_or_default(),
         operator_observations,
         infrastructure_retry,

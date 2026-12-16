@@ -136,7 +136,9 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
                 | PromptRole::RuntimeQaReviewerV3,
             RolePayloadV1::Review { .. }
         ) | (
-            PromptRole::RuntimeQaScenarioSynthesizerV1 | PromptRole::RuntimeQaScenarioSynthesizer,
+            PromptRole::RuntimeQaScenarioSynthesizerV1
+                | PromptRole::RuntimeQaScenarioSynthesizer
+                | PromptRole::RuntimeQaScenarioSynthesizerV3,
             RolePayloadV1::QaScenarioSynthesis { .. }
         ) | (PromptRole::Decomposer, RolePayloadV1::Decomposer { .. })
             | (PromptRole::Implementer, RolePayloadV1::Worker { .. })
