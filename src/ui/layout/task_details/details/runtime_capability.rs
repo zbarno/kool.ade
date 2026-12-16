@@ -26,6 +26,43 @@ pub(super) fn paint(
     paint_runtime(ui, surface, ticket, runtime);
 }
 
+pub(super) fn paint_legacy_test_retry_action(
+    ui: &mut egui::Ui,
+    surface: &mut dyn Surface,
+    ticket: &str,
+    view: &task_detail::ViewModel,
+) {
+    let Some(retry) = view
+        .runtime_capability
+        .as_ref()
+        .and_then(|runtime| runtime.legacy_test_retry.as_ref())
+    else {
+        return;
+    };
+    paint_legacy_test_retry_button(ui, ticket, retry, |command| dispatch(surface, command));
+}
+
+fn paint_legacy_test_retry_button(
+    ui: &mut egui::Ui,
+    ticket: &str,
+    retry: &task_detail::LegacyTestRetryView,
+    mut dispatch: impl FnMut(task_detail::Command),
+) {
+    ui.group(|ui| {
+        ui.label("A prior Test attempt failed before producing a log or exit code. Its outcome is unknown.");
+        ui.label("Authorize one fresh Test attempt on the same reviewed revision.");
+        if ui.button("Authorize one fresh Test attempt").clicked() {
+            dispatch(task_detail::Command::RetryLegacyRuntimeTest {
+                ticket: ticket.to_owned(),
+                task_id: retry.task_id.clone(),
+                target_id: retry.target_id.clone(),
+                receipt_id: retry.receipt_id.clone(),
+                expected_task_revision: retry.task_revision,
+            });
+        }
+    });
+}
+
 pub(in crate::ui::layout::task_details) fn paint_runtime(
     ui: &mut egui::Ui,
     surface: &mut dyn Surface,

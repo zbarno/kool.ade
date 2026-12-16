@@ -22,6 +22,7 @@ pub(super) fn paint_required_actions(
     if view.cancelled {
         return;
     }
+    runtime_capability::paint_legacy_test_retry_action(ui, s, ticket, view);
     runtime_qa_scenarios::paint(ui, s, ticket, view);
     if view
         .runtime_qa_scenario_proposal

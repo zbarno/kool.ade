@@ -162,6 +162,7 @@ fn runtime_with_many_detected_targets() -> task_detail::RuntimeCapabilityView {
         selected_target_id: None,
         targets,
         prepared_dependencies: Vec::new(),
+        legacy_test_retry: None,
         message: None,
     }
 }

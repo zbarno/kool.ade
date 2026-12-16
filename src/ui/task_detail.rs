@@ -167,6 +167,13 @@ pub enum Command {
         operation: RuntimeRecipeOperation,
         expected_manifest_revision: u64,
     },
+    RetryLegacyRuntimeTest {
+        ticket: String,
+        task_id: String,
+        target_id: String,
+        receipt_id: String,
+        expected_task_revision: u64,
+    },
     AddRuntimeTarget {
         ticket: String,
         app_surface: crate::project_runtime::AppSurface,
