@@ -292,3 +292,37 @@ fn history_prompt_keeps_facts_inline_without_advertising_host_path() {
     assert!(!section.contains("history-preflight.txt"));
     assert!(!section.contains("also saved at"));
 }
+
+#[test]
+fn implementation_prompt_continues_feasible_work_and_resumes_from_saved_evidence() {
+    let state = implementation_state("T-3", "AC-1: finish the approved behavior");
+    let (prompt, _) = build(Context {
+        state: &state,
+        status: "status",
+        log: "log",
+        specification: "spec",
+        history_evidence: "",
+        user_context: None,
+        prior_failure: "",
+        feedback: "",
+        previous_response: "",
+        dir: Path::new("/task"),
+        stamp: 6,
+    });
+
+    for instruction in [
+        "On resume, prioritize concrete remaining work saved in the prior report",
+        "Do not repeat broad searches, especially for private planning paths absent from this task checkout",
+        "Keep working through all feasible criteria in this assignment",
+        "an incomplete slice or missing work is not itself a blocker",
+        "Preserve genuine blockers and explicit stop conditions",
+        "Batch related edits before focused checks",
+        "avoid repeating an adequate focused compile check when inputs have not changed",
+        "preserve concise evidence of failed test assumptions in the partial handoff",
+    ] {
+        assert!(
+            prompt.contains(instruction),
+            "missing instruction: {instruction}"
+        );
+    }
+}

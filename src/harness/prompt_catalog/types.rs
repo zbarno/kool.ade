@@ -9,8 +9,8 @@ pub use bootstrap_conversation::{
     BootstrapTaskStatusV1,
 };
 pub use context::{
-    EvidenceConfidentiality, EvidenceItem, EvidenceOrigin, RoleInputV1, RolePayloadV1,
-    WorkflowDiagnosticCode, WorkflowRepairDiagnostic,
+    EvidenceConfidentiality, EvidenceItem, EvidenceOrigin, RepairDirectionRefV1, RoleInputV1,
+    RolePayloadV1, WorkflowDiagnosticCode, WorkflowRepairDiagnostic,
 };
 mod payload;
 pub(crate) use payload::validate_payload;

@@ -176,10 +176,39 @@ pub(crate) fn validate_payload(payload: &RolePayloadV1) -> Result<(), String> {
         }
         RolePayloadV1::Repair {
             assigned_blocking_findings,
+            latest_applicable_direction,
             approved_task_baseline,
             allowed_execution_tools,
         } => {
             list(assigned_blocking_findings, 256, 4096)
+                && latest_applicable_direction
+                    .as_ref()
+                    .is_none_or(|reference| {
+                        uuid::Uuid::parse_str(&reference.decision_uid).is_ok()
+                            && uuid::Uuid::parse_str(&reference.validated_task_uid).is_ok()
+                            && uuid::Uuid::parse_str(&reference.task_intent_uid).is_ok()
+                            && reference
+                                .task_intent_cycle_uid
+                                .as_ref()
+                                .is_none_or(|uid| uuid::Uuid::parse_str(uid).is_ok())
+                            && uuid::Uuid::parse_str(&reference.feature_uid).is_ok()
+                            && reference.evidence_id == "latest-validated-direction"
+                            && reference.task_spec_sha256.len() == 64
+                            && reference
+                                .task_spec_sha256
+                                .bytes()
+                                .all(|byte| byte.is_ascii_hexdigit())
+                            && reference.approved_plan_sha256.len() == 64
+                            && reference
+                                .approved_plan_sha256
+                                .bytes()
+                                .all(|byte| byte.is_ascii_hexdigit())
+                            && reference.evidence_sha256.len() == 64
+                            && reference
+                                .evidence_sha256
+                                .bytes()
+                                .all(|byte| byte.is_ascii_hexdigit())
+                    })
                 && text(approved_task_baseline, 512)
                 && list(allowed_execution_tools, 128, 128)
         }

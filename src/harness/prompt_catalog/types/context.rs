@@ -158,6 +158,7 @@ pub enum RolePayloadV1 {
     },
     Repair {
         assigned_blocking_findings: Vec<String>,
+        latest_applicable_direction: Option<RepairDirectionRefV1>,
         approved_task_baseline: String,
         allowed_execution_tools: Vec<String>,
     },
@@ -168,4 +169,18 @@ pub enum RolePayloadV1 {
         head_ref: String,
     },
     BootstrapConversation(BootstrapConversationPayloadV1),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairDirectionRefV1 {
+    pub decision_uid: String,
+    pub validated_task_uid: String,
+    pub task_intent_uid: String,
+    pub task_intent_cycle_uid: Option<String>,
+    pub feature_uid: String,
+    pub task_spec_sha256: String,
+    pub approved_plan_sha256: String,
+    pub evidence_id: String,
+    pub evidence_sha256: String,
 }

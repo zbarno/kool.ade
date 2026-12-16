@@ -92,6 +92,15 @@ fn context_includes_every_active_direction_and_ignores_superseded_or_other_tasks
         bundle.latest_decision_uid,
         "00000000-0000-4000-8000-000000000007"
     );
+    assert_eq!(
+        bundle.latest_direction.decision_uid,
+        bundle.latest_decision_uid
+    );
+    assert_eq!(bundle.latest_direction.text, "independent two");
+    assert_eq!(
+        bundle.latest_direction.affected_requirement_ids.join(","),
+        "REQ-3"
+    );
     assert_eq!(bundle.text, context);
 }
 

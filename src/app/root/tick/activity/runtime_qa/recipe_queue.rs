@@ -9,7 +9,7 @@ mod candidate;
 pub(super) use candidate::latest_receipt;
 use candidate::{ApprovedCandidate as RecipeCandidate, approved_candidate, next_operation};
 mod start;
-pub(crate) use start::{start, start_for_selected_target};
+pub(crate) use start::{retry_legacy_test, start, start_for_selected_target};
 mod completion;
 pub(crate) mod prerequisites;
 pub(crate) mod progress;
@@ -23,7 +23,49 @@ fn candidate(
     task: &TaskRecord,
     expected_selection: Option<&str>,
 ) -> Result<Option<RecipeCandidate>, String> {
+    candidate_for_retry(project, task, expected_selection, None)
+}
+
+pub(crate) fn legacy_test_retry_candidate_available(
+    project: &Project,
+    task: &TaskRecord,
+    target_id: &str,
+    receipt_id: &str,
+) -> Result<bool, String> {
+    candidate_for_legacy_test_retry(project, task, target_id, receipt_id)
+        .map(|candidate| candidate.is_some())
+}
+
+fn candidate_for_legacy_test_retry(
+    project: &Project,
+    task: &TaskRecord,
+    target_id: &str,
+    receipt_id: &str,
+) -> Result<Option<RecipeCandidate>, String> {
+    candidate_for_retry(project, task, Some(target_id), Some(receipt_id))
+}
+
+pub(crate) fn legacy_test_retry_receipt_id(
+    target: &crate::project_runtime::AppTargetV1,
+    receipts: &[crate::project_runtime::RuntimeReceiptV1],
+    source_sha: &str,
+) -> Option<String> {
+    candidate::legacy_ambiguous_test_receipt(target, receipts, source_sha)
+        .map(|receipt| receipt.receipt_id.clone())
+}
+
+fn candidate_for_retry(
+    project: &Project,
+    task: &TaskRecord,
+    expected_selection: Option<&str>,
+    retry_receipt_id: Option<&str>,
+) -> Result<Option<RecipeCandidate>, String> {
     if task.phase != TaskPhase::AwaitingRuntimeQa {
+        return Ok(None);
+    }
+    if retry_receipt_id.is_some()
+        && !candidate::qa_state_allows_legacy_test_retry(task.qa_execution.as_ref())
+    {
         return Ok(None);
     }
     let Some(item_uid) = task.planning_item_uid.as_deref() else {
@@ -75,8 +117,9 @@ fn candidate(
     if manifest.workspace_id != workspace.project_id || manifest.source_sha != source_sha {
         return Ok(None);
     }
-    if expected_selection
-        .is_some_and(|target_id| manifest.selected_target_id.as_deref() != Some(target_id))
+    if retry_receipt_id.is_none()
+        && expected_selection
+            .is_some_and(|target_id| manifest.selected_target_id.as_deref() != Some(target_id))
     {
         return Err("the selected runtime target changed before recipe recovery".into());
     }
@@ -93,8 +136,23 @@ fn candidate(
     let receipts = store
         .receipts_for_task(item_uid)
         .map_err(|error| error.to_string())?;
-    let Some((operation, recipe_ids)) = next_operation(target, &receipts, source_sha)? else {
-        return Ok(None);
+    let (operation, recipe_ids) = if let Some(receipt_id) = retry_receipt_id {
+        let Some(receipt) = candidate::legacy_ambiguous_test_receipt(target, &receipts, source_sha)
+        else {
+            return Ok(None);
+        };
+        if receipt.receipt_id != receipt_id {
+            return Ok(None);
+        }
+        (
+            crate::project_runtime::RuntimeOperation::Test,
+            target.test_recipe_refs.clone(),
+        )
+    } else {
+        let Some(next) = next_operation(target, &receipts, source_sha)? else {
+            return Ok(None);
+        };
+        next
     };
     for recipe_id in &recipe_ids {
         let recipe = manifest
@@ -107,7 +165,7 @@ fn candidate(
             return Ok(None);
         }
     }
-    let candidate = approved_candidate(
+    let mut candidate = approved_candidate(
         &manifest,
         target,
         &implementation.task_repository,
@@ -115,6 +173,9 @@ fn candidate(
         operation,
         recipe_ids.iter().map(String::as_str).collect(),
     )?;
+    if let Some(candidate) = candidate.as_mut() {
+        candidate.retry_receipt_id = retry_receipt_id.map(str::to_owned);
+    }
     if candidate.as_ref().is_some_and(|candidate| {
         crate::project_runtime::verify_source_checkout(
             &implementation.task_repository,

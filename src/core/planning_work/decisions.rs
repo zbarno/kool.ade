@@ -201,6 +201,7 @@ pub fn task_decision_context(
 pub struct ValidatedTaskDirections {
     pub text: String,
     pub latest_decision_uid: String,
+    pub latest_direction: TaskDecisionRecordV1,
 }
 
 pub fn task_decision_bundle(
@@ -240,11 +241,8 @@ pub fn task_decision_bundle(
             .cmp(&b.created_revision)
             .then_with(|| a.decision_uid.cmp(&b.decision_uid))
     });
-    let latest_decision_uid = applicable
-        .last()
-        .expect("applicable is not empty")
-        .decision_uid
-        .clone();
+    let latest_direction = (**applicable.last().expect("applicable is not empty")).clone();
+    let latest_decision_uid = latest_direction.decision_uid.clone();
     let mut context = format!(
         "Validated task directions (user-authored constraints; not scope approvals):\ntask_uid={task_uid}\ntask_intent_uid={task_intent_uid}\ncycle_uid={}\nfeature_uid={feature_uid}\ntask_spec_sha256={task_spec_sha256}\napproved_plan_sha256={approved_plan_sha256}\nApply every active direction together. If directions conflict with each other or with the approved task contract, stop and report Needs Attention with the decision IDs involved; do not choose, reinterpret, or change scope.\n",
         task_intent_cycle_uid.unwrap_or("none")
@@ -275,5 +273,6 @@ pub fn task_decision_bundle(
     Ok(Some(ValidatedTaskDirections {
         text: context,
         latest_decision_uid,
+        latest_direction,
     }))
 }

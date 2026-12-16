@@ -36,6 +36,8 @@ struct FakeBackend {
     lifecycle_updates: Mutex<Vec<ExecutionLifecycleV1>>,
     workspace_result_applied: AtomicBool,
     start_error: Mutex<Option<ExecutionError>>,
+    start_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    start_calls: std::sync::atomic::AtomicUsize,
     exec_calls: Arc<std::sync::atomic::AtomicUsize>,
 }
 
@@ -82,6 +84,10 @@ impl ExecutionBackend for FakeBackend {
         request: &'a ExecutionRequestV1,
     ) -> BackendFuture<'a, ExecutionHandleV1> {
         Box::pin(async move {
+            self.start_calls.fetch_add(1, Ordering::SeqCst);
+            if let Some(hook) = self.start_hook.lock().unwrap().take() {
+                hook();
+            }
             if let Some(error) = self.start_error.lock().unwrap().take() {
                 return Err(error);
             }
@@ -290,6 +296,8 @@ fn backend() -> Arc<FakeBackend> {
         lifecycle_updates: Mutex::new(Vec::new()),
         workspace_result_applied: AtomicBool::new(false),
         start_error: Mutex::new(None),
+        start_hook: Mutex::new(None),
+        start_calls: std::sync::atomic::AtomicUsize::new(0),
         exec_calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
     })
 }

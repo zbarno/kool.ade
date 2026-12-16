@@ -7,6 +7,47 @@ pub(super) fn paint(
     state: state::Presentation<'_>,
     requested_changes: bool,
 ) {
+    paint_with_labels(
+        ui,
+        surface,
+        state,
+        requested_changes,
+        if requested_changes {
+            "Submit changes"
+        } else {
+            "Submit answer"
+        },
+        if requested_changes {
+            "Describe the changes…"
+        } else {
+            "Enter your answer…"
+        },
+    );
+}
+
+pub(super) fn paint_guidance(
+    ui: &mut egui::Ui,
+    surface: &mut dyn Surface,
+    state: state::Presentation<'_>,
+) {
+    paint_with_labels(
+        ui,
+        surface,
+        state,
+        false,
+        "Submit guidance & resume",
+        "Add implementation guidance before resuming…",
+    );
+}
+
+fn paint_with_labels(
+    ui: &mut egui::Ui,
+    surface: &mut dyn Surface,
+    state: state::Presentation<'_>,
+    requested_changes: bool,
+    submit_label: &str,
+    hint: &str,
+) {
     let id = egui::Id::new(("task_answer", state.ticket));
     let mut answer = ui
         .ctx()
@@ -20,23 +61,14 @@ pub(super) fn paint(
     ui.add(
         egui::TextEdit::multiline(&mut answer)
             .desired_width(f32::INFINITY)
-            .hint_text(if requested_changes {
-                "Describe the changes…"
-            } else {
-                "Enter your answer…"
-            }),
+            .hint_text(hint),
     );
     ui.ctx()
         .data_mut(|data| data.insert_temp(id, answer.clone()));
     if ui
         .add_enabled(
             !state.view.conversation_active && !answer.trim().is_empty(),
-            egui::Button::new(if requested_changes {
-                "Submit changes"
-            } else {
-                "Submit answer"
-            })
-            .fill(theme::BLUE),
+            egui::Button::new(submit_label).fill(theme::BLUE),
         )
         .clicked()
     {
