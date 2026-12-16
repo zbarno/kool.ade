@@ -4,6 +4,7 @@ use fs2::FileExt;
 
 use super::{ExecutionCleanupStateV1, ExecutionRecordStateV1, record::is_canonical_uuid};
 
+mod files;
 mod locks;
 
 const MAX_COMPLETED_RECORDS: usize = 500;
@@ -185,18 +186,29 @@ pub(super) fn prune_completed_with_limits_and_held_task(
             if !is_canonical_uuid(execution_id) {
                 return Err("execution retention record identity is invalid".into());
             }
-            let record = super::load(&task_id, execution_id)?
-                .ok_or_else(|| "execution retention record disappeared".to_owned())?;
-            if record.owner_instance_id != owner_instance_id || !is_terminal_and_clean(&record) {
+            let scanned = super::store::load_for_scan_at(
+                root.parent().unwrap_or(root),
+                &task_id,
+                execution_id,
+            )?
+            .ok_or_else(|| "execution retention record disappeared".to_owned())?;
+            let super::store::ScannedRecord::Terminal(record) = scanned else {
+                continue;
+            };
+            if record.owner_instance_id != owner_instance_id {
                 continue;
             }
             let record_metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
             if !record_metadata.is_file() || record_metadata.file_type().is_symlink() {
                 return Err("execution retention record is not a regular file".into());
             }
-            super::journal::validate_journal(&task_id, execution_id)?;
+            super::journal::validate_journal_with_root(
+                root.parent().unwrap_or(root),
+                &task_id,
+                execution_id,
+            )?;
             let journal_path = task_dir.join(format!("{execution_id}.events"));
-            let journal_bytes = journal_size(&journal_path)?;
+            let journal_bytes = files::journal_size(&journal_path)?;
             completed.push(CompletedRecord {
                 task_id: task_id.clone(),
                 execution_id: execution_id.to_owned(),
@@ -236,7 +248,12 @@ pub(super) fn prune_completed_with_limits_and_held_task(
             };
             Some(lock)
         };
-        let Some(current) = super::load(&record.task_id, &record.execution_id)? else {
+        let Some(current) = super::store::load_at(
+            root.parent().unwrap_or(root),
+            &record.task_id,
+            &record.execution_id,
+        )?
+        else {
             retained_count = retained_count.saturating_sub(1);
             total_bytes = total_bytes.saturating_sub(record.bytes);
             continue;
@@ -251,8 +268,12 @@ pub(super) fn prune_completed_with_limits_and_held_task(
         {
             return Err("execution record changed during retention".into());
         }
-        super::journal::validate_journal(&record.task_id, &record.execution_id)?;
-        remove_completed(root, &record)?;
+        super::journal::validate_journal_uncached_with_root(
+            root.parent().unwrap_or(root),
+            &record.task_id,
+            &record.execution_id,
+        )?;
+        files::remove_completed(root, &record)?;
         retained_count = retained_count.saturating_sub(1);
         total_bytes = total_bytes.saturating_sub(record.bytes);
     }
@@ -267,35 +288,4 @@ fn is_terminal_and_clean(record: &super::ExecutionRecordV1) -> bool {
             | ExecutionRecordStateV1::Cancelled
             | ExecutionRecordStateV1::Interrupted
     ) && record.cleanup == ExecutionCleanupStateV1::Complete
-}
-
-fn journal_size(path: &Path) -> Result<u64, String> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-        Err(error) => return Err(error.to_string()),
-    };
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err("execution retention journal is not a real directory".into());
-    }
-    let mut bytes = 0_u64;
-    for entry in fs::read_dir(path).map_err(|error| error.to_string())? {
-        let entry = entry.map_err(|error| error.to_string())?;
-        let metadata = fs::symlink_metadata(entry.path()).map_err(|error| error.to_string())?;
-        if !metadata.is_file() || metadata.file_type().is_symlink() {
-            return Err("execution retention journal entry is not a regular file".into());
-        }
-        bytes = bytes.saturating_add(metadata.len());
-    }
-    Ok(bytes)
-}
-
-fn remove_completed(root: &Path, record: &CompletedRecord) -> Result<(), String> {
-    let task_dir = root.join(&record.task_id);
-    let journal = task_dir.join(format!("{}.events", record.execution_id));
-    if journal.exists() {
-        fs::remove_dir_all(journal).map_err(|error| error.to_string())?;
-    }
-    fs::remove_file(task_dir.join(format!("{}.json", record.execution_id)))
-        .map_err(|error| error.to_string())
 }

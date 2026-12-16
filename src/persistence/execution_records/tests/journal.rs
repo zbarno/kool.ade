@@ -1,6 +1,51 @@
 use super::*;
 
 #[test]
+fn journal_cache_revalidates_same_size_changed_event_bytes() {
+    // Production boundary: cached journal summaries may only match the exact
+    // framed event bytes whose stream validation succeeded. A same-size edit
+    // must miss the cache and reject the malformed event on every platform.
+    use crate::execution::contract::{
+        ExecutionEventKindV1, ExecutionEventV1, ExecutionLifecycleV1,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let task_id = uuid::Uuid::new_v4().hyphenated().to_string();
+    let execution_id = uuid::Uuid::new_v4().hyphenated().to_string();
+    let path = root
+        .path()
+        .join("executions")
+        .join(&task_id)
+        .join(format!("{execution_id}.events"));
+    fs::create_dir_all(&path).unwrap();
+    let event = ExecutionEventV1 {
+        schema_version: 1,
+        execution_id: execution_id.clone(),
+        sequence: 1,
+        timestamp_unix_ms: 10,
+        event: ExecutionEventKindV1::Lifecycle {
+            state: ExecutionLifecycleV1::Queued,
+        },
+    };
+    let event_path = path.join("00000000000000000001.json");
+    fs::write(&event_path, serde_json::to_vec(&event).unwrap()).unwrap();
+    super::super::journal::validate_journal_with_root(root.path(), &task_id, &execution_id)
+        .unwrap();
+
+    let mut bytes = fs::read(&event_path).unwrap();
+    let state_offset = bytes
+        .windows(6)
+        .position(|window| window == b"queued")
+        .unwrap();
+    bytes[state_offset..state_offset + 6].copy_from_slice(b"broken");
+    fs::write(&event_path, &bytes).unwrap();
+    assert_eq!(fs::metadata(&event_path).unwrap().len(), bytes.len() as u64);
+    assert!(
+        super::super::journal::validate_journal_with_root(root.path(), &task_id, &execution_id)
+            .is_err()
+    );
+}
+
+#[test]
 fn root_scoped_journal_validation_reads_the_supplied_state_root() {
     let root = tempfile::tempdir().unwrap();
     let task_id = uuid::Uuid::new_v4().hyphenated().to_string();

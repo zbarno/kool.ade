@@ -9,6 +9,7 @@ mod owner;
 mod record;
 mod retention;
 mod store;
+mod validation_cache;
 
 #[cfg(test)]
 #[path = "execution_records/tests.rs"]
@@ -29,4 +30,4 @@ pub use record::{
 #[cfg(test)]
 pub(crate) use store::save_at;
 pub(crate) use store::save_with_held_task_lock;
-pub use store::{latest_for_task, load, save};
+pub use store::{latest_for_task, latest_for_task_display, load, save};

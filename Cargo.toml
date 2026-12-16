@@ -126,5 +126,9 @@ security-framework = "3.7.0"
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.13.2", features = ["image", "xtest", "res"] }
 
+# Speed up development hashing while still hashing the exact contents.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
