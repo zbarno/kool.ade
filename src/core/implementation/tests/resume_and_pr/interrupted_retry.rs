@@ -64,6 +64,52 @@ fn interrupted_task_resume_is_bounded_and_preserves_workspace_without_replay() {
 }
 
 #[test]
+fn verification_deadline_recovery_requires_explicit_resume_and_never_replays_worker() {
+    let s = Sandbox::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    assert!(s.run("cancel", calls.clone()).is_err());
+    let mut blocked = load(&s.planning_store.root, &s.ticket).unwrap();
+    blocked.status = ImplementationStatus::Blocked;
+    save(
+        &state_dir(&s.planning_store.root, &s.ticket).unwrap(),
+        &blocked,
+    )
+    .unwrap();
+    let previous_failure = crate::core::implementation::Failure::new(
+        crate::core::implementation::FailureKind::Other,
+        crate::core::implementation::RecoveryDisposition::ExplicitResume,
+        "synthetic persisted recovery classification",
+    );
+    let previous_failure: crate::core::implementation::Failure =
+        serde_json::from_slice(&serde_json::to_vec(&previous_failure).unwrap()).unwrap();
+
+    assert!(
+        crate::core::implementation::mark_resume_started_for_action_with_verification_recovery(
+            &s.planning_store.root,
+            &s.ticket,
+            false,
+            Some(&previous_failure),
+        )
+        .is_err()
+    );
+    assert_eq!(
+        load(&s.planning_store.root, &s.ticket).unwrap().status,
+        ImplementationStatus::Blocked
+    );
+    let resumed =
+        crate::core::implementation::mark_resume_started_for_action_with_verification_recovery(
+            &s.planning_store.root,
+            &s.ticket,
+            true,
+            Some(&previous_failure),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.status, ImplementationStatus::Preparing);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn concurrent_explicit_resumes_consume_one_budget_entry_without_replay() {
     let s = Sandbox::new();
     let calls = Arc::new(AtomicUsize::new(0));

@@ -12,10 +12,11 @@ pub(crate) fn mark_resume_started(
     mark_resume_started_for_action(repo, ticket, true)
 }
 
-pub(crate) fn mark_resume_started_for_action(
+pub(crate) fn mark_resume_started_for_action_with_verification_recovery(
     repo: &Path,
     ticket: &str,
     explicit_user_action: bool,
+    previous_failure: Option<&Failure>,
 ) -> anyhow::Result<Option<Implementation>> {
     let Some(initial) = super::super::load(repo, ticket) else {
         return Ok(None);
@@ -36,10 +37,24 @@ pub(crate) fn mark_resume_started_for_action(
     let dir = super::super::state_dir_for_task(repo, ticket, state.task_uid.as_deref())?;
     let budget = read_interrupted_resume_budget(&dir)?;
     let interrupted_retry = state.status == ImplementationStatus::Interrupted || budget.is_some();
+    let verification_deadline_recovery = previous_failure.is_some_and(|failure| {
+        failure.kind == FailureKind::Other
+            && failure.recovery == RecoveryDisposition::ExplicitResume
+    });
     anyhow::ensure!(
         explicit_user_action || !interrupted_retry,
         "Automatic queue retry is disabled for interrupted tasks; use Resume to review and retry the preserved workspace."
     );
+    anyhow::ensure!(
+        !verification_deadline_recovery || explicit_user_action,
+        "Verification deadline recovery requires an explicit operator Resume."
+    );
+    if verification_deadline_recovery
+        && explicit_user_action
+        && state.status == ImplementationStatus::Blocked
+    {
+        let _ = super::super::verification::arm_explicit_deadline_resume(&dir)?;
+    }
     if explicit_user_action && interrupted_retry {
         increment_interrupted_resume_budget(&dir, budget)?;
     }
@@ -53,6 +68,20 @@ pub(crate) fn mark_resume_started_for_action(
     );
     super::super::save(&dir, &state)?;
     Ok(Some(state))
+}
+
+#[cfg(test)]
+pub(crate) fn mark_resume_started_for_action(
+    repo: &Path,
+    ticket: &str,
+    explicit_user_action: bool,
+) -> anyhow::Result<Option<Implementation>> {
+    mark_resume_started_for_action_with_verification_recovery(
+        repo,
+        ticket,
+        explicit_user_action,
+        None,
+    )
 }
 
 fn read_interrupted_resume_budget(dir: &Path) -> anyhow::Result<Option<u32>> {

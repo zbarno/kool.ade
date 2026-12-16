@@ -6,10 +6,14 @@ mod source;
 mod task_state;
 #[cfg(test)]
 pub(crate) use resume_state::mark_resume_started;
+#[cfg(test)]
+pub(crate) use resume_state::mark_resume_started_for_action;
 pub(crate) use resume_state::render_resume_detail;
 #[cfg(test)]
 pub(crate) use resume_state::terminal_failure_detail;
-pub(crate) use resume_state::{mark_resume_started_for_action, record_failed_attempt};
+pub(crate) use resume_state::{
+    mark_resume_started_for_action_with_verification_recovery, record_failed_attempt,
+};
 
 pub fn run(
     repo: &Path,

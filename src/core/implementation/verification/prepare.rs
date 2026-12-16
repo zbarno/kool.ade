@@ -3,6 +3,12 @@ mod attempts;
 mod checks;
 mod recovery;
 
+pub(in crate::core::implementation) fn arm_explicit_deadline_resume(
+    dir: &Path,
+) -> anyhow::Result<bool> {
+    recovery::arm_explicit_deadline_resume(dir)
+}
+
 #[allow(clippy::too_many_arguments)] // These are run-scoped policies passed through verification.
 pub(in crate::core::implementation) fn prepare_verified(
     planning_store: Option<&crate::artifacts::planning_store::PlanningStore>,

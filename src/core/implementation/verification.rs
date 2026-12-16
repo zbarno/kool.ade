@@ -35,4 +35,5 @@ pub(super) fn plan_commands(
 }
 
 mod prepare;
+pub(in crate::core::implementation) use prepare::arm_explicit_deadline_resume;
 pub(super) use prepare::prepare_verified;
