@@ -90,7 +90,7 @@ fn reviewer_crash_cannot_create_a_passing_receipt() {
         },
     };
 
-    let error = review_verified(&dir, &state, None, &harness, &runner).unwrap_err();
+    let error = review_verified(None, &dir, &state, None, &harness, &runner, None).unwrap_err();
     assert!(
         error
             .to_string()

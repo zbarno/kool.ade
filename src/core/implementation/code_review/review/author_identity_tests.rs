@@ -124,14 +124,19 @@ fn review_retry_rejects_a_changed_saved_verification_report() {
             schema_version: 1,
             verified_head: head.clone(),
             verified_report_sha256: digest(report),
-            execution_id: author.execution_id,
-            session_id: author.session_id,
+            execution_id: author.execution_id.clone(),
+            session_id: author.session_id.clone(),
         })
         .unwrap(),
     )
     .unwrap();
+    assert_eq!(
+        load_bound_verified_report(root.path(), &head, Some(&author)).unwrap(),
+        String::from_utf8(report.to_vec()).unwrap()
+    );
     std::fs::write(root.path().join("verified-report.json"), b"changed report").unwrap();
 
+    assert!(load_bound_verified_report(root.path(), &head, Some(&author)).is_err());
     assert!(
         resolve_review_author(root.path(), &head, &IdentityHarness(identity(10)), None).is_err()
     );

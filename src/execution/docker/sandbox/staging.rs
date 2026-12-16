@@ -4,13 +4,18 @@ mod artifacts;
 #[cfg(any(windows, test))]
 mod bounded_child;
 mod failure;
+#[cfg(target_os = "linux")]
+mod nextest_report_store;
 mod reviewed;
 mod sync;
 mod synchronize;
 pub(crate) use synchronize::synchronize;
 #[cfg(test)]
 pub(crate) use synchronize::synchronize_with_artifacts;
-pub(crate) use synchronize::{collect_artifacts, synchronize_with_source_output_policy};
+pub(crate) use synchronize::{
+    collect_artifacts, synchronize_with_optional_nextest_report,
+    synchronize_with_source_output_policy,
+};
 
 use super::ValidatedWorkspace;
 use crate::execution::errors::{ExecutionError, ExecutionErrorKind};

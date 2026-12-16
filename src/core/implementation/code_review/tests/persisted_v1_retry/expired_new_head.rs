@@ -109,7 +109,7 @@ fn expired_review_on_new_verified_head_propagates_before_old_receipt_persistence
         identity: author,
     };
 
-    let error = review_verified(&dir, &state, None, &harness, &runner).unwrap_err();
+    let error = review_verified(None, &dir, &state, None, &harness, &runner, None).unwrap_err();
     assert!(is_provider_capability_expiry(&error));
     assert_eq!(harness.calls.load(Ordering::SeqCst), 1);
     assert_eq!(std::fs::read(&receipt_path).unwrap(), prior_bytes);
