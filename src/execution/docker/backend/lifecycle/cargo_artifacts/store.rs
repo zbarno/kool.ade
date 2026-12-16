@@ -4,9 +4,13 @@ use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 mod files;
 use files::{open_existing_private, private, private_file, read_limited, real_dir, touch};
+mod availability;
 mod objects;
+mod recovery;
 mod validation;
 pub(super) use validation::validate_archive;
+#[cfg(test)]
+pub(super) use validation::validate_archive_with_guards;
 mod publish;
 mod retention;
 #[cfg(test)]
@@ -28,6 +32,21 @@ fn has_publication_space(available_bytes: u64, archive_bytes: u64) -> bool {
 #[derive(Clone, Debug)]
 pub(super) struct CargoArtifactStore {
     pub(super) root: PathBuf,
+}
+
+pub(super) struct PublicationGuards<'a> {
+    pub(super) full: &'a dyn Fn() -> bool,
+    pub(super) poll: &'a dyn Fn() -> bool,
+}
+
+impl PublicationGuards<'_> {
+    pub(super) fn verify(&self) -> bool {
+        (self.full)() && (self.poll)()
+    }
+
+    pub(super) fn poll(&self) -> bool {
+        (self.poll)()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -71,43 +90,6 @@ impl CargoArtifactStore {
         output
     }
 
-    pub(super) fn contains_available(&self, key: &CargoArtifactKeyV1) -> anyhow::Result<bool> {
-        let id = key.id()?;
-        let lock = self.lock()?;
-        let result: anyhow::Result<bool> = (|| {
-            let dir = self.root.join(&id);
-            if !dir.exists() {
-                return Ok(false);
-            }
-            real_dir(&dir)?;
-            let header: Header =
-                serde_json::from_slice(&read_limited(&dir.join("manifest.json"), 16 * 1024)?)?;
-            if let Some(object) = &header.archive_object {
-                anyhow::ensure!(
-                    object.starts_with(&format!("{}-", key.dependency_id()?))
-                        && object.starts_with(&format!("{}-{}-", key.dependency_id()?, id))
-                        && object.ends_with(&format!("-{}", header.archive_sha256)),
-                    "Cargo cache object scope mismatch"
-                );
-            }
-            let archive = self.archive_path(&dir, &header)?;
-            let archive_file = open_existing_private(&archive)?;
-            let metadata = archive_file.metadata()?;
-            anyhow::ensure!(
-                metadata.is_file()
-                    && !metadata.file_type().is_symlink()
-                    && header.schema == SCHEMA
-                    && header.key == id
-                    && header.archive_bytes == metadata.len()
-                    && metadata.len() <= MAX_ARCHIVE_BYTES,
-                "Cargo cache header mismatch"
-            );
-            Ok(true)
-        })();
-        let _ = fs2::FileExt::unlock(&lock);
-        result
-    }
-
     /// Exact-source entries retain workspace outputs. Dependency-layer
     /// entries refresh workspace source mtimes before the user command.
     pub(super) fn get_reusable(
@@ -119,11 +101,12 @@ impl CargoArtifactStore {
         }
         let id = key.dependency_id()?;
         let lock = self.lock()?;
-        let result = self.get_locked(&id, Some(&id), None);
-        let output = match result {
+        let output = match self.get_locked(&id, Some(&id), None) {
             Ok(Some(archive)) => Ok(Some((archive, false))),
-            Ok(None) => Ok(None),
+            Ok(None) => Ok(self.recent_exact_producer_locked(&id).unwrap_or(None)),
             Err(error) if !has_transient_io_error(&error) => {
+                // Preserve alias corruption recovery. Only the dependency alias
+                // is retired here; producer lookup errors never retire entries.
                 let _ = self.retire_entry(&self.root.join(&id));
                 let _ = self.collect_orphan_objects();
                 Ok(None)

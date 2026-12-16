@@ -265,3 +265,33 @@ fn truncated_shared_object_requires_full_rewrite_space() {
         "corrupt object is removed securely before reserve calculation"
     );
 }
+
+#[test]
+fn cancellation_before_object_promotion_removes_owned_stages() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("cache");
+    let store = CargoArtifactStore::at(root.clone());
+    let key = failure_key();
+    let archive = small_archive(b"cancel after object stage write");
+    let objects = root.join("objects");
+    let guard = || {
+        fs::read_dir(&objects).ok().is_none_or(|entries| {
+            !entries
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().starts_with(".stage-"))
+        })
+    };
+
+    let result = store.put_pair_with_guard(&key, &archive, guard);
+
+    assert!(result.is_err());
+    assert!(fs::read_dir(&objects).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".stage-")
+    }));
+    assert!(!store.root.join(key.id().unwrap()).exists());
+    assert!(!store.root.join(key.dependency_id().unwrap()).exists());
+}

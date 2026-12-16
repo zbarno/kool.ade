@@ -1,12 +1,24 @@
 use std::{fs, path::PathBuf};
 
-use super::CargoArtifactStore;
+use super::{CargoArtifactStore, PublicationGuards};
+mod eviction;
 const MAX_OBJECTS: usize = 96;
 
 impl CargoArtifactStore {
-    pub(super) fn recover_invalid_manifests(&self) -> anyhow::Result<()> {
+    pub(super) fn recover_invalid_manifests(
+        &self,
+        guards: &PublicationGuards<'_>,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            guards.verify(),
+            "Cargo artifact publication authorization expired"
+        );
         let mut invalid = Vec::new();
         for dir in self.item_dirs()? {
+            anyhow::ensure!(
+                guards.poll(),
+                "Cargo artifact publication authorization expired"
+            );
             super::files::real_dir(&dir)?;
             let manifest = dir.join("manifest.json");
             let metadata = match fs::symlink_metadata(&manifest) {
@@ -52,6 +64,10 @@ impl CargoArtifactStore {
             }
         }
         for dir in invalid {
+            anyhow::ensure!(
+                guards.verify(),
+                "Cargo artifact publication authorization expired"
+            );
             self.retire_entry(&dir)?;
         }
         Ok(())
@@ -137,12 +153,32 @@ impl CargoArtifactStore {
     }
 
     pub(super) fn collect_orphan_objects(&self) -> anyhow::Result<()> {
+        let guard = || true;
+        let guards = PublicationGuards {
+            full: &guard,
+            poll: &guard,
+        };
+        self.collect_orphan_objects_with_guards(&guards)
+    }
+
+    pub(super) fn collect_orphan_objects_with_guards(
+        &self,
+        guards: &PublicationGuards<'_>,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            guards.verify(),
+            "Cargo artifact publication authorization expired"
+        );
         let objects = match self.object_directory()? {
             Some(path) => path,
             None => return Ok(()),
         };
         let mut referenced = std::collections::HashSet::new();
         for dir in self.item_dirs()? {
+            anyhow::ensure!(
+                guards.poll(),
+                "Cargo artifact publication authorization expired"
+            );
             super::files::real_dir(&dir)?;
             let bytes = super::files::read_limited(&dir.join("manifest.json"), 16 * 1024)?;
             let header = serde_json::from_slice::<super::Header>(&bytes)?;
@@ -156,6 +192,10 @@ impl CargoArtifactStore {
         }
         let entries = bounded_object_entries(&objects)?;
         for entry in &entries {
+            anyhow::ensure!(
+                guards.poll(),
+                "Cargo artifact publication authorization expired"
+            );
             let path = entry.path();
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             if name.starts_with(".stage-") {
@@ -173,56 +213,24 @@ impl CargoArtifactStore {
             let path = entry.path();
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             if name.starts_with(".stage-") {
+                anyhow::ensure!(
+                    guards.verify(),
+                    "Cargo artifact publication authorization expired"
+                );
                 fs::remove_file(path)?;
             } else {
                 if referenced.contains(name.as_ref()) {
                     continue;
                 }
+                anyhow::ensure!(
+                    guards.verify(),
+                    "Cargo artifact publication authorization expired"
+                );
                 fs::remove_file(path)?;
             }
         }
         Ok(())
     }
-    pub(super) fn evict_oldest(&self, protected_entry: Option<&str>) -> anyhow::Result<bool> {
-        let mut oldest: Option<(std::time::SystemTime, PathBuf)> = None;
-        for path in self.item_dirs()? {
-            super::files::real_dir(&path)?;
-            if path.file_name().is_some_and(|name| {
-                protected_entry.is_some_and(|protected| name.to_string_lossy() == protected)
-            }) {
-                continue;
-            }
-            let marker = path.join(".last-used");
-            let used = match super::files::open_existing_private(&marker) {
-                Ok(file) => file.metadata()?.modified()?,
-                Err(error)
-                    if error
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
-                {
-                    fs::symlink_metadata(&path)?.modified()?
-                }
-                Err(error) => return Err(error),
-            };
-            if oldest.as_ref().is_none_or(|(time, _)| used < *time) {
-                oldest = Some((used, path));
-            }
-        }
-        if let Some((_, path)) = oldest {
-            super::files::real_dir(&path)?;
-            let mut entry_bytes = 0u64;
-            for entry in fs::read_dir(&path)? {
-                let file = super::files::open_existing_private(&entry?.path())?;
-                entry_bytes = entry_bytes.saturating_add(file.metadata()?.len());
-            }
-            self.retire_entry(&path)?;
-            eprintln!("cargo_artifact_cache result=evicted bytes={entry_bytes}");
-            Ok(true)
-        } else {
-            Ok(false)
-        }
-    }
-
     fn object_directory(&self) -> anyhow::Result<Option<PathBuf>> {
         let path = self.root.join("objects");
         match fs::symlink_metadata(&path) {

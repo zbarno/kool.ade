@@ -1,6 +1,141 @@
 use super::*;
 
 #[test]
+fn reusable_lookup_recovers_recent_exact_producer_after_dependency_alias_eviction() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let older = failure_key();
+    let mut newer = older.clone();
+    newer.source_sha256 = "source-b".into();
+    let mut request = older.clone();
+    request.source_sha256 = "source-c".into();
+    let old_archive = small_archive(b"older exact producer");
+    let new_archive = small_archive(b"newer exact producer");
+    store.put_pair(&older, &old_archive).unwrap();
+    store.put_pair(&newer, &new_archive).unwrap();
+    let alias = store.root.join(older.dependency_id().unwrap());
+    fs::remove_dir_all(&alias).unwrap();
+    set_last_used(&store.root.join(older.id().unwrap()), 10);
+    set_last_used(&store.root.join(newer.id().unwrap()), 20);
+
+    let (recovered, exact_hit) = store.get_reusable(&request).unwrap().unwrap();
+
+    assert_eq!(recovered, new_archive);
+    assert!(
+        !exact_hit,
+        "a recovered dependency layer refreshes workspace mtimes"
+    );
+}
+
+#[test]
+fn reusable_lookup_does_not_recover_from_another_dependency_scope() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let producer = failure_key();
+    let mut request = failure_key();
+    request.project_id = "project-b".into();
+    let archive = small_archive(b"different dependency scope");
+    store.put_pair(&producer, &archive).unwrap();
+    fs::remove_dir_all(store.root.join(producer.dependency_id().unwrap())).unwrap();
+
+    assert!(store.get_reusable(&request).unwrap().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn reusable_recovery_fails_closed_on_symlinked_shared_object() {
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let key = failure_key();
+    let archive = small_archive(b"do not follow object link");
+    store.put_pair(&key, &archive).unwrap();
+    let mut request = key.clone();
+    request.source_sha256 = "different-source".into();
+    let exact = key.id().unwrap();
+    let scope = key.dependency_id().unwrap();
+    fs::remove_dir_all(store.root.join(&scope)).unwrap();
+    let manifest: Header =
+        serde_json::from_slice(&fs::read(store.root.join(exact).join("manifest.json")).unwrap())
+            .unwrap();
+    let object = store
+        .root
+        .join("objects")
+        .join(manifest.archive_object.unwrap());
+    let outside = temp.path().join("outside");
+    fs::write(&outside, &archive).unwrap();
+    fs::remove_file(&object).unwrap();
+    symlink(&outside, &object).unwrap();
+
+    assert!(store.get_reusable(&request).unwrap().is_none());
+    assert_eq!(fs::read(outside).unwrap(), archive);
+}
+
+#[test]
+fn reusable_recovery_fails_closed_on_corrupt_candidate_without_retiring_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let producer = failure_key();
+    let mut request = producer.clone();
+    request.source_sha256 = "different-source".into();
+    let archive = small_archive(b"archive whose shared object will be corrupted");
+    store.put_pair(&producer, &archive).unwrap();
+    let mut unrelated = failure_key();
+    unrelated.project_id = "project-unrelated".into();
+    let unrelated_archive = small_archive(b"unrelated valid producer");
+    store.put_pair(&unrelated, &unrelated_archive).unwrap();
+    let exact_dir = store.root.join(producer.id().unwrap());
+    let unrelated_dir = store.root.join(unrelated.id().unwrap());
+    let scope = producer.dependency_id().unwrap();
+    fs::remove_dir_all(store.root.join(&scope)).unwrap();
+    let manifest: Header =
+        serde_json::from_slice(&fs::read(exact_dir.join("manifest.json")).unwrap()).unwrap();
+    let object_path = store
+        .root
+        .join("objects")
+        .join(manifest.archive_object.unwrap());
+    let mut corrupt = fs::read(&object_path).unwrap();
+    corrupt[0] ^= 1;
+    fs::write(&object_path, &corrupt).unwrap();
+    assert_eq!(corrupt.len(), archive.len());
+
+    assert!(store.get_reusable(&request).unwrap().is_none());
+    assert!(
+        unrelated_dir.exists(),
+        "recovery must preserve unrelated entries"
+    );
+    assert!(
+        exact_dir.exists(),
+        "recovery must not retire the producer entry"
+    );
+    assert!(
+        object_path.exists(),
+        "recovery must not retire its shared object"
+    );
+    assert!(store.get_reusable(&producer).unwrap().is_none());
+    assert!(!store.contains_available(&producer).unwrap());
+    assert!(unrelated_dir.exists());
+}
+
+#[test]
+fn reusable_lookup_remains_a_miss_when_store_is_cold() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+
+    assert!(store.get_reusable(&failure_key()).unwrap().is_none());
+}
+
+fn set_last_used(entry: &std::path::Path, seconds: u64) {
+    use std::time::{Duration, UNIX_EPOCH};
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(entry.join(".last-used"))
+        .unwrap();
+    file.set_times(fs::FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(seconds)))
+        .unwrap();
+}
+
+#[test]
 fn same_key_pair_repairs_missing_or_malformed_manifest_after_interruption() {
     for interruption in 0..3 {
         let temp = tempfile::tempdir().unwrap();
