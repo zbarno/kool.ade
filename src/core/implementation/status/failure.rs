@@ -41,6 +41,9 @@ pub struct Failure {
     pub resume_context: Option<String>,
     #[serde(default)]
     pub retry_after_unix_ms: Option<u64>,
+    /// Number of bounded CLI discovery retries armed for this expired proof.
+    #[serde(default)]
+    pub capability_refresh_retries: u8,
 }
 
 impl fmt::Display for Failure {
@@ -63,6 +66,7 @@ impl Failure {
             capability_refresh_proof: None,
             resume_context: None,
             retry_after_unix_ms: None,
+            capability_refresh_retries: 0,
         }
     }
 
@@ -80,6 +84,7 @@ impl Failure {
             retry_after_unix_ms: Some(
                 crate::persistence::harness_settings::current_unix_ms().saturating_add(5_000),
             ),
+            capability_refresh_retries: 0,
         }
     }
 

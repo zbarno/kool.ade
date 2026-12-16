@@ -1,5 +1,7 @@
 use std::sync::mpsc::{self, Sender};
 
+#[path = "tests/armed_retry.rs"]
+mod armed_retry;
 #[path = "tests/capacity_wait.rs"]
 mod capacity_wait;
 #[path = "tests/failure.rs"]

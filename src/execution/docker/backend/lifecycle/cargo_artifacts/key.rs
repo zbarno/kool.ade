@@ -16,6 +16,8 @@ pub(super) struct CargoArtifactKeyV1 {
     pub build_profile: String,
     pub source_sha256: String,
     pub cargo_inputs_sha256: String,
+    #[serde(default)]
+    pub staged_git_identity: Option<String>,
 }
 
 impl CargoArtifactKeyV1 {
@@ -43,6 +45,9 @@ impl CargoArtifactKeyV1 {
         {
             return None;
         }
+        if snapshot.cache_provenance_missing() {
+            return None;
+        }
         let (source_sha256, cargo_inputs_sha256) =
             workspace_fingerprints(&snapshot.record_entries());
         Some(Self {
@@ -64,6 +69,7 @@ impl CargoArtifactKeyV1 {
             ),
             source_sha256,
             cargo_inputs_sha256,
+            staged_git_identity: snapshot.staged_git_identity().map(str::to_owned),
         })
     }
 

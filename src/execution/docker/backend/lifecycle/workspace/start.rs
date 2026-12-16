@@ -114,6 +114,8 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
             !writable,
         )?
     };
+    #[cfg(target_os = "linux")]
+    let mut snapshot = snapshot;
     let deadline = deadline_instant(request.deadline_unix_ms);
     let mut identity = backend.identity.clone();
     identity.lease_expires_unix_ms = request.deadline_unix_ms.saturating_add(60_000);
@@ -180,15 +182,30 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
     #[cfg(not(target_os = "linux"))]
     let _ = cargo_git_snapshot;
     #[cfg(target_os = "linux")]
-    if let Some(git_snapshot) = cargo_git_snapshot.as_ref()
-        && let Err(error) = git_snapshot.populate(&backend.resolver.staging_root(), &workspace)
-    {
-        let _ = crate::execution::docker::sandbox::cleanup_cargo_git_index(
-            &backend.resolver.staging_root(),
-            &request.execution_id,
-        );
-        execution.fail_start(error.clone())?;
-        return Err(error);
+    if let Some(git_snapshot) = cargo_git_snapshot.as_ref() {
+        let staged_identity = git_snapshot.populate(&backend.resolver.staging_root(), &workspace);
+        let identity = match staged_identity {
+            Ok(identity) => identity,
+            Err(error) => {
+                let _ = crate::execution::docker::sandbox::cleanup_cargo_git_index(
+                    &backend.resolver.staging_root(),
+                    &request.execution_id,
+                );
+                execution.fail_start(error.clone())?;
+                return Err(error);
+            }
+        };
+        snapshot.bind_staged_git_identity(identity.clone());
+        let Some(runtime_snapshot) = execution.workspace_snapshot.as_mut() else {
+            let _ = crate::execution::docker::sandbox::cleanup_cargo_git_index(
+                &backend.resolver.staging_root(),
+                &request.execution_id,
+            );
+            let error = invalid_request();
+            execution.fail_start(error.clone())?;
+            return Err(error);
+        };
+        runtime_snapshot.bind_staged_git_identity(identity);
     }
     execution.host_capacity_lease = admission.take_host_capacity_lease();
     execution.phase_timings.image_preparation_ms = Some(image_preparation_ms);
