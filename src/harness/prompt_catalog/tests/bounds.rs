@@ -198,12 +198,14 @@ fn implementer_and_repair_worker_allow_bounded_request_and_approved_reference_ev
                 assigned_subtasks: vec![],
                 immutable_baseline: "approved baseline".into(),
                 allowed_execution_tools: vec![],
+                force_author_correction: false,
             },
             PromptRole::RepairWorker => RolePayloadV1::Repair {
                 assigned_blocking_findings: vec!["finding".into()],
                 latest_applicable_direction: None,
                 approved_task_baseline: "approved baseline".into(),
                 allowed_execution_tools: vec![],
+                force_author_correction: false,
             },
             _ => unreachable!(),
         };
