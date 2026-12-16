@@ -58,6 +58,7 @@ fn recovery_reuses_500_terminal_record_decodes_and_invalidates_replaced_bytes() 
     let record_bytes = serde_json::to_vec(&template).unwrap().len();
     assert!((target_bytes..target_bytes + 4096).contains(&record_bytes));
     let output_chunk = "o".repeat(64 * 1024);
+    #[cfg(unix)]
     let mut total_fixture_journal_bytes = 0_u64;
     for _ in 0..500 {
         let mut record = template.clone();
@@ -100,7 +101,10 @@ fn recovery_reuses_500_terminal_record_decodes_and_invalidates_replaced_bytes() 
                 event,
             };
             let bytes = serde_json::to_vec(&event).unwrap();
-            total_fixture_journal_bytes += bytes.len() as u64;
+            #[cfg(unix)]
+            {
+                total_fixture_journal_bytes += bytes.len() as u64;
+            }
             fs::write(journal.join(format!("{sequence:020}.json")), bytes).unwrap();
         }
     }

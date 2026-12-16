@@ -7,15 +7,19 @@ use crate::execution::{
 use super::{ExecutionOutput, ExecutionSession};
 
 mod attempt;
+mod capacity;
 mod collect;
+mod recipe_approval;
+mod remote_capacity;
 use attempt::confirmed_worker_loss;
+use capacity::start_with_local_capacity_retry;
 
 impl ExecutionSession {
     pub(super) async fn run_request(
         &self,
         request: ExecutionRequestV1,
     ) -> Result<ExecutionOutput, ExecutionError> {
-        self.run_request_inner(request, false)
+        self.run_request_inner(request, false, || Ok(()))
             .await
             .map(|(output, _)| output)
     }
@@ -33,13 +37,14 @@ impl ExecutionSession {
         ),
         ExecutionError,
     > {
-        self.run_request_inner(request, true).await
+        self.run_request_inner(request, true, || Ok(())).await
     }
 
-    async fn run_request_inner(
+    async fn run_request_inner<Check>(
         &self,
         request: ExecutionRequestV1,
         retain_on_success: bool,
+        mut check_recipe_approval: Check,
     ) -> Result<
         (
             ExecutionOutput,
@@ -49,7 +54,10 @@ impl ExecutionSession {
             )>,
         ),
         ExecutionError,
-    > {
+    >
+    where
+        Check: FnMut() -> Result<(), ExecutionError>,
+    {
         self.verify_authorization()?;
         let prepare = self
             .backend
@@ -92,7 +100,34 @@ impl ExecutionSession {
             let _ = self.backend.release_workspace(&lease).await;
             return Err(error);
         }
-        let handle = match self.backend.start(&lease, &request).await {
+        let start = || self.backend.start(&lease, &request);
+        let handle = match if matches!(
+            &self.target.location,
+            crate::execution::contract::TargetLocation::Local
+        ) && !retain_on_success
+            && request.policy.approved_recipe_command().is_some()
+        {
+            start_with_local_capacity_retry(
+                request.deadline_unix_ms,
+                lease.expires_unix_ms,
+                || {
+                    self.verify_authorization()?;
+                    check_recipe_approval()
+                },
+                || self.ensure_not_cancelled().is_err(),
+                || {
+                    capacity::host_capacity_is_insufficient(
+                        request.resource_budget.cpu_millis,
+                        request.resource_budget.memory_bytes,
+                    )
+                },
+                now_unix_ms,
+                start,
+            )
+            .await
+        } else {
+            start().await
+        } {
             Ok(handle) => handle,
             Err(error) => {
                 if error.kind == ExecutionErrorKind::WorkerIncompatible
@@ -196,52 +231,6 @@ impl ExecutionSession {
             (Err(error), _, _) => Err(error),
             (_, Err(error), _) | (_, _, Err(error)) => Err(error),
         }
-    }
-
-    async fn refresh_and_prepare_remote_capacity(&self) -> Result<(), ExecutionError> {
-        let crate::execution::contract::TargetLocation::Remote { worker_id } =
-            &self.target.location
-        else {
-            return Ok(());
-        };
-        if !self.has_remote_capacity_lease()? {
-            return Ok(());
-        }
-        let probe = self.backend.probe(&self.target).await?;
-        let capabilities = probe.capabilities.ok_or_else(|| {
-            ExecutionError::new(
-                ExecutionErrorKind::WorkerIncompatible,
-                "Remote worker did not report execution capacity",
-                false,
-            )
-        })?;
-        let registration = crate::persistence::remote_workers::get(worker_id)
-            .map_err(|_| internal_error())?
-            .ok_or_else(|| {
-                ExecutionError::new(
-                    ExecutionErrorKind::WorkerIncompatible,
-                    "Remote worker enrollment is unavailable",
-                    false,
-                )
-            })?;
-        if !registration.enabled {
-            return Err(ExecutionError::new(
-                ExecutionErrorKind::WorkerIncompatible,
-                "Remote worker is disabled",
-                false,
-            ));
-        }
-        let max_jobs = capabilities
-            .maximum_execution_count
-            .map_or(registration.max_jobs, |maximum| {
-                maximum.min(registration.max_jobs)
-            });
-        self.prepare_remote_capacity_start(
-            max_jobs,
-            capabilities.current_execution_count,
-            worker_id,
-            &registration.host_key_fingerprint,
-        )
     }
 }
 

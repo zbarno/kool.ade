@@ -204,6 +204,48 @@ pub(super) fn dispatch(app: &mut KooladeApp, command: TaskDetailCommand) {
             operation,
             expected_manifest_revision,
         ),
+        TaskDetailCommand::RetryLegacyRuntimeTest {
+            ticket,
+            task_id,
+            target_id,
+            receipt_id,
+            expected_task_revision,
+        } => {
+            let result = match &mut app.screen {
+                crate::app::root::Screen::Connected(project) => (|| {
+                    if project.activity.runtime_recipe_worker.is_some() {
+                        return Err("A runtime recipe attempt is already active.".to_owned());
+                    }
+                    let binding = crate::app::root::runtime_binding::Binding::resolve(project, &ticket)?;
+                    if binding.task != task_id {
+                        return Err("The task binding changed; refresh Task Details before retrying.".to_owned());
+                    }
+                    let task = crate::core::lifecycle::LifecycleStore::new(
+                        &project.state.planning_store,
+                    )
+                    .task_for_planning_item(&binding.task)
+                    .map_err(|error| error.to_string())?
+                    .ok_or_else(|| "The lifecycle task is unavailable.".to_owned())?;
+                    let worker = crate::app::root::tick::activity::runtime_qa::recipe_queue::
+                        retry_legacy_test(
+                            project,
+                            &task,
+                            expected_task_revision,
+                            &target_id,
+                            &receipt_id,
+                        )?;
+                    project.activity.runtime_recipe_worker = Some(worker);
+                    Ok("One fresh Test attempt was authorized for the reviewed task revision.".to_owned())
+                })(),
+                crate::app::root::Screen::Welcome => {
+                    Err("Connect a project before retrying a runtime Test.".to_owned())
+                }
+            };
+            match result {
+                Ok(message) => app.toasts.success(message),
+                Err(error) => app.toasts.warning(error),
+            }
+        }
         TaskDetailCommand::AddRuntimeTarget {
             ticket,
             app_surface,

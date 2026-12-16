@@ -14,7 +14,7 @@ pub(super) fn content_digest(
     #[cfg(not(unix))]
     {
         let _ = (root, task, execution);
-        return Ok(None);
+        Ok(None)
     }
     #[cfg(unix)]
     {
