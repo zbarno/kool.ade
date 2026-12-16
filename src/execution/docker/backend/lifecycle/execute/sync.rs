@@ -27,6 +27,8 @@ pub(in crate::execution::docker::backend::lifecycle) async fn sync_workspace(
         artifact_paths,
         source_output_paths,
         authorization_generation,
+        execution_id,
+        retain_nextest_report,
     } = request;
     if private_files_attached {
         backend.verify_authorization(authorization_generation)?;
@@ -51,18 +53,59 @@ pub(in crate::execution::docker::backend::lifecycle) async fn sync_workspace(
                 false,
             ));
         };
-        staging::synchronize_with_source_output_policy(
+        staging::synchronize_with_optional_nextest_report(
             workspace,
             snapshot,
             &archive,
             budget,
             artifact_paths,
             source_output_paths,
+            retain_nextest_report
+                .then(|| (backend.resolver.staging_root(), execution_id.to_owned())),
         )
     } else {
         staging::collect_artifacts(&archive, budget, artifact_paths)
     }
 }
+
+#[cfg(target_os = "linux")]
+pub(super) fn nextest_report_eligible(
+    request: &ExecutionRequestV1,
+    app_owned_task_clone: bool,
+) -> bool {
+    use crate::execution::contract::ExecutionModeV1;
+    request.mode == ExecutionModeV1::Verification
+        && app_owned_task_clone
+        && request.target == crate::execution::contract::ExecutionTarget::local()
+        && !request.private_files_attached
+        && request.controller_target_id.is_none()
+        && request.argv.len() == 2
+        && request.argv[0] == "sh"
+        && request.argv[1] == "-s"
+        && request.stdin.as_deref()
+            == Some("cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast")
+        && request.resource_budget.validate().is_ok()
+        && request.policy.workspace_write_scope().is_none()
+        && request.policy.approved_recipe_command().is_none()
+        && request.policy.artifact_paths().is_empty()
+        && request.policy.source_input_paths().is_empty()
+        && request.policy.source_output_paths().is_empty()
+        && request.allowed_service_ports.is_empty()
+        && request.policy.network_service_ports().is_empty()
+        && request.broker_capability_ids.is_empty()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn nextest_report_eligible(
+    _request: &ExecutionRequestV1,
+    _app_owned_task_clone: bool,
+) -> bool {
+    false
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "sync/nextest_tests.rs"]
+mod nextest_tests;
 
 pub(in crate::execution::docker::backend::lifecycle) fn workspace_write_enabled(
     request: &ExecutionRequestV1,
