@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use super::synchronize_with_optional_nextest_report;
 use super::{capture, capture_remote, capture_reviewed, capture_scoped, synchronize};
 pub(super) use crate::execution::docker::sandbox::ValidatedWorkspace;
 pub(super) use std::{fs, io::Cursor, path::Path};
@@ -16,6 +18,9 @@ mod artifacts;
 #[cfg(unix)]
 #[path = "tests/capture.rs"]
 mod capture_tests;
+#[cfg(target_os = "linux")]
+#[path = "tests/nextest_report.rs"]
+mod nextest_report;
 #[path = "tests/reviewed_capture.rs"]
 mod reviewed_capture;
 #[cfg(unix)]

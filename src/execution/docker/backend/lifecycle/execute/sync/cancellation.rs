@@ -21,6 +21,8 @@ pub(in crate::execution::docker::backend::lifecycle) struct WorkspaceSyncRequest
     pub artifact_paths: &'a [String],
     pub source_output_paths: Option<&'a [String]>,
     pub authorization_generation: &'a str,
+    pub execution_id: &'a str,
+    pub retain_nextest_report: bool,
 }
 
 pub(in crate::execution::docker::backend::lifecycle) async fn sync_workspace_if_active(
