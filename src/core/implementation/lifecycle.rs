@@ -82,6 +82,7 @@ pub(super) fn execute(
             runner,
             policy.user_context,
             policy.latest_decision_uid,
+            policy.validated_direction,
             policy.accrual.as_ref(),
             policy.computer_use,
         )?;

@@ -13,6 +13,7 @@ pub(super) fn run(
     runner: &Runner,
     user_context: Option<&str>,
     latest_decision_uid: Option<&str>,
+    validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
     accrual: Option<&crate::core::time_accrual::AgentSpan>,
     computer_use: Option<&crate::core::implementation::ComputerUseRunContext>,
 ) -> anyhow::Result<Report> {
@@ -104,6 +105,7 @@ pub(super) fn run(
                 verification_corrections,
                 machine_repair_assignment,
                 latest_decision_uid,
+                latest_direction: validated_direction,
             },
             computer_use,
         )?;

@@ -149,6 +149,9 @@ impl Controller {
                     latest_decision_uid: user_context
                         .as_ref()
                         .map(|context| context.latest_decision_uid.as_str()),
+                    validated_direction: user_context
+                        .as_ref()
+                        .map(|context| &context.latest_direction),
                     auto_publish_gate: Some(worker_publish_gate),
                     claim_lease,
                     computer_use,

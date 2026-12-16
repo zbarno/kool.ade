@@ -14,6 +14,7 @@ pub(in crate::core::implementation) fn prepare_verified(
     runner: &Runner,
     user_context: Option<&str>,
     latest_decision_uid: Option<&str>,
+    validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
     accrual: Option<&crate::core::time_accrual::AgentSpan>,
     computer_use: Option<&crate::core::implementation::ComputerUseRunContext>,
 ) -> anyhow::Result<()> {
@@ -53,6 +54,7 @@ pub(in crate::core::implementation) fn prepare_verified(
             runner,
             user_context,
             latest_decision_uid,
+            validated_direction,
             accrual,
             computer_use,
         )?;
