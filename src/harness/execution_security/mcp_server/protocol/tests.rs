@@ -175,5 +175,6 @@ fn test_config(access: super::super::BoundaryAccess) -> ServerConfig {
         investigation_authorization: None,
         computer_use: None,
         planner_reference: None,
+        confirmed_app_owned_gates: Vec::new(),
     }
 }

@@ -35,8 +35,16 @@ pub(crate) fn stage_cargo_git_index(
     }
     #[cfg(target_os = "linux")]
     {
-        if !app_owned_task_clone
-            || !bounded_cargo::uses_bounded_rust_build(
+        if !app_owned_task_clone {
+            return Ok(None);
+        }
+        let inspection = bounded_cargo::uses_implementation_git_inspection(
+            request.mode,
+            &request.argv,
+            request.stdin.as_deref(),
+        );
+        if !inspection
+            && !bounded_cargo::uses_bounded_rust_build(
                 request.mode,
                 &request.argv,
                 request.stdin.as_deref(),
@@ -45,10 +53,16 @@ pub(crate) fn stage_cargo_git_index(
             return Ok(None);
         }
         #[cfg(unix)]
-        if workspace.git_metadata_readable_to_rootless_user() {
+        if git_access::skip_snapshot_for_readable_metadata(inspection, || {
+            workspace.git_metadata_readable_to_rootless_user()
+        }) {
             return Ok(None);
         }
-        let snapshot = CargoGitSnapshot::plan(staging_root, &request.execution_id)?;
+        let snapshot = if inspection {
+            CargoGitSnapshot::plan_inspection(staging_root, &request.execution_id)?
+        } else {
+            CargoGitSnapshot::plan(staging_root, &request.execution_id)?
+        };
         private_files::replace_git_metadata_mount(body, &snapshot.git_path())?;
         Ok(Some(snapshot))
     }
@@ -159,7 +173,8 @@ mod create_body;
 pub(crate) use bounded_cargo::uses_bounded_cargo_script;
 pub(crate) use bounded_cargo::{
     incremental_profile, is_bounded_cargo_nextest_command, is_report_offline_rust_command,
-    uses_bounded_rust_build, uses_locked_rust_verification_nextest,
+    uses_bounded_rust_build, uses_implementation_git_inspection,
+    uses_locked_rust_verification_nextest,
 };
 pub(super) use create_body::LocalBuildOptions;
 pub use create_body::create_body;

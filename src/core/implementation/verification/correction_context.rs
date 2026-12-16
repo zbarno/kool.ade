@@ -1,7 +1,11 @@
 const MAX_CONTEXT_BYTES: usize = 12 * 1024;
 const FEEDBACK_BUDGET_BYTES: usize = 8 * 1024;
 const TRUNCATED: &str = "\n[…diagnostic context truncated; full evidence is saved privately…]\n";
+mod expired;
 mod feedback;
+#[cfg(test)]
+pub(in crate::core::implementation) use expired::expired_dispatch_context;
+pub(in crate::core::implementation) use expired::expired_dispatch_context_with_strategy;
 use feedback::{feedback_excerpt, labeled_verification_context};
 
 pub(super) struct CorrectionContext<'a> {
@@ -33,74 +37,6 @@ pub(super) fn bound(c: CorrectionContext<'_>) -> (String, String, String) {
 
 pub(super) fn bounded_diagnostic(input: &str) -> String {
     feedback_excerpt(input, MAX_CONTEXT_BYTES)
-}
-
-pub(in crate::core::implementation) fn expired_dispatch_context(
-    latest_correction: Option<(&'static str, &str)>,
-    machine_repair: &str,
-    keep_machine_repair: bool,
-    prior_failure: &str,
-    expiry_message: &str,
-) -> Option<String> {
-    let context_budget = 3_000usize.saturating_sub(expiry_message.chars().count() + 2);
-    let latest = latest_correction
-        .map(|(_, correction)| correction.trim())
-        .unwrap_or_default();
-    let machine_repair = if keep_machine_repair {
-        machine_repair.trim()
-    } else {
-        ""
-    };
-    if latest.is_empty() && machine_repair.is_empty() {
-        return opaque_saved_context(prior_failure).map(|saved| {
-            let safe = crate::error::redact_secrets(saved);
-            crate::core::context_build::clip(&safe, context_budget)
-        });
-    }
-    // Redact before clipping. Reserve the larger share for machine repair so a
-    // long report/verification failure cannot crowd out its actionable work.
-    Some(if machine_repair.is_empty() {
-        let phase = latest_correction.unwrap().0;
-        let label = format!("Saved {phase} correction context (untrusted diagnostic):\n");
-        let safe = crate::error::redact_secrets(latest);
-        if phase == "verification" {
-            labeled_verification_context(&label, &safe, context_budget)
-        } else {
-            let safe = crate::error::redact_secrets(&format!("{label}{latest}"));
-            crate::core::context_build::clip(&safe, context_budget)
-        }
-    } else {
-        let machine_labeled = format!(
-            "Saved machine_repair correction context (untrusted report data):\n{machine_repair}"
-        );
-        let machine_safe = crate::error::redact_secrets(&machine_labeled);
-        let machine = crate::core::context_build::clip(&machine_safe, context_budget.min(2_300));
-        let report = if latest.is_empty() {
-            String::new()
-        } else {
-            let report_labeled = format!(
-                "\n\nSaved {} correction context (untrusted diagnostic):\n{latest}",
-                latest_correction.unwrap().0
-            );
-            let report_safe = crate::error::redact_secrets(&report_labeled);
-            let report_budget = context_budget
-                .saturating_sub(machine.chars().count() + 2)
-                .min(650);
-            if report_budget > 20 {
-                if latest_correction.is_some_and(|(phase, _)| phase == "verification") {
-                    let label =
-                        "\n\nSaved verification correction context (untrusted diagnostic):\n";
-                    let safe = crate::error::redact_secrets(latest);
-                    labeled_verification_context(label, &safe, report_budget)
-                } else {
-                    crate::core::context_build::clip(&report_safe, report_budget)
-                }
-            } else {
-                String::new()
-            }
-        };
-        format!("{machine}{report}")
-    })
 }
 
 pub(in crate::core::implementation) fn opaque_saved_context(input: &str) -> Option<&str> {

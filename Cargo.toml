@@ -130,5 +130,14 @@ x11rb = { version = "0.13.2", features = ["image", "xtest", "res"] }
 [profile.dev.package.sha2]
 opt-level = 3
 
+# Archive restore and publication validate every compressed Cargo target
+# artifact. Keep the CPU-heavy gzip implementation and CRC checks optimized in
+# debug builds, without changing validation behavior or storage bounds.
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.zlib-rs]
+opt-level = 3
+
 [profile.release]
 lto = "thin"

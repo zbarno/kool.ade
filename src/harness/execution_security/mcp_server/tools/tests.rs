@@ -162,6 +162,11 @@ fn implementation_tools_are_exactly_the_shared_policy_surface() {
     );
     let bash = &listed[0];
     assert!(
+        bash["inputSchema"]["properties"]
+            .get("full_suite_diagnostic")
+            .is_some()
+    );
+    assert!(
         bash["description"]
             .as_str()
             .unwrap()
@@ -204,6 +209,8 @@ fn implementation_tools_are_exactly_the_shared_policy_surface() {
         "not the outer host sandbox or Git metadata",
         "Assess source writability only for assigned source paths through koolade_bash",
         "Git metadata remains read-only",
+        "canonical app-owned full Rust suite command is deferred",
+        "Deferred commands do not execute and produce no test result",
     ] {
         assert!(
             bash["description"].as_str().unwrap().contains(guidance),
@@ -236,6 +243,26 @@ fn implementation_tools_are_exactly_the_shared_policy_surface() {
             "missing guidance: {guidance}"
         );
     }
+}
+
+#[test]
+fn implementation_bash_defers_canonical_full_suite_without_claiming_a_result() {
+    let mut config = config(BoundaryAccess::Implementation);
+    config.confirmed_app_owned_gates =
+        vec![crate::harness::AppOwnedFullSuiteGate::NextestLockedAllTargets];
+    let response = call(
+        Path::new("/tmp/mcp/absent-server.json"),
+        &config,
+        "koolade_bash",
+        &json!({
+            "command": "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast"
+        }),
+    );
+    assert_eq!(response["isError"], true);
+    let text = response["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("was not executed"));
+    assert!(text.contains("not a test result"));
+    assert!(text.contains("Run a focused test"));
 }
 
 #[test]
@@ -282,5 +309,6 @@ fn config(access: BoundaryAccess) -> ServerConfig {
         investigation_authorization: None,
         computer_use: None,
         planner_reference: None,
+        confirmed_app_owned_gates: Vec::new(),
     }
 }

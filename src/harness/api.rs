@@ -37,6 +37,7 @@ pub use dependency::{
     DependencyPreparationStatus, DependencyPreparationTelemetry, DependencyRequest,
     DependencyRequestStatus, DependencyRetryResult, PackageEcosystem,
 };
+pub(crate) use execution::AppOwnedFullSuiteGate;
 pub use execution::{
     ComputerUseMcpAccessV1, ExecutionMode, ExecutionProfile, PlanningRequest,
     RuntimeQaReviewScreenshot, RuntimeQaScreenshotReview, ToolAccess,

@@ -251,6 +251,14 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         "92e91da7fd357fd6a29ddebccd47cc2701ef96645b77bbabeb66af249863ad1e",
         "planner conversation v7 policy changed without a version bump"
     );
+    for role in [PromptRole::Implementer, PromptRole::RepairWorker] {
+        assert_eq!(
+            template_hash(role.policy()),
+            "92195870d8a4663f8aed5868b6d8556608b763525fad491c840b67fb4c202e8f",
+            "{} trusted recovery policy changed without updating its pinned hash",
+            role.id()
+        );
+    }
     let generic_policy_hash = "7d883b0198159f09d1f87d2f3ca4e3c09683d06617eb6082aa22e5147b4e871a";
     for role in [
         PromptRole::Planner,
@@ -258,7 +266,6 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         PromptRole::PlannerV8,
         PromptRole::PlanReviewer,
         PromptRole::Decomposer,
-        PromptRole::Implementer,
         PromptRole::CodeReviewer,
         PromptRole::CodeReviewerV3,
         PromptRole::CodeReviewerV1,
@@ -267,7 +274,6 @@ fn all_role_templates_are_versioned_and_hashes_are_stable() {
         PromptRole::RuntimeQaReviewerV3,
         PromptRole::SpecReconciler,
         PromptRole::SpecReconcilerV2,
-        PromptRole::RepairWorker,
         PromptRole::PrPreparer,
         PromptRole::BootstrapConversation,
     ] {

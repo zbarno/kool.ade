@@ -96,6 +96,7 @@ fn rendered_repair_request_exposes_latest_direction_across_distinct_task_ids() {
             force_author_correction: false,
             latest_decision_uid: Some(decision_uid),
             latest_direction: Some(&direction),
+            confirmed_app_owned_gates: &[],
         },
     )
     .unwrap();
@@ -149,6 +150,7 @@ fn rendered_repair_request_exposes_latest_direction_across_distinct_task_ids() {
                 force_author_correction: false,
                 latest_decision_uid: Some("00000000-0000-4000-8000-000000000098"),
                 latest_direction: Some(&direction),
+                confirmed_app_owned_gates: &[],
             },
         )
         .is_err()

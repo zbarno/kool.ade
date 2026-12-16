@@ -187,6 +187,9 @@ mod active_span;
 pub(super) use active_span::ActiveSpan;
 
 #[cfg(test)]
+#[path = "telemetry/tests/refreshed_provenance.rs"]
+mod refreshed_provenance;
+#[cfg(test)]
 #[path = "telemetry/tests.rs"]
 mod tests;
 

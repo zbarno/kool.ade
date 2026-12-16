@@ -249,6 +249,7 @@ fn is_executable_file(metadata: &std::fs::Metadata) -> bool {
 mod tests;
 
 pub use antigravity_harness::AntigravityHarness;
+pub(crate) use api::AppOwnedFullSuiteGate;
 pub(crate) use api::normalize_provider_error;
 pub(crate) use api::validate_reasoning_level;
 pub use api::{

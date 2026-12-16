@@ -5,7 +5,14 @@ use std::path::PathBuf;
 use crate::execution::errors::{ExecutionError, ExecutionErrorKind};
 
 #[cfg(any(target_os = "linux", all(test, unix)))]
+mod git_process;
+#[cfg(any(target_os = "linux", all(test, unix)))]
 mod head;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod inspection;
+mod snapshot_fs;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod source_objects;
 #[cfg(any(target_os = "linux", all(test, unix)))]
 mod timestamps;
 
@@ -17,15 +24,17 @@ pub(super) fn resolved_head_source(
     Ok((resolved.commit, resolved.source))
 }
 
-/// App-owned, minimal Git metadata used only by application-assigned Cargo runs.
+/// App-owned Git metadata for application-assigned commands that need it.
 /// The execution-bound private parent stays inaccessible on the host; the
-/// mounted child is readable by the container's non-root identity and contains
-/// only an index, detached HEAD identity, and empty Git directory scaffolding.
+/// mounted child is readable by the container's non-root identity. Cargo runs
+/// receive its index identity; inspection runs receive a bounded sanitized
+/// object pack and only the assigned branch reference.
 pub(crate) struct CargoGitSnapshot {
     #[cfg(any(target_os = "linux", all(test, unix)))]
     root: PathBuf,
     #[cfg(any(target_os = "linux", all(test, unix)))]
     git: PathBuf,
+    inspection: bool,
 }
 
 impl CargoGitSnapshot {
@@ -41,11 +50,37 @@ impl CargoGitSnapshot {
         Ok(Self {
             git: root.join("git"),
             root,
+            inspection: false,
         })
     }
 
     #[cfg(any(target_os = "linux", all(test, unix)))]
+    pub(crate) fn plan_inspection(
+        staging_root: &Path,
+        execution_id: &str,
+    ) -> Result<Self, ExecutionError> {
+        let mut snapshot = Self::plan(staging_root, execution_id)?;
+        snapshot.inspection = true;
+        Ok(snapshot)
+    }
+
+    #[cfg(any(target_os = "linux", all(test, unix)))]
     pub(crate) fn populate(
+        &self,
+        staging_root: &Path,
+        workspace: &super::ValidatedWorkspace,
+    ) -> Result<String, ExecutionError> {
+        let result = self.populate_inner(staging_root, workspace);
+        if result.is_err()
+            && let Some(execution_id) = self.root.file_name().and_then(|name| name.to_str())
+        {
+            let _ = Self::cleanup(staging_root, execution_id);
+        }
+        result
+    }
+
+    #[cfg(any(target_os = "linux", all(test, unix)))]
+    fn populate_inner(
         &self,
         staging_root: &Path,
         workspace: &super::ValidatedWorkspace,
@@ -63,7 +98,7 @@ impl CargoGitSnapshot {
         match parent_builder.create(&parent) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                validate_private_directory(&parent)?;
+                snapshot_fs::validate_private_directory(&parent)?;
             }
             Err(_) => return Err(denied("Cargo Git metadata staging is unavailable")),
         }
@@ -74,14 +109,15 @@ impl CargoGitSnapshot {
         private_builder
             .create(private)
             .map_err(|_| denied("Cargo Git metadata staging is unavailable"))?;
-        validate_private_directory(private)?;
+        snapshot_fs::validate_private_directory(private)?;
         let git = &self.git;
-        create_readable_directory(git)?;
+        snapshot_fs::create_readable_directory(git)?;
         for relative in ["objects", "refs", "refs/heads", "refs/tags"] {
-            create_readable_directory(&git.join(relative))?;
+            snapshot_fs::create_readable_directory(&git.join(relative))?;
         }
 
-        let head = head::resolve_head(workspace)?.commit;
+        let resolved_head = head::resolve_head(workspace)?;
+        let head = resolved_head.commit.clone();
         let source = workspace.open_git_file_pinned(&["index"])?;
         let opened = source
             .metadata()
@@ -109,23 +145,64 @@ impl CargoGitSnapshot {
                 return Err(denied("Task clone Git index changed during staging"));
             }
         }
-        if head::resolve_head(workspace)?.commit != head {
+        let current_head = head::resolve_head(workspace)?;
+        if current_head.commit != resolved_head.commit
+            || current_head.branch != resolved_head.branch
+            || current_head.source != resolved_head.source
+        {
             return Err(denied("Task clone build identity changed during staging"));
         }
         workspace.revalidate()?;
         let head_bytes = format!("{head}\n").into_bytes();
-        write_snapshot_file(git, "index", &bytes)?;
-        write_snapshot_file(git, "HEAD", &head_bytes)?;
+        snapshot_fs::write_snapshot_file(git, "index", &bytes)?;
+        let staged_head = match (&self.inspection, &resolved_head.branch) {
+            (true, Some(branch)) => format!("ref: refs/heads/{branch}\n").into_bytes(),
+            _ => head_bytes.clone(),
+        };
+        if self.inspection {
+            match &resolved_head.branch {
+                Some(branch) => {
+                    snapshot_fs::write_snapshot_file(git, "HEAD", &staged_head)?;
+                    snapshot_fs::write_branch_ref(git, branch, &head_bytes)?;
+                }
+                None => snapshot_fs::write_snapshot_file(git, "HEAD", &staged_head)?,
+            }
+            inspection::populate(&self.root, git, workspace, &resolved_head, &bytes)?;
+            inspection::validate_snapshot_index(git)?;
+        } else {
+            snapshot_fs::write_snapshot_file(git, "HEAD", &staged_head)?;
+        }
         // Cargo's build-script fingerprint watches these paths. Give the
         // private, app-created snapshot a deterministic timestamp so a fresh
         // execution does not invalidate an otherwise exact artifact hit.
-        write_snapshot_file(git, "packed-refs", b"")?;
+        snapshot_fs::write_snapshot_file(git, "packed-refs", b"")?;
+        let final_head = head::resolve_head(workspace)?;
+        let final_index = workspace.open_git_file_pinned(&["index"])?;
+        let final_index_metadata = final_index
+            .metadata()
+            .map_err(|_| denied("Task clone Git index is unavailable"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if final_index_metadata.dev() != opened.dev()
+                || final_index_metadata.ino() != opened.ino()
+            {
+                return Err(denied("Task clone Git index changed during staging"));
+            }
+        }
+        if final_head.commit != resolved_head.commit
+            || final_head.branch != resolved_head.branch
+            || final_head.source != resolved_head.source
+            || snapshot_fs::read_index_bytes(final_index)? != bytes
+        {
+            return Err(denied("Task clone Git identity changed during staging"));
+        }
         timestamps::normalize_snapshot_times(&self.root)?;
         let mut identity = sha2::Sha256::new();
         use sha2::Digest;
         identity.update(b"koolade-cargo-git-snapshot-v1\0");
         for (name, staged) in [
-            ("HEAD", head_bytes.as_slice()),
+            ("HEAD", staged_head.as_slice()),
             ("index", bytes.as_slice()),
             ("packed-refs", b"".as_slice()),
         ] {
@@ -134,10 +211,10 @@ impl CargoGitSnapshot {
             identity.update((staged.len() as u64).to_be_bytes());
             identity.update(staged);
         }
-        sync_directory(git)?;
-        sync_directory(private)?;
-        sync_directory(&parent)?;
-        sync_directory(staging_root)?;
+        snapshot_fs::sync_directory(git)?;
+        snapshot_fs::sync_directory(private)?;
+        snapshot_fs::sync_directory(&parent)?;
+        snapshot_fs::sync_directory(staging_root)?;
         Ok(format!("v1:{:x}", identity.finalize()))
     }
 
@@ -154,7 +231,7 @@ impl CargoGitSnapshot {
         match fs::symlink_metadata(&parent) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(_) => return Err(denied("Cargo Git metadata staging is unavailable")),
-            Ok(_) => validate_private_directory(&parent)?,
+            Ok(_) => snapshot_fs::validate_private_directory(&parent)?,
         }
         let root = parent.join(execution_id);
         match fs::symlink_metadata(&root) {
@@ -165,7 +242,7 @@ impl CargoGitSnapshot {
             }
             Ok(_) => {}
         }
-        validate_private_directory(&root)?;
+        snapshot_fs::validate_private_directory(&root)?;
         // This exact execution path is private and the caller has confirmed
         // the container is gone. remove_dir_all does not follow child links,
         // and also clears interrupted partial staging.
@@ -179,91 +256,6 @@ fn validate_execution_id(execution_id: &str) -> Result<(), ExecutionError> {
         .map_err(|_| denied("Cargo Git metadata staging identity is invalid"))?;
     if parsed.hyphenated().to_string() != execution_id {
         return Err(denied("Cargo Git metadata staging identity is invalid"));
-    }
-    Ok(())
-}
-
-#[cfg(any(target_os = "linux", all(test, unix)))]
-fn write_snapshot_file(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), ExecutionError> {
-    use std::io::Write;
-    #[cfg(unix)]
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options
-        .mode(0o444)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW);
-    let mut file = options
-        .open(directory.join(name))
-        .map_err(|_| denied("Cargo Git metadata staging is unavailable"))?;
-    #[cfg(unix)]
-    {
-        // SAFETY: `file` is the O_EXCL/O_NOFOLLOW descriptor for a newly
-        // created file inside the execution's mode-0700 staging directory.
-        if unsafe { libc::fchmod(std::os::fd::AsRawFd::as_raw_fd(&file), 0o444) } != 0 {
-            return Err(denied(
-                "Cargo Git metadata staging permissions could not be set",
-            ));
-        }
-    }
-    file.write_all(bytes)
-        .map_err(|_| denied("Cargo Git metadata staging is unavailable"))?;
-    file.sync_all()
-        .map_err(|_| denied("Cargo Git metadata staging is unavailable"))?;
-    Ok(())
-}
-
-#[cfg(any(target_os = "linux", all(test, unix)))]
-fn sync_directory(path: &Path) -> Result<(), ExecutionError> {
-    std::fs::File::open(path)
-        .and_then(|file| file.sync_all())
-        .map_err(|_| denied("Cargo Git metadata staging is unavailable"))
-}
-
-fn validate_private_directory(path: &Path) -> Result<(), ExecutionError> {
-    let metadata = std::fs::symlink_metadata(path)
-        .map_err(|_| denied("Cargo Git metadata staging is unavailable"))?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err(denied("Cargo Git metadata staging is unsafe"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if metadata.permissions().mode() & 0o777 != 0o700 {
-            return Err(denied("Cargo Git metadata staging is not private"));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(any(target_os = "linux", all(test, unix)))]
-fn create_readable_directory(path: &Path) -> Result<(), ExecutionError> {
-    #[cfg(unix)]
-    use std::os::{
-        fd::AsRawFd,
-        unix::fs::{DirBuilderExt, OpenOptionsExt},
-    };
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    builder.mode(0o755);
-    builder
-        .create(path)
-        .map_err(|_| denied("Cargo Git metadata staging is unavailable"))?;
-    #[cfg(unix)]
-    {
-        let directory = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_DIRECTORY)
-            .open(path)
-            .map_err(|_| denied("Cargo Git metadata staging is unavailable"))?;
-        // SAFETY: `directory` is an O_NOFOLLOW descriptor for the new child
-        // created beneath the private execution staging directory.
-        if unsafe { libc::fchmod(directory.as_raw_fd(), 0o755) } != 0 {
-            return Err(denied(
-                "Cargo Git metadata staging permissions could not be set",
-            ));
-        }
     }
     Ok(())
 }

@@ -204,4 +204,18 @@ mod tests {
         assert!(excerpt.contains("assertion detail"));
         assert!(excerpt.contains("199 passed, 1 failed"));
     }
+
+    #[test]
+    fn latest_repeat_strategy_survives_large_report_arrays_without_echoing_them() {
+        let strategy = "APPLICATION-DIRECTED CONTINUATION STRATEGY (trusted): implement the next feasible item and run a focused check.";
+        let input = format!(
+            "\nAttempt 5 (report): malformed response\n{strategy}\nWorker arrays: {}\nSummary: report remains untrusted\n",
+            "untrusted-item; ".repeat(20_000),
+        );
+        let excerpt = feedback_excerpt(&input, 4_096);
+        assert!(excerpt.contains(strategy));
+        assert!(excerpt.contains("Summary: report remains untrusted"));
+        assert!(!excerpt.contains(&"untrusted-item; ".repeat(400)));
+        assert!(excerpt.len() <= 4_096);
+    }
 }

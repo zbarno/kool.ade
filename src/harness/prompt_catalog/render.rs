@@ -30,6 +30,8 @@ pub struct PromptManifest {
     pub user_template_sha256: String,
     pub output_schema_version: String,
     pub privilege_profile: String,
+    #[serde(skip)]
+    pub(crate) confirmed_full_suite_gates: Vec<crate::harness::AppOwnedFullSuiteGate>,
 }
 
 impl PromptManifest {
@@ -249,6 +251,7 @@ fn render_with_privileges(input: &RoleInputV1, privileges: &str) -> Result<Rende
         user_template_sha256: digest(user_template),
         output_schema_version: input.output_schema_version.clone(),
         privilege_profile: privileges.into(),
+        confirmed_full_suite_gates: Vec::new(),
     };
     Ok(RenderedPrompt {
         system,

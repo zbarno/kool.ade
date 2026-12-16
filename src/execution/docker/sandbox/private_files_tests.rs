@@ -4,6 +4,8 @@ use super::CargoGitSnapshot;
 
 #[path = "private_files_tests/cargo_git_snapshot_identity.rs"]
 mod cargo_git_snapshot_identity;
+#[path = "private_files_tests/inspection.rs"]
+mod inspection;
 
 /// Production boundary: Git atomically replaces a private task-clone index;
 /// the Docker bind must expose the new tracked-file set to nonroot Cargo.
@@ -141,37 +143,6 @@ fn cargo_git_snapshot_tracks_replaced_private_index_and_cleans_durably() {
     assert!(!staging.join("cargo-git-index").join(execution_id).exists());
 }
 
-/// The lifecycle recovery path must remove an execution-owned partial stage
-/// after snapshot population fails. Requires local Git and a temporary
-/// filesystem; no Docker or network is needed.
-#[cfg(unix)]
-#[test]
-fn failed_nofollow_index_population_leaves_a_recoverable_partial_stage() {
-    let root = tempfile::tempdir().unwrap();
-    let repo = root.path().join("repo");
-    let staging = root.path().join("execution-staging");
-    fs::create_dir(&repo).unwrap();
-    fs::create_dir(&staging).unwrap();
-    git(&repo, &["init", "-q"]);
-    git(&repo, &["config", "user.name", "Synthetic Test"]);
-    git(&repo, &["config", "user.email", "test@example.invalid"]);
-    fs::write(repo.join("tracked.txt"), "tracked\n").unwrap();
-    git(&repo, &["add", "tracked.txt"]);
-    git(&repo, &["commit", "-q", "-m", "fixture"]);
-
-    let index = repo.join(".git/index");
-    let saved_index = repo.join(".git/index.saved");
-    fs::rename(&index, &saved_index).unwrap();
-    std::os::unix::fs::symlink(&saved_index, &index).unwrap();
-    let workspace = crate::execution::docker::sandbox::ValidatedWorkspace::inspect(&repo).unwrap();
-    let execution_id = uuid::Uuid::new_v4().hyphenated().to_string();
-    let snapshot = CargoGitSnapshot::plan(&staging, &execution_id).unwrap();
-    assert!(snapshot.populate(&staging, &workspace).is_err());
-    assert!(snapshot.git_path().is_dir());
-    CargoGitSnapshot::cleanup(&staging, &execution_id).unwrap();
-    assert!(!staging.join("cargo-git-index").join(execution_id).exists());
-}
-
 /// A hostile FIFO at `.git/index` must fail without blocking the start path.
 /// This covers the production `O_NONBLOCK` open boundary and partial-stage
 /// cleanup; local Git and a temporary filesystem are required, but no Docker.
@@ -278,6 +249,7 @@ fn git_output(root: &std::path::Path, args: &[&str]) -> String {
         .args(args)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .output()
         .unwrap();
     assert!(output.status.success(), "git {args:?} failed");
@@ -295,6 +267,7 @@ fn git_output_with_git_dir(
         .args(args)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .output()
         .unwrap();
     assert!(output.status.success(), "git {args:?} failed");

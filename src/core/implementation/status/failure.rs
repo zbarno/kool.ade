@@ -99,11 +99,13 @@ impl Failure {
         let code_review_route = binding.role
             == crate::execution::contract::HarnessRole::CodeReviewer
             && binding.work_category == crate::persistence::harness_settings::QA;
-        if !implementation_route && !code_review_route {
+        let repair_route = binding.role == crate::execution::contract::HarnessRole::RepairWorker
+            && binding.work_category == crate::persistence::harness_settings::REPAIR;
+        if !implementation_route && !code_review_route && !repair_route {
             return Self::new(
                 FailureKind::ProviderCapabilityMismatch,
                 RecoveryDisposition::UserAction,
-                "The expired proof belonged to a distinct repair route. Review the current implementation route and explicitly resume the task.",
+                "The expired proof did not belong to a supported task route. Review the current route and explicitly resume the task.",
             );
         }
         let mut failure = Self::awaiting_capability_refresh(message, binding);

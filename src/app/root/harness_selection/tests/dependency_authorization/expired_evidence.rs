@@ -1,5 +1,57 @@
 use super::*;
 
+struct SlowAvailabilityHarness(Arc<AtomicUsize>);
+
+impl crate::harness::AiHarness for SlowAvailabilityHarness {
+    fn label(&self) -> String {
+        "slow synthetic readiness check".into()
+    }
+
+    fn check_available(&self) -> Result<String, crate::error::AppError> {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        Ok("supported".into())
+    }
+
+    fn execute(
+        &self,
+        _: &crate::harness::PlanningRequest,
+    ) -> Result<crate::harness::HarnessOutcome, crate::error::AppError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(crate::harness::HarnessOutcome {
+            final_text: String::new(),
+            envelope: None,
+            stderr_tail: String::new(),
+        })
+    }
+}
+
+#[test]
+fn availability_check_crossing_expiry_blocks_provider_dispatch() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut provenance = test_route_provenance("pi");
+    provenance.selected_model = Some("selected-model".into());
+    provenance.requested_model = Some("selected-model".into());
+    provenance.capability_expires_at_unix_ms =
+        Some(crate::persistence::harness_settings::current_unix_ms().saturating_add(20));
+    let harness = RoutedHarness {
+        inner: Box::new(SlowAvailabilityHarness(calls.clone())),
+        harness_id: "pi".into(),
+        model: Some("selected-model".into()),
+        provenance: std::sync::RwLock::new(provenance),
+        project_routes: Default::default(),
+        task_routes: Default::default(),
+        validate_current_route: false,
+    };
+    let error = crate::app::dialogs::with_cli_auto_refresh_in_flight_for_test(false, || {
+        harness.execute(&request(None)).unwrap_err()
+    });
+    assert!(matches!(
+        error,
+        crate::error::AppError::ProviderCapabilityEvidenceExpired { .. }
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
 #[test]
 fn expired_implementation_proof_is_typed_with_the_dispatch_route() {
     let calls = Arc::new(AtomicUsize::new(0));
@@ -11,7 +63,10 @@ fn expired_implementation_proof_is_typed_with_the_dispatch_route() {
         inner: Box::new(CountHarness(calls.clone(), "supported")),
         harness_id: "pi".into(),
         model: Some("selected-model".into()),
-        provenance,
+        provenance: std::sync::RwLock::new(provenance),
+        project_routes: Default::default(),
+        task_routes: Default::default(),
+        validate_current_route: false,
     };
     let error = harness.execute(&request(None)).unwrap_err();
     let crate::error::AppError::ProviderCapabilityEvidenceExpired { binding, .. } = error else {
@@ -28,7 +83,7 @@ fn expired_implementation_proof_is_typed_with_the_dispatch_route() {
 }
 
 #[test]
-fn repair_route_expiry_and_auth_or_version_changes_require_explicit_resume() {
+fn repair_expiry_recovers_but_changed_auth_or_version_requires_resume() {
     let mut repair = test_route_provenance("pi");
     repair.role = crate::execution::contract::HarnessRole::RepairWorker;
     repair.work_category = Some("repair".into());
@@ -40,7 +95,10 @@ fn repair_route_expiry_and_auth_or_version_changes_require_explicit_resume() {
         inner: Box::new(CountHarness(calls.clone(), "supported")),
         harness_id: "pi".into(),
         model: Some("repair-model".into()),
-        provenance: repair,
+        provenance: std::sync::RwLock::new(repair),
+        project_routes: Default::default(),
+        task_routes: Default::default(),
+        validate_current_route: false,
     };
     let error = harness.execute(&request(Some("repair"))).unwrap_err();
     let crate::error::AppError::ProviderCapabilityEvidenceExpired { binding, .. } = error else {
@@ -64,9 +122,17 @@ fn repair_route_expiry_and_auth_or_version_changes_require_explicit_resume() {
     ));
     assert_eq!(
         failure.recovery,
-        crate::core::implementation::RecoveryDisposition::UserAction
+        crate::core::implementation::RecoveryDisposition::AwaitCapabilityRefresh
     );
-    assert!(failure.capability_refresh_binding.is_none());
+    assert_eq!(
+        failure
+            .capability_refresh_binding
+            .as_ref()
+            .unwrap()
+            .work_category,
+        crate::persistence::harness_settings::REPAIR
+    );
+    assert!(failure.capability_refresh_proof.is_some());
 
     let mut version_changed = test_route_provenance("pi");
     version_changed.cli_version = Some("0.0.0".into());
@@ -123,7 +189,10 @@ fn only_exact_read_only_code_review_dispatch_gets_typed_expiry() {
         inner: Box::new(CountHarness(calls.clone(), "supported")),
         harness_id: "pi".into(),
         model: Some("selected-model".into()),
-        provenance,
+        provenance: std::sync::RwLock::new(provenance),
+        project_routes: Default::default(),
+        task_routes: Default::default(),
+        validate_current_route: false,
     };
     let harness = ImplementationQaHarness {
         implementation: Box::new(CountHarness(
@@ -193,7 +262,10 @@ fn code_review_expiry_without_review_phase_stays_user_action() {
         inner: Box::new(CountHarness(calls.clone(), "supported")),
         harness_id: "pi".into(),
         model: Some("selected-model".into()),
-        provenance,
+        provenance: std::sync::RwLock::new(provenance),
+        project_routes: Default::default(),
+        task_routes: Default::default(),
+        validate_current_route: false,
     };
     let mut request = request(Some("runtime_qa_review"));
     request.mode = crate::harness::ExecutionMode::ReadOnlyAnalysis;
@@ -213,7 +285,10 @@ fn read_only_expiry_without_the_code_reviewer_role_stays_user_action() {
         inner: Box::new(CountHarness(calls.clone(), "supported")),
         harness_id: "pi".into(),
         model: Some("selected-model".into()),
-        provenance,
+        provenance: std::sync::RwLock::new(provenance),
+        project_routes: Default::default(),
+        task_routes: Default::default(),
+        validate_current_route: false,
     };
     let (request, identity) = rendered_code_review_request();
     assert!(matches!(
@@ -309,7 +384,10 @@ fn assert_resume_required(
         inner: Box::new(CountHarness(calls.clone(), "supported")),
         harness_id: "pi".into(),
         model: Some("selected-model".into()),
-        provenance,
+        provenance: std::sync::RwLock::new(provenance),
+        project_routes: Default::default(),
+        task_routes: Default::default(),
+        validate_current_route: false,
     };
     assert!(matches!(
         harness.execute(&request(telemetry_phase)),

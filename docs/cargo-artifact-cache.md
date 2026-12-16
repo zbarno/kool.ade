@@ -64,7 +64,8 @@ lookup, immediately before restore, and immediately before publication.
 
 The store accepts only gzip-compressed tar archives with bounded compressed
 and expanded sizes, entry counts, regular files/directories, and paths under
-Cargo's `debug` or `release` target trees. It rejects links, special files,
+Cargo's `debug` or `release` target trees. Every archive is fully validated
+before publication and on each cache read. It rejects links, special files,
 traversal, duplicate entries, bad checksums, and mismatched archive digests.
 Files use private permissions, publication is atomic, and concurrent access is
 serialized. Least-recently-used entries are evicted to stay within the 24 GiB

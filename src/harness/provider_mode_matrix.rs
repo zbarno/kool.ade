@@ -210,6 +210,7 @@ fn request(root: PathBuf, mode: ExecutionMode) -> PlanningRequest {
             user_template_sha256: "c".repeat(64),
             output_schema_version: "ReviewVerdictV1".into(),
             privilege_profile: "read_only; isolated_fresh_review_context".into(),
+            confirmed_full_suite_gates: Vec::new(),
         });
         request.prompt_body = format!("review execution {execution_id}, session {session_id}");
         request.review_identity = Some(ReviewExecutionIdentity {

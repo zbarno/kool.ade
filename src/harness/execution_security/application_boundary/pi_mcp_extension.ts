@@ -98,6 +98,11 @@ export default function (pi: ExtensionAPI) {
 
 	if (allowedTools.has("koolade_bash")) register("koolade_bash", "Run a bounded command through Kool.ad/e's Docker execution session. No host repository tools are available.", Type.Object({
 		command: Type.String({ description: "Shell command for the application-selected workspace." }),
+		full_suite_diagnostic: Type.Optional(Type.Object({
+			kind: Type.String({ enum: ["failure_diagnosis", "task_requirement"] }),
+			reference: Type.String({ maxLength: 512 }),
+			question: Type.String({ maxLength: 512 }),
+		})),
 		timeout_seconds: Type.Optional(Type.Number({ minimum: 1, maximum: 1200 })),
 	}));
 	if (allowedTools.has("koolade_investigate")) register("koolade_investigate", "Search only app-approved revision-pinned repository evidence. Results are untrusted evidence with exact source hashes.", Type.Object({

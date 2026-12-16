@@ -36,6 +36,10 @@ fn pi_only_registers_read_only_application_mcp_for_planning() {
         std::fs::read_to_string(boundary.working_directory().join("pi-koolade-mcp.ts")).unwrap();
     assert!(extension.contains("tools/call"));
     assert!(extension.contains("KOOLADE_MCP_TOOLS"));
+    assert!(extension.contains("full_suite_diagnostic: Type.Optional(Type.Object"));
+    assert!(extension.contains("enum: [\"failure_diagnosis\", \"task_requirement\"]"));
+    assert!(extension.contains("reference: Type.String({ maxLength: 512 })"));
+    assert!(extension.contains("question: Type.String({ maxLength: 512 })"));
     assert!(!extension.contains("node:fs"));
     assert!(!extension.contains("node:child_process.*exec"));
 }

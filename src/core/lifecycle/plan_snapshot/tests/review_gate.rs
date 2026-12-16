@@ -239,6 +239,7 @@ fn task_gate_requires_a_current_independent_approved_plan_review() {
             .into(),
         output_schema_version: "ReviewVerdictV1".into(),
         privilege_profile: "read_only; isolated_fresh_review_context".into(),
+        confirmed_full_suite_gates: Vec::new(),
     });
     approved.prompt_sha256 =
         Some("55f5e15050afccb8ca5caf514ef70e2b177bac976503f8e1a26b3ff2fda26a92".into());

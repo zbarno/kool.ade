@@ -42,6 +42,7 @@ fn runtime_qa_review_request() -> PlanningRequest {
         user_template_sha256: "0".repeat(64),
         output_schema_version: "ReviewVerdictV1".into(),
         privilege_profile: "read_only; isolated_fresh_review_context".into(),
+        confirmed_full_suite_gates: Vec::new(),
     });
     request.review_identity = Some(crate::harness::ReviewExecutionIdentity {
         execution_id: "00000000-0000-4000-8000-000000000001".into(),
@@ -63,6 +64,7 @@ fn reviewer_dispatch_requires_distinct_controller_identity_and_read_only_prompt(
         user_template_sha256: "0".repeat(64),
         output_schema_version: "1".into(),
         privilege_profile: "read_only; isolated_fresh_review_context".into(),
+        confirmed_full_suite_gates: Vec::new(),
     });
     request.review_identity = Some(crate::harness::ReviewExecutionIdentity {
         execution_id: "00000000-0000-4000-8000-000000000001".into(),

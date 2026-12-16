@@ -54,6 +54,13 @@ fn assert_automatic_correction(mode: &'static str) {
     let calls = Arc::new(AtomicUsize::new(0));
     let held = s.run(mode, calls.clone()).unwrap();
     assert_eq!(held.status, ImplementationStatus::AwaitingApproval);
+    if mode == "repair_blocked" {
+        let dir = state_dir(&s.planning_store.root, &s.ticket).unwrap();
+        assert!(
+            !dir.join("machine-repair-no-progress.json").exists(),
+            "a valid corrected report clears the machine-repair checkpoint"
+        );
+    }
     super::publication_checks::authorize_fixture_publication(&s, &held);
     let result = s.run(mode, calls.clone()).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 2, "{mode}");

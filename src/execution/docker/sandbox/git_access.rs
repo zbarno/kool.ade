@@ -1,6 +1,13 @@
 use super::ValidatedWorkspace;
 use super::cargo_git_snapshot;
 
+pub(super) fn skip_snapshot_for_readable_metadata(
+    inspection: bool,
+    readable: impl FnOnce() -> bool,
+) -> bool {
+    !inspection && readable()
+}
+
 pub(super) fn readable(workspace: &ValidatedWorkspace) -> bool {
     use std::os::unix::fs::PermissionsExt;
 

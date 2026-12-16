@@ -27,6 +27,16 @@ pub(super) fn already_verified(
 #[path = "requirements_tests.rs"]
 mod repair_tests;
 
+mod app_owned;
+
+pub(super) fn confirmed_app_owned_commands(
+    dir: &Path,
+    task_gates: &[String],
+    integration_gates: &[String],
+) -> anyhow::Result<Vec<String>> {
+    app_owned::confirmed_commands(dir, task_gates, integration_gates)
+}
+
 pub(super) struct VerificationCommands {
     pub(super) commands: Vec<String>,
     pub(super) application_owned: BTreeSet<String>,
@@ -39,14 +49,7 @@ pub(super) fn commands_to_run(
     integration_gates: &[String],
 ) -> anyhow::Result<VerificationCommands> {
     crate::core::implementation::report::validate_verification_commands(reported)?;
-    let plan_gates =
-        crate::core::implementation::initial_reconciliation::required_verification(dir)?;
-    let mut required = plan_gates.clone();
-    for gate in task_gates.iter().chain(integration_gates) {
-        if !required.contains(gate) {
-            required.push(gate.clone());
-        }
-    }
+    let required = app_owned::confirmed_commands(dir, task_gates, integration_gates)?;
     for reported_command in reported {
         let is_required = required.contains(reported_command)
             || crate::core::implementation::initial_reconciliation::required_command_for_report(

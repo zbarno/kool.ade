@@ -1,10 +1,25 @@
 use std::{fs, process::Command};
 
+/// Production dispatch boundary: a readable index and ref do not prove that
+/// a newly written commit object is readable, so inspection still snapshots.
+/// Pure selection logic; no Git, Docker, or build dependency.
+#[test]
+fn readable_metadata_does_not_skip_inspection_snapshot() {
+    assert!(!super::skip_snapshot_for_readable_metadata(
+        true,
+        || panic!("inspection must not probe")
+    ));
+    assert!(super::skip_snapshot_for_readable_metadata(false, || true));
+    assert!(!super::skip_snapshot_for_readable_metadata(false, || false));
+}
+
 /// Production selection boundary: repositories readable to the mapped
 /// container user must keep their original refs and objects mount. Requires
 /// local Git and a temporary filesystem; no Docker or build is needed.
 #[test]
 fn readable_git_metadata_keeps_original_head_identity_available() {
+    use std::os::unix::fs::PermissionsExt;
+
     let root = tempfile::tempdir().unwrap();
     let repo = root.path().join("repo");
     fs::create_dir(&repo).unwrap();
@@ -20,9 +35,13 @@ fn readable_git_metadata_keeps_original_head_identity_available() {
     git(&repo, &["add", "tracked.txt"]);
     git(&repo, &["commit", "-q", "-m", "fixture"]);
     set_public_git_modes(&repo.join(".git"));
+    fs::set_permissions(repo.join(".git/objects"), fs::Permissions::from_mode(0o700)).unwrap();
 
     let workspace = crate::execution::docker::sandbox::ValidatedWorkspace::inspect(&repo).unwrap();
     assert!(workspace.git_metadata_readable_to_rootless_user());
+    assert!(!super::skip_snapshot_for_readable_metadata(true, || {
+        workspace.git_metadata_readable_to_rootless_user()
+    }));
     let head = git_output(&repo, &["rev-parse", "--verify", "HEAD"]);
     assert_eq!(head.len(), 40);
 }

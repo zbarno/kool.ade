@@ -5,6 +5,7 @@ use super::super::ValidatedWorkspace;
 pub(super) struct ResolvedHead {
     pub(super) commit: String,
     pub(super) source: Vec<String>,
+    pub(super) branch: Option<String>,
 }
 
 pub(super) fn resolve_head(workspace: &ValidatedWorkspace) -> Result<ResolvedHead, ExecutionError> {
@@ -19,6 +20,7 @@ pub(super) fn resolve_head(workspace: &ValidatedWorkspace) -> Result<ResolvedHea
         return Ok(ResolvedHead {
             commit: head.to_ascii_lowercase(),
             source: vec!["HEAD".into()],
+            branch: None,
         });
     }
     let reference = head
@@ -32,10 +34,12 @@ pub(super) fn resolve_head(workspace: &ValidatedWorkspace) -> Result<ResolvedHea
                 .iter()
                 .map(|component| (*component).into())
                 .collect(),
+            branch: reference.strip_prefix("refs/heads/").map(str::to_owned),
         }),
         Err(_) if !workspace.git_file_exists_pinned(&components)? => Ok(ResolvedHead {
             commit: read_packed_ref(workspace, reference)?,
             source: vec!["packed-refs".into()],
+            branch: reference.strip_prefix("refs/heads/").map(str::to_owned),
         }),
         Err(_) => Err(super::denied("Task clone Git reference is unsafe")),
     }

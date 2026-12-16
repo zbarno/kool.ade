@@ -145,6 +145,7 @@ fn planner_v8_manifest() -> crate::harness::prompt_catalog::PromptManifest {
         output_schema_version: String::new(),
         privilege_profile:
             "assigned_task_workspace; bounded_repository_tools; propose_typed_actions_only".into(),
+        confirmed_full_suite_gates: Vec::new(),
     }
 }
 
