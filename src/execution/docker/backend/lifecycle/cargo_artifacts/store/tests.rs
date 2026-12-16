@@ -219,6 +219,58 @@ fn failed_dependency_publication_preserves_exact_hit_and_valid_dependency_layer(
     );
 }
 
+#[test]
+fn valid_exact_and_dependency_pair_is_available_for_failed_command_guard() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let key = failure_key();
+    let archive = small_archive(b"validated pair");
+    store.put_pair(&key, &archive).unwrap();
+
+    assert!(store.contains_available_pair(&key).unwrap());
+
+    let mut other_source = key.clone();
+    other_source.source_sha256.push_str("-changed");
+    assert!(!store.contains_available_pair(&other_source).unwrap());
+}
+
+#[test]
+fn failed_command_guard_rejects_independent_dependency_object() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let key = failure_key();
+    let archive = small_archive(b"validated pair");
+    store.put_pair(&key, &archive).unwrap();
+    let dependency = key.dependency_id().unwrap();
+    let manifest_path = store.root.join(&dependency).join("manifest.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    manifest["archive_object"] = serde_json::Value::String(format!(
+        "{dependency}-independent-{}",
+        manifest["archive_sha256"].as_str().unwrap()
+    ));
+    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+    assert!(!store.contains_available_pair(&key).unwrap_or(false));
+}
+
+#[test]
+fn failed_command_guard_rejects_archive_size_mismatch() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let key = failure_key();
+    store
+        .put_pair(&key, &small_archive(b"validated pair"))
+        .unwrap();
+    let manifest_path = store.root.join(key.id().unwrap()).join("manifest.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    manifest["archive_bytes"] = serde_json::json!(manifest["archive_bytes"].as_u64().unwrap() + 1);
+    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+    assert!(!store.contains_available_pair(&key).unwrap_or(false));
+}
+
 #[cfg(unix)]
 #[test]
 fn lock_rejects_symlinks_and_hardlinks_without_chmod_of_target() {

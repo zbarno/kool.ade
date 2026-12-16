@@ -4,20 +4,41 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub(super) fn requirement_matrix(ticket: &str, task_uid: &str) -> Vec<String> {
-    let checks = ticket
-        .lines()
-        .map(str::trim)
-        .filter(|line| {
-            line.starts_with("- [ ]") || line.starts_with("- [x]") || line.starts_with("- [X]")
-        })
-        .map(|line| crate::core::context_build::clip(line[5..].trim(), 1000))
-        .filter(|line| !line.is_empty())
-        .take(64)
-        .collect::<Vec<_>>();
-    if checks.is_empty() {
-        vec![format!("approved-task-scope:{task_uid}")]
+    let mut in_acceptance_criteria = false;
+    let mut criteria = Vec::new();
+    let mut checked = Vec::new();
+    for line in ticket.lines().map(str::trim) {
+        if let Some(heading) = line.strip_prefix("## ") {
+            in_acceptance_criteria = heading.trim().eq_ignore_ascii_case("acceptance criteria");
+            continue;
+        }
+        let checkbox = line
+            .strip_prefix("- [ ]")
+            .or_else(|| line.strip_prefix("- [x]"))
+            .or_else(|| line.strip_prefix("- [X]"));
+        let bullet = checkbox.or_else(|| {
+            in_acceptance_criteria
+                .then(|| line.strip_prefix("- "))
+                .flatten()
+        });
+        let Some(bullet) = bullet else { continue };
+        let bullet = crate::core::context_build::clip(bullet.trim(), 1000);
+        if bullet.is_empty() {
+            continue;
+        }
+        if checkbox.is_some() && checked.len() < 64 {
+            checked.push(bullet.clone());
+        }
+        if in_acceptance_criteria && criteria.len() < 64 {
+            criteria.push(bullet);
+        }
+    }
+    if !criteria.is_empty() {
+        criteria
+    } else if !checked.is_empty() {
+        checked
     } else {
-        checks
+        vec![format!("approved-task-scope:{task_uid}")]
     }
 }
 

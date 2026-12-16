@@ -19,7 +19,16 @@ from the staged manifest. The request must carry valid task-scoped Cargo cache
 references. Dependency diagnostics, build-script failures, download and
 build-command failures, and resource-failure markers disqualify publication.
 Other command failures and Verification failures do not qualify. Neither
-failed-command path records passing verification evidence. The cache is unavailable to
+failed-command path records passing verification evidence. Before collecting a
+failed run's target, the backend performs a bounded metadata-only lookup of
+both the exact-source entry and its matching dependency layer. It checks their
+scope, file size, and shared immutable archive-object identity without reading
+the archive contents. Full digest and archive validation still run on every
+restore. When both are
+available for the same scope, it preserves them and skips only the cache
+publication; the authorized Cargo command has already run. An exact-source
+entry or a reusable dependency fallback alone does not suppress publication.
+The cache is unavailable to
 remote workers, recipe commands, scoped writes, and requests with attached private
 files. The backend verifies
 the current authorization generation before lookup and again before restoring
@@ -118,3 +127,12 @@ for the assertion-failure correction path, or
 using `cargo check --locked --offline --tests`; the latter confirms correction
 recompiles the workspace target without rebuilding dependencies. Both variants
 are opt-in and mutually exclusive.
+
+On Linux, eligible app-owned local Verification runs also retain a newly
+generated `target/nextest/default/nextest.xml` outside the task clone, under
+`KOOLADE_HOME/execution-staging/nextest-reports/<execution-uuid>.xml`. The
+owner-only store is bounded to 64 MiB per report, 64 reports, and 256 MiB
+total. It evicts older reports under a nonblocking store lock. If private
+storage is unavailable, stage-out keeps its normal behavior. A report already
+present in the pre-execution snapshot, including a tracked report, is not
+diverted and follows ordinary workspace synchronization.

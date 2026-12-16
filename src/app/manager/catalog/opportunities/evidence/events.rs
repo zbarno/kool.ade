@@ -70,7 +70,8 @@ pub(super) fn typed_event_content(
             result_sha256,
             evidence_manifest_sha256,
         )?,
-        LifecycleEventKind::Task(TaskEvent::CodeReview { receipt, .. }) => format!(
+        LifecycleEventKind::Task(TaskEvent::CodeReview { receipt, .. })
+        | LifecycleEventKind::Task(TaskEvent::ReviewEvidenceRetry { receipt, .. }) => format!(
             "independent code review: decision={:?} subject_sha256={} actor={:?}",
             receipt.decision, receipt.subject_sha256, receipt.actor
         ),

@@ -134,8 +134,16 @@ fn failed_v1_receipt_for_unchanged_subject_is_not_overwritten_or_re_reviewed() {
             "pr_work_item_uid": null
         }))
         .unwrap();
-    let error =
-        review_verified(&dir, &state, Some(&lifecycle_task), &harness, &runner).unwrap_err();
+    let error = review_verified(
+        None,
+        &dir,
+        &state,
+        Some(&lifecycle_task),
+        &harness,
+        &runner,
+        None,
+    )
+    .unwrap_err();
     assert!(error.to_string().contains("Manager resolution is required"));
     assert_eq!(harness.calls.load(Ordering::SeqCst), 0);
     assert_eq!(std::fs::read(&receipt_path).unwrap(), prior_bytes);

@@ -44,7 +44,14 @@ pub(super) fn execute(
         // reviewer here would attempt to mutate an already completed task.
         return prepare_and_publish(planning_store, repo, dir, state, harness, runner, &policy);
     }
-    if !review_refresh_resume {
+    let review_unable_retry_proof = super::code_review::resume_review_unable_without_verification(
+        planning_store,
+        dir,
+        state,
+        runner,
+    )?;
+    let review_unable_retry_resume = review_unable_retry_proof.is_some();
+    if !review_refresh_resume && !review_unable_retry_resume {
         if dir.join("base-reconciliation.json").exists() {
             super::initial_reconciliation::prepare(
                 repo,
@@ -86,7 +93,12 @@ pub(super) fn execute(
             policy.computer_use,
         )?;
     }
-    let author_identity = super::code_review::verified_author_identity(dir, state, harness)?;
+    let author_identity = super::code_review::verified_author_identity(
+        dir,
+        state,
+        harness,
+        review_unable_retry_proof.as_ref(),
+    )?;
     let lifecycle_task = state
         .task_uid
         .as_deref()
@@ -96,8 +108,15 @@ pub(super) fn execute(
         })
         .transpose()?
         .flatten();
-    let review_result =
-        super::code_review::review_verified(dir, state, lifecycle_task.as_ref(), harness, runner);
+    let review_result = super::code_review::review_verified(
+        Some(planning_store),
+        dir,
+        state,
+        lifecycle_task.as_ref(),
+        harness,
+        runner,
+        Some(&author_identity),
+    );
     let review_result = match persist_lifecycle_review_result(review_result, || {
         super::code_review::persist_lifecycle_review(
             planning_store,
@@ -105,6 +124,7 @@ pub(super) fn execute(
             state,
             runner,
             Some(&author_identity),
+            review_unable_retry_proof.as_ref(),
         )?;
         Ok(())
     })? {
