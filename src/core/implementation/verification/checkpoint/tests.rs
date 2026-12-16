@@ -116,23 +116,152 @@ fn tree_fingerprint_covers_untracked_bytes_and_modes() {
 }
 
 #[test]
-fn receipt_corruption_fails_closed() {
-    let directory = tempfile::tempdir().unwrap();
-    save(directory.path(), "fingerprint".into(), "passed".into()).unwrap();
-    assert_eq!(
-        load(directory.path(), "fingerprint").as_deref(),
-        Some("passed")
-    );
-    let key = lower_hex(&Sha256::digest(b"fingerprint"));
+fn tree_fingerprint_keeps_generated_and_included_source_inputs_relevant() {
+    let tree = tempfile::tempdir().unwrap();
+    fs::write(tree.path().join("build.rs"), "fn main() {}\n").unwrap();
     fs::write(
-        directory
-            .path()
-            .join("verification-checkpoints")
-            .join(format!("{key}.json")),
-        b"{}",
+        tree.path().join("included.rs"),
+        "pub const VALUE: u8 = 1;\n",
     )
     .unwrap();
-    assert!(load(directory.path(), "fingerprint").is_none());
+    let before = fingerprint(tree.path(), "safe", "same-execution", None, "task").unwrap();
+    fs::write(
+        tree.path().join("included.rs"),
+        "pub const VALUE: u8 = 2;\n",
+    )
+    .unwrap();
+    let after_include_edit =
+        fingerprint(tree.path(), "safe", "same-execution", None, "task").unwrap();
+    assert_ne!(before, after_include_edit);
+    fs::write(
+        tree.path().join("build.rs"),
+        "fn main() { println!(\"rerun\"); }\n",
+    )
+    .unwrap();
+    let after_build_script_edit =
+        fingerprint(tree.path(), "safe", "same-execution", None, "task").unwrap();
+    assert_ne!(after_include_edit, after_build_script_edit);
+}
+
+#[test]
+fn receipt_corruption_fails_closed() {
+    let directory = tempfile::tempdir().unwrap();
+    let identity = r#"{"destination_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#;
+    save(
+        directory.path(),
+        "fingerprint".into(),
+        identity.into(),
+        "passed".into(),
+    )
+    .unwrap();
+    assert_eq!(
+        load_v4(directory.path(), "fingerprint", r#"{}"#).map(|receipt| receipt.output),
+        Some("passed".into())
+    );
+    let key = lower_hex(&Sha256::digest(b"fingerprint"));
+    let receipt_path = directory
+        .path()
+        .join("verification-checkpoints")
+        .join(format!("{key}.json"));
+    let mut receipt: serde_json::Value =
+        serde_json::from_slice(&fs::read(&receipt_path).unwrap()).unwrap();
+    let recorded_identity: serde_json::Value = serde_json::from_str(
+        receipt["execution_identity"]
+            .as_str()
+            .expect("receipt stores the full identity as serialized JSON"),
+    )
+    .unwrap();
+    assert_eq!(
+        recorded_identity["destination_sha"],
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    );
+    assert!(
+        load_v4(
+            directory.path(),
+            "fingerprint",
+            r#"{"workspace":"changed"}"#
+        )
+        .is_none()
+    );
+    receipt["version"] = serde_json::json!(2);
+    fs::write(&receipt_path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    assert!(load_v2(directory.path(), "fingerprint", identity).is_none());
+    fs::write(receipt_path, b"{}").unwrap();
+    assert!(load_v4(directory.path(), "fingerprint", r#"{}"#).is_none());
+}
+
+#[test]
+fn version_two_receipt_migrates_only_for_its_full_destination_identity() {
+    #[derive(Clone, serde::Serialize)]
+    struct LegacyReceipt {
+        version: u32,
+        status: String,
+        fingerprint: String,
+        output: String,
+        output_sha256: String,
+    }
+
+    let tree = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let command = "cargo +1.98.1 fmt --all --check";
+    let task_context = "task approval";
+    let original_identity = serde_json::json!({
+        "destination_sha": "a".repeat(40),
+        "workspace": {"source_sha": "c".repeat(40)},
+    });
+    let advanced_identity = serde_json::json!({
+        "destination_sha": "b".repeat(40),
+        "workspace": {"source_sha": "c".repeat(40)},
+    });
+    let reuse_identity = serde_json::json!({
+        "workspace": {"source_sha": "c".repeat(40)},
+    });
+    let original_full = original_identity.to_string();
+    let advanced_full = advanced_identity.to_string();
+    let reuse = reuse_identity.to_string();
+    let original_fingerprint =
+        fingerprint(tree.path(), command, &original_full, None, task_context).unwrap();
+    let advanced_fingerprint =
+        fingerprint(tree.path(), command, &advanced_full, None, task_context).unwrap();
+    let current_fingerprint =
+        fingerprint(tree.path(), command, &reuse, None, task_context).unwrap();
+    let output = "passed output";
+    let old_receipt = LegacyReceipt {
+        version: 2,
+        status: "passed".into(),
+        fingerprint: original_fingerprint.clone(),
+        output: output.into(),
+        output_sha256: lower_hex(&Sha256::digest(output.as_bytes())),
+    };
+    let key = lower_hex(&Sha256::digest(original_fingerprint.as_bytes()));
+    storage::save(
+        directory.path(),
+        &key,
+        &serde_json::to_vec(&old_receipt).unwrap(),
+    )
+    .unwrap();
+
+    assert!(load_v4(directory.path(), &current_fingerprint, &reuse).is_none());
+    let migrated = load_v2(directory.path(), &original_fingerprint, &original_full)
+        .expect("exact full-identity v2 receipt remains reusable");
+    assert_eq!(migrated.output, output);
+    assert_eq!(migrated.execution_identity, original_full);
+    assert!(load_v2(directory.path(), &original_fingerprint, &reuse).is_none());
+    assert!(load_v2(directory.path(), &advanced_fingerprint, &advanced_full).is_none());
+
+    let mut invalid_status = old_receipt.clone();
+    invalid_status.status = "failed".into();
+    let mut invalid_output = old_receipt.clone();
+    invalid_output.output_sha256 = "invalid-output-digest".into();
+    for invalid in [invalid_status, invalid_output] {
+        storage::save(
+            directory.path(),
+            &key,
+            &serde_json::to_vec(&invalid).unwrap(),
+        )
+        .unwrap();
+        assert!(load_v2(directory.path(), &original_fingerprint, &original_full).is_none());
+    }
 }
 
 #[test]
@@ -157,7 +286,15 @@ fn save_rejects_symlink_checkpoint_directory_without_chmodding_target() {
     fs::set_permissions(target.path(), fs::Permissions::from_mode(0o755)).unwrap();
     symlink(target.path(), root.path().join("verification-checkpoints")).unwrap();
 
-    assert!(save(root.path(), "fingerprint".into(), "passed".into()).is_err());
+    assert!(
+        save(
+            root.path(),
+            "fingerprint".into(),
+            "{}".into(),
+            "passed".into(),
+        )
+        .is_err()
+    );
     assert_eq!(
         fs::metadata(target.path()).unwrap().permissions().mode() & 0o777,
         0o755
