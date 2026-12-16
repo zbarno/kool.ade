@@ -4,6 +4,15 @@ mod transfer;
 use transfer::discard_cache_target;
 pub(super) use transfer::{download_target, invalidate_workspace_outputs};
 
+pub(super) const FINALIZATION_RESERVE: std::time::Duration = std::time::Duration::from_secs(15);
+
+pub(super) fn optional_publication_deadline(
+    deadline: tokio::time::Instant,
+) -> Option<tokio::time::Instant> {
+    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+    (remaining > FINALIZATION_RESERVE).then(|| deadline - FINALIZATION_RESERVE)
+}
+
 pub(in crate::execution::docker::backend::lifecycle) async fn restore_if_available(
     backend: &crate::execution::docker::backend::DockerExecutionBackend,
     container_id: &str,
@@ -104,7 +113,10 @@ pub(in crate::execution::docker::backend::lifecycle) async fn publish_after_succ
         log_publish_issue("authorization_revoked", started);
         return;
     }
-    let deadline = request_deadline(request);
+    let Some(deadline) = optional_publication_deadline(request_deadline(request)) else {
+        log_publish_issue("finalization_reserve", started);
+        return;
+    };
     let inspected = tokio::time::timeout_at(
         deadline,
         backend.docker.inspect_container(container_id, None),
@@ -249,4 +261,29 @@ pub(super) fn request_deadline(
         .min(u128::from(u64::MAX)) as u64;
     tokio::time::Instant::now()
         + std::time::Duration::from_millis(request.deadline_unix_ms.saturating_sub(now))
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::{FINALIZATION_RESERVE, optional_publication_deadline};
+
+    #[test]
+    fn publication_budget_reserves_finalization_time() {
+        let deadline =
+            tokio::time::Instant::now() + FINALIZATION_RESERVE + std::time::Duration::from_secs(20);
+        let budget = optional_publication_deadline(deadline).expect("budget should remain");
+
+        assert!(deadline.duration_since(budget) >= FINALIZATION_RESERVE);
+        assert!(
+            budget.duration_since(tokio::time::Instant::now())
+                <= std::time::Duration::from_secs(20)
+        );
+    }
+
+    #[test]
+    fn publication_budget_skips_when_reserve_would_be_consumed() {
+        let deadline = tokio::time::Instant::now() + FINALIZATION_RESERVE;
+
+        assert!(optional_publication_deadline(deadline).is_none());
+    }
 }

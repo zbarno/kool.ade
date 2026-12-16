@@ -33,7 +33,12 @@ pub(super) async fn publish_failed_command_dependencies(
         return;
     };
     let started = std::time::Instant::now();
-    let deadline = container::request_deadline(request);
+    let Some(deadline) =
+        container::optional_publication_deadline(container::request_deadline(request))
+    else {
+        log_dependency_publish_issue("finalization_reserve", started);
+        return;
+    };
     if backend
         .verify_authorization(&request.authorization_generation)
         .is_err()
