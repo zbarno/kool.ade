@@ -151,6 +151,23 @@ pub trait AiHarness: Send + Sync {
         None
     }
 
+    /// Capability identity for an explicitly selected routed work category.
+    /// Composite harnesses use this when a task retry must preserve the
+    /// implementation harness while validating a different review route.
+    fn capability_refresh_binding_for_category(
+        &self,
+        _category: &str,
+    ) -> Option<CapabilityRefreshBindingV1> {
+        self.capability_refresh_binding()
+    }
+
+    fn capability_refresh_proof_for_category(
+        &self,
+        _category: &str,
+    ) -> Option<CapabilityRefreshProofV1> {
+        self.capability_refresh_proof()
+    }
+
     fn capability_refresh_proof(&self) -> Option<CapabilityRefreshProofV1> {
         None
     }

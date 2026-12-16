@@ -17,6 +17,10 @@ pub(crate) fn cargo_lockfile_identity(root: &std::path::Path) -> anyhow::Result<
     lock_identity::cargo_lockfile_identity(root)
 }
 
+pub(crate) fn cargo_lockfile_identity_from_contents(contents: &str) -> anyhow::Result<String> {
+    lock_identity::cargo_lockfile_identity_from_contents(contents)
+}
+
 pub(super) fn baseline_commit(worktree: &std::path::Path) -> Option<String> {
     lock_identity::baseline_commit(worktree)
 }

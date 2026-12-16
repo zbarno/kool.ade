@@ -200,6 +200,24 @@ impl KooladeApp {
             let Some(queue_start) = queue_state::begin(p, &ticket, manual) else {
                 return;
             };
+            let saved_failure = queue_start.previous_queue.blocked.get(&ticket);
+            let saved_review_refresh_resume = saved_failure
+                .is_some_and(crate::core::implementation::is_code_review_refresh_failure);
+            if saved_review_refresh_resume && !queue_start.resuming {
+                p.queue = queue_start.previous_queue;
+                p.queue.last_error =
+                    "Automatic CodeReviewer recovery requires the blocked verified task state; no task was started.".into();
+                if let Err(error) = p.queue.save(&p.state.planning_store.root) {
+                    p.queue
+                        .last_error
+                        .push_str(&format!("\nCannot restore queue state: {error:#}"));
+                }
+                p.queue.in_flight.remove(&ticket);
+                if p.active_implementations.is_empty() {
+                    p.queue_lock = None;
+                }
+                return;
+            }
             if queue_start.resuming {
                 match crate::core::implementation::mark_resume_started_for_action(
                     &p.state.planning_store.root,
@@ -207,7 +225,65 @@ impl KooladeApp {
                     manual,
                 ) {
                     Ok(Some(state)) => {
+                        let failure = queue_start.previous_queue.blocked.get(&ticket);
+                        let persisted_review_fence =
+                            match capability_refresh::persist_review_refresh_resume(
+                                &p.state.planning_store.root,
+                                &ticket,
+                                &state,
+                                failure,
+                            ) {
+                                Ok(persisted) => persisted,
+                                Err(error) => {
+                                    p.queue = queue_start.previous_queue;
+                                    p.queue.last_error = format!(
+                                        "Cannot persist the review-only recovery fence: {error:#}"
+                                    );
+                                    if let Err(save_error) =
+                                        p.queue.save(&p.state.planning_store.root)
+                                    {
+                                        p.queue.last_error.push_str(&format!(
+                                            "\nCannot restore queue state: {save_error:#}"
+                                        ));
+                                    }
+                                    p.queue.in_flight.remove(&ticket);
+                                    if p.active_implementations.is_empty() {
+                                        p.queue_lock = None;
+                                    }
+                                    return;
+                                }
+                            };
+                        if saved_review_refresh_resume && !persisted_review_fence {
+                            p.queue = queue_start.previous_queue;
+                            p.queue.last_error =
+                                "The saved CodeReviewer recovery is missing its typed fence; no task was started.".into();
+                            if let Err(error) = p.queue.save(&p.state.planning_store.root) {
+                                p.queue
+                                    .last_error
+                                    .push_str(&format!("\nCannot restore queue state: {error:#}"));
+                            }
+                            p.queue.in_flight.remove(&ticket);
+                            if p.active_implementations.is_empty() {
+                                p.queue_lock = None;
+                            }
+                            return;
+                        }
                         p.implementation_states.insert(ticket.clone(), state);
+                    }
+                    Ok(None) if saved_review_refresh_resume => {
+                        p.queue = queue_start.previous_queue;
+                        p.queue.last_error =
+                            "The saved verified CodeReviewer task state disappeared before recovery; no task was started.".into();
+                        if let Err(error) = p.queue.save(&p.state.planning_store.root) {
+                            p.queue
+                                .last_error
+                                .push_str(&format!("\nCannot restore queue state: {error:#}"));
+                        }
+                        p.queue.in_flight.remove(&ticket);
+                        if p.active_implementations.is_empty() {
+                            p.queue_lock = None;
+                        }
+                        return;
                     }
                     Ok(None) => {}
                     Err(error) => {

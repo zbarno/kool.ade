@@ -7,10 +7,9 @@ use super::{git, initialized_repository};
 #[test]
 fn manager_prompt_uses_bounded_goal_specific_product_capability_lookup() {
     let (_temp, mut project, _) = initialized_repository();
-    project.chat.push(crate::domain::chatlog::ChatMessage::new(
-        crate::domain::chatlog::ChatRole::User,
-        "How do I run repository runtime tests?",
-        None,
+    project.state.active_feature = Some((
+        "fixture-feature".into(),
+        "# CHG-TEST: Runtime tests\n\n## Intent\nHow do I run repository runtime tests?\n".into(),
     ));
     let prompt = super::super::super::catalog::render(&project, &[]).unwrap();
     let evidence = prompt
@@ -28,7 +27,10 @@ fn manager_prompt_uses_bounded_goal_specific_product_capability_lookup() {
             .contains("product-capability-lookup")
     );
 
-    project.chat.last_mut().unwrap().text = "quantum teleportation simulator".into();
+    project.state.active_feature = Some((
+        "fixture-feature".into(),
+        "# CHG-TEST: Unknown capability\n\n## Intent\nquantum teleportation simulator\n".into(),
+    ));
     let prompt = super::super::super::catalog::render(&project, &[]).unwrap();
     let evidence = prompt
         .validation
@@ -47,11 +49,6 @@ fn manager_prompt_uses_bounded_goal_specific_product_capability_lookup() {
 #[test]
 fn manager_prompt_receives_revision_pinned_repository_profile() {
     let (temp, mut project, _) = initialized_repository();
-    project.chat.push(crate::domain::chatlog::ChatMessage::new(
-        crate::domain::chatlog::ChatRole::User,
-        "Explain the repository architecture and entry point.",
-        None,
-    ));
     let root = temp.path().join("code");
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
@@ -60,6 +57,11 @@ fn manager_prompt_receives_revision_pinned_repository_profile() {
     project.state =
         crate::core::state::PlannerState::load_with_store(&root, &project.state.planning_store)
             .unwrap();
+    project.state.active_feature = Some((
+        "fixture-feature".into(),
+        "# CHG-TEST: Repository profile\n\n## Intent\nExplain the repository architecture and entry point.\n"
+            .into(),
+    ));
 
     let prompt = super::super::super::catalog::render(&project, &[]).unwrap();
     let profile = prompt

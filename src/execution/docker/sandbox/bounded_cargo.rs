@@ -19,7 +19,36 @@ pub(crate) fn uses_bounded_rust_build(
         ExecutionModeV1::Implementation => {
             uses_bounded_cargo_script(Some(script)) || uses_implementation_clippy_script(script)
         }
-        ExecutionModeV1::Verification => uses_locked_rust_verification_script(script),
+        ExecutionModeV1::Verification => {
+            uses_locked_rust_verification_script(script) || is_report_offline_rust_command(script)
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn is_report_offline_rust_command(command: &str) -> bool {
+    if command.contains([
+        '\n', '\r', '\0', ';', '|', '&', '>', '<', '$', '`', '\\', '"', '\'', '(', ')',
+    ]) {
+        return false;
+    }
+    let tokens = command.split_ascii_whitespace().collect::<Vec<_>>();
+    if tokens.join(" ") != command || tokens.first() != Some(&"cargo") {
+        return false;
+    }
+    let mut index = 1;
+    if tokens.get(index) == Some(&"+1.98.1") {
+        index += 1;
+    }
+    match tokens.get(index..) {
+        Some(["check", "--locked", "--offline", "--tests"]) => true,
+        Some(["test", "--locked", "--offline", "--lib", filter]) => {
+            !filter.is_empty()
+                && !filter.starts_with('-')
+                && filter
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b':'))
+        }
         _ => false,
     }
 }

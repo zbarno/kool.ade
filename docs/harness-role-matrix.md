@@ -71,6 +71,21 @@ context-only according to their application assignment.
 | Independent QA command phase | `Implementation` with verification subphase | Bounded implementation | Bounded containerized checks and recorded exit evidence |
 | Reconciliation | `Reconciliation` | None | Structured conflict decision; publication stays app-owned |
 
+If a task has a valid saved verification result and verified commit, an expired
+CLI proof may enter bounded automatic eligibility refresh during the
+`independent_code_review` dispatch only when the request is read-only, carries a
+current CodeReviewer prompt manifest, and uses the CodeReviewer role on the
+`qa_verification` route. Recovery is tied to the blocked task's exact provider,
+role, selected/requested model, authentication mode, CLI version, and profile
+evidence. The normal verified-state check reuses the saved commit and report;
+authoring and verification are not repeated. The original author run/session
+identity is stored in private task state against that verified head and must
+match on retry; missing, stale, or invalid identity fails closed. Missing or
+changed proof, another phase or role, and authentication or version mismatch
+remain user-action failures. If the saved verified state no longer matches,
+automatic recovery stops before authoring or verification. This does not
+authorize other read-only requests or publication.
+
 ## Configurable role routes
 
 Coding tools Settings exposes provider/model routes for Manager, general
