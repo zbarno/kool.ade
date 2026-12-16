@@ -1,6 +1,8 @@
 use super::*;
 #[path = "routing/authentication.rs"]
 pub(super) mod authentication;
+#[path = "routing/auto_refresh_status.rs"]
+mod auto_refresh_status;
 #[path = "routing/configured_consumers.rs"]
 mod configured_consumers;
 #[path = "routing/model_catalog.rs"]

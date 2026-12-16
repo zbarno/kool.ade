@@ -1,3 +1,4 @@
+use super::resolve::RefreshPolicy;
 use super::*;
 
 pub(super) fn stale_binding(
@@ -32,6 +33,7 @@ pub(super) fn refreshing_harness(
     harness_id: &str,
     now: u64,
     binding: Option<crate::harness::CapabilityRefreshBindingV1>,
+    refresh_policy: RefreshPolicy,
 ) -> Option<UnavailableHarness> {
     let stale_profile = detected
         .and_then(|entry| entry.capability_snapshot.as_ref())
@@ -40,7 +42,9 @@ pub(super) fn refreshing_harness(
     if !stale_profile && !stale_discovery {
         return None;
     }
-    crate::app::dialogs::request_cli_auto_refresh();
+    if refresh_policy == RefreshPolicy::Request {
+        crate::app::dialogs::request_cli_auto_refresh();
+    }
     let message = if stale_profile {
         format!(
             "CLI {harness_id} role profile or authentication source changed. Kool.ad/e is refreshing its eligibility evidence; retry when verification completes."
@@ -91,6 +95,7 @@ pub(crate) fn capability_refresh_route_state_with_proof(
         crate::persistence::harness_settings::WorkRoute,
     >,
 ) -> CapabilityRefreshRouteState {
+    let refresh_pending = crate::app::dialogs::cli_auto_refresh_in_flight();
     let reviewer_role = binding.role == crate::execution::contract::HarnessRole::CodeReviewer;
     if !binding.is_valid()
         || (reviewer_role
@@ -108,12 +113,13 @@ pub(crate) fn capability_refresh_route_state_with_proof(
     let route = task_routes.get(&binding.work_category);
     let legacy = (std::env::var(crate::harness::CODEX_HARNESS_ENV).as_deref() == Ok("codex"))
         .then_some("codex");
-    let harness = super::routed_harness(
+    let harness = super::resolve::routed_harness(
         &settings,
         project_routes,
         Some(&binding.work_category),
         legacy,
         route,
+        RefreshPolicy::StatusOnly,
     );
     let current_binding = harness.capability_refresh_binding();
     let refreshed = settings
@@ -142,7 +148,7 @@ pub(crate) fn capability_refresh_route_state_with_proof(
             // ready route; implementation recoveries still require discovery
             // newer than their saved binding.
             CapabilityRefreshRouteState::Ready
-        } else if crate::app::dialogs::cli_auto_refresh_in_flight() {
+        } else if refresh_pending {
             CapabilityRefreshRouteState::Pending
         } else {
             CapabilityRefreshRouteState::Failed
@@ -154,7 +160,7 @@ pub(crate) fn capability_refresh_route_state_with_proof(
     {
         return CapabilityRefreshRouteState::RouteChanged;
     }
-    if refreshed || !crate::app::dialogs::cli_auto_refresh_in_flight() {
+    if refreshed || !refresh_pending {
         CapabilityRefreshRouteState::Failed
     } else {
         CapabilityRefreshRouteState::Pending

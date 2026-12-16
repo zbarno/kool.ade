@@ -49,7 +49,16 @@ pub(super) fn refresh_in_flight() -> bool {
 }
 
 pub(crate) fn refresh_in_flight_for_task() -> bool {
-    refresh_in_flight()
+    let state = coordinator()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    task_refresh_pending(state.requested, state.worker.is_some())
+}
+
+fn task_refresh_pending(requested: bool, worker_retained: bool) -> bool {
+    // Task recovery waits until poll_auto_refresh has joined and published a
+    // completed worker. A request is pending before poll starts its worker.
+    requested || worker_retained
 }
 
 /// An unroutable saved provider requests verification; no probe runs on the
@@ -230,6 +239,22 @@ mod tests {
         // ... but nothing is scheduled from elapsed time alone.
         assert!(!sweep_should_start(true, false));
         assert!(sweep_should_start(false, true));
+    }
+
+    #[test]
+    fn task_refresh_stays_pending_until_requested_work_is_retired() {
+        assert!(
+            task_refresh_pending(true, false),
+            "request awaits worker start"
+        );
+        assert!(
+            task_refresh_pending(false, true),
+            "retained worker awaits join/publication"
+        );
+        assert!(
+            !task_refresh_pending(false, false),
+            "retired failure cannot wait forever"
+        );
     }
 
     #[test]
