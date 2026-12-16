@@ -20,12 +20,18 @@ pub(super) fn sandbox_body(
     image: &SelectedImage,
     derived_approval: Option<&PreparedDerivedImage>,
     quality_tools: Option<&QualityTools>,
-) -> Result<bollard::models::ContainerCreateBody, ExecutionError> {
+) -> Result<
+    (
+        bollard::models::ContainerCreateBody,
+        Option<crate::execution::docker::sandbox::CargoGitSnapshot>,
+    ),
+    ExecutionError,
+> {
     let private_files_root = backend
         .resolver
         .private_files_mount_root(&request.execution_id)?;
     let local_swap = backend.local_rust_build_swap()?;
-    crate::execution::docker::sandbox::create_body_with_local_verification_swap(
+    let mut body = crate::execution::docker::sandbox::create_body_with_local_verification_swap(
         request,
         workspace,
         identity,
@@ -38,7 +44,15 @@ pub(super) fn sandbox_body(
                 .as_ref()
                 .map(|(budget, swap_bytes)| (budget, *swap_bytes)),
         },
-    )
+    )?;
+    let git_snapshot = crate::execution::docker::sandbox::stage_cargo_git_index(
+        request,
+        workspace,
+        &backend.resolver.staging_root(),
+        backend.resolver.is_app_owned_task_clone(),
+        &mut body,
+    )?;
+    Ok((body, git_snapshot))
 }
 
 pub(super) fn elapsed_millis(started: Instant) -> u64 {

@@ -8,7 +8,7 @@ use crate::execution::{
 };
 
 mod archive;
-mod cleanup;
+pub(super) mod cleanup;
 mod prepare;
 mod probe;
 mod quality_tools;

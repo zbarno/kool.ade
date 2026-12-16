@@ -60,6 +60,16 @@ pub(super) async fn restore_record(
         Err(bollard::errors::Error::DockerResponseServerError {
             status_code: 404, ..
         }) => {
+            if !preserve_missing_runtime_wait(
+                record.state,
+                record.command_started,
+                record.container_id.is_some(),
+            ) {
+                super::super::workspace::cleanup::cleanup_cargo_git_snapshot(
+                    backend,
+                    &record.execution_id,
+                )?;
+            }
             reconcile_missing_container_404(
                 record,
                 &task_lock,

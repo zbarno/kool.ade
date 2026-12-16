@@ -146,7 +146,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
             .await
             .map_err(|_| deadline_error())??;
     let image_preparation_ms = start_helpers::elapsed_millis(image_preparation_started);
-    let body = sandbox_body(
+    let (body, cargo_git_snapshot) = sandbox_body(
         backend,
         request,
         &workspace,
@@ -177,6 +177,19 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
         task_lock,
         admitted_at_unix_ms,
     )?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = cargo_git_snapshot;
+    #[cfg(target_os = "linux")]
+    if let Some(git_snapshot) = cargo_git_snapshot.as_ref()
+        && let Err(error) = git_snapshot.populate(&backend.resolver.staging_root(), &workspace)
+    {
+        let _ = crate::execution::docker::sandbox::cleanup_cargo_git_index(
+            &backend.resolver.staging_root(),
+            &request.execution_id,
+        );
+        execution.fail_start(error.clone())?;
+        return Err(error);
+    }
     execution.host_capacity_lease = admission.take_host_capacity_lease();
     execution.phase_timings.image_preparation_ms = Some(image_preparation_ms);
     let options = CreateContainerOptionsBuilder::default().name(&name).build();
@@ -232,6 +245,8 @@ pub(in crate::execution::docker::backend::lifecycle) async fn start(
             return Err(error);
         }
     }
+    // The snapshot remains in execution staging until verified container
+    // removal, so an interrupted start can be reconciled after restart.
     #[cfg(target_os = "linux")]
     drop(synthetic_passwd);
     quality_stage::stage_if_enabled(

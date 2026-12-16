@@ -11,6 +11,9 @@ mod cache_isolation;
 #[path = "docker_engine/cargo_artifacts.rs"]
 mod cargo_artifacts;
 #[cfg(target_os = "linux")]
+#[path = "docker_engine/cargo_build_identity.rs"]
+mod cargo_build_identity;
+#[cfg(target_os = "linux")]
 #[path = "docker_engine/composite_persistence.rs"]
 mod composite_persistence;
 #[path = "docker_engine/concurrent_tasks.rs"]

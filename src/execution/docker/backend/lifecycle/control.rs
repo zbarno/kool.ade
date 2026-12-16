@@ -202,6 +202,7 @@ pub(super) async fn release(
     .await
     .map_err(|_| operation_timeout())?
     .map_err(|error| operation_disconnected("remove the execution container", &error))?;
+    super::workspace::cleanup::cleanup_cargo_git_snapshot(backend, &handle.execution_id)?;
     {
         let mut state = execution
             .lock()
