@@ -25,6 +25,15 @@ pub(crate) fn serialize_state(state: &Implementation) -> anyhow::Result<Vec<u8>>
         .as_object_mut()
         .expect("Implementation serializes as an object")
         .insert("schemaVersion".into(), serde_json::json!(2));
+    if let Some(context) = state.interrupted_correction_context.as_deref() {
+        value
+            .as_object_mut()
+            .expect("Implementation serializes as an object")
+            .insert(
+                "interrupted_correction_context".into(),
+                serde_json::Value::String(context.to_owned()),
+            );
+    }
     Ok(serde_json::to_vec_pretty(&value)?)
 }
 

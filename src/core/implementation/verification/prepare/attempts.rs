@@ -29,11 +29,9 @@ pub(super) fn run(
             &prior_detail,
         )?;
     }
-    let mut prior_failure = resume_failure_context(&prior_detail);
+    let mut prior_failure = super::super::interrupted_context::prepare(state);
     let mut feedback = String::new();
     let mut latest_correction: Option<(&'static str, String)> = None;
-    state.detail =
-        "Starting a fresh attempt budget; previous work and evidence are preserved.".into();
     let mut previous_response = String::new();
     let mut known_failure_feedback_in_flight: Option<String> = None;
     let mut delivered_known_failure_feedback: Option<String> = None;
@@ -219,7 +217,10 @@ pub(super) fn run(
             response.parsed,
         )?;
         let (failure, verification_failure) = match check_result {
-            verify::ReportCheckResult::Passed(report) => break report,
+            verify::ReportCheckResult::Passed(report) => {
+                super::super::interrupted_context::clear(state);
+                break report;
+            }
             verify::ReportCheckResult::CorrectiveFeedback {
                 detail,
                 feedback_id,
@@ -240,6 +241,8 @@ pub(super) fn run(
         } else {
             "report"
         };
+        // The newly saved failure is now the authoritative correction context.
+        state.interrupted_correction_context = None;
         latest_correction = Some((phase, failure.clone()));
         feedback.push_str(&format!("\nAttempt {attempt} ({phase}): {failure}\n"));
         if blocked_report {

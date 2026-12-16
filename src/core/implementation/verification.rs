@@ -7,6 +7,7 @@ mod catalog;
 pub(super) mod checkpoint;
 mod commit;
 pub(super) mod correction_context;
+mod interrupted_context;
 pub(super) mod prompt;
 mod request;
 mod requirements;

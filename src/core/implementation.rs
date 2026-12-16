@@ -201,6 +201,9 @@ pub struct Implementation {
     pub completed_dependency_context: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manager_repair_context: Option<ManagerRepairContextV1>,
+    /// Bounded opaque correction data retained only while a resumed dispatch is in flight.
+    #[serde(default, skip_serializing)]
+    pub interrupted_correction_context: Option<String>,
     pub branch: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_branch: Option<String>,

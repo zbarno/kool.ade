@@ -135,6 +135,7 @@ fn implementation_fixture(
         approved_product_context: None,
         completed_dependency_context: None,
         manager_repair_context: None,
+        interrupted_correction_context: None,
         branch: "task/synthetic-review".into(),
         source_branch: None,
         destination_branch: None,

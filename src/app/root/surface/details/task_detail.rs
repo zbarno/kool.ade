@@ -214,7 +214,9 @@ impl KooladeApp {
             if uuid::Uuid::parse_str(&execution_task_id)
                 .is_ok_and(|id| id.hyphenated().to_string() == execution_task_id)
             {
-                match crate::persistence::execution_records::latest_for_task(&execution_task_id) {
+                match crate::persistence::execution_records::latest_for_task_display(
+                    &execution_task_id,
+                ) {
                     Ok(record) => (record, None),
                     Err(error) => (None, Some(error)),
                 }
