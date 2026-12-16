@@ -3,11 +3,19 @@ use crate::core::{
     implementation::publication::lifecycle::tests::fixture::Fixture,
     lifecycle::{LifecycleStore, PullRequestPreparationStatus, TaskPhase},
 };
+use sha2::{Digest as _, Sha256};
 use std::{
     process::Command,
     sync::{Arc, atomic::AtomicBool, mpsc},
     time::{Duration, Instant},
 };
+
+#[test]
+fn explicit_direction_requires_a_new_verified_candidate_before_review() {
+    assert!(ensure_direction_candidate_changed("old-head", Some("new-head")).is_ok());
+    assert!(ensure_direction_candidate_changed("old-head", Some("old-head")).is_err());
+    assert!(ensure_direction_candidate_changed("old-head", None).is_err());
+}
 
 #[test]
 fn lifecycle_persistence_wrapper_skips_expiry_and_persists_changes_requested() {

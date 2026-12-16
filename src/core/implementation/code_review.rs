@@ -14,7 +14,8 @@ mod recovery;
 mod subject;
 mod verdict;
 pub(in crate::core::implementation) use recovery::{
-    ReviewUnableRetryProof, resume_review_unable_without_verification,
+    ReviewUnableRetryProof, has_fresh_explicit_direction,
+    resume_review_unable_without_verification, task_spec_matches_state,
 };
 use subject::ReviewSubject;
 

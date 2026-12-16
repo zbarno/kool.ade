@@ -29,12 +29,14 @@ fn worker_input(
             assigned_subtasks: Vec::new(),
             immutable_baseline: "0123456789abcdef".into(),
             allowed_execution_tools: vec!["koolade_bash".into()],
+            force_author_correction: false,
         },
         PromptRole::RepairWorker => RolePayloadV1::Repair {
             assigned_blocking_findings: vec![REPAIR_ASSIGNMENT.into()],
             latest_applicable_direction: None,
             approved_task_baseline: "0123456789abcdef".into(),
             allowed_execution_tools: vec!["koolade_bash".into()],
+            force_author_correction: false,
         },
         _ => unreachable!(),
     };
@@ -86,6 +88,7 @@ fn machine_repair_work_is_scoped_and_report_items_remain_untrusted_evidence() {
             latest_applicable_direction: None,
             approved_task_baseline: "0123456789abcdef".into(),
             allowed_execution_tools: vec!["koolade_bash".into()],
+            force_author_correction: false,
         },
     })
     .unwrap();

@@ -162,6 +162,7 @@ pub(crate) fn validate_payload(payload: &RolePayloadV1) -> Result<(), String> {
             assigned_subtasks,
             immutable_baseline,
             allowed_execution_tools,
+            force_author_correction: _,
         } => {
             text(assigned_task, 16 * 1024)
                 && list(assigned_subtasks, 256, 4096)
@@ -179,6 +180,7 @@ pub(crate) fn validate_payload(payload: &RolePayloadV1) -> Result<(), String> {
             latest_applicable_direction,
             approved_task_baseline,
             allowed_execution_tools,
+            force_author_correction: _,
         } => {
             list(assigned_blocking_findings, 256, 4096)
                 && latest_applicable_direction

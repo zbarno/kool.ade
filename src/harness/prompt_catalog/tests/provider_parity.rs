@@ -12,6 +12,7 @@ fn rendered_role_messages_survive_all_six_provider_adapters() {
             assigned_subtasks: vec![],
             immutable_baseline: "baseline-1".into(),
             allowed_execution_tools: vec!["read".into(), "edit".into()],
+            force_author_correction: false,
         },
     ))
     .unwrap();
