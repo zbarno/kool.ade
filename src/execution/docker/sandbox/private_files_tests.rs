@@ -2,6 +2,9 @@ use std::{fs, process::Command};
 
 use super::CargoGitSnapshot;
 
+#[path = "private_files_tests/cargo_git_snapshot_identity.rs"]
+mod cargo_git_snapshot_identity;
+
 /// Production boundary: Git atomically replaces a private task-clone index;
 /// the Docker bind must expose the new tracked-file set to nonroot Cargo.
 /// It exercises Git and Cargo package file discovery on a temporary filesystem,

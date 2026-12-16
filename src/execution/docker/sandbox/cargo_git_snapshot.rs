@@ -6,6 +6,8 @@ use crate::execution::errors::{ExecutionError, ExecutionErrorKind};
 
 #[cfg(any(target_os = "linux", all(test, unix)))]
 mod head;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod timestamps;
 
 #[cfg(any(target_os = "linux", all(test, unix)))]
 pub(super) fn resolved_head_source(
@@ -47,7 +49,7 @@ impl CargoGitSnapshot {
         &self,
         staging_root: &Path,
         workspace: &super::ValidatedWorkspace,
-    ) -> Result<(), ExecutionError> {
+    ) -> Result<String, ExecutionError> {
         #[cfg(unix)]
         use std::os::unix::fs::DirBuilderExt;
         use std::{fs, io::Read};
@@ -111,13 +113,32 @@ impl CargoGitSnapshot {
             return Err(denied("Task clone build identity changed during staging"));
         }
         workspace.revalidate()?;
+        let head_bytes = format!("{head}\n").into_bytes();
         write_snapshot_file(git, "index", &bytes)?;
-        write_snapshot_file(git, "HEAD", format!("{head}\n").as_bytes())?;
+        write_snapshot_file(git, "HEAD", &head_bytes)?;
+        // Cargo's build-script fingerprint watches these paths. Give the
+        // private, app-created snapshot a deterministic timestamp so a fresh
+        // execution does not invalidate an otherwise exact artifact hit.
+        write_snapshot_file(git, "packed-refs", b"")?;
+        timestamps::normalize_snapshot_times(&self.root)?;
+        let mut identity = sha2::Sha256::new();
+        use sha2::Digest;
+        identity.update(b"koolade-cargo-git-snapshot-v1\0");
+        for (name, staged) in [
+            ("HEAD", head_bytes.as_slice()),
+            ("index", bytes.as_slice()),
+            ("packed-refs", b"".as_slice()),
+        ] {
+            identity.update((name.len() as u64).to_be_bytes());
+            identity.update(name.as_bytes());
+            identity.update((staged.len() as u64).to_be_bytes());
+            identity.update(staged);
+        }
         sync_directory(git)?;
         sync_directory(private)?;
         sync_directory(&parent)?;
         sync_directory(staging_root)?;
-        Ok(())
+        Ok(format!("v1:{:x}", identity.finalize()))
     }
 
     #[cfg(any(target_os = "linux", all(test, unix)))]

@@ -74,6 +74,7 @@ fn failure_key() -> CargoArtifactKeyV1 {
         build_profile: "dev-debug=0;test-debug=0;incremental=0;schema=1".into(),
         source_sha256: "source-a".into(),
         cargo_inputs_sha256: "inputs-a".into(),
+        staged_git_identity: None,
     }
 }
 

@@ -33,9 +33,37 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) archive: Vec<u8>,
     pub(crate) manifest: archive::Manifest,
     pub(crate) scope_root: Option<PathBuf>,
+    /// Present only when bound to bytes written into an app-owned Git snapshot.
+    staged_git_identity: Option<String>,
+    /// Persisted manifests omit staged Git provenance, so recovered snapshots
+    /// must not restore or publish Cargo artifacts until provenance is proven.
+    cache_provenance_missing: bool,
 }
 
 impl WorkspaceSnapshot {
+    pub(crate) fn staged_git_identity(&self) -> Option<&str> {
+        self.staged_git_identity.as_deref()
+    }
+
+    pub(crate) fn cache_provenance_missing(&self) -> bool {
+        self.cache_provenance_missing
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn bind_staged_git_identity(&mut self, identity: String) {
+        self.staged_git_identity = Some(identity);
+    }
+
+    pub(crate) fn runtime_copy(&self) -> Self {
+        Self {
+            archive: Vec::new(),
+            manifest: self.manifest.clone(),
+            scope_root: self.scope_root.clone(),
+            staged_git_identity: self.staged_git_identity.clone(),
+            cache_provenance_missing: self.cache_provenance_missing,
+        }
+    }
+
     pub(crate) fn record_entries(
         &self,
     ) -> Vec<crate::persistence::execution_records::ExecutionWorkspaceEntryV1> {
@@ -123,6 +151,8 @@ impl WorkspaceSnapshot {
             archive: Vec::new(),
             manifest,
             scope_root,
+            staged_git_identity: None,
+            cache_provenance_missing: true,
         })
     }
 }
