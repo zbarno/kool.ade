@@ -1,4 +1,13 @@
 use std::{fs, io::Read, path::PathBuf};
+mod display_index;
+#[cfg(test)]
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+};
+
+#[cfg(test)]
+pub(crate) static LOAD_COUNTS: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
 
 use super::{ExecutionRecordV1, record::is_canonical_uuid};
 
@@ -85,6 +94,14 @@ pub(crate) fn load_at(
     task_id: &str,
     execution_id: &str,
 ) -> Result<Option<ExecutionRecordV1>, String> {
+    #[cfg(test)]
+    LOAD_COUNTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .entry(task_id.to_owned())
+        .and_modify(|count| *count += 1)
+        .or_insert(1);
     if !is_canonical_uuid(task_id) || !is_canonical_uuid(execution_id) {
         return Err("execution record lookup identity is invalid".into());
     }
@@ -134,12 +151,17 @@ pub(crate) fn load_at(
 
 /// Load the most recently updated durable execution record for a task.
 pub fn latest_for_task(task_id: &str) -> Result<Option<ExecutionRecordV1>, String> {
+    latest_for_task_at(&crate::persistence::state_root(), task_id)
+}
+
+fn latest_for_task_at(
+    root: &std::path::Path,
+    task_id: &str,
+) -> Result<Option<ExecutionRecordV1>, String> {
     if !is_canonical_uuid(task_id) {
         return Err("execution record lookup identity is invalid".into());
     }
-    let directory = crate::persistence::state_root()
-        .join("executions")
-        .join(task_id);
+    let directory = root.join("executions").join(task_id);
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -165,7 +187,7 @@ pub fn latest_for_task(task_id: &str) -> Result<Option<ExecutionRecordV1>, Strin
         if !is_canonical_uuid(execution_id) {
             continue;
         }
-        let Some(record) = load(task_id, execution_id)? else {
+        let Some(record) = load_at(root, task_id, execution_id)? else {
             continue;
         };
         if latest.as_ref().is_none_or(|current| {
@@ -176,4 +198,20 @@ pub fn latest_for_task(task_id: &str) -> Result<Option<ExecutionRecordV1>, Strin
         }
     }
     Ok(latest)
+}
+
+/// Display-only lookup backed by a bounded metadata index. Every call checks
+/// filesystem metadata, so local writes, removals, corruption and external
+/// replacement invalidate the relevant entry before the selected record is
+/// loaded through the normal validating loader.
+pub fn latest_for_task_display(task_id: &str) -> Result<Option<ExecutionRecordV1>, String> {
+    display_index::latest_for_task_display(task_id)
+}
+
+#[cfg(test)]
+pub(crate) fn latest_for_task_display_at_for_test(
+    root: &std::path::Path,
+    task_id: &str,
+) -> Result<Option<ExecutionRecordV1>, String> {
+    display_index::latest_for_task_display_at_for_test(root, task_id)
 }
