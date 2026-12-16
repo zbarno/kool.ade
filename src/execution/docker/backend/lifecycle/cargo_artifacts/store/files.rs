@@ -48,10 +48,17 @@ pub(super) fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         .create_new(true)
         .write(true)
         .open(path)?;
-    private_file(&file)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    Ok(())
+    let result: anyhow::Result<()> = (|| {
+        private_file(&file)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    drop(file);
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
 }
 
 pub(super) fn private_file(file: &fs::File) -> anyhow::Result<()> {

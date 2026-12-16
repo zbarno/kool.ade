@@ -19,7 +19,16 @@ from the staged manifest. The request must carry valid task-scoped Cargo cache
 references. Dependency diagnostics, build-script failures, download and
 build-command failures, and resource-failure markers disqualify publication.
 Other command failures and Verification failures do not qualify. Neither
-failed-command path records passing verification evidence. The cache is unavailable to
+failed-command path records passing verification evidence. Before collecting a
+failed run's target, the backend performs a bounded metadata-only lookup of
+both the exact-source entry and its matching dependency layer. It checks their
+scope, file size, and shared immutable archive-object identity without reading
+the archive contents. Full digest and archive validation still run on every
+restore. When both are
+available for the same scope, it preserves them and skips only the cache
+publication; the authorized Cargo command has already run. An exact-source
+entry or a reusable dependency fallback alone does not suppress publication.
+The cache is unavailable to
 remote workers, recipe commands, scoped writes, and requests with attached private
 files. The backend verifies
 the current authorization generation before lookup and again before restoring
@@ -74,6 +83,14 @@ identity, while dependency-layer reads remain reusable across source revisions
 within that dependency scope. Objects are regular private files, never
 hardlinks or symlinks. Reads validate the manifest, object size, digest, and
 archive contents for each key.
+
+If storage pressure evicts a dependency-layer manifest but leaves an exact
+manifest and its shared object, lookup may recover the most recently used exact
+producer in that same dependency scope. Discovery reads bounded manifest and
+usage metadata under the store lock; it fully validates at most one candidate
+archive. The recovered hit uses dependency-layer behavior, including refreshing
+workspace source mtimes. Corrupt candidates fail closed, and recovery never
+crosses dependency scopes.
 Retention counts each object once; bounded object cleanup removes unreferenced
 files and interrupted object stages while holding the store lock. Legacy
 manifests with an inline archive remain readable.
@@ -82,6 +99,24 @@ Structured cache log records report hits, dependency-layer hits, misses,
 fallbacks, publication, eviction, archive bytes, store size, and elapsed time.
 The store is local build state and does not become execution evidence or a
 dependency authorization grant.
+
+Publication validates the bounded archive before taking the store lock and
+checks the request cancellation/authorization guard before and after validation.
+Cheap deadline/cancellation polls run every 16 MiB or 256 entries; full lease
+verification runs at validation boundaries, every 256 MiB or 32,768 entries,
+and before mutations. Each full lease check is followed by another cheap
+deadline/cancellation poll. Validation reuses one bounded buffer, and object
+digest checks stream with the same bounded guard cadence.
+Within one locked publication, the staging step reuses that digest result after
+rechecking the object's safe type and size; restore still verifies the full
+object digest and archive contents.
+Successful paired publication uses a maintenance window that starts at 60
+seconds, adds 10 seconds per 64 MiB of compressed archive, and is capped at
+five minutes and the original request deadline. Failed-command dependency
+publication retains its existing fixed 60-second cap. Paired publication
+performs recovery once under the same lock and collects orphan objects after
+both manifests are handled. An expired guard prevents retiring an entry or
+evicting cache content.
 
 Two opt-in production-path tests exercise the cache. The Docker backend test,
 `repeated_focused_cargo_test_reuses_private_compiled_artifacts`, requires native
