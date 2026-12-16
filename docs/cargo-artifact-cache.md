@@ -100,3 +100,12 @@ for the assertion-failure correction path, or
 using `cargo check --locked --offline --tests`; the latter confirms correction
 recompiles the workspace target without rebuilding dependencies. Both variants
 are opt-in and mutually exclusive.
+
+On Linux, eligible app-owned local Verification runs also retain a newly
+generated `target/nextest/default/nextest.xml` outside the task clone, under
+`KOOLADE_HOME/execution-staging/nextest-reports/<execution-uuid>.xml`. The
+owner-only store is bounded to 64 MiB per report, 64 reports, and 256 MiB
+total. It evicts older reports under a nonblocking store lock. If private
+storage is unavailable, stage-out keeps its normal behavior. A report already
+present in the pre-execution snapshot, including a tracked report, is not
+diverted and follows ordinary workspace synchronization.
