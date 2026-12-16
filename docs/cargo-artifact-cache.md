@@ -74,6 +74,14 @@ identity, while dependency-layer reads remain reusable across source revisions
 within that dependency scope. Objects are regular private files, never
 hardlinks or symlinks. Reads validate the manifest, object size, digest, and
 archive contents for each key.
+
+If storage pressure evicts a dependency-layer manifest but leaves an exact
+manifest and its shared object, lookup may recover the most recently used exact
+producer in that same dependency scope. Discovery reads bounded manifest and
+usage metadata under the store lock; it fully validates at most one candidate
+archive. The recovered hit uses dependency-layer behavior, including refreshing
+workspace source mtimes. Corrupt candidates fail closed, and recovery never
+crosses dependency scopes.
 Retention counts each object once; bounded object cleanup removes unreferenced
 files and interrupted object stages while holding the store lock. Legacy
 manifests with an inline archive remain readable.

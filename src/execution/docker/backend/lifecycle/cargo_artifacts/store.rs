@@ -5,6 +5,7 @@ use std::{fs, path::PathBuf};
 mod files;
 use files::{open_existing_private, private, private_file, read_limited, real_dir, touch};
 mod objects;
+mod recovery;
 mod validation;
 pub(super) use validation::validate_archive;
 mod publish;
@@ -119,11 +120,12 @@ impl CargoArtifactStore {
         }
         let id = key.dependency_id()?;
         let lock = self.lock()?;
-        let result = self.get_locked(&id, Some(&id), None);
-        let output = match result {
+        let output = match self.get_locked(&id, Some(&id), None) {
             Ok(Some(archive)) => Ok(Some((archive, false))),
-            Ok(None) => Ok(None),
+            Ok(None) => Ok(self.recent_exact_producer_locked(&id).unwrap_or(None)),
             Err(error) if !has_transient_io_error(&error) => {
+                // Preserve alias corruption recovery. Only the dependency alias
+                // is retired here; producer lookup errors never retire entries.
                 let _ = self.retire_entry(&self.root.join(&id));
                 let _ = self.collect_orphan_objects();
                 Ok(None)
