@@ -37,6 +37,9 @@ pub(super) struct CodeReviewRequestInput<'a> {
     pub diff: &'a str,
     pub spec: &'a str,
     pub report: &'a str,
+    pub app_verification: Option<&'a str>,
+    pub approved_reference: Option<&'a str>,
+    pub review_policy_context: Option<&'a str>,
     pub requirements: &'a [String],
     pub subject_context: &'a str,
     pub author: &'a ReviewExecutionIdentity,
@@ -59,6 +62,9 @@ pub(super) fn build_request(
         diff,
         spec,
         report,
+        app_verification,
+        approved_reference,
+        review_policy_context,
         requirements,
         subject_context,
         author,
@@ -90,6 +96,37 @@ pub(super) fn build_request(
         Ok(())
     };
     add("approved-task-spec", "approved task specification", spec)?;
+    if let Some(approved_reference) = approved_reference {
+        let mut offset = 0;
+        let mut index = 0;
+        while offset < approved_reference.len() {
+            let mut end = (offset + 8 * 1024).min(approved_reference.len());
+            while !approved_reference.is_char_boundary(end) {
+                end -= 1;
+            }
+            add(
+                &format!("approved-product-reference-v1-{index}"),
+                "chunk of lifecycle-bound approved product reference; supplemental clarification only, while ticket acceptance criteria remain operative",
+                &approved_reference[offset..end],
+            )?;
+            index += 1;
+            offset = end;
+        }
+    }
+    if let Some(review_policy_context) = review_policy_context {
+        add(
+            "review-policy-context-v1",
+            "quoted application review-scope and gate policy",
+            review_policy_context,
+        )?;
+    }
+    if let Some(app_verification) = app_verification {
+        add(
+            "application-verification-results-v1",
+            "bounded application-owned successful command list bound to verified task head and report digest; freshness or reuse is unspecified",
+            app_verification,
+        )?;
+    }
     add(
         "review-subject-v1",
         "application-generated immutable review subject and lifecycle evidence pointers",
@@ -134,7 +171,7 @@ pub(super) fn build_request(
         }
         add(
             &format!("verified-test-report-{report_index}"),
-            "application-validated verification report; chunks form the complete report",
+            "bounded verified-report evidence summary; command outcomes appear in application results when supplied",
             &report[report_offset..end],
         )?;
         report_index += 1;

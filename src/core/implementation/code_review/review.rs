@@ -1,17 +1,35 @@
 use super::*;
+const REVIEW_POLICY_CONTEXT: &str = "Quoted application review policy: \"The ticket acceptance bullets and requirements matrix define the assigned task scope. The lifecycle-bound approved product reference is supplemental definitions and clarification only; it does not add sibling-task requirements. Runtime QA is a separate later application gate. Code review and repository checks do not complete or waive runtime QA.\"";
 mod author_identity;
+pub(super) mod evidence;
+mod recovery;
 pub(super) use author_identity::resolve_review_author;
 pub(in crate::core::implementation) use author_identity::validate_review_retry_inputs;
+pub(in crate::core::implementation::code_review) use recovery::validate_author_report_binding;
+pub(in crate::core::implementation) use recovery::validated_review_unable_retry_proof;
 
-pub(super) fn review_verified_inner(
-    dir: &Path,
-    state: &Implementation,
-    lifecycle_task: Option<&crate::core::lifecycle::TaskRecord>,
-    harness: &dyn AiHarness,
-    runner: &Runner,
-    arbitration: Option<&CodeReviewArbitrationContext>,
-    arbitration_author: Option<&ReviewExecutionIdentity>,
-) -> anyhow::Result<()> {
+pub(super) struct ReviewInvocation<'a> {
+    pub(super) planning_store: Option<&'a crate::artifacts::planning_store::PlanningStore>,
+    pub(super) dir: &'a Path,
+    pub(super) state: &'a Implementation,
+    pub(super) lifecycle_task: Option<&'a crate::core::lifecycle::TaskRecord>,
+    pub(super) harness: &'a dyn AiHarness,
+    pub(super) runner: &'a Runner,
+    pub(super) arbitration: Option<&'a CodeReviewArbitrationContext>,
+    pub(super) arbitration_author: Option<&'a ReviewExecutionIdentity>,
+}
+
+pub(super) fn review_verified_inner(input: ReviewInvocation<'_>) -> anyhow::Result<()> {
+    let ReviewInvocation {
+        planning_store,
+        dir,
+        state,
+        lifecycle_task,
+        harness,
+        runner,
+        arbitration,
+        arbitration_author: author_override,
+    } = input;
     let head = state.verified_head.as_deref().ok_or_else(|| {
         anyhow::anyhow!("Independent code review is blocked: verified task head is missing")
     })?;
@@ -39,7 +57,7 @@ pub(super) fn review_verified_inner(
                 "Independent code review is blocked: approved task specification is missing"
             )
         })?;
-    let author = resolve_review_author(dir, head, harness, arbitration_author)?;
+    let author = recovery::resolve_review_author_for_task(dir, head, harness, author_override)?;
     ensure_identity(&author, "author")?;
     anyhow::ensure!(
         git_head(runner, &state.task_repository)? == head,
@@ -74,6 +92,30 @@ pub(super) fn review_verified_inner(
     // diff is itself the exact review subject; the CodeReviewer also sees the
     // approved criteria and validated test receipt before it can pass.
     let diff_hash = digest(&diff);
+    if let Some(prior) = load_receipt(dir, task_uid)? {
+        let pure_review_unable = prior.verdict.outcome
+            == Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable)
+            && prior.verdict.findings.is_empty();
+        if !pure_review_unable
+            && same_code_failed_review_requires_manager_resolution(
+                &prior,
+                receipt::ReviewRetryEvidence {
+                    base_sha: &state.base_commit,
+                    head_sha: head,
+                    diff_hash: &diff_hash,
+                    subject_hash: &prior.subject_hash,
+                    evidence_sha256: &prior.review_evidence_sha256,
+                    evidence_ids: &[],
+                    authorized_arbitration: arbitration.is_some(),
+                },
+            )
+        {
+            anyhow::bail!(
+                "Independent code review did not pass; Manager resolution is required before retry. Findings are persisted in {}",
+                dir.join(RECEIPT_FILE).display()
+            );
+        }
+    }
     let paths = runner
         .git(
             &state.task_repository,
@@ -88,7 +130,9 @@ pub(super) fn review_verified_inner(
         .filter(|path| !path.is_empty())
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    let requirements = requirement_matrix(&state.ticket_text, task_uid);
+    let requirements = evidence::requirements(&state.ticket_text, task_uid);
+    let approved_reference =
+        super::super::verification::approved_reference::for_task(planning_store, state)?;
     let linked_subtask_ids = lifecycle_task
         .map(|task| task.subtask_uids.clone())
         .unwrap_or_default();
@@ -115,13 +159,24 @@ pub(super) fn review_verified_inner(
     let task_spec_revision = lifecycle_task
         .and_then(|task| task.task_spec_sha256.as_deref())
         .unwrap_or(&approved_plan_hash);
-    let report_path = dir.join("verified-report.json");
-    let report = fs::read_to_string(report_path).unwrap_or_default();
-    anyhow::ensure!(
-        !report.trim().is_empty(),
-        "Independent code review is blocked: validated test execution receipts are missing"
-    );
-    let test_execution_receipts = vec![digest(report.as_bytes())];
+    let report = author_identity::load_bound_verified_report(dir, head, Some(&author))?;
+    let app_verification = evidence::from_bound_report(task_uid, head, &report)?;
+    let retry_evidence_hash = evidence::retry_evidence_hash(app_verification.as_ref())?;
+    let report_evidence_summary = match &app_verification {
+        Some(evidence) => serde_json::to_string(&serde_json::json!({
+            "verified_task_head": head,
+            "verified_report_sha256": digest(report.as_bytes()),
+            "successful_commands": evidence.successful_commands.clone(),
+            "successful_commands_sha256": evidence.successful_commands_sha256.clone(),
+            "application_results": "The bound report records these application-validated successful commands.",
+        }))?,
+        None => serde_json::to_string(&serde_json::json!({
+            "verified_task_head": head,
+            "verified_report_sha256": digest(report.as_bytes()),
+            "application_check_results": "Not present in a structured app report; worker narrative does not prove command success.",
+        }))?,
+    };
+    let test_execution_receipts = vec![digest(report.as_bytes()), retry_evidence_hash.clone()];
     let subject = ReviewSubject {
         task_uid,
         feature_uid: &feature_uid,
@@ -139,6 +194,21 @@ pub(super) fn review_verified_inner(
         existing_review_attempt_ids: &existing_review_attempt_ids,
     };
     let subject_hash = digest(&serde_json::to_vec(&subject)?);
+    let app_verification = app_verification
+        .as_ref()
+        .map(|evidence| {
+            serde_json::to_string(&serde_json::json!({
+                "schema_version": 1,
+                "review_subject_sha256": subject_hash.clone(),
+                "evidence": evidence,
+            }))
+        })
+        .transpose()?;
+    let retry_evidence_ids = if app_verification.is_some() {
+        vec!["application-verification-results-v1"]
+    } else {
+        Vec::new()
+    };
     if let Some(receipt) = load_receipt(dir, task_uid)? {
         if receipt.subject_hash == subject_hash
             && receipt.diff_hash == diff_hash
@@ -154,10 +224,15 @@ pub(super) fn review_verified_inner(
         }
         if same_code_failed_review_requires_manager_resolution(
             &receipt,
-            &state.base_commit,
-            head,
-            &diff_hash,
-            arbitration.is_some(),
+            receipt::ReviewRetryEvidence {
+                base_sha: &state.base_commit,
+                head_sha: head,
+                diff_hash: &diff_hash,
+                subject_hash: &subject_hash,
+                evidence_sha256: &retry_evidence_hash,
+                evidence_ids: &retry_evidence_ids,
+                authorized_arbitration: arbitration.is_some(),
+            },
         ) {
             anyhow::bail!(
                 "Independent code review did not pass; Manager resolution is required before retry. Findings are persisted in {}",
@@ -183,7 +258,10 @@ pub(super) fn review_verified_inner(
         approved_plan_hash: &approved_plan_hash,
         diff: &diff_text,
         spec,
-        report: &report,
+        report: &report_evidence_summary,
+        app_verification: app_verification.as_deref(),
+        approved_reference: approved_reference.as_deref(),
+        review_policy_context: Some(REVIEW_POLICY_CONTEXT),
         requirements: &requirements,
         subject_context: &serde_json::to_string(&subject)?,
         author: &author,
@@ -215,6 +293,7 @@ pub(super) fn review_verified_inner(
         requirements,
         affected_paths: paths,
         evidence_ids: evidence_ids.into_iter().collect(),
+        review_evidence_sha256: retry_evidence_hash,
         verdict,
     };
     validate_receipt(&receipt)?;

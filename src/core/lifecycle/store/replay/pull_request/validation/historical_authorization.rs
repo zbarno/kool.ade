@@ -53,11 +53,18 @@ pub(in crate::core::lifecycle::store::replay::pull_request) fn authorization_mat
                 && event.actor == LifecycleActor::IndependentReviewer
                 && matches!(
                     &event.event,
-                    LifecycleEventKind::Task(TaskEvent::CodeReview {
-                        receipt,
-                        reviewed_head_sha,
-                        ..
-                    }) if receipt == &evidence.code_review_receipt
+                    LifecycleEventKind::Task(
+                        TaskEvent::CodeReview {
+                            receipt,
+                            reviewed_head_sha,
+                            ..
+                        }
+                        | TaskEvent::ReviewEvidenceRetry {
+                            receipt,
+                            reviewed_head_sha,
+                            ..
+                        },
+                    ) if receipt == &evidence.code_review_receipt
                         && reviewed_head_sha == &evidence.reviewed_head_sha
                         && receipt.subject_sha256 == evidence.reviewed_diff_hash
                 )

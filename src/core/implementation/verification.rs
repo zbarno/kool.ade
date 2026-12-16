@@ -2,7 +2,7 @@ use super::*;
 use crate::core::implementation::repository_cache::RepositoryCache;
 use std::collections::BTreeSet;
 
-mod approved_reference;
+pub(in crate::core::implementation) mod approved_reference;
 mod catalog;
 pub(super) mod checkpoint;
 mod commit;

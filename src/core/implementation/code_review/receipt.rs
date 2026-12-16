@@ -14,17 +14,45 @@ pub(super) fn uses_current_prompt(receipt: &CodeReviewReceiptV1) -> bool {
         .is_ok_and(crate::harness::prompt_catalog::PromptRole::is_scoped_code_reviewer)
 }
 
+pub(super) struct ReviewRetryEvidence<'a> {
+    pub base_sha: &'a str,
+    pub head_sha: &'a str,
+    pub diff_hash: &'a str,
+    pub subject_hash: &'a str,
+    pub evidence_sha256: &'a str,
+    pub evidence_ids: &'a [&'a str],
+    pub authorized_arbitration: bool,
+}
+
 pub(super) fn same_code_failed_review_requires_manager_resolution(
     receipt: &CodeReviewReceiptV1,
-    base_sha: &str,
-    head_sha: &str,
-    diff_hash: &str,
-    authorized_arbitration: bool,
+    current: ReviewRetryEvidence<'_>,
 ) -> bool {
-    !authorized_arbitration
-        && receipt.base_sha == base_sha
-        && receipt.head_sha == head_sha
-        && receipt.diff_hash == diff_hash
+    let review_unable = receipt.verdict.outcome
+        == Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable);
+    let has_new_attachment = current.evidence_ids.iter().any(|id| {
+        !receipt
+            .evidence_ids
+            .iter()
+            .any(|saved| saved.as_str() == *id)
+    });
+    let has_application_results = current
+        .evidence_ids
+        .contains(&"application-verification-results-v1");
+    let has_new_review_evidence = receipt.subject_hash != current.subject_hash
+        && has_application_results
+        && if receipt.review_evidence_sha256.is_empty() {
+            has_new_attachment
+        } else {
+            receipt.review_evidence_sha256 != current.evidence_sha256
+        };
+    let retryable_review_unable =
+        review_unable && receipt.verdict.findings.is_empty() && has_new_review_evidence;
+    !current.authorized_arbitration
+        && (!review_unable || !retryable_review_unable)
+        && receipt.base_sha == current.base_sha
+        && receipt.head_sha == current.head_sha
+        && receipt.diff_hash == current.diff_hash
         && !is_approved_verdict(&receipt.verdict)
 }
 
@@ -47,6 +75,8 @@ pub(super) struct CodeReviewReceiptV1 {
     #[serde(default)]
     pub(super) affected_paths: Vec<String>,
     pub(super) evidence_ids: Vec<String>,
+    #[serde(default)]
+    pub(super) review_evidence_sha256: String,
     pub(super) verdict: crate::harness::prompt_catalog::ReviewVerdictV1,
 }
 
@@ -184,6 +214,10 @@ pub(super) fn validate_receipt(receipt: &CodeReviewReceiptV1) -> anyhow::Result<
     anyhow::ensure!(
         receipt.diff_hash.len() == 64 && receipt.subject_hash.len() == 64,
         "CodeReviewer receipt hashes are malformed"
+    );
+    anyhow::ensure!(
+        receipt.review_evidence_sha256.is_empty() || receipt.review_evidence_sha256.len() == 64,
+        "CodeReviewer evidence fingerprint is malformed"
     );
     Ok(())
 }

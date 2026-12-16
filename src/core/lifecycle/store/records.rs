@@ -203,7 +203,9 @@ pub(super) fn feature_actor(event: &FeatureEvent) -> LifecycleActor {
 
 pub(super) fn task_actor(event: &TaskEvent) -> LifecycleActor {
     match event {
-        TaskEvent::CodeReview { .. } => LifecycleActor::IndependentReviewer,
+        TaskEvent::CodeReview { .. } | TaskEvent::ReviewEvidenceRetry { .. } => {
+            LifecycleActor::IndependentReviewer
+        }
         TaskEvent::RuntimeQaRequested(_)
         | TaskEvent::RuntimeQaWorkerStarted { .. }
         | TaskEvent::RuntimeQaBlocked { .. }
