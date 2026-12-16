@@ -13,18 +13,50 @@ pub(super) fn eligible(
         && brief.is_none()
         && state.failure.is_some()
         && state.view.answer_context.is_some()
-        && !state.view.auto_build
-        && matches!(
-            state.view.failure_disposition,
-            Some(
-                crate::core::implementation::RecoveryDisposition::AwaitCapabilityRefresh
-                    | crate::core::implementation::RecoveryDisposition::UserAction
-            )
-        )
+        && guidance_available(state.view.auto_build, state.view.failure_disposition)
         && state.record.is_some_and(|record| {
             record.status == crate::core::implementation::ImplementationStatus::Blocked
         })
         && !crate::ui::layout::task_details::review::approval_required(state.record)
         && !crate::ui::layout::task_details::review::changes_requested(state.record)
         && state.view.lifecycle_pr_status.is_none()
+}
+
+fn guidance_available(
+    auto_build: bool,
+    disposition: Option<crate::core::implementation::RecoveryDisposition>,
+) -> bool {
+    match disposition {
+        Some(crate::core::implementation::RecoveryDisposition::UserAction) => true,
+        Some(crate::core::implementation::RecoveryDisposition::AwaitCapabilityRefresh) => {
+            !auto_build
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guidance_available;
+    use crate::core::implementation::RecoveryDisposition;
+
+    #[test]
+    fn stable_user_action_allows_guidance_when_auto_build_is_enabled() {
+        assert!(guidance_available(
+            true,
+            Some(RecoveryDisposition::UserAction)
+        ));
+    }
+
+    #[test]
+    fn capability_refresh_stays_suppressed_during_auto_build() {
+        assert!(!guidance_available(
+            true,
+            Some(RecoveryDisposition::AwaitCapabilityRefresh)
+        ));
+        assert!(guidance_available(
+            false,
+            Some(RecoveryDisposition::AwaitCapabilityRefresh)
+        ));
+    }
 }
