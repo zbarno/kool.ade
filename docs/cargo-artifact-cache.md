@@ -67,6 +67,17 @@ caching the result. Free space in Docker storage or application staging and
 retry to resume caching. Interrupted staging directories are removed on the
 next store access. Invalid or incomplete entries are treated as cache misses.
 
+Paired exact-source and dependency-layer manifests retain independent keys and
+point to one immutable archive object scoped by the dependency key, producing
+exact-source key, and archive SHA-256. Exact-source reads verify the producer
+identity, while dependency-layer reads remain reusable across source revisions
+within that dependency scope. Objects are regular private files, never
+hardlinks or symlinks. Reads validate the manifest, object size, digest, and
+archive contents for each key.
+Retention counts each object once; bounded object cleanup removes unreferenced
+files and interrupted object stages while holding the store lock. Legacy
+manifests with an inline archive remain readable.
+
 Structured cache log records report hits, dependency-layer hits, misses,
 fallbacks, publication, eviction, archive bytes, store size, and elapsed time.
 The store is local build state and does not become execution evidence or a

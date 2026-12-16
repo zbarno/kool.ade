@@ -45,6 +45,9 @@ fn paired_publication_skips_without_entries_when_capacity_is_insufficient() {
     assert_eq!(store.item_count().unwrap(), 0);
 }
 
+mod object_tests;
+mod recovery_tests;
+
 fn failure_key() -> CargoArtifactKeyV1 {
     use crate::execution::{
         contract::{ExecutionModeV1, ResourceBudgetV1},
@@ -198,8 +201,14 @@ fn failed_dependency_publication_preserves_exact_hit_and_valid_dependency_layer(
     let exact = key.id().unwrap();
     let dependency = key.dependency_id().unwrap();
     let lock = store.lock().unwrap();
-    let cached = store.get_locked(&dependency).unwrap().unwrap();
-    let cached_exact = store.get_locked(&exact).unwrap().unwrap();
+    let cached = store
+        .get_locked(&dependency, Some(&dependency), None)
+        .unwrap()
+        .unwrap();
+    let cached_exact = store
+        .get_locked(&exact, Some(&key.dependency_id().unwrap()), Some(&exact))
+        .unwrap()
+        .unwrap();
     fs2::FileExt::unlock(&lock).unwrap();
     assert_eq!(cached, first);
     assert_eq!(
