@@ -54,6 +54,22 @@ pub(super) async fn publish_failed_command_dependencies(
         log_dependency_publish_issue("cancelled", started);
         return;
     }
+    let store = CargoArtifactStore::app_default();
+    let lookup_store = store.clone();
+    let key_for_check = key.clone();
+    if tokio::time::timeout_at(
+        deadline.min(tokio::time::Instant::now() + std::time::Duration::from_secs(5)),
+        tokio::task::spawn_blocking(move || lookup_store.contains_available_pair(&key_for_check)),
+    )
+    .await
+    .is_ok_and(|joined| joined.is_ok_and(|available| available.unwrap_or(false)))
+    {
+        eprintln!(
+            "cargo_artifact_cache result=already_published_after_failed_command bytes=0 elapsed_ms={}",
+            started.elapsed().as_millis()
+        );
+        return;
+    }
     let inspected = tokio::time::timeout_at(
         deadline,
         backend.docker.inspect_container(container_id, None),
@@ -124,7 +140,6 @@ pub(super) async fn publish_failed_command_dependencies(
                     && verifier.verify(&authorization_generation).is_ok()
             })
     };
-    let store = CargoArtifactStore::app_default();
     let published = tokio::time::timeout_at(
         publication_deadline,
         tokio::task::spawn_blocking(move || {

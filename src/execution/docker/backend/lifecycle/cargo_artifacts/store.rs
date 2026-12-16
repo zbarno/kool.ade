@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 mod files;
 use files::{open_existing_private, private, private_file, read_limited, real_dir, touch};
+mod availability;
 mod objects;
 mod validation;
 pub(super) use validation::validate_archive;
@@ -69,43 +70,6 @@ impl CargoArtifactStore {
         };
         let _ = fs2::FileExt::unlock(&lock);
         output
-    }
-
-    pub(super) fn contains_available(&self, key: &CargoArtifactKeyV1) -> anyhow::Result<bool> {
-        let id = key.id()?;
-        let lock = self.lock()?;
-        let result: anyhow::Result<bool> = (|| {
-            let dir = self.root.join(&id);
-            if !dir.exists() {
-                return Ok(false);
-            }
-            real_dir(&dir)?;
-            let header: Header =
-                serde_json::from_slice(&read_limited(&dir.join("manifest.json"), 16 * 1024)?)?;
-            if let Some(object) = &header.archive_object {
-                anyhow::ensure!(
-                    object.starts_with(&format!("{}-", key.dependency_id()?))
-                        && object.starts_with(&format!("{}-{}-", key.dependency_id()?, id))
-                        && object.ends_with(&format!("-{}", header.archive_sha256)),
-                    "Cargo cache object scope mismatch"
-                );
-            }
-            let archive = self.archive_path(&dir, &header)?;
-            let archive_file = open_existing_private(&archive)?;
-            let metadata = archive_file.metadata()?;
-            anyhow::ensure!(
-                metadata.is_file()
-                    && !metadata.file_type().is_symlink()
-                    && header.schema == SCHEMA
-                    && header.key == id
-                    && header.archive_bytes == metadata.len()
-                    && metadata.len() <= MAX_ARCHIVE_BYTES,
-                "Cargo cache header mismatch"
-            );
-            Ok(true)
-        })();
-        let _ = fs2::FileExt::unlock(&lock);
-        result
     }
 
     /// Exact-source entries retain workspace outputs. Dependency-layer

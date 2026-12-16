@@ -19,7 +19,16 @@ from the staged manifest. The request must carry valid task-scoped Cargo cache
 references. Dependency diagnostics, build-script failures, download and
 build-command failures, and resource-failure markers disqualify publication.
 Other command failures and Verification failures do not qualify. Neither
-failed-command path records passing verification evidence. The cache is unavailable to
+failed-command path records passing verification evidence. Before collecting a
+failed run's target, the backend performs a bounded metadata-only lookup of
+both the exact-source entry and its matching dependency layer. It checks their
+scope, file size, and shared immutable archive-object identity without reading
+the archive contents. Full digest and archive validation still run on every
+restore. When both are
+available for the same scope, it preserves them and skips only the cache
+publication; the authorized Cargo command has already run. An exact-source
+entry or a reusable dependency fallback alone does not suppress publication.
+The cache is unavailable to
 remote workers, recipe commands, scoped writes, and requests with attached private
 files. The backend verifies
 the current authorization generation before lookup and again before restoring
