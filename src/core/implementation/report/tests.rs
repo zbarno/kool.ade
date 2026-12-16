@@ -95,6 +95,23 @@ fn strict_report_validation_and_guidance_require_string_arrays() {
 }
 
 #[test]
+fn report_guidance_does_not_treat_a_partial_slice_as_a_machine_blocker() {
+    let contract = response_contract();
+    assert!(
+        contract.contains(
+            "Keep working through every feasible acceptance criterion in this assignment"
+        )
+    );
+    assert!(contract.contains("missing work or completing only one slice is not a blocker"));
+    assert!(contract.contains("preserve genuine blockers and stop conditions"));
+    assert!(
+        contract.contains(
+            "preserve concise evidence for failed test assumptions in the partial handoff"
+        )
+    );
+}
+
+#[test]
 fn native_report_verification_rejects_annotations_and_broker_tools_before_planning() {
     let entries = [
         "cargo check --locked --offline --tests — passed",

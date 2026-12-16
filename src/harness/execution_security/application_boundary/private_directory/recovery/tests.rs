@@ -144,11 +144,10 @@ fn active_session_child_holds_recovery_lock() {
     };
     let root = Path::new(&root);
     let session = PrivateDirectory::create_session_at(root).unwrap();
-    fs::write(
-        root.join(CHILD_ACTIVE_PATH),
-        session.path.to_string_lossy().as_bytes(),
-    )
-    .unwrap();
+    let active_path = root.join(CHILD_ACTIVE_PATH);
+    let temporary_path = root.join(format!("{CHILD_ACTIVE_PATH}.{}.tmp", std::process::id()));
+    fs::write(&temporary_path, session.path.to_string_lossy().as_bytes()).unwrap();
+    fs::rename(temporary_path, active_path).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while !root.join(CHILD_RELEASE).exists() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));

@@ -6,10 +6,14 @@ mod source;
 mod task_state;
 #[cfg(test)]
 pub(crate) use resume_state::mark_resume_started;
+#[cfg(test)]
+pub(crate) use resume_state::mark_resume_started_for_action;
 pub(crate) use resume_state::render_resume_detail;
 #[cfg(test)]
 pub(crate) use resume_state::terminal_failure_detail;
-pub(crate) use resume_state::{mark_resume_started_for_action, record_failed_attempt};
+pub(crate) use resume_state::{
+    mark_resume_started_for_action_with_verification_recovery, record_failed_attempt,
+};
 
 pub fn run(
     repo: &Path,
@@ -31,6 +35,7 @@ pub fn run(
             require_independent_checks: false,
             user_context: None,
             latest_decision_uid: None,
+            validated_direction: None,
             auto_publish_gate: None,
             claim_lease: None,
             computer_use: None,
@@ -85,6 +90,7 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         require_independent_checks,
         user_context,
         latest_decision_uid,
+        validated_direction,
         auto_publish_gate,
         claim_lease,
         computer_use,
@@ -240,6 +246,7 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
                     activity_root: Some(code_root),
                     user_context,
                     latest_decision_uid,
+                    validated_direction,
                     publication_mode,
                     require_independent_checks,
                     auto_publish_gate: auto_publish_gate.as_deref(),

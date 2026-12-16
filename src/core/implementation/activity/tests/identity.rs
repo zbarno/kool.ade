@@ -86,6 +86,7 @@ fn stable_task_identity_finds_a_live_lock_after_path_change() {
         approved_product_context: None,
         completed_dependency_context: None,
         manager_repair_context: None,
+        interrupted_correction_context: None,
         branch: "koolade/task".into(),
         source_branch: None,
         destination_branch: None,

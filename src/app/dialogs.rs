@@ -18,12 +18,16 @@ mod mcp;
 mod persona_card;
 mod settings;
 
+#[cfg(test)]
+pub(crate) use harness_setup::capture_cli_auto_refresh_request_for_test;
 pub(crate) use harness_setup::cli_auto_refresh_in_flight;
 #[cfg(not(test))]
 pub(crate) use harness_setup::poll_cli_auto_refresh;
 pub(crate) use harness_setup::probe_bootstrap_clis;
 pub(crate) use harness_setup::request_cli_auto_refresh;
 pub(crate) use harness_setup::supported_provider_id;
+#[cfg(test)]
+pub(crate) use harness_setup::with_cli_auto_refresh_in_flight_for_test;
 pub use harness_setup::{
     DlgHarnessSetup, HarnessSettingsSection, paint_harness_setup_card, paint_harness_setup_page,
 };

@@ -1,4 +1,5 @@
 use super::super::{EvidenceConfidentiality, PromptRole, RoleInputV1, RolePayloadV1};
+use sha2::Digest as _;
 
 const MAX_FIELD_BYTES: usize = 16 * 1024;
 
@@ -71,6 +72,30 @@ pub(super) fn validate_input(input: &RoleInputV1) -> Result<(), String> {
         }
         if evidence.source.len() > 1024 {
             return Err("evidence source exceeds the prompt size limit".into());
+        }
+    }
+    if let RolePayloadV1::Repair {
+        latest_applicable_direction: Some(reference),
+        ..
+    } = &input.payload
+    {
+        let bound_evidence = input
+            .evidence_manifest
+            .iter()
+            .find(|evidence| evidence.id == reference.evidence_id);
+        if input.decision_refs.len() != 1
+            || input.decision_refs.first().map(String::as_str)
+                != Some(reference.decision_uid.as_str())
+            || bound_evidence.is_none_or(|evidence| {
+                evidence.origin != super::super::EvidenceOrigin::User
+                    || format!("{:x}", sha2::Sha256::digest(evidence.content.as_bytes()))
+                        != reference.evidence_sha256
+            })
+        {
+            return Err(
+                "repair direction reference is not bound to the exact decision and quoted evidence"
+                    .into(),
+            );
         }
     }
     let payload_matches = matches!(

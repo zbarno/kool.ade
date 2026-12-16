@@ -223,6 +223,7 @@ pub(super) fn prepare_integration(
                 runner,
                 None,
                 None,
+                None,
                 policy.accrual.as_ref(),
                 policy.computer_use,
             );

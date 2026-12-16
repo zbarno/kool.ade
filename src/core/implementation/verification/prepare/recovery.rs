@@ -1,12 +1,21 @@
 use super::*;
 mod binding;
+mod explicit_resume;
 mod storage;
 
 use crate::core::implementation::report::validate_report;
 
 mod candidate;
+mod known_failure;
 pub(in crate::core::implementation::verification::prepare) use candidate::{
     AcceptedCandidate, AcceptedInputStale,
+};
+pub(in crate::core::implementation) use explicit_resume::arm_explicit_deadline_resume;
+pub(in crate::core::implementation::verification::prepare) use explicit_resume::consume_explicit_deadline_resume;
+use explicit_resume::has_intent as explicit_deadline_resume_pending;
+pub(in crate::core::implementation::verification::prepare) use known_failure::{
+    clear_for_explicit_retry, confirm_feedback_delivery,
+    corrective_feedback as known_failure_feedback, record_exit_100 as record_known_test_failure,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -32,7 +41,8 @@ pub(super) fn resume_if_present(
     let Some(mut candidate) = AcceptedCandidate::load(dir, &binding, &revision)? else {
         return Ok(false);
     };
-    if candidate.has_unresolved_marker()
+    let explicit_resume_pending = explicit_deadline_resume_pending(dir)?;
+    if candidate_requires_fail_closed(&candidate, explicit_resume_pending)
         && (!candidate.binding_matches(&binding) || !candidate.revision_matches(&revision))
     {
         return Err(do_not_retry(
@@ -40,7 +50,7 @@ pub(super) fn resume_if_present(
         ));
     }
     if validate_report(&candidate.report, &state.ticket_text).is_err() {
-        if candidate.has_unresolved_marker() {
+        if candidate_requires_fail_closed(&candidate, explicit_resume_pending) {
             return Err(do_not_retry(
                 "Accepted verification report changed while a command outcome was unresolved",
             ));
@@ -57,7 +67,7 @@ pub(super) fn resume_if_present(
         match super::super::plan_commands(dir, &candidate.report.verification, &task_gates, &[]) {
             Ok(plan) if plan.commands == candidate.commands => plan,
             _ => {
-                if candidate.has_unresolved_marker() {
+                if candidate_requires_fail_closed(&candidate, explicit_resume_pending) {
                     return Err(do_not_retry(
                         "Verification plan changed while a command outcome was unresolved",
                     ));
@@ -66,6 +76,8 @@ pub(super) fn resume_if_present(
                 return Ok(false);
             }
         };
+    let explicit_deadline_resume =
+        consume_explicit_deadline_resume(&mut candidate, dir, &plan.application_owned)?;
     state.status = ImplementationStatus::Verifying;
     save(dir, state)?;
     initial_reconciliation::support::generated::quarantine_untrusted_ignored(runner, state, dir)?;
@@ -81,6 +93,11 @@ pub(super) fn resume_if_present(
         evidence: &mut evidence,
         candidate: &mut candidate,
     }) {
+        Ok(Some(_failure)) if explicit_deadline_resume => {
+            return Err(do_not_retry(
+                "Explicit verification recovery failed a gate; implementation was not replayed",
+            ));
+        }
         Ok(Some(_failure)) => {
             if candidate.has_unresolved_marker() {
                 return Err(do_not_retry(
@@ -135,6 +152,13 @@ pub(super) fn resume_if_present(
     Ok(true)
 }
 
+fn candidate_requires_fail_closed(
+    candidate: &AcceptedCandidate,
+    explicit_resume_pending: bool,
+) -> bool {
+    candidate.has_unresolved_marker() || explicit_resume_pending
+}
+
 fn do_not_retry(message: impl Into<String>) -> anyhow::Error {
     anyhow::Error::new(status::FailureCause(Failure::new(
         FailureKind::Verification,
@@ -177,6 +201,9 @@ pub(super) fn binding(
     )
 }
 
+#[cfg(test)]
+#[path = "recovery/explicit_resume_tests.rs"]
+mod explicit_resume_tests;
 #[cfg(test)]
 #[path = "recovery_tests.rs"]
 mod tests;

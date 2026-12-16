@@ -1,6 +1,8 @@
 //! Exercises production task-modal painting; no GPU, provider, or Docker needed.
 use super::*;
 use crate::domain::OpenItem;
+#[path = "simplified/failed_guidance.rs"]
+mod failed_guidance;
 
 #[test]
 fn decision_controls_stay_left_of_questions_and_context_starts_closed() {

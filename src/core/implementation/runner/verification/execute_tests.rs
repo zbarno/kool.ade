@@ -43,7 +43,8 @@ fn init_git_repo(path: &std::path::Path) {
 /// command path used after local session setup.
 /// A fake execution backend supplies a successful result; the verification
 /// executor bypass mock is deliberately not installed. This proves receipt
-/// reuse without requiring Docker, while Docker lifecycle remains covered by
+/// reuse with a temporary repository clone (small setup); Git is required, but
+/// Docker and network access are not. Docker lifecycle remains covered by
 /// execution backend tests.
 #[test]
 fn successful_checkpoint_is_skipped_until_verification_input_changes() {
@@ -121,12 +122,17 @@ fn successful_checkpoint_is_skipped_until_verification_input_changes() {
         fs::set_permissions(&grant_path, fs::Permissions::from_mode(0o600)).unwrap();
     }
     runner.runtime_config_source = Some(source.clone());
-    let (session, calls) = crate::execution::session::verification_checkpoint_test_session();
+    let original_destination = "a".repeat(40);
+    let advanced_destination = "b".repeat(40);
+    let (session, calls) =
+        crate::execution::session::verification_checkpoint_test_session_with_destination_sha(
+            &original_destination,
+        );
     let workspace = session.workspace().clone();
     let command = "cargo +1.98.1 fmt --all --check";
     let task_context = "unchanged task approval";
     let identity = session
-        .verification_checkpoint_identity(command)
+        .verification_checkpoint_reuse_identity(command, true)
         .expect("derive verification checkpoint identity before dispatch");
     let fingerprint = crate::core::implementation::verification::checkpoint::fingerprint(
         &tree,
@@ -144,7 +150,12 @@ fn successful_checkpoint_is_skipped_until_verification_input_changes() {
         cache_context: None,
         receipt_dir: Some(receipts.path()),
         task_context: Some(task_context),
-        checkpoint_input: None,
+        checkpoint_input: Some(super::super::CheckpointInput {
+            receipt_dir: receipts.path(),
+            task_context,
+            require_existing_checkpoint: false,
+            report_scratch: false,
+        }),
         profile: crate::execution::docker::images::RuntimeProfile::Rust,
     };
 
@@ -152,7 +163,10 @@ fn successful_checkpoint_is_skipped_until_verification_input_changes() {
     assert!(!first.reused);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-    let (session, second_calls) = crate::execution::session::verification_checkpoint_test_session();
+    let (session, second_calls) =
+        crate::execution::session::verification_checkpoint_test_session_with_destination_sha(
+            &advanced_destination,
+        );
     // The identity is stable across sessions for the same workspace, image,
     // policy and inputs, matching resume behavior after application restart.
     let second = runner.verify_in_session(session, input()).unwrap();
@@ -162,20 +176,31 @@ fn successful_checkpoint_is_skipped_until_verification_input_changes() {
         0,
         "cached gate must not dispatch"
     );
+    let reused_identity: serde_json::Value =
+        serde_json::from_str(second.execution_identity.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        reused_identity["destination_sha"], original_destination,
+        "reused evidence retains its original execution provenance"
+    );
 
     fs::write(source.join(".env"), "PROFILE=approved-b\n").unwrap();
-    let (session, config_calls) = crate::execution::session::verification_checkpoint_test_session();
+    let (session, config_calls) =
+        crate::execution::session::verification_checkpoint_test_session_with_destination_sha(
+            &advanced_destination,
+        );
     let config_changed = runner.verify_in_session(session, input()).unwrap();
     assert!(!config_changed.reused);
     assert_eq!(config_calls.load(Ordering::SeqCst), 1);
 
     fs::write(
-        tree.join("src.rs"),
-        "fn main() { println!(\"changed\"); }\n",
+        tree.join("Cargo.toml"),
+        "[package]\nname='fixture'\nversion='0.1.1'\n",
     )
     .unwrap();
     let (session, changed_calls) =
-        crate::execution::session::verification_checkpoint_test_session();
+        crate::execution::session::verification_checkpoint_test_session_with_destination_sha(
+            &advanced_destination,
+        );
     let changed = runner.verify_in_session(session, input()).unwrap();
     assert!(!changed.reused);
     assert_eq!(changed_calls.load(Ordering::SeqCst), 1);
@@ -246,3 +271,9 @@ fn interrupted_check_without_a_full_checkpoint_is_not_dispatched_again() {
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
+
+#[path = "execute_tests/reuse_boundaries.rs"]
+mod reuse_boundaries;
+
+#[path = "execute_tests/v2_reuse.rs"]
+mod v2_reuse;

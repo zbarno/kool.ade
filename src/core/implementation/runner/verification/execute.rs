@@ -3,11 +3,15 @@ use super::{
     result_failure::{classify_execution_error, classify_result_failure},
 };
 use crate::core::implementation::verification::checkpoint;
+mod cache_lookup;
 mod connect;
+mod reuse_identity;
 mod storage;
+use cache_lookup::{CheckpointLookupInput, checkpoint_lookup};
 #[cfg(test)]
 use connect::retryable_prelaunch;
 use connect::{connect_verification_session, prelaunch_failure};
+use reuse_identity::checkpoint_reuse_identity;
 use std::{path::Path, time::Duration};
 
 impl Runner {
@@ -116,6 +120,13 @@ impl Runner {
             .map_err(prelaunch_failure)?;
         }
         let session_identity = session.verification_checkpoint_identity(command).ok();
+        let isolated_local_rust_gate = checkpoint_input.is_some_and(|input| !input.report_scratch)
+            && checkpoint::cacheable_command(
+                command,
+                profile == crate::execution::docker::images::RuntimeProfile::Rust,
+                false,
+            );
+        let reuse_identity = checkpoint_reuse_identity(&session, command, isolated_local_rust_gate);
         let input_revision = checkpoint_input
             .map(|input| checkpoint::workspace_revision(self, input.receipt_dir, cwd))
             .transpose()
@@ -130,26 +141,26 @@ impl Runner {
             session
                 .verify_current_authorization()
                 .map_err(prelaunch_failure)?;
-            let identity = session_identity.clone();
-            let fingerprint = identity.as_ref().and_then(|identity| {
-                checkpoint::fingerprint(
+            let identity = reuse_identity.clone();
+            let cached = identity.as_deref().and_then(|identity| {
+                checkpoint_lookup(CheckpointLookupInput {
+                    receipt_dir,
                     cwd,
                     command,
-                    identity,
-                    self.runtime_config_source.as_deref(),
-                    task_context.unwrap_or_default(),
-                )
-                .ok()
+                    reuse_identity: identity,
+                    full_identity: session_identity.as_deref(),
+                    runtime_config_source: self.runtime_config_source.as_deref(),
+                    task_context: task_context.unwrap_or_default(),
+                })
             });
-            if let (Some(identity), Some(fingerprint)) = (&identity, &fingerprint)
-                && let Some(output) = checkpoint::load(receipt_dir, fingerprint)
-            {
+            if let Some(receipt) = cached.as_ref().and_then(|lookup| lookup.receipt.as_ref()) {
                 self.remaining().map_err(prelaunch_failure)?;
                 session
                     .verify_current_authorization()
                     .map_err(prelaunch_failure)?;
-                let current_identity = session.verification_checkpoint_identity(command).ok();
-                let current_fingerprint = current_identity.as_ref().and_then(|current| {
+                let current_reuse_identity =
+                    checkpoint_reuse_identity(&session, command, isolated_local_rust_gate);
+                let current_fingerprint = current_reuse_identity.as_ref().and_then(|current| {
                     checkpoint::fingerprint(
                         cwd,
                         command,
@@ -159,20 +170,47 @@ impl Runner {
                     )
                     .ok()
                 });
-                if current_identity.as_ref() == Some(identity)
-                    && current_fingerprint.as_ref() == Some(fingerprint)
+                let legacy_matches = cached
+                    .as_ref()
+                    .and_then(|lookup| lookup.legacy_fingerprint.as_ref())
+                    .is_none_or(|matched_fingerprint| {
+                        let current_full_identity =
+                            session.verification_checkpoint_identity(command).ok();
+                        let current_full_fingerprint =
+                            current_full_identity.as_ref().and_then(|current| {
+                                checkpoint::fingerprint(
+                                    cwd,
+                                    command,
+                                    current,
+                                    self.runtime_config_source.as_deref(),
+                                    task_context.unwrap_or_default(),
+                                )
+                                .ok()
+                            });
+                        current_full_identity.as_ref() == session_identity.as_ref()
+                            && current_full_fingerprint.as_ref() == Some(matched_fingerprint)
+                    });
+                if current_reuse_identity.as_deref() == identity.as_deref()
+                    && current_fingerprint.as_ref()
+                        == cached.as_ref().map(|lookup| &lookup.fingerprint)
+                    && legacy_matches
                 {
                     return Ok(CheckpointedOutput {
-                        output,
+                        output: receipt.output.clone(),
                         reused: true,
-                        execution_identity: current_identity,
+                        execution_identity: Some(receipt.execution_identity.clone()),
                         input_revision,
                     });
                 }
             }
-            identity
-                .zip(fingerprint)
-                .map(|(identity, fingerprint)| (receipt_dir, fingerprint, identity))
+            identity.zip(cached).map(|(identity, lookup)| {
+                (
+                    receipt_dir,
+                    lookup.fingerprint,
+                    identity,
+                    session_identity.clone(),
+                )
+            })
         } else {
             None
         };
@@ -238,13 +276,14 @@ impl Runner {
                 super::super::VerificationReceiptStale
             );
         }
-        if let Some((dir, fingerprint, identity)) = checkpoint {
+        if let Some((dir, fingerprint, identity, provenance_identity)) = checkpoint {
             self.remaining()?;
             session
                 .verify_current_authorization()
                 .map_err(classify_execution_error)?;
-            let current_identity = session.verification_checkpoint_identity(command).ok();
-            if current_identity.as_ref() == Some(&identity) {
+            let current_reuse_identity =
+                checkpoint_reuse_identity(&session, command, isolated_local_rust_gate);
+            if current_reuse_identity.as_ref() == Some(&identity) {
                 let current_fingerprint = checkpoint::fingerprint(
                     cwd,
                     command,
@@ -253,8 +292,15 @@ impl Runner {
                     task_context.unwrap_or_default(),
                 )
                 .ok();
-                if current_fingerprint.as_ref() == Some(&fingerprint) {
-                    checkpoint::save(dir, fingerprint, crate::error::redact_secrets(&text))?;
+                if current_fingerprint.as_ref() == Some(&fingerprint)
+                    && let Some(provenance_identity) = provenance_identity
+                {
+                    checkpoint::save(
+                        dir,
+                        fingerprint,
+                        provenance_identity,
+                        crate::error::redact_secrets(&text),
+                    )?;
                 }
             }
         }

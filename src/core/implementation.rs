@@ -71,7 +71,9 @@ pub(crate) use controller::original_worker_state;
 pub(crate) use execution::arbitrate_code_review_finding;
 #[cfg(test)]
 pub(crate) use execution::mark_resume_started;
+#[cfg(test)]
 pub(crate) use execution::mark_resume_started_for_action;
+pub(crate) use execution::mark_resume_started_for_action_with_verification_recovery;
 pub(crate) use execution::record_failed_attempt;
 pub use execution::run;
 pub(crate) use execution::run_with_code_root_and_task_repo_options;
@@ -199,6 +201,9 @@ pub struct Implementation {
     pub completed_dependency_context: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manager_repair_context: Option<ManagerRepairContextV1>,
+    /// Bounded opaque correction data retained only while a resumed dispatch is in flight.
+    #[serde(default, skip_serializing)]
+    pub interrupted_correction_context: Option<String>,
     pub branch: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_branch: Option<String>,
@@ -290,6 +295,7 @@ pub(crate) struct RunOptions<'a> {
     require_independent_checks: bool,
     user_context: Option<&'a str>,
     latest_decision_uid: Option<&'a str>,
+    validated_direction: Option<&'a crate::core::planning_work::TaskDecisionRecordV1>,
     auto_publish_gate: Option<Arc<AtomicBool>>,
     claim_lease: Option<crate::core::task_claim::ClaimLeaseHandle>,
     computer_use: Option<ComputerUseRunContext>,
@@ -309,6 +315,7 @@ struct ExecutionPolicy<'a> {
     activity_root: Option<&'a Path>,
     user_context: Option<&'a str>,
     latest_decision_uid: Option<&'a str>,
+    validated_direction: Option<&'a crate::core::planning_work::TaskDecisionRecordV1>,
     publication_mode: PublicationMode,
     require_independent_checks: bool,
     auto_publish_gate: Option<&'a AtomicBool>,

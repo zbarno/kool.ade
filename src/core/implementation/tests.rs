@@ -69,6 +69,7 @@ pub(crate) fn run_generated_child(
             require_independent_checks: true,
             user_context: None,
             latest_decision_uid: None,
+            validated_direction: None,
             auto_publish_gate: None,
             claim_lease: None,
             computer_use: None,

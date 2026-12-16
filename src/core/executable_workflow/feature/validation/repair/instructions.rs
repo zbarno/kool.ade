@@ -76,6 +76,7 @@ pub(super) fn prepare(
                 "Repair the integrated code for project check {} (exit {exit_code}) within the approved feature scope. Preserve the project check and its acceptance criteria. Man.ager owns commits, verification and publication.",
                 index + 1
             )],
+            latest_applicable_direction: None,
             approved_task_baseline: evidence.head.clone(),
             allowed_execution_tools: vec![
                 "koolade_bash".into(),

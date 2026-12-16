@@ -1,31 +1,31 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
-const MAX_CANDIDATE_BYTES: usize = 2 * 1024 * 1024;
+pub(super) const MAX_CANDIDATE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_REPORT_BYTES: usize = 1024 * 1024;
 const MAX_PLAN_COMMANDS: usize = 128;
 const MAX_RECEIPT_OUTPUT_BYTES: usize = 4096;
-const CANDIDATE_NAME: &str = "verification-recovery/accepted-report.json";
+pub(super) const CANDIDATE_NAME: &str = "verification-recovery/accepted-report.json";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::core::implementation::verification::prepare) struct AcceptedCandidate {
     version: u32,
-    pub(super) binding: String,
-    revision: String,
+    pub(in crate::core::implementation::verification::prepare) binding: String,
+    pub(in crate::core::implementation::verification::prepare) revision: String,
     pub(super) report: Report,
-    pub(super) commands: Vec<String>,
-    completed: Vec<SuccessfulCheck>,
+    pub(in crate::core::implementation::verification::prepare) commands: Vec<String>,
+    pub(in crate::core::implementation::verification::prepare) completed: Vec<SuccessfulCheck>,
     pub(in crate::core::implementation::verification::prepare) in_flight: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::core::implementation::verification::prepare) struct SuccessfulCheck {
-    pub(super) command: String,
-    pub(super) execution_identity: Option<String>,
-    pub(super) input_revision: Option<String>,
-    pub(super) output: String,
+    pub(in crate::core::implementation::verification::prepare) command: String,
+    pub(in crate::core::implementation::verification::prepare) execution_identity: Option<String>,
+    pub(in crate::core::implementation::verification::prepare) input_revision: Option<String>,
+    pub(in crate::core::implementation::verification::prepare) output: String,
 }
 
 impl AcceptedCandidate {
@@ -78,17 +78,30 @@ impl AcceptedCandidate {
         expected_revision: &str,
     ) -> anyhow::Result<Option<Self>> {
         let path = dir.join(CANDIDATE_NAME);
+        let explicit_resume_pending = super::explicit_resume::has_intent(dir)?;
         let Some(bytes) = storage::read(&path, MAX_CANDIDATE_BYTES)? else {
+            anyhow::ensure!(
+                !explicit_resume_pending,
+                "Accepted verification report disappeared while an explicit recovery intent was pending"
+            );
             return Ok(None);
         };
         let candidate = match serde_json::from_slice::<Self>(&bytes) {
             Ok(candidate) if candidate.version == 1 => candidate,
             _ => {
+                anyhow::ensure!(
+                    !explicit_resume_pending,
+                    "Accepted verification report changed while an explicit recovery intent was pending"
+                );
                 storage::remove(&path)?;
                 return Ok(None);
             }
         };
         if candidate.ensure_bounded().is_err() {
+            anyhow::ensure!(
+                !explicit_resume_pending,
+                "Accepted verification report is invalid while an explicit recovery intent was pending"
+            );
             storage::remove(&path)?;
             return Ok(None);
         }
@@ -96,6 +109,7 @@ impl AcceptedCandidate {
         // Keep it even when inputs drift so the caller can stop safely instead
         // of turning the unknown outcome into a fresh dispatch.
         if candidate.in_flight.is_none()
+            && !explicit_resume_pending
             && (candidate.binding != expected_binding || candidate.revision != expected_revision)
         {
             storage::remove(&path)?;
@@ -180,7 +194,9 @@ impl AcceptedCandidate {
         Ok(())
     }
 
-    fn ensure_bounded(&self) -> anyhow::Result<()> {
+    pub(in crate::core::implementation::verification::prepare) fn ensure_bounded(
+        &self,
+    ) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.commands.len() <= MAX_PLAN_COMMANDS,
             "Verification candidate command count exceeds limit"

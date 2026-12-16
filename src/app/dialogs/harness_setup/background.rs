@@ -49,10 +49,33 @@ pub(super) fn refresh_in_flight() -> bool {
 }
 
 pub(crate) fn refresh_in_flight_for_task() -> bool {
+    #[cfg(test)]
+    if let Some(pending) = REFRESH_IN_FLIGHT_OVERRIDE.with(std::cell::Cell::get) {
+        return pending;
+    }
     let state = coordinator()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     task_refresh_pending(state.requested, state.worker.is_some())
+}
+
+#[cfg(test)]
+thread_local! {
+    static REFRESH_IN_FLIGHT_OVERRIDE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn with_refresh_in_flight_for_test<R>(pending: bool, run: impl FnOnce() -> R) -> R {
+    let previous =
+        REFRESH_IN_FLIGHT_OVERRIDE.with(|override_value| override_value.replace(Some(pending)));
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            REFRESH_IN_FLIGHT_OVERRIDE.with(|override_value| override_value.set(self.0));
+        }
+    }
+    let _restore = Restore(previous);
+    run()
 }
 
 fn task_refresh_pending(requested: bool, worker_retained: bool) -> bool {
@@ -64,10 +87,43 @@ fn task_refresh_pending(requested: bool, worker_retained: bool) -> bool {
 /// An unroutable saved provider requests verification; no probe runs on the
 /// caller's thread, and the existing route is never silently changed.
 pub(crate) fn request_refresh() {
+    #[cfg(test)]
+    if CAPTURE_REFRESH_REQUEST.with(|capture| {
+        if let Some(requested) = capture.borrow_mut().as_mut() {
+            *requested = true;
+            true
+        } else {
+            false
+        }
+    }) {
+        return;
+    }
     coordinator()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .requested = true;
+}
+
+#[cfg(test)]
+thread_local! {
+    static CAPTURE_REFRESH_REQUEST: std::cell::RefCell<Option<bool>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn capture_refresh_request_for_test<R>(run: impl FnOnce() -> R) -> (R, bool) {
+    let previous = CAPTURE_REFRESH_REQUEST.with(|capture| capture.replace(Some(false)));
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CAPTURE_REFRESH_REQUEST.with(|capture| *capture.borrow_mut() = self.0.take());
+        }
+    }
+    let restore = Restore(previous);
+    let result = run();
+    let requested =
+        CAPTURE_REFRESH_REQUEST.with(|capture| capture.borrow_mut().take().unwrap_or_default());
+    drop(restore);
+    (result, requested)
 }
 
 /// Decide whether a sweep may start: the one app-start sweep, or any sweep
@@ -223,87 +279,5 @@ pub(crate) fn poll_auto_refresh() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(unix)]
-    #[path = "automatic_refresh.rs"]
-    mod automatic_refresh;
-
-    #[test]
-    fn startup_sweep_is_one_shot_and_later_sweeps_need_a_request() {
-        // The app-start sweep always starts ...
-        assert!(sweep_should_start(false, false));
-        // ... and so does an explicit request after it has retired ...
-        assert!(sweep_should_start(true, true));
-        // ... but nothing is scheduled from elapsed time alone.
-        assert!(!sweep_should_start(true, false));
-        assert!(sweep_should_start(false, true));
-    }
-
-    #[test]
-    fn task_refresh_stays_pending_until_requested_work_is_retired() {
-        assert!(
-            task_refresh_pending(true, false),
-            "request awaits worker start"
-        );
-        assert!(
-            task_refresh_pending(false, true),
-            "retained worker awaits join/publication"
-        );
-        assert!(
-            !task_refresh_pending(false, false),
-            "retired failure cannot wait forever"
-        );
-    }
-
-    #[test]
-    fn an_inflight_scan_cannot_replace_changed_manual_path() {
-        let mut settings = HarnessSettings::default();
-        settings
-            .manual_executable_paths
-            .insert("pi".into(), "/new/pi".into());
-        let scan = CompletedScan {
-            started_at: 100,
-            generation: 1,
-            original_paths: BTreeMap::from([("pi".into(), "/old/pi".into())]),
-            results: vec![ProbeResult {
-                provider_id: "pi".into(),
-                ..Default::default()
-            }],
-        };
-        assert!(!merge_results(&mut settings, scan));
-        assert_eq!(settings.manual_executable_paths["pi"], "/new/pi");
-    }
-
-    #[test]
-    fn failed_background_probe_does_not_delete_saved_routes() {
-        let mut settings = HarnessSettings {
-            default_harness: Some("pi".into()),
-            ..Default::default()
-        };
-        settings.work_routes.insert(
-            "implementation".into(),
-            crate::persistence::harness_settings::WorkRoute {
-                harness: "pi".into(),
-                model: Some("chosen".into()),
-            },
-        );
-        let scan = CompletedScan {
-            started_at: 100,
-            generation: 1,
-            original_paths: BTreeMap::new(),
-            results: vec![ProbeResult {
-                provider_id: "pi".into(),
-                diagnostic_code: Some(ProbeDiagnosticCode::InternalProbeFailure),
-                ..Default::default()
-            }],
-        };
-        assert!(!merge_results(&mut settings, scan));
-        assert_eq!(settings.default_harness.as_deref(), Some("pi"));
-        assert_eq!(
-            settings.work_routes["implementation"].model.as_deref(),
-            Some("chosen")
-        );
-    }
-}
+#[path = "background/tests.rs"]
+mod tests;

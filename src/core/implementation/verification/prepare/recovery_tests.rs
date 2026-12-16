@@ -258,3 +258,17 @@ fn revision_drift_preserves_unresolved_marker_and_cannot_rearm_command() {
             .has_unresolved_marker()
     );
 }
+
+#[test]
+fn pending_explicit_intent_keeps_a_cleared_candidate_fail_closed() {
+    let candidate = AcceptedCandidate::new(
+        "z".repeat(64),
+        "revision-1".into(),
+        report(),
+        vec!["cargo +1.98.1 fmt --all --check".into()],
+    )
+    .unwrap();
+    assert!(!candidate.has_unresolved_marker());
+    assert!(candidate_requires_fail_closed(&candidate, true));
+    assert!(!candidate_requires_fail_closed(&candidate, false));
+}

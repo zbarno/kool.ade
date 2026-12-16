@@ -2,6 +2,7 @@
 use super::*;
 mod answer;
 mod choice;
+mod failed_guidance;
 pub(super) use choice::card;
 
 pub(super) fn paint(
@@ -202,6 +203,11 @@ pub(super) fn paint(
         }
     }
     if !needs_answer {
+        if failed_guidance::eligible(state, brief) {
+            ui.collapsing("Add guidance before resuming", |ui| {
+                answer::paint_guidance(ui, surface, state);
+            });
+        }
         details::paint_primary(ui, surface, state, checks_unavailable);
     }
     ui.add_space(18.0);
