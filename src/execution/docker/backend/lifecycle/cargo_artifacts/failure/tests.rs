@@ -99,6 +99,20 @@ fn snapshot() -> WorkspaceSnapshot {
     snapshot
 }
 
+#[test]
+fn recovered_workspace_snapshot_without_git_provenance_cannot_reuse_artifacts() {
+    let request = request("cargo test --locked --offline --lib focused_fixture");
+    let recovered = snapshot();
+    assert!(recovered.cache_provenance_missing());
+    let key = super::super::key::CargoArtifactKeyV1::for_request(&request, &recovered);
+
+    assert!(key.is_none());
+    assert!(
+        super::super::key::CargoArtifactKeyV1::for_request(&request, &recovered.runtime_copy())
+            .is_none()
+    );
+}
+
 fn events(stderr: &str, stdout: &str) -> Vec<ExecutionEventV1> {
     [
         (

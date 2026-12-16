@@ -89,6 +89,8 @@ pub(super) fn capture_excluding(
         archive,
         manifest,
         scope_root: None,
+        staged_git_identity: None,
+        cache_provenance_missing: false,
     })
 }
 
