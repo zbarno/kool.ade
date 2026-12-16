@@ -10,11 +10,16 @@ const EXECUTION_ID: &str = "6e1a2f67-8203-45e4-a6aa-f0ed30ceec9f";
 #[test]
 fn store_uses_owner_only_directory_and_uuid_filename() {
     let staging = tempfile::tempdir().unwrap();
+    fs::set_permissions(staging.path(), fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(
         fs::metadata(staging.path()).unwrap().permissions().mode() & 0o777,
-        0o700
+        0o755
     );
     store(staging.path(), EXECUTION_ID, b"<testsuites/>").unwrap();
+    assert_eq!(
+        fs::metadata(staging.path()).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
 
     let directory = staging.path().join("nextest-reports");
     let report = directory.join(format!("{EXECUTION_ID}.xml"));
