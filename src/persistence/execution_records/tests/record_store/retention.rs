@@ -57,8 +57,7 @@ fn completed_history_retention_enforces_aggregate_byte_quota() {
         "koolade-execution-retention-bytes-{}",
         uuid::Uuid::new_v4()
     ));
-    let _home = crate::test_support::KooladeHomeGuard::set(&root);
-    let owner = owner_instance_id().unwrap();
+    let owner = super::super::super::owner::owner_instance_id_at(&root).unwrap();
     let mut completed = record();
     completed.owner_instance_id = owner.clone();
     completed.ended_at_unix_ms = Some(completed.updated_at_unix_ms);
@@ -68,7 +67,7 @@ fn completed_history_retention_enforces_aggregate_byte_quota() {
         .join("executions")
         .join(&completed.task_id)
         .join(format!("{}.json", completed.execution_id));
-    save(&completed).unwrap();
+    super::super::super::store::save_at(&root, &completed).unwrap();
 
     super::super::super::retention::prune_completed_with_limits(
         &root.join("executions"),

@@ -7,6 +7,7 @@ mod catalog;
 pub(super) mod checkpoint;
 mod commit;
 pub(super) mod correction_context;
+mod interrupted_context;
 pub(super) mod prompt;
 mod request;
 mod requirements;
@@ -35,4 +36,9 @@ pub(super) fn plan_commands(
 }
 
 mod prepare;
+pub(in crate::core::implementation) use prepare::arm_explicit_deadline_resume;
 pub(super) use prepare::prepare_verified;
+
+pub(super) fn clear_known_test_failure(dir: &Path) {
+    prepare::clear_known_test_failure(dir);
+}

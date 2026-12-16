@@ -275,4 +275,6 @@ mod tests;
 #[cfg(test)]
 pub(crate) use telemetry::telemetry_test_session;
 #[cfg(test)]
-pub(crate) use tests::verification_checkpoint_test_session;
+pub(crate) use tests::{
+    verification_checkpoint_test_session, verification_checkpoint_test_session_with_destination_sha,
+};

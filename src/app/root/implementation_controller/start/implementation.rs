@@ -219,10 +219,12 @@ impl KooladeApp {
                 return;
             }
             if queue_start.resuming {
-                match crate::core::implementation::mark_resume_started_for_action(
+                let previous_failure = queue_start.previous_queue.blocked.get(&ticket);
+                match crate::core::implementation::mark_resume_started_for_action_with_verification_recovery(
                     &p.state.planning_store.root,
                     &ticket,
                     manual,
+                    previous_failure,
                 ) {
                     Ok(Some(state)) => {
                         let failure = queue_start.previous_queue.blocked.get(&ticket);

@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn staged_git_identity_changes_exact_and_dependency_cache_keys() {
+    let legacy = super::key();
+    let mut staged = legacy.clone();
+    staged.staged_git_identity = Some("v1:staged-a".into());
+    let mut changed = staged.clone();
+    changed.staged_git_identity = Some("v1:staged-b".into());
+
+    assert_ne!(legacy.id().unwrap(), staged.id().unwrap());
+    assert_ne!(staged.id().unwrap(), changed.id().unwrap());
+    assert_ne!(
+        staged.dependency_id().unwrap(),
+        changed.dependency_id().unwrap()
+    );
+}
+
+#[test]
 fn source_edits_invalidate_exact_outputs_but_keep_dependency_identity() {
     let original = key();
     let mut changed = original.clone();

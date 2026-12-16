@@ -17,7 +17,9 @@ use crate::execution::{
         ResourceMetricsV1,
     },
 };
-pub(crate) use checkpoint_fixture::verification_checkpoint_test_session;
+pub(crate) use checkpoint_fixture::{
+    verification_checkpoint_test_session, verification_checkpoint_test_session_with_destination_sha,
+};
 
 struct FakeBackend {
     request: Mutex<Option<ExecutionRequestV1>>,

@@ -1,6 +1,20 @@
 use std::{fs, io::Read, path::PathBuf};
+mod display_index;
+#[cfg(test)]
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+};
+
+#[cfg(test)]
+pub(crate) static LOAD_COUNTS: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
 
 use super::{ExecutionRecordV1, record::is_canonical_uuid};
+
+pub(super) enum ScannedRecord {
+    Terminal(super::validation_cache::TerminalRecordSummary),
+    Other(Box<ExecutionRecordV1>),
+}
 
 pub(super) const MAX_RECORD_BYTES: u64 = 1024 * 1024;
 
@@ -85,13 +99,88 @@ pub(crate) fn load_at(
     task_id: &str,
     execution_id: &str,
 ) -> Result<Option<ExecutionRecordV1>, String> {
+    #[cfg(test)]
+    LOAD_COUNTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .entry(task_id.to_owned())
+        .and_modify(|count| *count += 1)
+        .or_insert(1);
     if !is_canonical_uuid(task_id) || !is_canonical_uuid(execution_id) {
         return Err("execution record lookup identity is invalid".into());
     }
-    let path = state_root
+    let path = record_path_at(state_root, task_id, execution_id);
+    let Some(bytes) = read_record_bytes(path)? else {
+        return Ok(None);
+    };
+    let record: ExecutionRecordV1 =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    record.validate()?;
+    if record.task_id != task_id || record.execution_id != execution_id {
+        return Err("execution record path does not match its identity".into());
+    }
+    Ok(Some(record))
+}
+
+pub(super) fn load_for_scan_at(
+    state_root: &std::path::Path,
+    task_id: &str,
+    execution_id: &str,
+) -> Result<Option<ScannedRecord>, String> {
+    if !is_canonical_uuid(task_id) || !is_canonical_uuid(execution_id) {
+        return Err("execution record lookup identity is invalid".into());
+    }
+    let Some(file) = open_record_file(record_path_at(state_root, task_id, execution_id))? else {
+        return Ok(None);
+    };
+    let bytes = read_file_bytes(file)?;
+    let record_digest = super::validation_cache::digest(&bytes);
+    #[cfg(test)]
+    super::validation_cache::record_bytes_read(state_root, bytes.len());
+    if let Some(summary) =
+        super::validation_cache::terminal_summary(state_root, task_id, execution_id, &record_digest)
+    {
+        return Ok(Some(ScannedRecord::Terminal(summary)));
+    }
+    let record: ExecutionRecordV1 =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    record.validate()?;
+    if record.task_id != task_id || record.execution_id != execution_id {
+        return Err("execution record path does not match its identity".into());
+    }
+    if is_terminal_and_clean(&record) {
+        let summary = super::validation_cache::TerminalRecordSummary {
+            owner_instance_id: record.owner_instance_id,
+            updated_at_unix_ms: record.updated_at_unix_ms,
+        };
+        super::validation_cache::remember_terminal(
+            state_root,
+            task_id,
+            execution_id,
+            &record_digest,
+            summary.clone(),
+        );
+        return Ok(Some(ScannedRecord::Terminal(summary)));
+    }
+    Ok(Some(ScannedRecord::Other(Box::new(record))))
+}
+
+fn record_path_at(state_root: &std::path::Path, task_id: &str, execution_id: &str) -> PathBuf {
+    state_root
         .join("executions")
         .join(task_id)
-        .join(format!("{execution_id}.json"));
+        .join(format!("{execution_id}.json"))
+}
+
+fn read_record_bytes(path: PathBuf) -> Result<Option<Vec<u8>>, String> {
+    let Some(file) = open_record_file(path)? else {
+        return Ok(None);
+    };
+    read_file_bytes(file).map(Some)
+}
+
+fn open_record_file(path: PathBuf) -> Result<Option<fs::File>, String> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -116,6 +205,17 @@ pub(crate) fn load_at(
     if metadata.len() > MAX_RECORD_BYTES {
         return Err("execution record exceeds its size limit".into());
     }
+    Ok(Some(file))
+}
+
+fn read_file_bytes(file: fs::File) -> Result<Vec<u8>, String> {
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err("execution record is not a regular file".into());
+    }
+    if metadata.len() > MAX_RECORD_BYTES {
+        return Err("execution record exceeds its size limit".into());
+    }
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
     file.take(MAX_RECORD_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -123,23 +223,22 @@ pub(crate) fn load_at(
     if bytes.len() as u64 > MAX_RECORD_BYTES {
         return Err("execution record exceeds its size limit".into());
     }
-    let record: ExecutionRecordV1 =
-        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    record.validate()?;
-    if record.task_id != task_id || record.execution_id != execution_id {
-        return Err("execution record path does not match its identity".into());
-    }
-    Ok(Some(record))
+    Ok(bytes)
 }
 
 /// Load the most recently updated durable execution record for a task.
 pub fn latest_for_task(task_id: &str) -> Result<Option<ExecutionRecordV1>, String> {
+    latest_for_task_at(&crate::persistence::state_root(), task_id)
+}
+
+fn latest_for_task_at(
+    root: &std::path::Path,
+    task_id: &str,
+) -> Result<Option<ExecutionRecordV1>, String> {
     if !is_canonical_uuid(task_id) {
         return Err("execution record lookup identity is invalid".into());
     }
-    let directory = crate::persistence::state_root()
-        .join("executions")
-        .join(task_id);
+    let directory = root.join("executions").join(task_id);
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -165,7 +264,7 @@ pub fn latest_for_task(task_id: &str) -> Result<Option<ExecutionRecordV1>, Strin
         if !is_canonical_uuid(execution_id) {
             continue;
         }
-        let Some(record) = load(task_id, execution_id)? else {
+        let Some(record) = load_at(root, task_id, execution_id)? else {
             continue;
         };
         if latest.as_ref().is_none_or(|current| {
@@ -176,4 +275,20 @@ pub fn latest_for_task(task_id: &str) -> Result<Option<ExecutionRecordV1>, Strin
         }
     }
     Ok(latest)
+}
+
+/// Display-only lookup backed by a bounded metadata index. Every call checks
+/// filesystem metadata, so local writes, removals, corruption and external
+/// replacement invalidate the relevant entry before the selected record is
+/// loaded through the normal validating loader.
+pub fn latest_for_task_display(task_id: &str) -> Result<Option<ExecutionRecordV1>, String> {
+    display_index::latest_for_task_display(task_id)
+}
+
+#[cfg(test)]
+pub(crate) fn latest_for_task_display_at_for_test(
+    root: &std::path::Path,
+    task_id: &str,
+) -> Result<Option<ExecutionRecordV1>, String> {
+    display_index::latest_for_task_display_at_for_test(root, task_id)
 }

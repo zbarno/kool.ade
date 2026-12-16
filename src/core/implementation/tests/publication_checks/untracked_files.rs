@@ -79,6 +79,7 @@ fn assert_untracked_source_is_rejected(file_name: &str, ignored: bool) {
         activity_root: None,
         user_context: None,
         latest_decision_uid: None,
+        validated_direction: None,
         publication_mode: PublicationMode::CreatePullRequest,
         require_independent_checks: false,
         auto_publish_gate: None,

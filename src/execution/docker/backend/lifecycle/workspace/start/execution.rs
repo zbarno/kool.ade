@@ -38,11 +38,7 @@ pub(super) fn new_execution(
             lease_expires_at_unix_ms,
             started_at_unix_ms: admitted_at_unix_ms,
             task_lock,
-            workspace_snapshot: Some(WorkspaceSnapshot {
-                archive: Vec::new(),
-                manifest: snapshot.manifest.clone(),
-                scope_root: snapshot.scope_root.clone(),
-            }),
+            workspace_snapshot: Some(snapshot.runtime_copy()),
             root_package_name: super::super::super::cargo_artifacts::root_package_name(
                 request, snapshot,
             ),

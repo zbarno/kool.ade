@@ -13,6 +13,7 @@ pub(super) fn run(
     runner: &Runner,
     user_context: Option<&str>,
     latest_decision_uid: Option<&str>,
+    validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
     accrual: Option<&crate::core::time_accrual::AgentSpan>,
     computer_use: Option<&crate::core::implementation::ComputerUseRunContext>,
 ) -> anyhow::Result<Report> {
@@ -28,12 +29,12 @@ pub(super) fn run(
             &prior_detail,
         )?;
     }
-    let prior_failure = resume_failure_context(&prior_detail);
+    let mut prior_failure = super::super::interrupted_context::prepare(state);
     let mut feedback = String::new();
     let mut latest_correction: Option<(&'static str, String)> = None;
-    state.detail =
-        "Starting a fresh attempt budget; previous work and evidence are preserved.".into();
     let mut previous_response = String::new();
+    let mut known_failure_feedback_in_flight: Option<String> = None;
+    let mut delivered_known_failure_feedback: Option<String> = None;
     let mut machine_repair_assignment = false;
     let mut machine_repair_context = String::new();
     let specification = state.approved_specification.clone().unwrap_or_default();
@@ -104,6 +105,7 @@ pub(super) fn run(
                 verification_corrections,
                 machine_repair_assignment,
                 latest_decision_uid,
+                latest_direction: validated_direction,
             },
             computer_use,
         )?;
@@ -114,7 +116,13 @@ pub(super) fn run(
         // execution, and publication never join the bill.
         let span_guard = accrual.and_then(crate::core::time_accrual::span_begin);
         let outcome = match harness.execute(&request) {
-            Ok(outcome) => outcome,
+            Ok(outcome) => {
+                if let Some(feedback_id) = known_failure_feedback_in_flight.take() {
+                    super::recovery::confirm_feedback_delivery(dir, Some(feedback_id.as_str()));
+                    delivered_known_failure_feedback = Some(feedback_id);
+                }
+                outcome
+            }
             Err(error) => {
                 runner.remaining()?;
                 let detail = error.detail();
@@ -205,10 +213,24 @@ pub(super) fn run(
             approved_reference.as_deref(),
             user_context,
             latest_decision_uid,
+            delivered_known_failure_feedback.as_deref(),
             response.parsed,
         )?;
         let (failure, verification_failure) = match check_result {
-            verify::ReportCheckResult::Passed(report) => break report,
+            verify::ReportCheckResult::Passed(report) => {
+                super::super::interrupted_context::clear(state);
+                break report;
+            }
+            verify::ReportCheckResult::CorrectiveFeedback {
+                detail,
+                feedback_id,
+            } => {
+                prior_failure.clear();
+                feedback.clear();
+                known_failure_feedback_in_flight = Some(feedback_id);
+                delivered_known_failure_feedback = None;
+                (detail, true)
+            }
             verify::ReportCheckResult::Failed {
                 detail,
                 verification_failure,
@@ -219,6 +241,8 @@ pub(super) fn run(
         } else {
             "report"
         };
+        // The newly saved failure is now the authoritative correction context.
+        state.interrupted_correction_context = None;
         latest_correction = Some((phase, failure.clone()));
         feedback.push_str(&format!("\nAttempt {attempt} ({phase}): {failure}\n"));
         if blocked_report {

@@ -105,6 +105,7 @@ fn resumed_worker_receives_the_submitted_task_decision() {
             require_independent_checks: false,
             user_context: Some("I choose option (b): reissue the corrected footprint predicate."),
             latest_decision_uid: None,
+            validated_direction: None,
             auto_publish_gate: None,
             claim_lease: None,
             computer_use: None,

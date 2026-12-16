@@ -3,6 +3,16 @@ mod attempts;
 mod checks;
 mod recovery;
 
+pub(super) fn clear_known_test_failure(dir: &Path) {
+    recovery::clear_for_explicit_retry(dir);
+}
+
+pub(in crate::core::implementation) fn arm_explicit_deadline_resume(
+    dir: &Path,
+) -> anyhow::Result<bool> {
+    recovery::arm_explicit_deadline_resume(dir)
+}
+
 #[allow(clippy::too_many_arguments)] // These are run-scoped policies passed through verification.
 pub(in crate::core::implementation) fn prepare_verified(
     planning_store: Option<&crate::artifacts::planning_store::PlanningStore>,
@@ -14,6 +24,7 @@ pub(in crate::core::implementation) fn prepare_verified(
     runner: &Runner,
     user_context: Option<&str>,
     latest_decision_uid: Option<&str>,
+    validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
     accrual: Option<&crate::core::time_accrual::AgentSpan>,
     computer_use: Option<&crate::core::implementation::ComputerUseRunContext>,
 ) -> anyhow::Result<()> {
@@ -53,6 +64,7 @@ pub(in crate::core::implementation) fn prepare_verified(
             runner,
             user_context,
             latest_decision_uid,
+            validated_direction,
             accrual,
             computer_use,
         )?;

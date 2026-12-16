@@ -40,6 +40,8 @@ pub(in crate::app::root) fn recoverable_tickets(
         .map(|(ticket, _)| ticket.clone())
         .collect::<Vec<_>>();
     let mut backoff_changed = false;
+    let mut request_discovery = false;
+    let mut retry_rollback = Vec::new();
     for ticket in exhausted {
         if let Some(failure) = project.queue.blocked.get_mut(&ticket) {
             failure.recovery = crate::core::implementation::RecoveryDisposition::UserAction;
@@ -82,6 +84,7 @@ pub(in crate::app::root) fn recoverable_tickets(
         let Some(binding) = failure.capability_refresh_binding.as_ref() else {
             continue;
         };
+        let retry_armed = failure.capability_refresh_retries > 0;
         let task_routes = project
             .task_documents
             .iter()
@@ -89,9 +92,10 @@ pub(in crate::app::root) fn recoverable_tickets(
             .and_then(|doc| doc.metadata.as_ref())
             .map(|metadata| metadata.routing_overrides.clone())
             .unwrap_or_default();
-        match crate::app::root::harness_selection::capability_refresh_route_state_with_proof(
+        match crate::app::root::harness_selection::capability_refresh_route_state_with_retry(
             binding,
             failure.capability_refresh_proof.as_ref(),
+            retry_armed,
             &project.state.harness_routes.routes,
             &task_routes,
         ) {
@@ -102,6 +106,20 @@ pub(in crate::app::root) fn recoverable_tickets(
                 if let Some(failure) = project.queue.blocked.get_mut(&ticket) {
                     failure.retry_after_unix_ms = Some(now.saturating_add(5_000));
                     backoff_changed = true;
+                }
+            }
+            crate::app::root::harness_selection::CapabilityRefreshRouteState::Failed
+                if retry_discovery_once_is_safe(project, &ticket, &task_routes) =>
+            {
+                if let Some(previous) = project.queue.blocked.get(&ticket).cloned() {
+                    retry_rollback.push((ticket.clone(), previous));
+                }
+                if let Some(failure) = project.queue.blocked.get_mut(&ticket) {
+                    failure.capability_refresh_retries = 1;
+                    failure.retry_after_unix_ms = Some(now.saturating_add(5_000));
+                    failure.message = "The selected CLI proof refresh did not complete. Retrying CLI discovery once for the unchanged, valid Implementer route; no task will be dispatched until newer proof arrives.".into();
+                    backoff_changed = true;
+                    request_discovery = true;
                 }
             }
             state => {
@@ -118,12 +136,51 @@ pub(in crate::app::root) fn recoverable_tickets(
             }
         }
     }
-    if backoff_changed && let Err(error) = project.queue.save(&project.state.planning_store.root) {
-        project.queue.last_error =
-            format!("Cannot persist capability refresh retry time: {error:#}");
-        return Vec::new();
+    if backoff_changed {
+        if let Err(error) = project.queue.save(&project.state.planning_store.root) {
+            for (ticket, previous) in retry_rollback {
+                project.queue.blocked.insert(ticket, previous);
+            }
+            project.queue.last_error =
+                format!("Cannot persist capability refresh retry time: {error:#}");
+            return Vec::new();
+        }
+        if request_discovery {
+            crate::app::dialogs::request_cli_auto_refresh();
+        }
     }
     recovery
+}
+
+fn retry_discovery_once_is_safe(
+    project: &Project,
+    ticket: &str,
+    task_routes: &std::collections::BTreeMap<
+        String,
+        crate::persistence::harness_settings::WorkRoute,
+    >,
+) -> bool {
+    let Some(failure) = project.queue.blocked.get(ticket) else {
+        return false;
+    };
+    let Some(binding) = failure.capability_refresh_binding.as_ref() else {
+        return false;
+    };
+    if failure.capability_refresh_retries != 0 {
+        return false;
+    }
+    let Some(proof) = failure.capability_refresh_proof.as_ref() else {
+        return false;
+    };
+    let (settings, load_diagnostic) = crate::persistence::harness_settings::load();
+    load_diagnostic.is_none()
+        && crate::app::root::harness_selection::capability_refresh_binding_matches_current_route(
+            binding,
+            Some(proof),
+            &settings,
+            &project.state.harness_routes.routes,
+            task_routes,
+        )
 }
 
 #[cfg(test)]

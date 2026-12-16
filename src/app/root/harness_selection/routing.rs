@@ -4,8 +4,9 @@ use crate::harness::AiHarness;
 mod capability_refresh;
 mod resolve;
 pub(crate) use capability_refresh::{
-    CapabilityRefreshRouteState, capability_refresh_route_state,
-    capability_refresh_route_state_with_proof,
+    CapabilityRefreshRouteState, capability_refresh_binding_matches_current_route,
+    capability_refresh_route_state, capability_refresh_route_state_with_proof,
+    capability_refresh_route_state_with_retry,
 };
 pub(crate) use resolve::{has_selected_route_for_project_task, selected_harness_route};
 
