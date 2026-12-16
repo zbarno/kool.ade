@@ -3,6 +3,9 @@ use sha2::Digest as _;
 
 const RETRY_PRIOR_RECEIPT_FILE: &str = "code-review-retry-prior-v1.json";
 
+mod direction;
+pub(in crate::core::implementation) use direction::has_fresh_explicit_direction;
+
 #[derive(Clone, Debug)]
 pub(in crate::core::implementation) struct ReviewUnableRetryProof {
     pub(super) prior_receipt_sha256: String,
@@ -51,15 +54,7 @@ pub(in crate::core::implementation) fn resume_review_unable_without_verification
     {
         return Ok(None);
     }
-    let expected_task_spec_hash = format!(
-        "{:x}",
-        sha2::Sha256::digest(serde_json::to_vec(&(
-            1_u16,
-            task.approved_plan_sha256.as_str(),
-            state.ticket_text.as_str()
-        ))?)
-    );
-    if task.task_spec_sha256.as_deref() != Some(expected_task_spec_hash.as_str()) {
+    if !task_spec_matches_state(&task, state)? {
         return Ok(None);
     }
     review::validate_review_retry_inputs(dir, state, runner)?;
@@ -84,6 +79,21 @@ pub(in crate::core::implementation) fn resume_review_unable_without_verification
         save_retry_prior_receipt(dir, &receipt)?;
     }
     Ok(Some(proof))
+}
+
+pub(in crate::core::implementation) fn task_spec_matches_state(
+    task: &crate::core::lifecycle::TaskRecord,
+    state: &Implementation,
+) -> anyhow::Result<bool> {
+    let expected = format!(
+        "{:x}",
+        sha2::Sha256::digest(serde_json::to_vec(&(
+            1_u16,
+            task.approved_plan_sha256.as_str(),
+            state.ticket_text.as_str()
+        ))?)
+    );
+    Ok(task.task_spec_sha256.as_deref() == Some(expected.as_str()))
 }
 
 fn is_pure_review_unable(receipt: &CodeReviewReceiptV1) -> bool {

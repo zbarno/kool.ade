@@ -27,9 +27,12 @@ pub(in crate::core::implementation) fn prepare_verified(
     validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
     accrual: Option<&crate::core::time_accrual::AgentSpan>,
     computer_use: Option<&crate::core::implementation::ComputerUseRunContext>,
+    force_author_correction: bool,
+    protect_verified_artifacts: bool,
 ) -> anyhow::Result<()> {
     let (clean, head) = workspace::prepare_workspace(repo, dir, state, runner)?;
-    let already_verified = requirements::already_verified(dir, state, clean, &head)?;
+    let already_verified =
+        !force_author_correction && requirements::already_verified(dir, state, clean, &head)?;
     let review_refresh_resume = crate::core::implementation::load_code_review_refresh_for_state(
         dir,
         state.verified_head.as_deref(),
@@ -43,6 +46,9 @@ pub(in crate::core::implementation) fn prepare_verified(
         return Ok(());
     }
     if !already_verified {
+        let correction_baseline = protect_verified_artifacts
+            .then(|| state.verified_head.clone())
+            .flatten();
         if recovery::resume_if_present(
             planning_store,
             activity_root,
@@ -52,6 +58,7 @@ pub(in crate::core::implementation) fn prepare_verified(
             user_context,
             latest_decision_uid,
             &head,
+            correction_baseline.as_deref(),
         )? {
             return Ok(());
         }
@@ -67,8 +74,17 @@ pub(in crate::core::implementation) fn prepare_verified(
             validated_direction,
             accrual,
             computer_use,
+            force_author_correction,
         )?;
-        let result = commit::finalize_verified(planning_store, dir, state, runner, report, &head);
+        let result = commit::finalize_verified(
+            planning_store,
+            dir,
+            state,
+            runner,
+            report,
+            &head,
+            correction_baseline.as_deref(),
+        );
         recovery::AcceptedCandidate::clear(dir)?;
         return result;
     }

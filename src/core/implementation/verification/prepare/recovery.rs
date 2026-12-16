@@ -28,6 +28,7 @@ pub(super) fn resume_if_present(
     user_context: Option<&str>,
     latest_decision_uid: Option<&str>,
     expected_head: &str,
+    correction_baseline: Option<&str>,
 ) -> anyhow::Result<bool> {
     let approved_reference = super::super::approved_reference::for_task(planning_store, state)?;
     let (binding, revision) = binding(
@@ -146,6 +147,7 @@ pub(super) fn resume_if_present(
         runner,
         candidate.report,
         expected_head,
+        correction_baseline,
     );
     AcceptedCandidate::clear(dir)?;
     result?;

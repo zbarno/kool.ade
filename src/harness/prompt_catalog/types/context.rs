@@ -151,6 +151,7 @@ pub enum RolePayloadV1 {
         assigned_subtasks: Vec<String>,
         immutable_baseline: String,
         allowed_execution_tools: Vec<String>,
+        force_author_correction: bool,
     },
     SpecSync {
         approved_requirements: Vec<String>,
@@ -161,6 +162,7 @@ pub enum RolePayloadV1 {
         latest_applicable_direction: Option<RepairDirectionRefV1>,
         approved_task_baseline: String,
         allowed_execution_tools: Vec<String>,
+        force_author_correction: bool,
     },
     Pr {
         reviewed_task_refs: Vec<String>,

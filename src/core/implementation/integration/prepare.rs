@@ -226,6 +226,8 @@ pub(super) fn prepare_integration(
                 None,
                 policy.accrual.as_ref(),
                 policy.computer_use,
+                false,
+                false,
             );
             let unresolved = unresolved_paths(runner, &integration.task_repository)?;
             if !unresolved.is_empty() {

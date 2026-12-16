@@ -14,6 +14,7 @@ pub(super) struct DispatchContext<'a> {
     pub attempt: usize,
     pub verification_corrections: usize,
     pub machine_repair_assignment: bool,
+    pub force_author_correction: bool,
     pub latest_decision_uid: Option<&'a str>,
     pub latest_direction: Option<&'a crate::core::planning_work::TaskDecisionRecordV1>,
 }

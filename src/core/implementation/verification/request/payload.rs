@@ -164,12 +164,14 @@ pub(super) fn build_role_input(
                 .map(|direction| direction.reference.clone()),
             approved_task_baseline: state.base_commit.clone(),
             allowed_execution_tools,
+            force_author_correction: dispatch.force_author_correction,
         },
         _ => RolePayloadV1::Worker {
             assigned_task: state.ticket_text.clone(),
             assigned_subtasks: Vec::new(),
             immutable_baseline: state.base_commit.clone(),
             allowed_execution_tools,
+            force_author_correction: dispatch.force_author_correction,
         },
     };
     Ok(RoleInputV1 {

@@ -8,12 +8,14 @@ pub(super) fn finalize_verified(
     runner: &Runner,
     report: Report,
     head: &str,
+    correction_baseline: Option<&str>,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         runner.git(&state.task_repository, &["rev-parse", "HEAD"])? == head,
         "Agent changed commit history; refusing a non-atomic task commit"
     );
     initial_reconciliation::support::generated::stage_task(runner, state, dir)?;
+    ensure_correction_has_changes(runner, &state.task_repository, correction_baseline)?;
     if !runner
         .git(&state.task_repository, &["diff", "--cached", "--name-only"])?
         .is_empty()
@@ -83,4 +85,130 @@ pub(super) fn finalize_verified(
     }
     state.status = ImplementationStatus::ReadyToPublish;
     save(dir, state)
+}
+
+fn ensure_correction_has_changes(
+    runner: &Runner,
+    repository: &Path,
+    correction_baseline: Option<&str>,
+) -> anyhow::Result<()> {
+    let Some(baseline) = correction_baseline else {
+        return Ok(());
+    };
+    let current_head = runner.git(repository, &["rev-parse", "HEAD"])?;
+    let staged = runner.git(repository, &["diff", "--cached", "--name-only", "-z"])?;
+    validate_correction_changes(baseline, &current_head, &staged)
+}
+
+fn validate_correction_changes(
+    baseline: &str,
+    current_head: &str,
+    staged_paths: &str,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        current_head != baseline || !staged_paths.trim().is_empty(),
+        "Author correction produced no implementation edits; the previously verified report and lifecycle evidence were preserved"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+/// This exercises `finalize_verified` against Git, proving a no-edit correction exits before the
+/// verified report or lifecycle evidence changes. A pure guard test cannot prove call ordering.
+/// External dependency: Git; setup cost: one temporary repository and sentinel evidence files.
+fn no_edit_correction_preserves_verified_artifacts() {
+    use std::{
+        process::Command,
+        sync::{Arc, atomic::AtomicBool, mpsc},
+        time::{Duration, Instant},
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let repository = dir.path().join("task");
+    std::fs::create_dir(&repository).unwrap();
+    let run_git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&repository)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    run_git(&["init", "--quiet", "--initial-branch=main"]);
+    run_git(&["config", "user.name", "Test User"]);
+    run_git(&["config", "user.email", "test@example.invalid"]);
+    std::fs::write(repository.join("source.txt"), "verified source\n").unwrap();
+    run_git(&["add", "source.txt"]);
+    run_git(&["commit", "--quiet", "-m", "verified source"]);
+    let baseline = run_git(&["rev-parse", "HEAD"]);
+    let (progress, _receiver) = mpsc::channel();
+    let runner = Runner {
+        gh: "unused".into(),
+        runtime_config_source: None,
+        deadline: Instant::now() + Duration::from_secs(60),
+        cancel: Arc::new(AtomicBool::new(false)),
+        progress,
+        authorization_verifier: None,
+    };
+    let prior_report = b"previous verified report";
+    let author = b"previous verified author";
+    let lifecycle = b"previous lifecycle QA receipt";
+    std::fs::write(dir.path().join("verified-report.json"), prior_report).unwrap();
+    std::fs::write(dir.path().join("verified-author-identity-v1.json"), author).unwrap();
+    std::fs::write(dir.path().join("lifecycle-receipt.json"), lifecycle).unwrap();
+
+    let mut state: Implementation = serde_json::from_value(serde_json::json!({
+        "ticket": "task.md",
+        "ticket_text": "# Task\n\nFeature: 00000000-0000-4000-8000-000000000001\n",
+        "branch": "topic/task",
+        "base": "main",
+        "base_commit": baseline.clone(),
+        "task_repository": repository.clone(),
+        "task_repository_kind": "clone",
+        "status": "verifying",
+        "detail": "",
+        "pr_url": null,
+        "verified_head": baseline.clone()
+    }))
+    .unwrap();
+    let replacement_report = Report {
+        status: ReportStatus::Complete,
+        blocker_disposition: BlockerDisposition::None,
+        summary: "replacement report".into(),
+        acceptance_criteria: Vec::new(),
+        verification: Vec::new(),
+        remaining: Vec::new(),
+        human_choices: Vec::new(),
+    };
+
+    let result = finalize_verified(
+        None,
+        dir.path(),
+        &mut state,
+        &runner,
+        replacement_report,
+        &baseline,
+        Some(&baseline),
+    );
+
+    assert!(result.is_err_and(|error| error.to_string().contains("no implementation edits")));
+    assert_eq!(state.verified_head.as_deref(), Some(baseline.as_str()));
+    assert_eq!(
+        std::fs::read(dir.path().join("verified-report.json")).unwrap(),
+        prior_report
+    );
+    assert_eq!(
+        std::fs::read(dir.path().join("verified-author-identity-v1.json")).unwrap(),
+        author
+    );
+    assert_eq!(
+        std::fs::read(dir.path().join("lifecycle-receipt.json")).unwrap(),
+        lifecycle
+    );
 }

@@ -16,6 +16,7 @@ pub(super) fn run(
     validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
     accrual: Option<&crate::core::time_accrual::AgentSpan>,
     computer_use: Option<&crate::core::implementation::ComputerUseRunContext>,
+    force_author_correction: bool,
 ) -> anyhow::Result<Report> {
     // Report and verification corrections each have a limit of three; all share the original deadline.
     // Prior-run evidence is context, never part of this run's retry accounting.
@@ -104,6 +105,7 @@ pub(super) fn run(
                 attempt,
                 verification_corrections,
                 machine_repair_assignment,
+                force_author_correction,
                 latest_decision_uid,
                 latest_direction: validated_direction,
             },
