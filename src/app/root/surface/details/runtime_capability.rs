@@ -28,6 +28,7 @@ pub(in crate::app::root::surface) fn for_ticket(
         selected_target_id: None,
         targets: Vec::new(),
         prepared_dependencies: Vec::new(),
+        legacy_test_retry: None,
         message: None,
     };
     let store = ProjectRuntimeStore::new(&binding.store);
@@ -79,6 +80,50 @@ pub(in crate::app::root::surface) fn for_ticket(
             Vec::new()
         }
     };
+    if let (Some(source_sha), Ok(Some(task))) = (
+        source_sha.as_deref(),
+        crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
+            .task_for_planning_item(&binding.task),
+    ) && task.phase == crate::core::lifecycle::TaskPhase::AwaitingRuntimeQa
+        && task.reviewed_code_head_sha.as_deref() == Some(source_sha)
+        && task.code_review.as_ref().is_some_and(|review| {
+            review.decision == crate::core::lifecycle::GateDecision::Approved
+                && review.subject_uid == task.task_uid
+                && task.implementation_sha256.as_deref() == Some(review.subject_sha256.as_str())
+        })
+    {
+        for target in manifest.candidate_targets.iter().filter(|target| {
+            manifest.is_active_target(&binding.task, &target.target_id)
+                && target.owning_task_id == binding.task
+        }) {
+            let Some(receipt_id) = crate::app::root::tick::activity::runtime_qa::
+                recipe_queue::legacy_test_retry_receipt_id(
+                    target,
+                    &receipts,
+                    source_sha,
+                )
+            else {
+                continue;
+            };
+            if crate::app::root::tick::activity::runtime_qa::recipe_queue::
+                legacy_test_retry_candidate_available(
+                    project,
+                    &task,
+                    &target.target_id,
+                    &receipt_id,
+                )
+                .unwrap_or(false)
+            {
+                view.legacy_test_retry = Some(crate::ui::task_detail::LegacyTestRetryView {
+                    task_id: binding.task.clone(),
+                    task_revision: task.revision,
+                    target_id: target.target_id.clone(),
+                    receipt_id,
+                });
+                break;
+            }
+        }
+    }
     view.targets = manifest
         .candidate_targets
         .iter()
