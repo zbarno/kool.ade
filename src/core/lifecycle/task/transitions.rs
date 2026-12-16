@@ -9,6 +9,40 @@ use super::{
 use crate::core::lifecycle::types::{GateActor, GateDecision, is_sha256, is_uuid};
 
 impl TaskRecord {
+    fn record_review(
+        &mut self,
+        receipt: GateReceipt,
+        reviewed_head_sha: String,
+        review_subject_sha256: String,
+    ) -> Result<(), String> {
+        if self.review_history.len() == MAX_REVIEW_ATTEMPTS
+            || self
+                .review_history
+                .iter()
+                .any(|prior| prior.receipt_uid == receipt.receipt_uid)
+        {
+            return Err("review history is exhausted or receipt was replayed".into());
+        }
+        self.review_history.push(receipt.clone());
+        self.reviewed_code_head_sha = Some(reviewed_head_sha);
+        self.reviewed_code_subject_sha256 = Some(review_subject_sha256);
+        match receipt.decision {
+            GateDecision::Approved => {
+                self.code_review = Some(receipt);
+                self.qa_execution = Some(QaExecutionStateV1::pending());
+                self.phase = TaskPhase::AwaitingRuntimeQa;
+            }
+            GateDecision::Rejected | GateDecision::ChangesRequested => {
+                self.code_review = Some(receipt);
+                self.phase = TaskPhase::Repairing;
+            }
+            GateDecision::NotApplicable => unreachable!(),
+        }
+        self.runtime_qa = None;
+        self.spec_reconciliation = None;
+        Ok(())
+    }
+
     pub fn apply(&mut self, expected_revision: u64, event: TaskEvent) -> Result<(), String> {
         self.validate()?;
         if self.revision != expected_revision {
@@ -55,31 +89,58 @@ impl TaskRecord {
                 .is_some_and(|qa| qa.status == QaExecutionStatusV1::Running)
                 && self.valid_review(&receipt, &reviewed_head_sha, &review_subject_sha256) =>
             {
-                if self.review_history.len() == MAX_REVIEW_ATTEMPTS
-                    || self
-                        .review_history
-                        .iter()
-                        .any(|prior| prior.receipt_uid == receipt.receipt_uid)
-                {
-                    return Err("review history is exhausted or receipt was replayed".into());
-                }
-                self.review_history.push(receipt.clone());
-                self.reviewed_code_head_sha = Some(reviewed_head_sha);
-                self.reviewed_code_subject_sha256 = Some(review_subject_sha256);
-                match receipt.decision {
-                    GateDecision::Approved => {
-                        self.code_review = Some(receipt);
-                        self.qa_execution = Some(QaExecutionStateV1::pending());
-                        self.phase = TaskPhase::AwaitingRuntimeQa;
-                    }
-                    GateDecision::Rejected | GateDecision::ChangesRequested => {
-                        self.code_review = Some(receipt);
-                        self.phase = TaskPhase::Repairing;
-                    }
-                    GateDecision::NotApplicable => unreachable!(),
-                }
-                self.runtime_qa = None;
-                self.spec_reconciliation = None;
+                self.record_review(receipt, reviewed_head_sha, review_subject_sha256)?;
+            }
+            TaskEvent::ReviewEvidenceRetry {
+                receipt,
+                reviewed_head_sha,
+                review_subject_sha256,
+                prior_receipt_sha256,
+                prior_lifecycle_receipt_uid,
+                prior_review_subject_sha256,
+                prior_reviewer_run_id,
+                prior_reviewer_session_id,
+                prior_outcome,
+                prior_findings_count,
+                verification_sha256,
+            } if self.phase == TaskPhase::Repairing
+                && prior_outcome
+                    == crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable
+                && prior_findings_count == 0
+                && is_sha256(&prior_receipt_sha256)
+                && is_sha256(&verification_sha256)
+                && self.reviewed_code_subject_sha256.as_deref()
+                    == Some(prior_review_subject_sha256.as_str())
+                && self.reviewed_code_head_sha.as_deref() == Some(reviewed_head_sha.as_str())
+                && self.code_review.as_ref().is_some_and(|prior| {
+                    prior.decision == GateDecision::ChangesRequested
+                        && prior.receipt_uid == prior_lifecycle_receipt_uid
+                        && prior.reviewer_run_id.as_deref() == Some(prior_reviewer_run_id.as_str())
+                        && prior.reviewer_session_id.as_deref()
+                            == Some(prior_reviewer_session_id.as_str())
+                        && prior.author_run_id == receipt.author_run_id
+                        && prior.author_session_id == receipt.author_session_id
+                        && prior.subject_sha256
+                            == self.implementation_sha256.clone().unwrap_or_default()
+                })
+                && review_subject_sha256 != prior_review_subject_sha256
+                && receipt.reviewer_run_id.as_deref() != Some(prior_reviewer_run_id.as_str())
+                && receipt.reviewer_session_id.as_deref()
+                    != Some(prior_reviewer_session_id.as_str())
+                && receipt.evidence_refs.iter().any(|reference| {
+                    reference == &format!("verification-sha256:{verification_sha256}")
+                })
+                && receipt
+                    .evidence_refs
+                    .iter()
+                    .any(|reference| reference == "application-verification-results-v1")
+                && !self
+                    .qa_execution
+                    .as_ref()
+                    .is_some_and(|qa| qa.status == QaExecutionStatusV1::Running)
+                && self.valid_review(&receipt, &reviewed_head_sha, &review_subject_sha256) =>
+            {
+                self.record_review(receipt, reviewed_head_sha, review_subject_sha256)?;
             }
             TaskEvent::BeginRepair
                 if self.phase == TaskPhase::Repairing

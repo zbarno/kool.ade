@@ -20,6 +20,21 @@ pub enum TaskEvent {
         reviewed_head_sha: String,
         review_subject_sha256: String,
     },
+    /// Re-review an unchanged implementation after fresh bound verification
+    /// evidence resolves a prior no-finding ReviewUnable result.
+    ReviewEvidenceRetry {
+        receipt: GateReceipt,
+        reviewed_head_sha: String,
+        review_subject_sha256: String,
+        prior_receipt_sha256: String,
+        prior_lifecycle_receipt_uid: String,
+        prior_review_subject_sha256: String,
+        prior_reviewer_run_id: String,
+        prior_reviewer_session_id: String,
+        prior_outcome: crate::harness::prompt_catalog::ReviewOutcomeV1,
+        prior_findings_count: u16,
+        verification_sha256: String,
+    },
     BeginRepair,
     RuntimeQaRequested(crate::runtime_qa::QaRunRequestV1),
     RuntimeQaScenarioRevisionRequested {

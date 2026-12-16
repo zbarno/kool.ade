@@ -1,4 +1,7 @@
-use super::{CodeReviewReceiptV1, Implementation, Runner, digest, receipt::is_approved_verdict};
+use super::{
+    CodeReviewReceiptV1, Implementation, ReviewUnableRetryProof, Runner, digest,
+    receipt::is_approved_verdict,
+};
 use crate::harness::ReviewExecutionIdentity;
 use crate::{
     artifacts::planning_store::PlanningStore,
@@ -17,6 +20,7 @@ pub(super) fn record_lifecycle_review(
     runner: &Runner,
     expected_author: Option<&ReviewExecutionIdentity>,
     receipt: &CodeReviewReceiptV1,
+    retry_proof: Option<&ReviewUnableRetryProof>,
 ) -> anyhow::Result<()> {
     let planning_uid = state
         .task_uid
@@ -52,6 +56,38 @@ pub(super) fn record_lifecycle_review(
     let mut task = store
         .task_for_planning_item(planning_uid)?
         .ok_or_else(|| anyhow::anyhow!("planning task has no lifecycle task record"))?;
+    if let Some(proof) = retry_proof {
+        let prior = task.code_review.as_ref().ok_or_else(|| {
+            anyhow::anyhow!("evidence retry proof has no persisted prior review gate")
+        })?;
+        anyhow::ensure!(
+            task.phase == TaskPhase::Repairing
+                && prior.decision == GateDecision::ChangesRequested
+                && prior.receipt_uid == proof.prior_lifecycle_receipt_uid
+                && task.reviewed_code_subject_sha256.as_deref()
+                    == Some(proof.prior_subject_sha256.as_str())
+                && prior.reviewer_run_id.as_deref() == Some(proof.reviewer_run_id.as_str())
+                && prior.reviewer_session_id.as_deref() == Some(proof.reviewer_session_id.as_str())
+                && prior.author_run_id.as_deref() == Some(proof.author_run_id.as_str())
+                && prior.author_session_id.as_deref() == Some(proof.author_session_id.as_str())
+                && task.reviewed_code_head_sha.as_deref() == Some(proof.head_sha.as_str())
+                && task.implementation_sha256.as_deref() == Some(proof.diff_sha256.as_str())
+                && receipt.head_sha == proof.head_sha
+                && receipt.diff_hash == proof.diff_sha256
+                && receipt.subject_hash != proof.prior_subject_sha256
+                && receipt.author_run_id == proof.author_run_id
+                && receipt.author_session_id == proof.author_session_id
+                && receipt.reviewer_run_id != proof.reviewer_run_id
+                && receipt.reviewer_session_id != proof.reviewer_session_id
+                && receipt.review_evidence_sha256 == proof.verification_sha256
+                && receipt
+                    .evidence_ids
+                    .iter()
+                    .any(|id| id == "application-verification-results-v1")
+                && proof.prior_receipt_sha256.len() == 64,
+            "evidence-only review retry proof does not match the prior gate and fresh review receipt"
+        );
+    }
     let expected_spec_hash = format!(
         "{:x}",
         sha2::Sha256::digest(serde_json::to_vec(&(
@@ -89,7 +125,7 @@ pub(super) fn record_lifecycle_review(
         receipt.diff_hash == diff_sha,
         "CodeReviewer receipt is not bound to the current immutable diff"
     );
-    let gate = gate_receipt(receipt, &task.task_uid)?;
+    let gate = gate_receipt(receipt, &task.task_uid, retry_proof)?;
     if task.review_history.iter().any(|prior| {
         prior.receipt_uid == gate.receipt_uid
             && prior.subject_sha256 == gate.subject_sha256
@@ -126,7 +162,7 @@ pub(super) fn record_lifecycle_review(
     if task.phase == TaskPhase::Ready {
         task = apply(&store, task, &event_id("start"), TaskEvent::Start)?;
     }
-    if task.phase == TaskPhase::Repairing {
+    if task.phase == TaskPhase::Repairing && retry_proof.is_none() {
         task = apply(&store, task, &event_id("repair"), TaskEvent::BeginRepair)?;
     }
     if task.phase == TaskPhase::Running {
@@ -148,10 +184,11 @@ pub(super) fn record_lifecycle_review(
     {
         return Ok(());
     }
-    if !matches!(
+    let review_phase = matches!(
         task.phase,
         TaskPhase::AwaitingReview | TaskPhase::ReReview | TaskPhase::AwaitingRuntimeQa
-    ) {
+    ) || (task.phase == TaskPhase::Repairing && retry_proof.is_some());
+    if !review_phase {
         anyhow::bail!(
             "CodeReviewer result cannot advance lifecycle task in {:?} phase",
             task.phase
@@ -161,22 +198,39 @@ pub(super) fn record_lifecycle_review(
         task.implementation_sha256.as_deref() == Some(receipt.diff_hash.as_str()),
         "CodeReviewer diff differs from the lifecycle task's current implementation hash"
     );
-    apply(
-        &store,
-        task,
-        &event_id("review"),
+    let review_event = if let Some(proof) = retry_proof {
+        TaskEvent::ReviewEvidenceRetry {
+            receipt: gate,
+            reviewed_head_sha: receipt.head_sha.clone(),
+            review_subject_sha256: receipt.subject_hash.clone(),
+            prior_receipt_sha256: proof.prior_receipt_sha256.clone(),
+            prior_lifecycle_receipt_uid: proof.prior_lifecycle_receipt_uid.clone(),
+            prior_review_subject_sha256: proof.prior_subject_sha256.clone(),
+            prior_reviewer_run_id: proof.reviewer_run_id.clone(),
+            prior_reviewer_session_id: proof.reviewer_session_id.clone(),
+            prior_outcome: crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable,
+            prior_findings_count: proof.prior_findings_count.try_into().map_err(|_| {
+                anyhow::anyhow!(
+                    "prior review finding count exceeds the persisted retry event bound"
+                )
+            })?,
+            verification_sha256: proof.verification_sha256.clone(),
+        }
+    } else {
         TaskEvent::CodeReview {
             receipt: gate,
             reviewed_head_sha: receipt.head_sha.clone(),
             review_subject_sha256: receipt.subject_hash.clone(),
-        },
-    )?;
+        }
+    };
+    apply(&store, task, &event_id("review"), review_event)?;
     Ok(())
 }
 
 fn gate_receipt(
     receipt: &CodeReviewReceiptV1,
     lifecycle_task_uid: &str,
+    retry_proof: Option<&ReviewUnableRetryProof>,
 ) -> anyhow::Result<GateReceipt> {
     super::validate_receipt(receipt)?;
     let manifest_hash = receipt.prompt.identity_sha256();
@@ -184,6 +238,13 @@ fn gate_receipt(
         !receipt.evidence_ids.is_empty(),
         "validated CodeReviewer receipt has no evidence references"
     );
+    let mut evidence_refs = receipt.evidence_ids.clone();
+    if retry_proof.is_some() {
+        evidence_refs.push(format!(
+            "verification-sha256:{}",
+            receipt.review_evidence_sha256
+        ));
+    }
     Ok(GateReceipt {
         receipt_uid: uuid::Uuid::new_v5(
             &uuid::Uuid::parse_str(lifecycle_task_uid)?,
@@ -209,7 +270,7 @@ fn gate_receipt(
             .as_millis()
             .try_into()
             .map_err(|_| anyhow::anyhow!("system clock timestamp overflow"))?,
-        evidence_refs: receipt.evidence_ids.clone(),
+        evidence_refs,
         prompt_sha256: Some(manifest_hash),
         prompt_manifest: Some(receipt.prompt.clone()),
         reviewer_run_id: Some(receipt.reviewer_run_id.clone()),
@@ -247,7 +308,7 @@ mod tests {
     fn reviewer_receipt_projects_to_exact_lifecycle_task_and_run_identity() {
         let source = super::super::tests::receipt();
         let lifecycle_uid = "00000000-0000-4000-8000-000000000009";
-        let gate = gate_receipt(&source, lifecycle_uid).unwrap();
+        let gate = gate_receipt(&source, lifecycle_uid, None).unwrap();
 
         assert_eq!(gate.subject_uid, lifecycle_uid);
         assert_eq!(gate.subject_sha256, source.diff_hash);
@@ -265,7 +326,11 @@ mod tests {
             gate.prompt_role(),
             Some(crate::harness::prompt_catalog::PromptRole::CodeReviewer)
         );
-        assert_eq!(gate.evidence_refs, source.evidence_ids);
+        assert_eq!(
+            &gate.evidence_refs[..source.evidence_ids.len()],
+            source.evidence_ids
+        );
+        assert_eq!(gate.evidence_refs.len(), source.evidence_ids.len());
         gate.validate().unwrap();
     }
 }
