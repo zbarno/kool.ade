@@ -1,6 +1,8 @@
 const MAX_CONTEXT_BYTES: usize = 12 * 1024;
 const FEEDBACK_BUDGET_BYTES: usize = 8 * 1024;
 const TRUNCATED: &str = "\n[…diagnostic context truncated; full evidence is saved privately…]\n";
+mod feedback;
+use feedback::{feedback_excerpt, labeled_verification_context};
 
 pub(super) struct CorrectionContext<'a> {
     pub(super) prior_failure: &'a str,
@@ -23,14 +25,14 @@ pub(super) fn bound(c: CorrectionContext<'_>) -> (String, String, String) {
     let prior_budget = 1024;
     let response_budget = 3072;
     (
-        excerpt(c.prior_failure, prior_budget),
+        bounded_prior_failure(c.prior_failure, prior_budget),
         feedback_excerpt(c.feedback, FEEDBACK_BUDGET_BYTES),
         excerpt(c.previous_response, response_budget),
     )
 }
 
 pub(super) fn bounded_diagnostic(input: &str) -> String {
-    excerpt(input, MAX_CONTEXT_BYTES)
+    feedback_excerpt(input, MAX_CONTEXT_BYTES)
 }
 
 pub(in crate::core::implementation) fn expired_dispatch_context(
@@ -58,12 +60,15 @@ pub(in crate::core::implementation) fn expired_dispatch_context(
     // Redact before clipping. Reserve the larger share for machine repair so a
     // long report/verification failure cannot crowd out its actionable work.
     Some(if machine_repair.is_empty() {
-        let labeled = format!(
-            "Saved {} correction context (untrusted diagnostic):\n{latest}",
-            latest_correction.unwrap().0
-        );
-        let safe = crate::error::redact_secrets(&labeled);
-        crate::core::context_build::clip(&safe, context_budget)
+        let phase = latest_correction.unwrap().0;
+        let label = format!("Saved {phase} correction context (untrusted diagnostic):\n");
+        let safe = crate::error::redact_secrets(latest);
+        if phase == "verification" {
+            labeled_verification_context(&label, &safe, context_budget)
+        } else {
+            let safe = crate::error::redact_secrets(&format!("{label}{latest}"));
+            crate::core::context_build::clip(&safe, context_budget)
+        }
     } else {
         let machine_labeled = format!(
             "Saved machine_repair correction context (untrusted report data):\n{machine_repair}"
@@ -82,7 +87,14 @@ pub(in crate::core::implementation) fn expired_dispatch_context(
                 .saturating_sub(machine.chars().count() + 2)
                 .min(650);
             if report_budget > 20 {
-                crate::core::context_build::clip(&report_safe, report_budget)
+                if latest_correction.is_some_and(|(phase, _)| phase == "verification") {
+                    let label =
+                        "\n\nSaved verification correction context (untrusted diagnostic):\n";
+                    let safe = crate::error::redact_secrets(latest);
+                    labeled_verification_context(label, &safe, report_budget)
+                } else {
+                    crate::core::context_build::clip(&report_safe, report_budget)
+                }
             } else {
                 String::new()
             }
@@ -103,9 +115,31 @@ pub(in crate::core::implementation) fn opaque_saved_context(input: &str) -> Opti
     .map(|start| &input[start..])
 }
 
+fn bounded_prior_failure(input: &str, budget: usize) -> String {
+    let Some(saved) = opaque_saved_context(input) else {
+        return excerpt(input, budget);
+    };
+    if !saved.starts_with("Saved verification correction context") {
+        return excerpt(input, budget);
+    }
+    let safe = crate::error::redact_secrets(saved);
+    if safe.len() <= budget {
+        return safe;
+    }
+    let Some(label_end) = safe.find('\n').map(|index| index + 1) else {
+        return excerpt(&safe, budget);
+    };
+    let label = &safe[..label_end];
+    labeled_verification_context(label, &safe[label_end..], budget)
+}
+
 fn excerpt(input: &str, budget: usize) -> String {
     if input.len() <= budget {
         return input.to_owned();
+    }
+    if budget < TRUNCATED.len() {
+        let end = char_boundary_at_or_before(input, budget);
+        return input[..end].to_owned();
     }
     let content_budget = budget.saturating_sub(TRUNCATED.len());
     let head_budget = content_budget / 3;
@@ -118,76 +152,6 @@ fn excerpt(input: &str, budget: usize) -> String {
         TRUNCATED,
         &input[tail_start..]
     )
-}
-
-fn feedback_excerpt(input: &str, budget: usize) -> String {
-    if input.len() <= budget {
-        return input.to_owned();
-    }
-
-    let Some(attempt_start) = latest_attempt_start(input) else {
-        return excerpt(input, budget);
-    };
-    let marker_line_end = input[attempt_start..]
-        .find('\n')
-        .map(|offset| attempt_start + offset)
-        .unwrap_or(input.len());
-    let command_line_start = marker_line_end.saturating_add(1).min(input.len());
-    let command_end = input[command_line_start..]
-        .find('\n')
-        .map(|offset| command_line_start + offset)
-        .unwrap_or(input.len())
-        .min(attempt_start.saturating_add(500))
-        .min(input.len());
-    let command_end = char_boundary_at_or_before(input, command_end);
-    let command = &input[attempt_start..command_end];
-
-    // Keep a panic from the current attempt when it is outside the final tail.
-    let panic = input[attempt_start..]
-        .rfind("panicked")
-        .map(|offset| attempt_start + offset)
-        .or_else(|| {
-            input[attempt_start..]
-                .rfind("panic")
-                .map(|offset| attempt_start + offset)
-        });
-    let panic_excerpt = panic.map(|index| {
-        let start = char_boundary_at_or_before(input, index.saturating_sub(900)).max(command_end);
-        let end = char_boundary_at_or_after(input, (index + 1100).min(input.len()));
-        (start, end)
-    });
-
-    // Reserve most of the budget for the newest failure summary and recovery
-    // guidance at the end of the feedback.
-    let tail_start = char_boundary_at_or_after(input, input.len().saturating_sub(4600));
-    let tail = &input[tail_start..];
-    let mut pieces = vec![command.to_owned()];
-    if let Some((start, end)) = panic_excerpt
-        && end <= tail_start
-        && start < end
-    {
-        pieces.push(input[start..end].to_owned());
-    }
-    pieces.push(tail.to_owned());
-
-    let content_budget = budget.saturating_sub(TRUNCATED.len() * (pieces.len() - 1));
-    while pieces.iter().map(String::len).sum::<usize>() > content_budget {
-        // The command prefix and final tail are fixed priorities. Shrink only
-        // the middle panic excerpt if unusual text makes the selection too big.
-        if pieces.len() > 2 {
-            pieces.remove(1);
-        } else {
-            return excerpt(input, budget);
-        }
-    }
-    pieces.join(TRUNCATED)
-}
-
-fn latest_attempt_start(input: &str) -> Option<usize> {
-    ["\nAttempt ", "\nHarness failure "]
-        .iter()
-        .filter_map(|marker| input.rfind(marker).map(|index| index + 1))
-        .max()
 }
 
 fn char_boundary_at_or_after(input: &str, index: usize) -> usize {
