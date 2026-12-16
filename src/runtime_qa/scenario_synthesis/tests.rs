@@ -1,5 +1,6 @@
 use super::*;
 use crate::runtime_qa::{QaDriverActionV1, QaPlatform, QaScenarioStepV1};
+use sha2::Digest;
 use std::time::{Duration, Instant};
 
 #[path = "tests/contract.rs"]
@@ -19,7 +20,7 @@ fn request() -> crate::runtime_qa::QaRunRequestV1 {
         target_id: Some("fixture-target".into()),
         planning_item_uid: None,
         feature_uid: uid(),
-        code_head_sha: sha(),
+        code_head_sha: "a".repeat(40),
         build_artifact_sha256: sha(),
         complete_diff_hash: sha(),
         review_subject_sha256: sha(),
@@ -47,6 +48,37 @@ fn request() -> crate::runtime_qa::QaRunRequestV1 {
 }
 
 #[test]
+fn synthesis_role_v3_is_reserved_for_exact_linux_desktop_requests() {
+    let mut desktop = request();
+    desktop.relevant_platforms = vec![QaPlatform::LinuxDesktop];
+    assert_eq!(
+        super::scenario_synthesis_role(&desktop),
+        crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizerV3
+    );
+
+    let mut web = request();
+    web.relevant_platforms = vec![QaPlatform::Web];
+    assert_eq!(
+        super::scenario_synthesis_role(&web),
+        crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizer
+    );
+
+    let mut headless = request();
+    headless.relevant_platforms = vec![QaPlatform::HeadlessService];
+    assert_eq!(
+        super::scenario_synthesis_role(&headless),
+        crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizer
+    );
+
+    let mut mixed = request();
+    mixed.relevant_platforms = vec![QaPlatform::LinuxDesktop, QaPlatform::Web];
+    assert_eq!(
+        super::scenario_synthesis_role(&mixed),
+        crate::harness::prompt_catalog::PromptRole::RuntimeQaScenarioSynthesizer
+    );
+}
+
+#[test]
 fn approved_requirement_context_revalidates_feature_and_plan_binding() {
     let request = request();
     let evidence = super::evidence::test_fixture()
@@ -65,6 +97,66 @@ fn approved_requirement_context_revalidates_feature_and_plan_binding() {
     let mut changed_plan = request;
     changed_plan.approved_spec_hash = "b".repeat(64);
     assert!(evidence.validate_for(&changed_plan).is_err());
+}
+
+#[test]
+fn proposal_matching_accepts_only_legacy_absence_of_functional_test_data() {
+    let request = request();
+    let scenario_value: serde_json::Value = serde_json::from_str(&response_for(&request)).unwrap();
+    let scenarios: Vec<crate::runtime_qa::QaScenarioV1> =
+        serde_json::from_value(scenario_value["scenarios"].clone()).unwrap();
+    let legacy_evidence = super::evidence::test_fixture();
+    let receipt_evidence = crate::runtime_qa::QaFunctionalTestEvidenceV1 {
+        task_uid: request.parent_task_uid.clone(),
+        complete_diff_hash: request.complete_diff_hash.clone(),
+        review_subject_sha256: request.review_subject_sha256.clone(),
+        receipt: crate::project_runtime::RuntimeReceiptV1 {
+            schema_version: 1,
+            receipt_id: uuid::Uuid::new_v4().to_string(),
+            operation: crate::project_runtime::RuntimeOperation::Test,
+            task_id: request.parent_task_uid.clone(),
+            target_id: request.target_id.clone().unwrap(),
+            source_sha: request.code_head_sha.clone(),
+            recipe_id: None,
+            state: crate::project_runtime::RuntimeReceiptState::Passed,
+            exit_code: Some(0),
+            artifact_hashes: Default::default(),
+            prepared_dependency_ids: vec![],
+            log_reference: None,
+            observed_at_unix_ms: 1,
+        },
+        approved_dependency_ids: vec![],
+        execution_id: uuid::Uuid::new_v4().to_string(),
+        approved_recipe_argv_sha256: "d".repeat(64),
+        named_results: vec!["test unit::accepts ... ok".into()],
+    };
+    let current_with_receipt = legacy_evidence
+        .clone()
+        .with_functional_test_evidence(&request.code_head_sha, &[receipt_evidence])
+        .unwrap();
+
+    let mut legacy =
+        crate::runtime_qa::QaScenarioProposalV1::new(&request, 6, scenarios.clone()).unwrap();
+    legacy.source_evidence_sha256 = Some(legacy_evidence.sha256.clone());
+    legacy.source_evidence = Some(legacy_evidence);
+    assert!(
+        legacy
+            .validate_source_evidence(&current_with_receipt)
+            .is_ok()
+    );
+
+    let newly_checked_empty = super::evidence::test_fixture()
+        .with_functional_test_evidence(&request.code_head_sha, &[])
+        .unwrap();
+    let mut new_proposal =
+        crate::runtime_qa::QaScenarioProposalV1::new(&request, 6, scenarios).unwrap();
+    new_proposal.source_evidence_sha256 = Some(newly_checked_empty.sha256.clone());
+    new_proposal.source_evidence = Some(newly_checked_empty);
+    assert!(
+        new_proposal
+            .validate_source_evidence(&current_with_receipt)
+            .is_err()
+    );
 }
 
 fn response_for(request: &crate::runtime_qa::QaRunRequestV1) -> String {
@@ -102,7 +194,68 @@ fn synthesis_worker_validates_typed_response_and_persists_only_current_request()
     let request = request();
     let task_revision = 6;
     let temp = tempfile::tempdir().unwrap();
-    let evidence = super::evidence::test_fixture()
+    let repo = temp.path().join("repo");
+    std::fs::create_dir_all(repo.join("dist")).unwrap();
+    std::fs::create_dir_all(repo.join("build")).unwrap();
+    let mut main_html = "<main>approved page</main>".to_owned();
+    main_html.push_str(&"x".repeat(12 * 1024 - main_html.len()));
+    std::fs::write(repo.join("dist/index.html"), main_html).unwrap();
+    let mut artifact_paths = vec!["dist/index.html".to_owned()];
+    let mut artifact_hashes = std::collections::BTreeMap::new();
+    for index in 0..5 {
+        let path = format!("build/artifact-{index}.txt");
+        let content = "x".repeat(12 * 1024);
+        std::fs::write(repo.join(&path), &content).unwrap();
+        artifact_hashes.insert(
+            path.clone(),
+            format!("{:x}", sha2::Sha256::digest(content.as_bytes())),
+        );
+        artifact_paths.push(path);
+    }
+    artifact_hashes.insert(
+        "dist/index.html".into(),
+        format!(
+            "{:x}",
+            sha2::Sha256::digest(std::fs::read(repo.join("dist/index.html")).unwrap())
+        ),
+    );
+    let source = super::evidence::QaScenarioSourceEvidenceV1::from_prepared(
+        &repo,
+        &artifact_paths,
+        &artifact_hashes,
+    )
+    .unwrap();
+    let test_evidence = crate::runtime_qa::QaFunctionalTestEvidenceV1 {
+        task_uid: request.parent_task_uid.clone(),
+        complete_diff_hash: request.complete_diff_hash.clone(),
+        review_subject_sha256: request.review_subject_sha256.clone(),
+        receipt: crate::project_runtime::RuntimeReceiptV1 {
+            schema_version: 1,
+            receipt_id: uuid::Uuid::new_v4().to_string(),
+            operation: crate::project_runtime::RuntimeOperation::Test,
+            task_id: request.parent_task_uid.clone(),
+            target_id: request.target_id.clone().unwrap(),
+            source_sha: request.code_head_sha.clone(),
+            recipe_id: None,
+            state: crate::project_runtime::RuntimeReceiptState::Passed,
+            exit_code: Some(0),
+            artifact_hashes: Default::default(),
+            prepared_dependency_ids: vec![],
+            log_reference: None,
+            observed_at_unix_ms: 1,
+        },
+        approved_dependency_ids: vec![],
+        execution_id: uuid::Uuid::new_v4().to_string(),
+        approved_recipe_argv_sha256: "d".repeat(64),
+        named_results: vec!["test unit::accepts ... ok".into()],
+    };
+    let expected_receipt_sha256 = format!(
+        "{:x}",
+        sha2::Sha256::digest(serde_json::to_vec(&test_evidence.receipt).unwrap())
+    );
+    let evidence = source
+        .with_functional_test_evidence(&request.code_head_sha, &[test_evidence])
+        .unwrap()
         .with_feedback(Some(
             "Open the fixture through the repository chooser".into(),
         ))
@@ -116,6 +269,9 @@ fn synthesis_worker_validates_typed_response_and_persists_only_current_request()
         Box::new(contract::FakeHarness {
             response: response_for(&request),
             expected_request: request.clone(),
+            expect_functional_evidence: true,
+            expected_receipt_sha256,
+            expect_artifact_truncation: true,
         }),
     );
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -163,7 +319,7 @@ fn synthesis_worker_validates_typed_response_and_persists_only_current_request()
     assert!(store.load_approved_scenarios(&request).is_err());
 
     let mut changed = request.clone();
-    changed.code_head_sha = "b".repeat(64);
+    changed.code_head_sha = "b".repeat(40);
     let rejected_store = crate::runtime_qa::RuntimeQaStore::new(temp.path().join("rejected"));
     assert!(
         persist_proposal_if_fresh(

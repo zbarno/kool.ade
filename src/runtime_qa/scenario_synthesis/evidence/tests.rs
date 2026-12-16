@@ -95,10 +95,16 @@ fn legacy_source_evidence_without_optional_context_still_deserializes() {
         .as_object_mut()
         .unwrap()
         .remove("approved_requirement_context");
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("functional_test_evidence");
     let decoded: QaScenarioSourceEvidenceV1 = serde_json::from_value(value).unwrap();
     assert!(decoded.approved_requirement_context.is_none());
     decoded.validate_integrity().unwrap();
 }
+
+mod functional;
 
 #[test]
 fn offline_git_fixture_evidence_uses_receipt_bound_notes_without_reading_the_binary() {

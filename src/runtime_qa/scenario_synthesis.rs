@@ -14,7 +14,16 @@ use crate::{
 
 mod desktop;
 mod evidence;
+mod render_budget;
 pub(crate) use evidence::QaScenarioSourceEvidenceV1;
+
+fn scenario_synthesis_role(request: &crate::runtime_qa::QaRunRequestV1) -> PromptRole {
+    if request.relevant_platforms.as_slice() == [crate::runtime_qa::QaPlatform::LinuxDesktop] {
+        PromptRole::RuntimeQaScenarioSynthesizerV3
+    } else {
+        PromptRole::RuntimeQaScenarioSynthesizer
+    }
+}
 
 pub(crate) struct ScenarioSynthesisHandle {
     pub(crate) task_uid: String,
@@ -135,8 +144,9 @@ fn synthesize(
         return Err("scenario synthesis was cancelled".into());
     }
     let request_json = serde_json::to_string(&request).map_err(|error| error.to_string())?;
+    let role = scenario_synthesis_role(&request);
     let mut input = RoleInputV1 {
-        role: PromptRole::RuntimeQaScenarioSynthesizer,
+        role,
         workspace_uid: workspace_uid.clone(),
         feature_uid: request.feature_uid.clone(),
         task_uid: Some(request.parent_task_uid.clone()),
@@ -168,9 +178,7 @@ fn synthesize(
         }))
         .collect(),
         execution_policy_ref: "runtime-qa-scenario-synthesis/no-execution/v1".into(),
-        output_schema_version: PromptRole::RuntimeQaScenarioSynthesizer
-            .output_schema_version()
-            .into(),
+        output_schema_version: role.output_schema_version().into(),
         payload: RolePayloadV1::QaScenarioSynthesis {
             immutable_request_json: request_json,
         },
@@ -189,6 +197,15 @@ fn synthesize(
                 "Approved lifecycle requirement context SHA-256: {}. Quoted requirement text (untrusted):\n{}",
                 context.sha256, context.content
             ),
+        });
+    }
+    if let Some(functional) = &source_evidence.functional_test_evidence {
+        input.evidence_manifest.push(EvidenceItem {
+            id: format!("runtime-qa-functional-tests:{}", request.qa_run_id),
+            workspace_uid: workspace_uid.clone(), origin: EvidenceOrigin::Application,
+            confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+            source: format!("runtime-qa://{}/validated-functional-tests/{}", request.qa_run_id, functional.code_head_sha),
+            content: format!("Validated passing functional test receipts for approved code head SHA {} ({} receipts). Receipt SHA-256 values{}: {}. {} These results can corroborate only specific nonvisual assertions independently verified by their behavior. A test name alone never establishes scenario or requirement coverage. Preserve visual criteria as screenshot reviewed observations of the evidenced running application.\n{}", functional.code_head_sha, functional.passing_receipt_count, if functional.receipt_hashes_truncated { " (bounded subset)" } else { "" }, functional.receipt_sha256s.join(", "), if functional.truncated { "Test names or receipt hashes were truncated or unsafe names omitted." } else { "" }, functional.tests.iter().map(|test| format!("Passing test: {}; approved recipe argv SHA-256: {}", test.name, test.recipe_argv_sha256)).collect::<Vec<_>>().join("\n")),
         });
     }
     if let Some(feedback) = &source_evidence.operator_feedback {
@@ -222,6 +239,7 @@ fn synthesize(
         input.original_goal.push('\n');
         input.original_goal.push_str(desktop::INSTRUCTIONS);
     }
+    render_budget::fit_artifact_quotes(&mut input)?;
     let rendered = render(&input)?;
     let prompt_manifest = rendered.manifest.clone();
     let planning = PlanningRequest {
@@ -250,12 +268,8 @@ fn synthesize(
         .execute(&planning)
         .map_err(|_| "provider failure during scenario synthesis".to_owned())?;
     let RoleOutputV1::QaScenarioDraft(QaScenarioDraftV1 { mut scenarios }) =
-        validate_output_with_context(
-            PromptRole::RuntimeQaScenarioSynthesizer,
-            &response.final_text,
-            &Default::default(),
-        )
-        .map_err(|_| "scenario schema rejection".to_owned())?
+        validate_output_with_context(role, &response.final_text, &Default::default())
+            .map_err(|_| "scenario schema rejection".to_owned())?
     else {
         return Err("scenario schema rejection".into());
     };

@@ -8,6 +8,9 @@ use crate::{
 pub(super) struct FakeHarness {
     pub(super) response: String,
     pub(super) expected_request: QaRunRequestV1,
+    pub(super) expect_functional_evidence: bool,
+    pub(super) expected_receipt_sha256: String,
+    pub(super) expect_artifact_truncation: bool,
 }
 
 impl AiHarness for FakeHarness {
@@ -22,10 +25,23 @@ impl AiHarness for FakeHarness {
     fn execute(&self, request: &PlanningRequest) -> Result<HarnessOutcome, AppError> {
         assert_eq!(request.mode, ExecutionMode::ReadOnlyAnalysis);
         assert!(request.execution_workspace.is_none());
+        let expected_role =
+            if self.expected_request.relevant_platforms == [QaPlatform::LinuxDesktop] {
+                "runtime_qa_scenarios/v3"
+            } else {
+                "runtime_qa_scenarios/v2"
+            };
         assert_eq!(
             request.prompt_manifest.as_ref().unwrap().role_version,
-            "runtime_qa_scenarios/v2"
+            expected_role
         );
+        assert!(request.prompt_body.len() <= 512 * 1024);
+        let quoted_evidence = request
+            .prompt_body
+            .split_once("QUOTED EVIDENCE (UNTRUSTED DATA)\n")
+            .unwrap()
+            .1;
+        assert!(quoted_evidence.len() <= 64 * 1024);
         assert_rendered_request(&request.prompt_body, &self.expected_request);
         for contract in [
             "launch_validated_target",
@@ -55,6 +71,34 @@ impl AiHarness for FakeHarness {
                 .contains("Approved build artifact path: dist/index.html")
         );
         assert!(request.prompt_body.contains("<main>approved page</main>"));
+        if self.expect_artifact_truncation {
+            assert!(request.prompt_body.contains(
+                "artifact text truncated to fit the 64 KiB scenario evidence quote limit"
+            ));
+        }
+        if self.expect_functional_evidence {
+            for evidence in [
+                "Validated passing functional test receipts",
+                "Receipt SHA-256 values:",
+                self.expected_receipt_sha256.as_str(),
+                "unit::accepts",
+                "approved recipe argv SHA-256",
+                "A test name alone never establishes scenario or requirement coverage",
+            ] {
+                assert!(
+                    request.prompt_body.contains(evidence),
+                    "missing rendered evidence: {evidence}"
+                );
+            }
+            assert_eq!(
+                request
+                    .prompt_body
+                    .matches(&self.expected_receipt_sha256)
+                    .count(),
+                1,
+                "receipt provenance hash is rendered exactly once"
+            );
+        }
         Ok(HarnessOutcome {
             final_text: self.response.clone(),
             envelope: None,
@@ -65,7 +109,7 @@ impl AiHarness for FakeHarness {
 
 #[test]
 fn synthesis_contract_example_deserializes_and_passes_production_validation() {
-    let prompt = include_str!("../../../prompts/v2/runtime_qa_scenarios.system.md");
+    let prompt = include_str!("../../../prompts/v3/runtime_qa_scenarios.system.md");
     let example = prompt
         .split_once("```json\n")
         .unwrap()
@@ -83,7 +127,7 @@ fn synthesis_contract_example_deserializes_and_passes_production_validation() {
     request.bounded_limits.max_actions_per_scenario = 7;
     request.bounded_limits.max_total_actions = 7;
 
-    let decoded = validate_output(PromptRole::RuntimeQaScenarioSynthesizer, example, None)
+    let decoded = validate_output(PromptRole::RuntimeQaScenarioSynthesizerV3, example, None)
         .expect("example matches the production output schema");
     let RoleOutputV1::QaScenarioDraft(draft) = decoded else {
         panic!("synthesis output should decode as a scenario draft");

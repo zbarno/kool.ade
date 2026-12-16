@@ -14,7 +14,7 @@ const ASSIGNED_PLANNER_V7_PRIVILEGES: &str =
 pub(crate) const ASSIGNED_PLAN_REVIEW_PRIVILEGES: &str =
     "read_only_assigned_repository; isolated_fresh_review_context";
 
-const MAX_EVIDENCE_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_EVIDENCE_BYTES: usize = 64 * 1024;
 const MAX_IMPLEMENTATION_EVIDENCE_BYTES: usize = 128 * 1024;
 const MAX_LARGE_EVIDENCE_BYTES: usize = 384 * 1024;
 const MAX_SPEC_RECONCILIATION_EVIDENCE_BYTES: usize = 384 * 1024;
@@ -73,6 +73,7 @@ pub fn validate_prompt_manifest(manifest: &PromptManifest) -> Result<PromptRole,
         PromptRole::RuntimeQaReviewerV3,
         PromptRole::RuntimeQaScenarioSynthesizerV1,
         PromptRole::RuntimeQaScenarioSynthesizer,
+        PromptRole::RuntimeQaScenarioSynthesizerV3,
         PromptRole::SpecReconciler,
         PromptRole::SpecReconcilerV2,
         PromptRole::RepairWorker,
@@ -254,6 +255,21 @@ fn quote_evidence(
     max: usize,
     evidence_limit: usize,
 ) -> Result<String, String> {
+    let quoted = serialize_quoted_evidence(item)?;
+    if quoted.len() > max {
+        return Err(format!(
+            "quoted evidence exceeds the {} KiB prompt limit",
+            evidence_limit / 1024
+        ));
+    }
+    Ok(quoted)
+}
+
+pub(crate) fn quoted_evidence_size(item: &EvidenceItem) -> Result<usize, String> {
+    Ok(serialize_quoted_evidence(item)?.len().saturating_add(1))
+}
+
+fn serialize_quoted_evidence(item: &EvidenceItem) -> Result<String, String> {
     #[derive(Serialize)]
     struct Quoted<'a> {
         id: &'a str,
@@ -269,12 +285,6 @@ fn quote_evidence(
         content: item.content.clone(),
     })
     .map_err(|error| error.to_string())?;
-    if quoted.len() > max {
-        return Err(format!(
-            "quoted evidence exceeds the {} KiB prompt limit",
-            evidence_limit / 1024
-        ));
-    }
     Ok(quoted)
 }
 
