@@ -133,6 +133,7 @@ pub fn for_ticket(
         code_review::details(project, &task);
     (
         Some(crate::ui::task_detail::LifecycleView {
+            task_uid: task.task_uid.clone(),
             feature_uid: task.feature_uid.clone(),
             feature_phase: feature.phase,
             task_phase: task.phase,

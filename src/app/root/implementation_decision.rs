@@ -1,6 +1,14 @@
 //! Save an explicit implementation decision without launching a planner turn.
 use super::{ChatMessage, ChatRole, KooladeApp, Screen};
 use sha2::Digest as _;
+#[cfg(test)]
+mod context;
+mod interrupted_guidance;
+#[cfg(test)]
+pub(super) use context::{latest_context, latest_context_for};
+pub(super) use interrupted_guidance::{
+    context as interrupted_context, validate as validate_interrupted_guidance,
+};
 
 pub(super) fn task_context(
     planning: &crate::artifacts::planning_store::PlanningStore,
@@ -53,89 +61,55 @@ fn task_for_document(
         .ok_or_else(|| anyhow::anyhow!("saved task record missing"))
 }
 
-#[cfg(test)]
-pub(super) fn latest_context(messages: &[ChatMessage], user_name: &str) -> Option<String> {
-    let epoch = messages
-        .iter()
-        .rposition(|message| {
-            message.role == ChatRole::Agent
-                && (message.id.starts_with("needs-attention:")
-                    || message.text.starts_with("## What Happened"))
-        })
-        .map_or(0, |index| index + 1);
-    let messages = &messages[epoch..];
-    let explicit = messages.iter().rev().find(|message| {
-        message.role == ChatRole::User
-            && !message.clarification
-            && message.text.starts_with("I choose option (")
-    });
-    explicit
-        .or_else(|| {
-            messages.iter().rev().find(|m| {
-                m.role == ChatRole::User
-                    && !m.clarification
-                    && !m.text.starts_with("I need clarification:")
-                    && !m.text.starts_with("I'm not sure")
-                    && !m.text.trim_end().ends_with('?')
-                    && m.text
-                        != "I approve creating a pull request for the verified implementation."
-                    && m.text != "I am requesting changes before approving a pull request."
-            })
-        })
-        .map(|message| format_answer(message, user_name))
-}
-
-#[cfg(test)]
-fn format_answer(message: &ChatMessage, user_name: &str) -> String {
-    format!(
-        "Submitted at {} by {}:\n{}",
-        message.ts,
-        if user_name.trim().is_empty() {
-            "the current user"
-        } else {
-            user_name
-        },
-        message.text
-    )
-}
-
-#[cfg(test)]
-pub(super) fn latest_context_for(
-    messages: &[ChatMessage],
-    user_name: &str,
-    context: Option<&str>,
-) -> Option<String> {
-    if let Some(context) = context {
-        messages
-            .iter()
-            .rev()
-            .find(|message| {
-                message.role == ChatRole::User
-                    && !message.clarification
-                    && message.answer_context.as_deref() == Some(context)
-            })
-            .map(|message| format_answer(message, user_name))
-            .or_else(|| {
-                let epoch = messages.iter().rposition(|message| {
-                    message.role == ChatRole::Agent && message.id.starts_with("needs-attention:")
-                })?;
-                if messages[epoch].id != context {
-                    return None;
-                }
-                let legacy = messages[epoch + 1..]
-                    .iter()
-                    .filter(|message| message.answer_context.is_none())
-                    .cloned()
-                    .collect::<Vec<_>>();
-                latest_context(&legacy, user_name)
-            })
-    } else {
-        latest_context(messages, user_name)
-    }
-}
-
 impl KooladeApp {
     pub(super) fn submit_implementation_decision(&mut self, key: &str) -> bool {
+        self.submit_implementation_decision_inner(key, false, None)
+    }
+
+    pub(super) fn submit_interrupted_implementation_guidance(
+        &mut self,
+        key: &str,
+        draft: &str,
+        binding: &crate::ui::task_detail::InterruptedGuidanceBinding,
+    ) -> bool {
+        let result = match &self.screen {
+            Screen::Connected(project) => validate_interrupted_guidance(project, key, binding)
+                .map_err(|error| error.to_string()),
+            Screen::Welcome => Err("Connect a project before submitting guidance.".into()),
+        };
+        if let Err(error) = result {
+            self.toasts.warning(error);
+            return false;
+        }
+        let source_context = match &self.screen {
+            Screen::Connected(project) => project.implementation_states.get(key).map(|record| {
+                interrupted_context(
+                    &project.state.repo_root,
+                    key,
+                    &record.detail,
+                    &binding.implementation_sha256,
+                )
+            }),
+            Screen::Welcome => None,
+        };
+        let Some(source_context) = source_context else {
+            return false;
+        };
+        if let Screen::Connected(project) = &mut self.screen {
+            project
+                .task_chats
+                .drafts
+                .insert(key.to_owned(), draft.to_owned());
+        }
+        self.submit_implementation_decision_inner(key, true, Some(source_context))
+    }
+
+    fn submit_implementation_decision_inner(
+        &mut self,
+        key: &str,
+        allow_interrupted: bool,
+        source_context: Option<String>,
+    ) -> bool {
         let ambiguous_identity = match &mut self.screen {
             Screen::Connected(project) => project.task_conversation_identity_is_ambiguous(key),
             Screen::Welcome => false,
@@ -153,7 +127,17 @@ impl KooladeApp {
             || project.implementation_states.get(key).is_some_and(|state| {
                 state.status == crate::core::implementation::ImplementationStatus::Blocked
             });
-        if project.task_turns.contains_key(key) || !blocked {
+        let interrupted = project.implementation_states.get(key).is_some_and(|state| {
+            state.status == crate::core::implementation::ImplementationStatus::Implementing
+        });
+        let safe_interrupted_resume = allow_interrupted
+            && interrupted
+            && !project.queue.auto_build
+            && !project.active_implementations.contains_key(key)
+            && !project.queue.waiting_for_capacity.contains(key)
+            && project.queue.current_ticket.as_deref() != Some(key)
+            && !project.queue.blocked.contains_key(key);
+        if project.task_turns.contains_key(key) || !(blocked || safe_interrupted_resume) {
             return false;
         }
         let text = project
@@ -178,8 +162,10 @@ impl KooladeApp {
                     .get(key)
                     .map(|state| state.detail.as_str())
             });
-        message.answer_context = detail.map(|detail| {
-            crate::core::attention::answer_context(&project.state.repo_root, key, detail)
+        message.answer_context = source_context.or_else(|| {
+            detail.map(|detail| {
+                crate::core::attention::answer_context(&project.state.repo_root, key, detail)
+            })
         });
         let Some(metadata) = project
             .task_documents

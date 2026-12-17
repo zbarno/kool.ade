@@ -9,6 +9,7 @@ pub use types::*;
 
 #[derive(Clone)]
 pub struct ViewModel {
+    pub interrupted_guidance: Option<InterruptedGuidanceBinding>,
     pub implementation: Option<crate::core::implementation::Implementation>,
     pub implementation_active: bool,
     pub failure: Option<String>,
@@ -79,6 +80,11 @@ pub enum Command {
         ticket: String,
         draft: String,
         decision: bool,
+    },
+    SubmitInterruptedGuidance {
+        ticket: String,
+        draft: String,
+        binding: InterruptedGuidanceBinding,
     },
     AskQuestion {
         ticket: String,

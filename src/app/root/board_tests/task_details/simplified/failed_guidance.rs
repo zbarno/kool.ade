@@ -1,4 +1,6 @@
 use super::*;
+#[path = "failed_guidance/recovered_implementation.rs"]
+mod recovered_implementation;
 
 // Production Task Details projection and painter boundary: this covers the
 // saved recovery disposition, lifecycle/attention projection, optional typed
@@ -64,6 +66,24 @@ fn blocked_failed_implementation_offers_collapsible_guidance_and_normal_resume()
     let output = click_text(&mut app, &ctx, "Add guidance before resuming");
     assert!(text_position(&output, "Add implementation guidance before resuming…").is_some());
     assert!(text_position(&output, "Submit guidance & resume").is_some());
+    assert!(text_position(&output, "Resume implementation").is_some());
+
+    if let Screen::Connected(project) = &mut app.screen {
+        project
+            .queue
+            .blocked
+            .get_mut(key)
+            .expect("saved blocker")
+            .recovery = crate::core::implementation::RecoveryDisposition::ExplicitResume;
+    }
+    let view = crate::ui::Surface::task_detail_view(&mut app, key).expect("task detail view");
+    assert_eq!(
+        view.failure_disposition,
+        Some(crate::core::implementation::RecoveryDisposition::ExplicitResume)
+    );
+    assert!(!view.auto_build);
+    let output = frame(&mut app, &ctx, vec![]);
+    assert!(text_position(&output, "Add guidance before resuming").is_some());
     assert!(text_position(&output, "Resume implementation").is_some());
 
     // A refreshed CLI proof can reclassify the same manual blocker as

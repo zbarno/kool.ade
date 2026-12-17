@@ -3,6 +3,7 @@ use super::{navigate_back, navigate_to, relation_link};
 pub(super) fn lifecycle_view() -> crate::ui::task_detail::LifecycleView {
     use crate::core::lifecycle::{FeaturePhase, SpecReconciliationStatusV1, TaskPhase};
     crate::ui::task_detail::LifecycleView {
+        task_uid: "task-uid".into(),
         feature_uid: "feature-uid".into(),
         feature_phase: FeaturePhase::Executing,
         task_phase: TaskPhase::Running,

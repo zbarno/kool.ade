@@ -5,6 +5,14 @@ pub struct RuntimeQaApplicabilityProposal {
     pub stale: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InterruptedGuidanceBinding {
+    pub task_uid: String,
+    pub planning_item_uid: String,
+    pub task_revision: u64,
+    pub implementation_sha256: String,
+}
+
 #[derive(Clone)]
 pub struct RuntimeQaScenarioProposal {
     pub prepare_empty_desktop_fixture: bool,
@@ -53,6 +61,7 @@ pub struct RemotePrivateFileGrantWorker {
 
 #[derive(Clone)]
 pub struct LifecycleView {
+    pub task_uid: String,
     pub feature_uid: String,
     pub feature_phase: crate::core::lifecycle::FeaturePhase,
     pub task_phase: crate::core::lifecycle::TaskPhase,
