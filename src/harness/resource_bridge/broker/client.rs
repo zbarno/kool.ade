@@ -153,7 +153,6 @@ impl ResourceBridge {
             && dependency.need.version == need.version
             && dependency.need.source == need.source
             && dependency.need.command == need.command
-            && dependency.need.reason == need.reason
             && match need.ecosystem {
                 PackageEcosystem::System => !dependency.need.introduced_packages.is_empty(),
                 PackageEcosystem::Npm

@@ -70,6 +70,9 @@ pub(crate) fn request_remote_dependency_over_application_bridge(
     session_bridge::request_dependency(&scratch.join("mcp-config.json"), &bridge.binding, need)
 }
 
+#[cfg(all(test, unix))]
+pub(crate) use session_bridge::stage_cache_through_application_bridge;
+
 /// Inherited variables that can inject startup code, choose arbitrary Git
 /// configuration, or redirect developer shells and IDE integrations into a CLI.
 /// Provider authentication/model transport variables are intentionally retained.

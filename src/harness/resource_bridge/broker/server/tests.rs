@@ -1,4 +1,4 @@
-use super::prepared_dependency;
+use super::cache_snapshot::prepared_dependency;
 use crate::harness::{
     DependencyDecision, DependencyKind, DependencyNeed, DependencyRequest, DependencyRequestStatus,
     PackageEcosystem,

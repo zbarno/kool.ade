@@ -1,5 +1,6 @@
 use crate::harness::DependencyRequest;
 use std::{
+    collections::HashMap,
     path::Path,
     sync::{
         Arc, Mutex,
@@ -27,6 +28,9 @@ pub(super) struct BrokerContext<'a> {
     pub(super) pip_operations: Option<&'a super::super::pip::SharedPreparationOperations>,
     pub(super) attention: &'a Arc<Mutex<Option<String>>>,
     pub(super) dependency: &'a Arc<Mutex<Vec<DependencyRequest>>>,
+    pub(super) issued_cache_refs:
+        &'a Arc<Mutex<HashMap<String, crate::execution::contract::DependencyCacheRefV1>>>,
+    pub(super) restore_receipt_revisions: &'a Arc<Mutex<HashMap<String, u64>>>,
     pub(super) task_id: Option<&'a str>,
     pub(super) baseline_commit: Option<&'a str>,
     pub(super) progress: &'a std::sync::mpsc::Sender<crate::harness::LiveProgress>,

@@ -59,3 +59,41 @@ pub(crate) fn stage_cache(
 #[cfg(test)]
 #[path = "cache/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(crate) fn stage_cache_through_application_bridge(
+    session: std::sync::Arc<crate::execution::session::ExecutionSession>,
+    resource_bridge: std::sync::Arc<crate::harness::resource_bridge::ResourceBridge>,
+    dependency_request_id: &str,
+    snapshot: crate::harness::resource_bridge::CacheSnapshot,
+) -> anyhow::Result<()> {
+    let scratch = tempfile::Builder::new()
+        .prefix("kb-")
+        .tempdir_in(std::env::temp_dir())?;
+    anyhow::ensure!(
+        scratch
+            .path()
+            .join("e.sock")
+            .as_os_str()
+            .as_encoded_bytes()
+            .len()
+            <= 107,
+        "test session bridge socket path exceeds the Unix limit"
+    );
+    let task_id = session.workspace().task_id.clone();
+    let bridge = super::SessionBridge::start(
+        scratch.path(),
+        session,
+        task_id,
+        "implementation".into(),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        Some(resource_bridge),
+        None,
+    )?;
+    stage_cache(
+        &scratch.path().join("mcp-config.json"),
+        &bridge.binding,
+        dependency_request_id,
+        snapshot,
+    )
+}

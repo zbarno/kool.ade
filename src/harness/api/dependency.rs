@@ -114,7 +114,7 @@ pub enum DependencyAuthorizationSource {
     User,
 }
 
-/// Outcome of the single bounded offline package-operation retry.
+/// Outcome of the latest bounded offline package operation using this restore.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DependencyRetryResult {

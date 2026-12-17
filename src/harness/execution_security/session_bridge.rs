@@ -18,6 +18,8 @@ use std::{
 mod cache;
 mod serve;
 pub(crate) use cache::stage_cache;
+#[cfg(test)]
+pub(crate) use cache::stage_cache_through_application_bridge;
 use serve::serve_request;
 
 const MESSAGE_LIMIT: usize = 65_536;

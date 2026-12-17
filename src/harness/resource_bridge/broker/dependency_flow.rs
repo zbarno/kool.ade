@@ -2,6 +2,7 @@ pub(super) mod activity;
 mod authorization;
 mod preparation;
 mod retry;
+mod reuse;
 
 use activity::set_dependency_request;
 use authorization::dependency_request;

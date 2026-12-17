@@ -106,6 +106,7 @@ pub(super) fn serve_request(
             let mut archive = vec![0; request.archive_bytes];
             reader.read_exact(&mut archive)?;
             let cache_ref = request.cache_ref.clone();
+            request.manifest.validate_ref(&cache_ref, &archive)?;
             let project_id = binding
                 .workspace_id
                 .split(':')

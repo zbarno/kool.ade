@@ -129,6 +129,36 @@ fn stored_cache_snapshot_rejects_archive_corruption() {
     assert!(store.get(request_id, &snapshot.cache_ref).is_err());
 }
 
+#[test]
+fn stored_cache_snapshot_rejects_a_changed_manifest() {
+    let root = tempfile::tempdir().unwrap();
+    let store = DependencyCacheSnapshotStore::new(root.path().join("snapshots"));
+    let snapshot = snapshot();
+    let request_id = "dependency-33333333-3333-4333-8333-333333333333";
+    store.put(request_id, &snapshot).unwrap();
+    let directory = store.snapshot_dir(request_id, &snapshot.cache_ref).unwrap();
+    let manifest_path = directory.join("manifest.json");
+    let mut header: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    header["manifest"]["archive_sha256"] = serde_json::Value::String("0".repeat(64));
+    fs::write(&manifest_path, serde_json::to_vec(&header).unwrap()).unwrap();
+    assert!(store.get(request_id, &snapshot.cache_ref).is_err());
+}
+
+#[test]
+fn snapshot_retention_validates_but_excludes_the_bounded_receipt_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let store = DependencyCacheSnapshotStore::new(root.path().join("snapshots"));
+    fs::create_dir_all(&store.root).unwrap();
+    let receipts = store.root.join("receipts");
+    fs::create_dir(&receipts).unwrap();
+    for index in 0..512 {
+        fs::write(receipts.join(format!("{index:064x}.json")), b"{}").unwrap();
+    }
+    store.ensure_capacity_for(1, 1).unwrap();
+    assert_eq!(fs::read_dir(receipts).unwrap().count(), 512);
+}
+
 #[cfg(unix)]
 #[test]
 fn cache_snapshot_store_rejects_a_symlink_root() {
