@@ -11,7 +11,10 @@ pub(in crate::core::implementation::verification::prepare) use candidate::{
     AcceptedCandidate, AcceptedInputStale,
 };
 pub(in crate::core::implementation) use explicit_resume::arm_explicit_deadline_resume;
+pub(in crate::core::implementation) use explicit_resume::arm_explicit_local_verification_resume;
+#[cfg(test)]
 pub(in crate::core::implementation::verification::prepare) use explicit_resume::consume_explicit_deadline_resume;
+pub(in crate::core::implementation::verification::prepare) use explicit_resume::consume_explicit_resume_for_state;
 use explicit_resume::has_intent as explicit_deadline_resume_pending;
 pub(in crate::core::implementation::verification::prepare) use known_failure::{
     clear_for_explicit_retry, confirm_feedback_delivery,
@@ -96,7 +99,7 @@ pub(super) fn resume_if_present(
             }
         };
     let explicit_deadline_resume =
-        consume_explicit_deadline_resume(&mut candidate, dir, &plan.application_owned)?;
+        consume_explicit_resume_for_state(&mut candidate, dir, &plan.application_owned, state)?;
     state.status = ImplementationStatus::Verifying;
     save(dir, state)?;
     initial_reconciliation::support::generated::quarantine_untrusted_ignored(runner, state, dir)?;

@@ -68,6 +68,48 @@ pub(super) fn failed_command_can_publish_dependencies(
         || (is_locked_offline_workspace_check_script(script) && compiler_error)
 }
 
+pub(super) fn failed_nextest_can_publish_dependencies(
+    request: &crate::execution::contract::ExecutionRequestV1,
+    events: &[crate::execution::contract::ExecutionEventV1],
+) -> bool {
+    use crate::execution::contract::{ExecutionEventKindV1 as Event, ExecutionModeV1};
+    const NEXT_TEST: &str = "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast";
+    if request.mode != ExecutionModeV1::Verification
+        || request.argv.as_slice() != ["sh", "-s"]
+        || request.stdin.as_deref() != Some(NEXT_TEST)
+        || !has_approved_cargo_reference(request)
+    {
+        return false;
+    }
+    let output = events
+        .iter()
+        .filter_map(|event| match &event.event {
+            Event::Stderr { chunk } => Some(chunk.as_str()),
+            _ => None,
+        })
+        .collect::<String>();
+    output.lines().any(|line| {
+        let Some(summary) = line.trim().strip_prefix("Summary [") else {
+            return false;
+        };
+        let Some((_, counts)) = summary.split_once("] ") else {
+            return false;
+        };
+        let Some((run, _)) = counts.split_once(" tests run:") else {
+            return false;
+        };
+        run.parse::<u32>().is_ok_and(|count| count > 0)
+            && counts
+                .split(',')
+                .filter_map(|part| {
+                    let mut fields = part.split_ascii_whitespace();
+                    let count = fields.next()?.parse::<u32>().ok()?;
+                    (fields.next()? == "failed" && fields.next().is_none()).then_some(count)
+                })
+                .any(|count| count > 0)
+    })
+}
+
 fn cargo_command_from_script(script: &str) -> &str {
     [
         "export KOOLADE_TASK_REPOSITORY=/workspace; export CARGO_BUILD_JOBS=1; /bin/sh -c '",

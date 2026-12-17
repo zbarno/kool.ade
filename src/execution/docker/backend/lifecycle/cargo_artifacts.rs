@@ -16,17 +16,30 @@ use store::CargoArtifactStore;
 #[cfg(test)]
 use store::validate_archive;
 
+pub(super) enum FailedCommandEvidence<'a> {
+    Implementation { root_package_name: Option<&'a str> },
+    VerificationNextest,
+}
+
 pub(super) async fn publish_failed_command_dependencies(
     backend: &crate::execution::docker::backend::DockerExecutionBackend,
     execution: &std::sync::Arc<std::sync::Mutex<super::runtime::RuntimeExecution>>,
     container_id: &str,
     request: &crate::execution::contract::ExecutionRequestV1,
     snapshot: &crate::execution::docker::sandbox::WorkspaceSnapshot,
-    root_package_name: Option<&str>,
     events: &[crate::execution::contract::ExecutionEventV1],
+    evidence: FailedCommandEvidence<'_>,
 ) {
     use std::sync::atomic::Ordering;
-    if !failure::failed_command_can_publish_dependencies(request, root_package_name, events) {
+    let evidence_valid = match evidence {
+        FailedCommandEvidence::Implementation { root_package_name } => {
+            failure::failed_command_can_publish_dependencies(request, root_package_name, events)
+        }
+        FailedCommandEvidence::VerificationNextest => {
+            failure::failed_nextest_can_publish_dependencies(request, events)
+        }
+    };
+    if !evidence_valid {
         return;
     }
     let Some(key) = CargoArtifactKeyV1::for_request(request, snapshot) else {

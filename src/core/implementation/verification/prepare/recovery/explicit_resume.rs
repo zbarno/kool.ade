@@ -13,10 +13,27 @@ struct ExplicitDeadlineResume {
     candidate_sha256: String,
     consumed_candidate_sha256: String,
     command: String,
+    #[serde(default)]
+    execution_id: Option<String>,
 }
 
 pub(in crate::core::implementation) fn arm_explicit_deadline_resume(
     dir: &Path,
+) -> anyhow::Result<bool> {
+    arm(dir, None, false)
+}
+
+pub(in crate::core::implementation) fn arm_explicit_local_verification_resume(
+    dir: &Path,
+    state: &crate::core::implementation::Implementation,
+) -> anyhow::Result<bool> {
+    arm(dir, Some(state), true)
+}
+
+fn arm(
+    dir: &Path,
+    state: Option<&crate::core::implementation::Implementation>,
+    local_interrupted: bool,
 ) -> anyhow::Result<bool> {
     let path = dir.join(candidate::CANDIDATE_NAME);
     let Some(bytes) = storage::read(&path, candidate::MAX_CANDIDATE_BYTES)? else {
@@ -30,6 +47,19 @@ pub(in crate::core::implementation) fn arm_explicit_deadline_resume(
     }
     let Some(command) = candidate.in_flight.as_deref() else {
         return Ok(false);
+    };
+    let execution_id = if local_interrupted {
+        match state {
+            Some(state) => {
+                let Some(id) = matching_interrupted_record(state, command)? else {
+                    return Ok(false);
+                };
+                Some(id)
+            }
+            None => return Ok(false),
+        }
+    } else {
+        None
     };
     if !safe_verification_command(command)
         || !candidate
@@ -55,7 +85,9 @@ pub(in crate::core::implementation) fn arm_explicit_deadline_resume(
             "Explicit verification recovery lacks a valid operator approval intent"
         );
         anyhow::ensure!(
-            existing.candidate_sha256 == sha256(&bytes) && existing.command == command,
+            existing.candidate_sha256 == sha256(&bytes)
+                && existing.command == command
+                && existing.execution_id == execution_id,
             "A pending explicit verification recovery intent is stale"
         );
         return Ok(true);
@@ -69,15 +101,35 @@ pub(in crate::core::implementation) fn arm_explicit_deadline_resume(
         candidate_sha256: sha256(&bytes),
         consumed_candidate_sha256: sha256(&consumed_bytes),
         command: command.to_owned(),
+        execution_id,
     };
     storage::write(&intent_path, &serde_json::to_vec(&intent)?)?;
     Ok(true)
 }
 
+#[cfg(test)]
 pub(in crate::core::implementation::verification::prepare) fn consume_explicit_deadline_resume(
     candidate: &mut AcceptedCandidate,
     dir: &Path,
     application_owned: &BTreeSet<String>,
+) -> anyhow::Result<bool> {
+    consume_explicit_resume(candidate, dir, application_owned, None)
+}
+
+pub(in crate::core::implementation::verification::prepare) fn consume_explicit_resume_for_state(
+    candidate: &mut AcceptedCandidate,
+    dir: &Path,
+    application_owned: &BTreeSet<String>,
+    state: &crate::core::implementation::Implementation,
+) -> anyhow::Result<bool> {
+    consume_explicit_resume(candidate, dir, application_owned, Some(state))
+}
+
+fn consume_explicit_resume(
+    candidate: &mut AcceptedCandidate,
+    dir: &Path,
+    application_owned: &BTreeSet<String>,
+    state: Option<&crate::core::implementation::Implementation>,
 ) -> anyhow::Result<bool> {
     let intent_path = dir.join(EXPLICIT_RESUME_NAME);
     let Some(intent_bytes) = storage::read(&intent_path, 4096)? else {
@@ -95,8 +147,17 @@ pub(in crate::core::implementation::verification::prepare) fn consume_explicit_d
     };
     let current_sha256 = sha256(&candidate_bytes);
     let app_owned = application_owned.contains(&intent.command);
+    if let Some(execution_id) = intent.execution_id.as_deref() {
+        let Some(state) = state else {
+            anyhow::bail!("Interrupted local verification recovery requires current task state");
+        };
+        anyhow::ensure!(
+            matching_interrupted_record(state, &intent.command)?.as_deref() == Some(execution_id),
+            "Interrupted local verification execution record changed before recovery"
+        );
+    }
     anyhow::ensure!(
-        app_owned
+        (app_owned || intent.execution_id.is_some())
             && candidate.commands.contains(&intent.command)
             && safe_verification_command(&intent.command),
         "Explicit verification recovery command is not an application-owned safe gate"
@@ -122,6 +183,128 @@ pub(in crate::core::implementation::verification::prepare) fn consume_explicit_d
     candidate.save(dir)?;
     storage::remove(&intent_path)?;
     Ok(true)
+}
+
+fn matching_interrupted_record(
+    state: &crate::core::implementation::Implementation,
+    command: &str,
+) -> anyhow::Result<Option<String>> {
+    let (Some(task_id), Some(workspace_uid), Some(source_sha)) = (
+        state.task_uid.as_deref(),
+        state.workspace_uid.as_deref(),
+        state.source_commit.as_deref(),
+    ) else {
+        return Ok(None);
+    };
+    let Some(latest) = crate::persistence::execution_records::latest_for_task(task_id)
+        .map_err(anyhow::Error::msg)?
+    else {
+        return Ok(None);
+    };
+    let Some(record) = crate::persistence::execution_records::load(task_id, &latest.execution_id)
+        .map_err(anyhow::Error::msg)?
+    else {
+        return Ok(None);
+    };
+    let matches = record.execution_id == latest.execution_id
+        && interrupted_record_matches(task_id, workspace_uid, source_sha, command, &record);
+    Ok(matches.then_some(record.execution_id))
+}
+
+fn interrupted_record_matches(
+    task_id: &str,
+    workspace_uid: &str,
+    source_sha: &str,
+    command: &str,
+    record: &crate::persistence::execution_records::ExecutionRecordV1,
+) -> bool {
+    let Some(request) = record.request.as_ref() else {
+        return false;
+    };
+    let safe_command = safe_local_interrupted_command(command);
+    record.validate().is_ok()
+        && record.task_id == task_id
+        && record.project_id == workspace_uid
+        && request.project_id == workspace_uid
+        && request.workspace.project_id == workspace_uid
+        && request.workspace.task_id == task_id
+        && record.workspace_source_sha == source_sha
+        && request.workspace.source_sha == source_sha
+        && record.state
+            == crate::persistence::execution_records::ExecutionRecordStateV1::Interrupted
+        && record.cleanup
+            == crate::persistence::execution_records::ExecutionCleanupStateV1::Complete
+        && record.command_started
+        && record
+            .result
+            .as_ref()
+            .is_some_and(interrupted_worker_disconnect)
+        && request.mode == crate::execution::contract::ExecutionModeV1::Verification
+        && matches!(
+            &request.target.location,
+            crate::execution::contract::TargetLocation::Local
+        )
+        && request.argv == ["sh", "-s"]
+        && request.stdin.as_deref() == Some(command)
+        && !request.private_files_attached
+        && request.allowed_service_ports.is_empty()
+        && request.broker_capability_ids.is_empty()
+        && request.environment_allowlist.is_empty()
+        && request.policy.validate_request(request).is_ok()
+        && request.policy.validate().is_ok()
+        && request.policy.mode() == crate::execution::contract::ExecutionModeV1::Verification
+        && request.policy.network_service_ports().is_empty()
+        && request.policy.approved_recipe_command().is_none()
+        && request.policy.workspace_write_scope().is_none()
+        && request.policy.command_capabilities().contains("cargo")
+        && !request.policy.tool_capabilities().is_empty()
+        && request.policy.tool_capabilities().iter().all(|tool| {
+            matches!(
+                tool.as_str(),
+                "read_repository" | "write_repository" | "report_evidence"
+            )
+        })
+        && request.dependency_cache_refs.len() == 1
+        && request.dependency_cache_refs.iter().all(|reference| {
+            reference.validate().is_ok()
+                && reference.ecosystem
+                    == crate::execution::contract::DependencyCacheEcosystemV1::Cargo
+                && reference.project_id == workspace_uid
+                && reference.task_id == task_id
+                && reference.target_id == request.target.target_id
+        })
+        && safe_command
+}
+
+pub(super) fn safe_local_interrupted_command(command: &str) -> bool {
+    crate::execution::docker::sandbox::is_report_offline_rust_command(command)
+        && command
+            .strip_prefix("cargo test --locked --offline --lib ")
+            .is_some_and(|filter| !filter.is_empty() && filter.len() <= 128)
+}
+
+#[cfg(test)]
+pub(super) fn test_interrupted_record_matches(
+    task_id: &str,
+    workspace_uid: &str,
+    source_sha: &str,
+    command: &str,
+    record: &crate::persistence::execution_records::ExecutionRecordV1,
+) -> bool {
+    interrupted_record_matches(task_id, workspace_uid, source_sha, command, record)
+}
+
+pub(super) fn interrupted_worker_disconnect(
+    result: &crate::execution::contract::ExecutionResultV1,
+) -> bool {
+    result.exit_code.is_none()
+        && result.signal.is_none()
+        && !result.timed_out
+        && !result.cancelled
+        && result.failure.as_ref().is_some_and(|failure| {
+            failure.kind == crate::execution::errors::ExecutionErrorKind::WorkerDisconnected
+                && failure.retryable
+        })
 }
 
 pub(super) fn has_intent(dir: &Path) -> anyhow::Result<bool> {

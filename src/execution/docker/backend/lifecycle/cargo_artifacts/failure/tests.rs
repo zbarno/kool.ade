@@ -41,7 +41,7 @@ fn request(command: &str) -> ExecutionRequestV1 {
         stdin: Some(command.into()),
         environment_allowlist: BTreeSet::new(),
         resource_budget: budget.clone(),
-        deadline_unix_ms: 1,
+        deadline_unix_ms: 100_000,
         allowed_service_ports: BTreeSet::new(),
         broker_capability_ids: BTreeSet::new(),
         dependency_cache_refs: vec![DependencyCacheRefV1 {
@@ -143,6 +143,77 @@ fn compiler_output(target: &str) -> String {
     format!(
         "error[E0631]: type mismatch in function arguments\n --> src/lib.rs:8:5\nerror: aborting due to 1 previous error\nerror: could not compile `fixture-root` ({target}) due to 1 previous error\n"
     )
+}
+
+#[test]
+fn failed_pinned_nextest_summary_is_required_for_verification_dependency_publication() {
+    let mut request = request("cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast");
+    request.mode = ExecutionModeV1::Verification;
+    request.stdin = Some("cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast".into());
+    request.resource_budget = crate::execution::contract::ResourceBudgetV1::default();
+    request.policy = ExecutionPolicyV1::for_mode(
+        ExecutionModeV1::Verification,
+        request.resource_budget.clone(),
+        BTreeSet::new(),
+    )
+    .unwrap()
+    .without_scoped_workspace_write();
+    request.validate_at(1).unwrap();
+    request.policy.validate_request(&request).unwrap();
+
+    let failed = "     Summary [ 386.127s] 4000 tests run: 3999 passed, 1 failed, 36 skipped";
+    assert!(failed_nextest_can_publish_dependencies(
+        &request,
+        &events(failed, "")
+    ));
+    assert!(!failed_command_can_publish_dependencies(
+        &request,
+        None,
+        &events(failed, "")
+    ));
+    assert!(!failed_nextest_can_publish_dependencies(
+        &request,
+        &events("Summary [1.234s] 12 tests run: 12 passed, 0 failed", "")
+    ));
+    assert!(!failed_nextest_can_publish_dependencies(
+        &request,
+        &events("", failed)
+    ));
+    assert!(!failed_nextest_can_publish_dependencies(
+        &request,
+        &events(
+            "     Summary [ 386.127s] 4000 tests run: 3999 passed, 1x failed, 36 skipped",
+            ""
+        )
+    ));
+    assert!(!failed_nextest_can_publish_dependencies(
+        &request,
+        &events("error: could not compile `fixture-root` (lib test)", "")
+    ));
+
+    let mut wrapped = request.clone();
+    wrapped.argv = vec!["sh".into(), "-c".into()];
+    assert!(!failed_nextest_can_publish_dependencies(
+        &wrapped,
+        &events(failed, "")
+    ));
+    let mut wrong_mode = request.clone();
+    wrong_mode.mode = ExecutionModeV1::Implementation;
+    assert!(!failed_nextest_can_publish_dependencies(
+        &wrong_mode,
+        &events(failed, "")
+    ));
+    assert!(!failed_command_can_publish_dependencies(
+        &wrong_mode,
+        None,
+        &events(failed, "")
+    ));
+    let mut invalid_refs = request.clone();
+    invalid_refs.dependency_cache_refs[0].task_id = "different-task".into();
+    assert!(!failed_nextest_can_publish_dependencies(
+        &invalid_refs,
+        &events(failed, "")
+    ));
 }
 
 #[test]

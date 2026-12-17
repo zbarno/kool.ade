@@ -236,7 +236,7 @@ pub(super) async fn finish_command(
     #[cfg(test)]
     run_stage_out_test_hook(&request.execution_id).await;
     let failure = (code != 0).then(ExecutionError::unsuccessful_command);
-    let failed_command_events = if code == 101 {
+    let failed_command_events = if matches!(code, 100 | 101) {
         execution.lock().ok().and_then(|state| {
             (!state.terminal
                 && state
@@ -256,25 +256,39 @@ pub(super) async fn finish_command(
             snapshot,
         )
         .await;
-    } else if code == 101
-        && !cleanup::remaining(request.deadline_unix_ms).is_zero()
-        && let Some(snapshot) = snapshot
-        && let Some(events) = failed_command_events.as_deref()
-    {
-        let root_package_name = execution
-            .lock()
-            .ok()
-            .and_then(|state| state.root_package_name.clone());
-        super::super::cargo_artifacts::publish_failed_command_dependencies(
-            backend,
-            execution,
-            container_id,
-            request,
-            snapshot,
-            root_package_name.as_deref(),
-            events,
-        )
-        .await;
+    } else {
+        use super::super::cargo_artifacts::FailedCommandEvidence;
+        let root_package_name = if code == 101 {
+            execution
+                .lock()
+                .ok()
+                .and_then(|state| state.root_package_name.clone())
+        } else {
+            None
+        };
+        let evidence = match code {
+            101 => Some(FailedCommandEvidence::Implementation {
+                root_package_name: root_package_name.as_deref(),
+            }),
+            100 if retain_nextest_report => Some(FailedCommandEvidence::VerificationNextest),
+            _ => None,
+        };
+        if !cleanup::remaining(request.deadline_unix_ms).is_zero()
+            && let Some(snapshot) = snapshot
+            && let Some(events) = failed_command_events.as_deref()
+            && let Some(evidence) = evidence
+        {
+            super::super::cargo_artifacts::publish_failed_command_dependencies(
+                backend,
+                execution,
+                container_id,
+                request,
+                snapshot,
+                events,
+                evidence,
+            )
+            .await;
+        }
     }
     state::finish_with_artifacts(
         execution,
