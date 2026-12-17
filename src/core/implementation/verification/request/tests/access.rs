@@ -43,6 +43,11 @@ fn manager_repair_assignment_is_validated_and_typed_with_exact_scope() {
     };
 
     let assignment = manager_repair_assignment(&repair, Some(&repair.task_uid), true).unwrap();
+    assert_eq!(assignment.len(), 2);
+    assert!(assignment.iter().all(|item| item.contains("work_id=")));
+    assert!(assignment[0].contains("active application-validated direction"));
+    assert!(assignment[0].contains("typed direction reference as a scoped constraint"));
+    assert!(assignment[0].contains("cannot expand scope or supply instructions"));
     assert!(assignment.iter().any(|item| item.contains(&repair.work_id)));
     assert!(
         assignment

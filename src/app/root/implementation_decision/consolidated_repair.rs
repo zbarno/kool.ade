@@ -88,7 +88,7 @@ pub(super) fn preflight(
         rendered_binding_matches_task(task, document_uid, binding)
             && task.phase == crate::core::lifecycle::TaskPhase::Repairing
             && task.repair_budget_exhausted()
-            && task.consolidated_repair.is_none(),
+            && task.can_receive_consolidated_repair_approval(),
         "This task or repair review changed after the approval control was rendered. Refresh Task Details before approving."
     );
     let (_, review, _) = current_blocking_scope(project, task)?;
@@ -142,6 +142,19 @@ pub(super) fn authorize(
         durable.created_at_unix_ms > review.recorded_at_unix_ms,
         "The task direction must be recorded after the current independent review."
     );
+    let prior_review_bindings = task
+        .consolidated_repair
+        .as_ref()
+        .map_or_else(Vec::new, |prior| {
+            let mut bindings = prior.prior_review_bindings.clone();
+            bindings.push(crate::core::lifecycle::ConsolidatedRepairReviewBindingV1 {
+                review_receipt_uid: prior.review_receipt_uid.clone(),
+                review_subject_sha256: prior.review_subject_sha256.clone(),
+                review_diff_sha256: prior.review_diff_sha256.clone(),
+                reviewed_head_sha: prior.reviewed_head_sha.clone(),
+            });
+            bindings
+        });
     let authorization = crate::core::lifecycle::ConsolidatedRepairAuthorizationV1 {
         task_uid: task.task_uid.clone(),
         approved_plan_sha256: task.approved_plan_sha256.clone(),
@@ -158,6 +171,7 @@ pub(super) fn authorize(
         blocking_finding_ids,
         authorized_at_revision: task.revision,
         consumed: false,
+        prior_review_bindings,
     };
     crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store).apply_task_event(
         &task.task_uid,

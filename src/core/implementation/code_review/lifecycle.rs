@@ -163,24 +163,7 @@ pub(super) fn record_lifecycle_review(
         task = apply(&store, task, &event_id("start"), TaskEvent::Start)?;
     }
     if task.phase == TaskPhase::Repairing && retry_proof.is_none() {
-        let begin_repair = if task.repair_budget_exhausted()
-            && task
-                .consolidated_repair
-                .as_ref()
-                .is_some_and(|authorization| {
-                    authorization.consumed
-                        && authorization.task_uid == task.task_uid
-                        && authorization.approved_plan_sha256 == task.approved_plan_sha256
-                        && Some(authorization.review_subject_sha256.as_str())
-                            == task.reviewed_code_subject_sha256.as_deref()
-                        && Some(authorization.review_diff_sha256.as_str())
-                            == task.implementation_sha256.as_deref()
-                        && Some(authorization.review_receipt_uid.as_str())
-                            == task
-                                .code_review
-                                .as_ref()
-                                .map(|receipt| receipt.receipt_uid.as_str())
-                }) {
+        let begin_repair = if task.can_begin_consolidated_repair() {
             TaskEvent::BeginConsolidatedRepair
         } else {
             TaskEvent::BeginRepair

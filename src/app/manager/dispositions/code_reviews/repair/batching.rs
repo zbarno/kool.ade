@@ -40,31 +40,8 @@ pub(super) fn consolidated_repair_authorized(
     subject_hash: &str,
     verified_head: &str,
 ) -> bool {
-    task.phase == crate::core::lifecycle::TaskPhase::Repairing
-        && task.repair_attempts == 3
-        && task.repair_budget_exhausted()
-        && task
-            .consolidated_repair
-            .as_ref()
-            .is_some_and(|authorization| {
-                !authorization.consumed
-                    && authorization.task_uid == task.task_uid
-                    && authorization.approved_plan_sha256 == task.approved_plan_sha256
-                    && authorization.review_subject_sha256 == subject_hash
-                    && authorization.review_diff_sha256
-                        == task.implementation_sha256.clone().unwrap_or_default()
-                    && authorization.reviewed_head_sha == verified_head
-                    && task.reviewed_code_subject_sha256.as_deref() == Some(subject_hash)
-                    && task.reviewed_code_head_sha.as_deref() == Some(verified_head)
-                    && task.code_review.as_ref().is_some_and(|review| {
-                        review.receipt_uid == authorization.review_receipt_uid
-                            && review.subject_sha256 == authorization.review_diff_sha256
-                            && review.actor
-                                == crate::core::lifecycle::GateActor::IndependentReviewer
-                            && review.decision
-                                == crate::core::lifecycle::GateDecision::ChangesRequested
-                    })
-            })
+    task.repair_budget_exhausted()
+        && task.can_dispatch_consolidated_repair(subject_hash, verified_head, false)
 }
 
 pub(super) fn is_current_assignment_candidate(

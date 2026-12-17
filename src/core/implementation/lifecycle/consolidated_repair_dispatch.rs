@@ -39,7 +39,7 @@ pub(super) fn authorized(
     };
     if !authorization.consumed
         || task.phase != crate::core::lifecycle::TaskPhase::Repairing
-        || task.repair_attempts != 3
+        || task.repair_attempts < 3
         || authorization.task_uid != task.task_uid
         || authorization.approved_plan_sha256 != task.approved_plan_sha256
         || authorization.authorized_at_revision == 0
@@ -51,6 +51,11 @@ pub(super) fn authorized(
                 .clone()
                 .unwrap_or_default()
         || authorization.reviewed_head_sha != verified_head
+        || !task.can_dispatch_consolidated_repair(
+            &authorization.review_subject_sha256,
+            &authorization.reviewed_head_sha,
+            true,
+        )
         || context.validate().is_err()
         || context.is_runtime_qa()
         || !planning_identity_matches(
