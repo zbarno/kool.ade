@@ -15,7 +15,9 @@ pub mod session;
 #[cfg(target_os = "linux")]
 pub mod workflow_compiler;
 
-pub(crate) use dependency_cache_store::{DependencyCacheSnapshotStore, RestoreReceiptLookup};
+pub(crate) use dependency_cache_store::DependencyCacheSnapshotStore;
+#[cfg(unix)]
+pub(crate) use dependency_cache_store::RestoreReceiptLookup;
 
 #[cfg(test)]
 #[path = "execution/tests.rs"]

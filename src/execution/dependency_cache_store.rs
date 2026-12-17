@@ -8,6 +8,7 @@ use std::{fs, io::Write, path::PathBuf};
 
 mod receipt;
 mod retention;
+#[cfg(unix)]
 pub(crate) use receipt::RestoreReceiptLookup;
 use retention::touch_last_used;
 
