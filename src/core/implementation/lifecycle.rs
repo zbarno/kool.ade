@@ -76,6 +76,8 @@ pub(super) fn execute(
             planning_store,
             lifecycle_task.as_ref().expect("checked above"),
             state,
+            policy.latest_decision_uid,
+            policy.validated_direction,
         )?;
     let direction_correction = !review_refresh_resume
         && lifecycle_task.as_ref().is_some_and(|task| {

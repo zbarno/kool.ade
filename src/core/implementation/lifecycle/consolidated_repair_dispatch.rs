@@ -20,10 +20,32 @@ pub(super) fn planning_identity_matches(
     context_task_uid == planning_item_uid && state_task_uid == Some(planning_item_uid)
 }
 
+fn authorization_matches_current_direction(
+    authorization_uid: &str,
+    policy_latest_uid: Option<&str>,
+    validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
+    stored_latest_direction: &crate::core::planning_work::TaskDecisionRecordV1,
+) -> bool {
+    let Some(validated_direction) = validated_direction else {
+        return false;
+    };
+    policy_latest_uid == Some(authorization_uid)
+        && validated_direction.decision_uid == authorization_uid
+        && validated_direction.status == crate::core::planning_work::TaskDecisionStatusV1::Active
+        && validated_direction.validate().is_ok()
+        && stored_latest_direction.validate().is_ok()
+        && stored_latest_direction.status
+            == crate::core::planning_work::TaskDecisionStatusV1::Active
+        && stored_latest_direction.decision_uid == authorization_uid
+        && validated_direction == stored_latest_direction
+}
+
 pub(super) fn authorized(
     planning_store: &PlanningStore,
     task: &crate::core::lifecycle::TaskRecord,
     state: &Implementation,
+    policy_latest_uid: Option<&str>,
+    validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
 ) -> anyhow::Result<bool> {
     let Some(authorization) = task.consolidated_repair.as_ref() else {
         return Ok(false);
@@ -117,6 +139,12 @@ pub(super) fn authorized(
         return Ok(false);
     };
     if direction.validate().is_err()
+        || !authorization_matches_current_direction(
+            &authorization.direction_decision_uid,
+            policy_latest_uid,
+            validated_direction,
+            direction,
+        )
         || directions.latest_decision_uid != authorization.direction_decision_uid
         || direction.task_uid != task.task_uid
         || direction.approved_plan_sha256 != task.approved_plan_sha256

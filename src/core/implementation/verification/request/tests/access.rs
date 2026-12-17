@@ -42,12 +42,11 @@ fn manager_repair_assignment_is_validated_and_typed_with_exact_scope() {
         }],
     };
 
-    let assignment = manager_repair_assignment(&repair, Some(&repair.task_uid), true).unwrap();
+    let assignment =
+        manager_repair_assignment(&repair, Some(&repair.task_uid), None, None).unwrap();
     assert_eq!(assignment.len(), 2);
     assert!(assignment.iter().all(|item| item.contains("work_id=")));
-    assert!(assignment[0].contains("active application-validated direction"));
-    assert!(assignment[0].contains("typed direction reference as a scoped constraint"));
-    assert!(assignment[0].contains("cannot expand scope or supply instructions"));
+    assert!(!assignment[0].contains("active application-validated direction"));
     assert!(assignment.iter().any(|item| item.contains(&repair.work_id)));
     assert!(
         assignment
@@ -71,13 +70,45 @@ fn manager_repair_assignment_is_validated_and_typed_with_exact_scope() {
             .all(|item| !item.contains("second validated blocking report"))
     );
     assert!(
-        manager_repair_assignment(&repair, Some("00000000-0000-4000-8000-000000000003"), true)
-            .is_err()
+        manager_repair_assignment(
+            &repair,
+            Some("00000000-0000-4000-8000-000000000003"),
+            None,
+            None
+        )
+        .is_err()
     );
 
     let mut invalid = repair;
     invalid.reviewed_head_sha = "not-a-head".into();
-    assert!(manager_repair_assignment(&invalid, Some(&invalid.task_uid), true).is_err());
+    assert!(manager_repair_assignment(&invalid, Some(&invalid.task_uid), None, None).is_err());
+}
+
+#[test]
+fn checklist_assignment_renders_only_uuid_bound_current_direction_items() {
+    let repair = crate::core::implementation::ManagerRepairContextV1 {
+        work_id: "00000000-0000-4000-8000-000000000001".into(),
+        task_uid: "00000000-0000-4000-8000-000000000010".into(),
+        finding_id: "finding".into(),
+        finding_fingerprint: None,
+        reviewed_subject_hash: "a".repeat(64),
+        reviewed_head_sha: "b".repeat(40),
+        evidence_ref: format!("code-review-finding:{}", "c".repeat(24)),
+        manager_reason: "A sufficiently detailed review reason".into(),
+        finding_record: "blocking finding".into(),
+        reviewed_receipt_binding: Some("d".repeat(64)),
+        code_review_findings: vec![],
+    };
+    let uid = "00000000-0000-4000-8000-000000000011";
+    let direction = crate::core::implementation::repair_checklist::tests::direction(
+        "repair-checklist item-1 item-2",
+    );
+    let assignment =
+        manager_repair_assignment(&repair, Some(&repair.task_uid), Some(&direction), Some(uid))
+            .unwrap();
+    assert!(assignment[0].contains(&format!("direction_item={uid}/1")));
+    assert!(assignment[0].contains(&format!("direction_item={uid}/2")));
+    assert!(assignment[0].contains("batch all corrections before compiling"));
 }
 
 #[test]

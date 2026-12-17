@@ -30,6 +30,7 @@ pub(super) fn resume_if_present(
     runner: &Runner,
     user_context: Option<&str>,
     latest_decision_uid: Option<&str>,
+    latest_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
     expected_head: &str,
     correction_baseline: Option<&str>,
 ) -> anyhow::Result<bool> {
@@ -63,7 +64,13 @@ pub(super) fn resume_if_present(
         return Ok(false);
     }
     if state.manager_repair_context.as_ref().is_some_and(|repair| {
-        super::attempts::verify::validate_batch_work_evidence(&candidate.report, repair).is_err()
+        super::attempts::verify::validate_batch_work_evidence(
+            &candidate.report,
+            repair,
+            latest_direction,
+            latest_decision_uid,
+        )
+        .is_err()
     }) {
         if candidate_requires_fail_closed(&candidate, explicit_resume_pending) {
             return Err(do_not_retry(

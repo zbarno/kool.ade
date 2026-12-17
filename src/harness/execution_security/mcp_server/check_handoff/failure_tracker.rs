@@ -1,4 +1,4 @@
-use super::{Handoff, contains_token_marker, focused_test_filter};
+use super::{Handoff, contains_token_marker, tracked_test_filter};
 use sha2::Digest;
 
 const MAX_TRACKED_TESTS: usize = 16;
@@ -13,7 +13,7 @@ pub(super) fn check_before_command(
     command: &str,
     diagnostic_strategy: Option<&str>,
 ) -> Option<String> {
-    let filter = focused_test_filter(command)?;
+    let filter = tracked_test_filter(command)?;
     let mut state = buffer.lock().unwrap_or_else(|error| error.into_inner());
     if let Some(strategy) = diagnostic_strategy.filter(|strategy| safe_strategy(strategy)) {
         let digest: [u8; 32] = sha2::Sha256::digest(strategy.as_bytes()).into();
@@ -27,7 +27,7 @@ pub(super) fn check_before_command(
         .iter()
         .any(|failed| failed.failures >= 2 && failed.name.contains(filter));
     affected.then(|| {
-        "Deferred by Kool.ad/e: this focused test filter intersects the same failed libtest cases from two earlier failed focused runs. Inspect the relevant source boundary and derive expected inputs from the contract before retrying; do not continue tuning constants. After choosing a genuinely changed diagnostic strategy, include it in `diagnostic_strategy` with the next focused command. This command was not run and is not a test result.".into()
+        "Deferred by Kool.ad/e: this focused test filter intersects the same failed libtest cases from two earlier failed focused runs. Inspect the failure and verify that the intended edits actually applied. Inspect the relevant source boundary and derive expected inputs from the contract before retrying; do not continue tuning constants. After choosing a genuinely changed diagnostic strategy, include it in `diagnostic_strategy` with the next focused command. This command was not run and is not a test result.".into()
     })
 }
 
@@ -37,7 +37,7 @@ pub(super) fn record_failed_focused_test(
     stdout: &str,
     stderr: &str,
 ) -> Option<String> {
-    let filter = focused_test_filter(command)?;
+    let filter = tracked_test_filter(command)?;
     let mut names = failed_libtest_names(stdout);
     names.extend(failed_libtest_names(stderr));
     names.retain(|name| name.contains(filter));
@@ -58,7 +58,7 @@ pub(super) fn record_failed_focused_test(
         }
     }
     repeated.then(|| {
-        "The same focused libtest cases failed in two runs. Stop tuning constants: inspect the boundary and derive representative inputs from the contract before retrying.".into()
+        "The same focused libtest cases failed in two runs. Stop tuning constants: inspect the failure, verify that the intended edits actually applied, inspect the boundary, and derive representative inputs from the contract before retrying.".into()
     })
 }
 
@@ -68,7 +68,7 @@ pub(super) fn clear_passed_focused_tests(
     stdout: &str,
     stderr: &str,
 ) {
-    let Some(filter) = focused_test_filter(command) else {
+    let Some(filter) = tracked_test_filter(command) else {
         return;
     };
     let mut passed = passed_libtest_names(stdout);

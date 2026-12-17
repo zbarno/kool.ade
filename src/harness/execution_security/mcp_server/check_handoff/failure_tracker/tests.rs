@@ -5,6 +5,13 @@ fn buffer() -> Handoff {
     std::sync::Arc::new(std::sync::Mutex::new(HandoffState::default()))
 }
 
+fn segmented_filter(total_len: usize) -> String {
+    let prefix = "module::nested::";
+    let mut identifier = "case_alpha_beta".repeat((total_len - prefix.len()) / 15 + 1);
+    identifier.truncate(total_len - prefix.len() - 1);
+    format!("{prefix}{identifier}z")
+}
+
 const A: &str = "cargo test --locked --offline --lib parser::accepts_header";
 const B: &str = "cargo +1.98.1 test --locked --offline --lib parser::accepts_header_and_body";
 
@@ -46,6 +53,54 @@ fn unchanged_strategy_does_not_unblock_a_repeated_failure() {
     record_failed_focused_test(&buffer, A, output, "");
     record_failed_focused_test(&buffer, B, output, "");
     assert!(check_before_command(&buffer, A, Some(strategy)).is_some());
+}
+
+#[test]
+fn long_exact_filter_tracks_broad_failures_requires_new_strategy_and_keeps_success_handoff_narrow()
+{
+    let buffer = buffer();
+    let name = segmented_filter(106);
+    assert_eq!(name.len(), 106);
+    let broad = "cargo test --locked --offline --lib module::nested";
+    let exact = format!("cargo test --locked --offline --lib {name}");
+    let output = format!("test {name} ... FAILED");
+
+    assert!(record_failed_focused_test(&buffer, broad, &output, "").is_none());
+    let repeated = record_failed_focused_test(&buffer, &exact, &output, "").unwrap();
+    assert!(repeated.contains("verify that the intended edits actually applied"));
+    let deferred = check_before_command(&buffer, &exact, None).unwrap();
+    assert!(deferred.contains("Inspect the failure"));
+    assert!(deferred.contains("verify that the intended edits actually applied"));
+
+    super::super::record_successful_focused_check(
+        &buffer,
+        &exact,
+        &output.replace("FAILED", "ok"),
+        "",
+    );
+    assert!(buffer.lock().unwrap().commands.is_empty());
+    assert!(check_before_command(&buffer, &exact, None).is_none());
+    assert!(record_failed_focused_test(&buffer, &exact, &output, "").is_none());
+    assert!(check_before_command(&buffer, &exact, None).is_none());
+    assert!(record_failed_focused_test(&buffer, &exact, &output, "").is_some());
+    assert!(
+        check_before_command(&buffer, &exact, Some("derive fixture from public contract"))
+            .is_none()
+    );
+}
+
+#[test]
+fn long_filter_tracker_preserves_length_grammar_and_secret_boundaries() {
+    let prefix = "cargo test --locked --offline --lib ";
+    let valid_106 = format!("{prefix}{}", segmented_filter(106));
+    let valid_160 = format!("{prefix}{}", segmented_filter(160));
+    let valid_161 = format!("{prefix}{}", segmented_filter(161));
+    assert!(tracked_test_filter(&valid_106).is_some());
+    assert!(tracked_test_filter(&valid_160).is_some());
+    assert!(tracked_test_filter(&valid_161).is_none());
+    assert!(super::super::focused_test_filter(&valid_106).is_none());
+    assert!(tracked_test_filter(&format!("{prefix}module::ghp_tokenvalue")).is_none());
+    assert!(tracked_test_filter(&format!("{prefix}module::safe;touch")).is_none());
 }
 
 #[test]

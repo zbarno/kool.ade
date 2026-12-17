@@ -97,10 +97,10 @@ pub(crate) fn record_successful_focused_check(
     stdout: &str,
     stderr: &str,
 ) {
+    failure_tracker::clear_passed_focused_tests(buffer, command, stdout, stderr);
     if !is_focused_offline_cargo_check(command) {
         return;
     }
-    failure_tracker::clear_passed_focused_tests(buffer, command, stdout, stderr);
     let mut commands = buffer.lock().unwrap_or_else(|error| error.into_inner());
     if commands.commands.len() < 8 && !commands.commands.iter().any(|saved| saved == command) {
         commands.commands.push(command.to_owned());
@@ -150,6 +150,16 @@ fn is_focused_offline_cargo_check(command: &str) -> bool {
 
 #[cfg(any(unix, test))]
 fn focused_test_filter(command: &str) -> Option<&str> {
+    focused_test_filter_with_limit(command, 100)
+}
+
+#[cfg(any(unix, test))]
+fn tracked_test_filter(command: &str) -> Option<&str> {
+    focused_test_filter_with_limit(command, 160)
+}
+
+#[cfg(any(unix, test))]
+fn focused_test_filter_with_limit(command: &str, max_filter_len: usize) -> Option<&str> {
     if !command.is_ascii()
         || command.len() > 320
         || command.trim() != command
@@ -171,15 +181,15 @@ fn focused_test_filter(command: &str) -> Option<&str> {
             "--offline",
             "--lib",
             filter,
-        ] if safe_test_filter(filter) => Some(filter),
+        ] if safe_test_filter(filter, max_filter_len) => Some(filter),
         _ => None,
     }
 }
 
 #[cfg(any(unix, test))]
-fn safe_test_filter(filter: &str) -> bool {
+fn safe_test_filter(filter: &str, max_len: usize) -> bool {
     !filter.is_empty()
-        && filter.len() <= 100
+        && filter.len() <= max_len
         && (filter.contains('_') || filter.contains("::"))
         && filter.split("::").all(|part| {
             !part.is_empty()
