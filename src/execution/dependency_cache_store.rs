@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::PathBuf};
 
+mod receipt;
 mod retention;
+pub(crate) use receipt::RestoreReceiptLookup;
 use retention::touch_last_used;
 
 const MAX_STORED_SNAPSHOTS: usize = 512;

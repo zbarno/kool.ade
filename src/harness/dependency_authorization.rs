@@ -121,7 +121,7 @@ pub(crate) fn answer_diagnostic(
     let Some(request) = pending.get_mut(id) else {
         return Err("request ID is no longer pending");
     };
-    if request.task_id != task_id || request.need != *need {
+    if request.task_id != task_id || !same_need(&request.need, need) {
         return Err("request task or dependency identity does not match");
     }
     if answer.decision == DependencyDecision::RequiresUserAuthorization {

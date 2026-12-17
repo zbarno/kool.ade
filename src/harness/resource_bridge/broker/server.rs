@@ -1,8 +1,9 @@
+mod cache_snapshot;
 mod disconnect;
+use cache_snapshot::prepare_cache_snapshot;
 
 use super::super::{
-    BrokerWireRequest, CacheSnapshotRequest, CacheSnapshotResponse, MAX_REQUEST_BYTES,
-    ResourceResponse, write_json,
+    BrokerWireRequest, CacheSnapshotResponse, MAX_REQUEST_BYTES, ResourceResponse, write_json,
 };
 use super::BrokerContext;
 use super::dependency_flow::{activity::store_dependency_request, prepare_request};
@@ -120,110 +121,6 @@ pub(super) fn serve(mut client: UnixStream, context: &BrokerContext<'_>) -> io::
     }
     drop(monitor);
     write_json(&mut client, &response)
-}
-
-fn prepare_cache_snapshot(
-    context: &BrokerContext<'_>,
-    request: &CacheSnapshotRequest,
-) -> anyhow::Result<super::super::cache_snapshot::CacheSnapshot> {
-    anyhow::ensure!(
-        request.action == "cache_snapshot",
-        "cache snapshot action is invalid"
-    );
-    let task_id = context
-        .task_id
-        .ok_or_else(|| anyhow::anyhow!("cache broker is not bound to a task"))?;
-    let approved = {
-        let requests = context
-            .dependency
-            .lock()
-            .map_err(|_| anyhow::anyhow!("dependency authorization state is unavailable"))?;
-        prepared_dependency(&requests, &request.dependency_request_id, task_id)?.clone()
-    };
-    anyhow::ensure!(
-        approved.id == request.dependency_request_id
-            && approved.task_id == task_id
-            && approved.status == crate::harness::DependencyRequestStatus::Prepared,
-        "cache snapshot does not match the prepared dependency authorization"
-    );
-    let ecosystem = match approved.need.ecosystem {
-        crate::harness::PackageEcosystem::Npm => {
-            crate::execution::contract::DependencyCacheEcosystemV1::Npm
-        }
-        crate::harness::PackageEcosystem::Cargo => {
-            crate::execution::contract::DependencyCacheEcosystemV1::Cargo
-        }
-        crate::harness::PackageEcosystem::Pip => {
-            crate::execution::contract::DependencyCacheEcosystemV1::Pip
-        }
-        crate::harness::PackageEcosystem::Go => {
-            crate::execution::contract::DependencyCacheEcosystemV1::Go
-        }
-        _ => anyhow::bail!("dependency ecosystem has no verified cache adapter"),
-    };
-    anyhow::ensure!(
-        ecosystem == request.ecosystem,
-        "cache ecosystem differs from authorization"
-    );
-    let resolved_integrity = approved.need.lockfile_identity.clone().unwrap_or_else(|| {
-        use sha2::{Digest, Sha256};
-        format!(
-            "sha256:{:x}",
-            Sha256::digest(serde_json::to_vec(&approved.need).unwrap_or_default())
-        )
-    });
-    let root = match ecosystem {
-        crate::execution::contract::DependencyCacheEcosystemV1::Npm => {
-            context.npm_cache.to_path_buf()
-        }
-        crate::execution::contract::DependencyCacheEcosystemV1::Cargo => {
-            context.cargo_cache.to_path_buf()
-        }
-        crate::execution::contract::DependencyCacheEcosystemV1::Pip => {
-            crate::harness::resource_bridge::pip::snapshot_root(
-                context.pip_cache,
-                &resolved_integrity,
-            )?
-        }
-        crate::execution::contract::DependencyCacheEcosystemV1::Go => {
-            crate::harness::resource_bridge::go::snapshot_root(
-                context.go_cache,
-                &resolved_integrity,
-            )?
-        }
-    };
-    let snapshot = super::super::cache_snapshot::CacheSnapshot::capture(
-        &root,
-        task_id,
-        ecosystem,
-        &request.project_id,
-        &resolved_integrity,
-        &request.target_arch,
-        &request.target_id,
-    )?;
-    snapshot
-        .manifest
-        .validate_ref(&snapshot.cache_ref, &snapshot.archive)?;
-    Ok(snapshot)
-}
-
-fn prepared_dependency<'a>(
-    requests: &'a [crate::harness::DependencyRequest],
-    dependency_request_id: &str,
-    task_id: &str,
-) -> anyhow::Result<&'a crate::harness::DependencyRequest> {
-    let request = requests
-        .iter()
-        .find(|request| request.id == dependency_request_id)
-        .ok_or_else(|| {
-            anyhow::anyhow!("no matching dependency request is available for cache transfer")
-        })?;
-    anyhow::ensure!(
-        request.task_id == task_id
-            && request.status == crate::harness::DependencyRequestStatus::Prepared,
-        "cache snapshot does not match the prepared dependency authorization"
-    );
-    Ok(request)
 }
 
 #[cfg(test)]

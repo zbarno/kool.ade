@@ -69,7 +69,14 @@ fn authorization_ids_allow_one_manager_handoff_and_one_final_answer() {
     changed_need.command = "npm install".into();
     assert!(!answer(&id, &task_id, &changed_need, requires_user.clone()));
     assert!(!answer(&id, "another-task", &need, requires_user.clone()));
-    assert!(answer(&id, &task_id, &need, requires_user.clone()));
+    let mut changed_reason = need.clone();
+    changed_reason.reason = "Correction attempt needs the same locked restore".into();
+    assert!(answer(
+        &id,
+        &task_id,
+        &changed_reason,
+        requires_user.clone()
+    ));
     assert!(!answer(&id, &task_id, &need, requires_user));
     assert_eq!(
         registration

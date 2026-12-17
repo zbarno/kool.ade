@@ -23,11 +23,14 @@ use std::{
 
 mod automatic_approval;
 mod negative;
-/// Boundary/invariant: persisted activity selects its retained cache; automatic reuse requires an
-/// exact manifest approval before Docker staging, and offline rustdoc proves Cargo resolution.
-/// Unit tests cannot prove activity reload, cache lookup/staging, and real Cargo resolution.
+mod reuse;
+/// Boundary/invariant: activity selects retained cache; manifest approval gates Docker staging;
+/// offline rustdoc proves Cargo resolution; broker restart preserves same-scope automatic receipts
+/// and rejects a prior user one-shot. Requires rootless Docker and a pinned image.
+/// Unit tests cannot prove broker-session resolution against retained execution snapshots. The
+/// fixture creates a synthetic crate and local registry, then stages through the execution session.
 /// Requires Linux rootless Docker and the pinned Rust image; setup creates a synthetic crate and
-/// starts one implementation container plus two verification sessions.
+/// local registry, then stages the cache through the implementation session.
 #[test]
 fn persisted_cargo_activity_stages_retained_cache_into_offline_verification() {
     if !cfg!(target_os = "linux")
@@ -108,7 +111,7 @@ fn persisted_cargo_activity_stages_retained_cache_into_offline_verification() {
         },
     );
     let (progress, updates) = std::sync::mpsc::channel();
-    let bridge =
+    let bridge = Arc::new(
         super::super::super::super::broker::start_with_state_root_and_cargo_operations_for_target(
             &task_repository,
             &task_repository,
@@ -116,9 +119,10 @@ fn persisted_cargo_activity_stages_retained_cache_into_offline_verification() {
             progress,
             Arc::new(AtomicBool::new(false)),
             &state_root,
-            operations,
+            operations.clone(),
         )
-        .unwrap();
+        .unwrap(),
+    );
     bridge
         .bind_execution_session(Arc::clone(&implementation_session))
         .unwrap();
@@ -129,7 +133,7 @@ fn persisted_cargo_activity_stages_retained_cache_into_offline_verification() {
         package: None,
         version: None,
         source: Some("https://index.crates.io".into()),
-        command: "cargo build --locked --offline".into(),
+        command: "cargo fetch --locked --offline".into(),
         reason: "Restore the task's synthetic checksum-pinned Rust dependency".into(),
         kind: DependencyKind::ExistingRestore,
         // The broker computes and binds the lockfile identity from the worktree.
@@ -137,7 +141,7 @@ fn persisted_cargo_activity_stages_retained_cache_into_offline_verification() {
         introduced_packages: Vec::new(),
     };
     let prepared = std::thread::scope(|scope| {
-        let request = scope.spawn(|| bridge.request_locked_dependency_for_fixture(need));
+        let request = scope.spawn(|| bridge.request_locked_dependency_for_fixture(need.clone()));
         let reviewing = super::super::super::take_dependency_update(&updates);
         assert_eq!(
             reviewing.status,
@@ -198,25 +202,31 @@ fn persisted_cargo_activity_stages_retained_cache_into_offline_verification() {
         )
         .unwrap();
     let cache_ref = snapshot.cache_ref.clone();
-    bridge
-        .record_dependency_cache_ref(&prepared.id, cache_ref.clone())
-        .unwrap();
-    implementation_session
-        .stage_dependency_cache_for_request(&prepared.id, snapshot)
-        .unwrap();
-    let prepared_with_cache = updates
-        .try_iter()
-        .filter_map(|update| {
-            update.dependency_requests.into_iter().find(|request| {
-                request.id == prepared.id
-                    && request
-                        .preparation
-                        .as_ref()
-                        .is_some_and(|preparation| preparation.cache_refs.contains(&cache_ref))
-            })
-        })
-        .last()
-        .expect("broker activity should record the retained cache reference");
+    crate::harness::execution_security::stage_cache_through_application_bridge(
+        Arc::clone(&implementation_session),
+        Arc::clone(&bridge),
+        &prepared.id,
+        snapshot,
+    )
+    .unwrap();
+    let prepared_with_cache =
+        reuse::latest_request_with_cache_ref(&updates, &prepared.id, &cache_ref);
+    reuse::assert_one_shot_authorization_is_not_reused(
+        &bridge, &need, &prepared, &fetches, &updates,
+    );
+    reuse::assert_automatic_restore_reused_after_broker_restart(
+        reuse::AutomaticRestoreReuseFixture {
+            repository: &task_repository,
+            state_root: &state_root,
+            task_id: &task_id,
+            project_id: &project_id,
+            session: &implementation_session,
+            resources: &resources,
+            need: &need,
+            operations,
+            fetches: &fetches,
+        },
+    );
     let activity = LiveProgress {
         task_uid: Some(task_id.clone()),
         dependency_requests: vec![prepared_with_cache],

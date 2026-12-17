@@ -26,6 +26,7 @@ use concurrency::{acquire_request_slot, reap_finished_requests};
 use context::BrokerContext;
 use guards::{InFlightRequest, TemporaryDirectoryGuard};
 use std::{
+    collections::HashMap,
     fs, io,
     os::unix::fs::MetadataExt,
     os::unix::net::UnixListener,
@@ -53,6 +54,9 @@ pub(crate) struct ResourceBridge {
     go_cache: PathBuf,
     pending_attention: Arc<Mutex<Option<String>>>,
     pending_dependency: Arc<Mutex<Vec<DependencyRequest>>>,
+    issued_cache_refs:
+        Arc<Mutex<HashMap<String, crate::execution::contract::DependencyCacheRefV1>>>,
+    restore_receipt_revisions: Arc<Mutex<HashMap<String, u64>>>,
     progress: std::sync::mpsc::Sender<crate::harness::LiveProgress>,
     execution_session: Arc<Mutex<Option<Arc<crate::execution::session::ExecutionSession>>>>,
     cancel: Arc<AtomicBool>,
@@ -154,12 +158,16 @@ impl ResourceBridge {
         let thread_failed = failed.clone();
         let attention = Arc::new(Mutex::new(None));
         let pending_dependency = Arc::new(Mutex::new(Vec::new()));
+        let issued_cache_refs = Arc::new(Mutex::new(HashMap::new()));
+        let restore_receipt_revisions = Arc::new(Mutex::new(HashMap::new()));
         let execution_session = Arc::new(Mutex::new(None));
         let request_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let in_flight_requests = Arc::new(AtomicUsize::new(0));
         let downloaded_bytes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let thread_attention = attention.clone();
         let thread_dependency = pending_dependency.clone();
+        let thread_issued_cache_refs = issued_cache_refs.clone();
+        let thread_restore_receipt_revisions = restore_receipt_revisions.clone();
         let thread_execution_session = execution_session.clone();
         let thread_task_id = task_id.map(str::to_owned);
         let thread_baseline_commit = baseline_commit.clone();
@@ -209,6 +217,8 @@ impl ResourceBridge {
                         let dependency_relative_root = thread_dependency_relative_root.clone();
                         let attention = thread_attention.clone();
                         let dependency = thread_dependency.clone();
+                        let issued_cache_refs = thread_issued_cache_refs.clone();
+                        let restore_receipt_revisions = thread_restore_receipt_revisions.clone();
                         let execution_session = thread_execution_session
                             .lock()
                             .ok()
@@ -258,6 +268,8 @@ impl ResourceBridge {
                                 go_operations: go_operations.as_deref(),
                                 attention: &attention,
                                 dependency: &dependency,
+                                issued_cache_refs: &issued_cache_refs,
+                                restore_receipt_revisions: &restore_receipt_revisions,
                                 task_id: task_id.as_deref(),
                                 baseline_commit: baseline_commit.as_deref(),
                                 progress: &progress,
@@ -321,6 +333,8 @@ impl ResourceBridge {
             go_cache: caches.go,
             pending_attention: attention,
             pending_dependency,
+            issued_cache_refs,
+            restore_receipt_revisions,
             progress,
             execution_session,
             cancel,

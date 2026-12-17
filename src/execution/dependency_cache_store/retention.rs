@@ -45,8 +45,16 @@ impl DependencyCacheSnapshotStore {
             if name == ".lock" {
                 continue;
             }
+            if name == ".receipt-generation" {
+                regular_file_len(&path)?;
+                continue;
+            }
             if name.starts_with(".staging-") {
                 fs::remove_dir_all(&path)?;
+                continue;
+            }
+            if name == "receipts" {
+                super::receipt::storage::validate_receipt_directory(&path)?;
                 continue;
             }
 

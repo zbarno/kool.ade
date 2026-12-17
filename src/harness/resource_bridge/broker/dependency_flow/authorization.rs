@@ -1,5 +1,5 @@
 use super::activity::set_dependency_request;
-use super::{BrokerContext, preparation};
+use super::{BrokerContext, preparation, reuse};
 use crate::harness::DependencyRequest;
 use crate::harness::resource_bridge::{ResourceResponse, dependency};
 use std::sync::atomic::Ordering;
@@ -40,6 +40,8 @@ pub(super) fn dependency_request(
         };
         return Ok(ResourceResponse::dependency_outcome(status, request));
     }
+    reuse::capture_transfer_revision(context, &request)?;
+    let latest_restore_denied = reuse::latest_restore_was_denied(context, &request.need)?;
     if request.need.ecosystem == crate::harness::PackageEcosystem::System
         || request.need.kind == crate::harness::DependencyKind::SystemTool
     {
@@ -90,9 +92,20 @@ pub(super) fn dependency_request(
         set_dependency_request(context, &mut request)?;
         return Ok(ResourceResponse::dependency_outcome("rejected", request));
     }
+    // A durable denial is consulted before any prepared state can be reused.
+    if let Some(previous) = reuse::reusable_preparation(context, &request)? {
+        // Preserve the original request identity; a one-shot approval is not
+        // copied onto the newly triaged request.
+        request = reuse::mark_reused(previous);
+        set_dependency_request(context, &mut request)?;
+        return Ok(ResourceResponse::dependency_outcome("prepared", request));
+    }
     if let Some(task_id) = context.task_id {
-        if let Ok(project_id) =
-            crate::persistence::dependency_authorization::project_id(context.worktree)
+        // A durable denial suppresses older grants; a fresh Manager review below
+        // can authorize this request against the revision captured above.
+        if !latest_restore_denied
+            && let Ok(project_id) =
+                crate::persistence::dependency_authorization::project_id(context.worktree)
             && crate::harness::dependency_authorization::take_once(
                 &project_id,
                 task_id,
@@ -112,18 +125,23 @@ pub(super) fn dependency_request(
                 disconnected,
             );
         }
-        let saved_scope = match crate::persistence::dependency_authorization::matching_scope(
-            context.worktree,
-            task_id,
-            &request.need,
-        ) {
-            Ok(scope) => scope,
-            Err(error) => {
-                request.status = crate::harness::DependencyRequestStatus::Failed;
-                request.rationale =
-                    format!("Saved dependency authorization could not be read safely: {error:#}");
-                set_dependency_request(context, &mut request)?;
-                return Ok(ResourceResponse::dependency_outcome("error", request));
+        let saved_scope = if latest_restore_denied {
+            None
+        } else {
+            match crate::persistence::dependency_authorization::matching_scope(
+                context.worktree,
+                task_id,
+                &request.need,
+            ) {
+                Ok(scope) => scope,
+                Err(error) => {
+                    request.status = crate::harness::DependencyRequestStatus::Failed;
+                    request.rationale = format!(
+                        "Saved dependency authorization could not be read safely: {error:#}"
+                    );
+                    set_dependency_request(context, &mut request)?;
+                    return Ok(ResourceResponse::dependency_outcome("error", request));
+                }
             }
         };
         if let Some(scope) = saved_scope {

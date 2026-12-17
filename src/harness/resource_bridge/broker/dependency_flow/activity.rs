@@ -58,6 +58,7 @@ pub(super) fn set_dependency_request(
             });
         }
     }
+    record_latest_restore_outcome(context, request)?;
     store_dependency_request(context, request);
     let activity = dependency_activity(request);
     let _ = context.progress.send(crate::harness::LiveProgress {
@@ -66,6 +67,27 @@ pub(super) fn set_dependency_request(
         ..Default::default()
     });
     Ok(())
+}
+
+fn record_latest_restore_outcome(
+    context: &BrokerContext<'_>,
+    request: &DependencyRequest,
+) -> anyhow::Result<()> {
+    if request.status != crate::harness::DependencyRequestStatus::Denied {
+        return Ok(());
+    }
+    let Some(session) = context.execution_session.as_ref() else {
+        return Ok(());
+    };
+    let store = crate::execution::DependencyCacheSnapshotStore::new(
+        crate::persistence::state_root().join("runtime-qa-dependency-caches"),
+    );
+    store.invalidate_cargo_restore(
+        request.task_id.as_str(),
+        &session.workspace().project_id,
+        &request.need,
+        true,
+    )
 }
 
 fn dependency_activity(request: &DependencyRequest) -> &'static str {
