@@ -71,6 +71,7 @@ pub(super) fn build_request(
         reviewer,
         arbitration,
     } = input;
+    validate_diff_size(diff)?;
     use crate::harness::prompt_catalog::{
         EvidenceConfidentiality, EvidenceItem, EvidenceOrigin, PromptRole, RoleInputV1,
         RolePayloadV1,
@@ -225,4 +226,12 @@ pub(super) fn build_request(
         computer_use: None,
     };
     Ok((request, rendered.manifest, evidence_ids))
+}
+
+fn validate_diff_size(diff: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        diff.len() as u64 <= crate::core::implementation::MAX_REVIEW_DIFF_BYTES,
+        "CodeReviewer diff exceeds the supported complete review size"
+    );
+    Ok(())
 }

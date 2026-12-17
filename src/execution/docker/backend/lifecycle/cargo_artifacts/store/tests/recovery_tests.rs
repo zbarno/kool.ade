@@ -1,5 +1,80 @@
 use super::*;
 
+fn verification_key(command: &str) -> CargoArtifactKeyV1 {
+    use crate::execution::{
+        contract::{ExecutionModeV1, ResourceBudgetV1},
+        policy::ExecutionPolicyV1,
+    };
+    let mut key = failure_key();
+    key.mode = ExecutionModeV1::Verification;
+    key.policy = ExecutionPolicyV1::for_mode(
+        ExecutionModeV1::Verification,
+        ResourceBudgetV1::default(),
+        std::collections::BTreeSet::new(),
+    )
+    .unwrap();
+    key.command = vec![command.into()];
+    key
+}
+
+#[test]
+fn doc_lookup_reuses_only_the_exact_same_source_nextest_producer() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let producer =
+        verification_key("cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast");
+    let request = verification_key("cargo +1.98.1 test --locked --doc");
+    let archive = small_archive(b"validated nextest dependency layer");
+    store.put_pair(&producer, &archive).unwrap();
+
+    let (reused, exact_source) = store.get_reusable(&request).unwrap().unwrap();
+    assert_eq!(reused, archive);
+    assert!(
+        !exact_source,
+        "the doc lookup must refresh workspace mtimes"
+    );
+
+    let mut changed_source = request.clone();
+    changed_source.source_sha256 = "different-source".into();
+    assert!(store.get_reusable(&changed_source).unwrap().is_none());
+}
+
+#[test]
+fn doc_lookup_keeps_same_command_dependency_reuse_without_nextest() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let producer = verification_key("cargo +1.98.1 test --locked --doc");
+    let mut request = producer.clone();
+    request.source_sha256 = "later-source".into();
+    let archive = small_archive(b"same-command doc dependency layer");
+    store.put_pair(&producer, &archive).unwrap();
+
+    let (reused, exact_source) = store.get_reusable(&request).unwrap().unwrap();
+    assert_eq!(reused, archive);
+    assert!(!exact_source);
+}
+
+#[test]
+fn doc_lookup_rejects_nextest_variants_and_other_producer_commands() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let request = verification_key("cargo +1.98.1 test --locked --doc");
+    let variant = verification_key(
+        "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast --offline",
+    );
+    store
+        .put_pair(&variant, &small_archive(b"must not be reused"))
+        .unwrap();
+    assert!(store.get_reusable(&request).unwrap().is_none());
+
+    let mismatched_pin =
+        verification_key("cargo +1.99.0 nextest run --locked --all-targets --no-fail-fast");
+    store
+        .put_pair(&mismatched_pin, &small_archive(b"mismatched toolchain"))
+        .unwrap();
+    assert!(store.get_reusable(&request).unwrap().is_none());
+}
+
 #[test]
 fn reusable_lookup_recovers_recent_exact_producer_after_dependency_alias_eviction() {
     let temp = tempfile::tempdir().unwrap();

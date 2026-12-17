@@ -129,4 +129,4 @@ fn implementation_repair_attempt_uses_repair_route() {
 #[path = "tests/dependency_authorization.rs"]
 mod dependency_authorization;
 #[path = "tests/routing.rs"]
-mod routing;
+pub(super) mod routing;

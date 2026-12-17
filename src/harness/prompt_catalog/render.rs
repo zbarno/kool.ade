@@ -18,10 +18,13 @@ const NO_PROGRESS_CONTINUATION: &str = "APPLICATION-DIRECTED CONTINUATION STRATE
 
 pub(crate) const MAX_EVIDENCE_BYTES: usize = 64 * 1024;
 const MAX_IMPLEMENTATION_EVIDENCE_BYTES: usize = 128 * 1024;
-const MAX_LARGE_EVIDENCE_BYTES: usize = 384 * 1024;
+// 768 KiB of raw review/publication evidence may expand to about 4.5 MiB
+// when JSON escapes every control byte; retain finite headroom for descriptors.
+const MAX_LARGE_EVIDENCE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_SPEC_RECONCILIATION_EVIDENCE_BYTES: usize = 384 * 1024;
 const MAX_TASK_REQUEST_BYTES: usize = 256 * 1024;
 const MAX_RENDERED_USER_BYTES: usize = 512 * 1024;
+const MAX_LARGE_RENDERED_USER_BYTES: usize = 6 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PromptManifest {
@@ -246,9 +249,13 @@ fn render_with_privileges(input: &RoleInputV1, privileges: &str) -> Result<Rende
         payload,
         evidence
     );
-    if user.len() > MAX_RENDERED_USER_BYTES {
+    let rendered_user_limit = match input.role {
+        PromptRole::CodeReviewer | PromptRole::PrPreparer => MAX_LARGE_RENDERED_USER_BYTES,
+        _ => MAX_RENDERED_USER_BYTES,
+    };
+    if user.len() > rendered_user_limit {
         return Err(format!(
-            "rendered user message exceeds {MAX_RENDERED_USER_BYTES} bytes"
+            "rendered user message exceeds {rendered_user_limit} bytes"
         ));
     }
     let manifest = PromptManifest {

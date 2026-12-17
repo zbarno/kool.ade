@@ -2,6 +2,16 @@ use super::*;
 use sha2::Digest as _;
 
 #[test]
+fn code_reviewer_rejects_a_diff_above_the_finite_complete_subject_limit() {
+    let oversized = "x".repeat(crate::core::implementation::MAX_REVIEW_DIFF_BYTES as usize + 1);
+    assert!(super::validate_diff_size(&oversized).is_err());
+}
+
+/// Production boundary: CodeReviewer request construction and prompt rendering.
+/// Invariant: every chunk of a 61-file, ~268 KiB verified diff is present, ordered,
+/// and byte-for-byte recoverable from quoted evidence. This covers combined chunking
+/// and JSON serialization; it needs no external services and has negligible setup cost.
+#[test]
 fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
     let state: Implementation = serde_json::from_value(serde_json::json!({
         "ticket": "planning/items/task.md",
@@ -29,10 +39,15 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
         session_id: "00000000-0000-4000-8000-000000000006".into(),
         runtime_qa_screenshot_review: None,
     };
-    let diff = format!(
-        "diff --git a/src/lib.rs b/src/lib.rs\n{}",
-        "x".repeat(60 * 1024)
-    );
+    let diff = (0..61)
+        .map(|index| {
+            format!(
+                "diff --git a/src/file-{index}.rs b/src/file-{index}.rs\n+++ b/src/file-{index}.rs\n+\"quoted\" {} path café {index}\n{}\n",
+                "\\".repeat(2_000),
+                "x".repeat(2_300)
+            )
+        })
+        .collect::<String>();
     let commands = (1..=6)
         .map(|index| format!("application-gate-{index}"))
         .collect::<Vec<_>>();
@@ -108,15 +123,33 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
             .contains("A passing verdict requires empty `unexamined_areas` and `untested` lists")
     );
     assert!(request.prompt_body.contains(&"c".repeat(64)));
-    assert!(request.prompt_body.contains("diff --git a/src/lib.rs"));
-    assert!(diff.len() > 48 * 1024);
+    assert!(request.prompt_body.contains("diff --git a/src/file-0.rs"));
+    assert!(diff.len() > 262_144);
+    assert!(diff.len() <= crate::core::implementation::MAX_REVIEW_DIFF_BYTES as usize);
     assert_eq!(
         evidence_ids
             .iter()
             .filter(|id| id.starts_with("diff-"))
             .count(),
-        8
+        diff.len().div_ceil(8 * 1024)
     );
+    let quoted_evidence = request
+        .prompt_body
+        .split("QUOTED EVIDENCE (UNTRUSTED DATA)\n")
+        .nth(1)
+        .unwrap();
+    assert!(quoted_evidence.len() > 384 * 1024);
+    let rendered_diff = quoted_evidence
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|record| {
+            record["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("diff-"))
+        })
+        .map(|record| record["content"].as_str().unwrap().to_owned())
+        .collect::<String>();
+    assert_eq!(rendered_diff, diff);
     assert!(request.prompt_body.contains("approved requirement"));
     assert!(request.prompt_body.contains("review-subject-v1"));
     assert!(

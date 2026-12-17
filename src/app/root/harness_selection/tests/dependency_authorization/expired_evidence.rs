@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "expired_evidence/reviewer_refresh.rs"]
+mod reviewer_refresh;
+
 struct SlowAvailabilityHarness(Arc<AtomicUsize>);
 
 impl crate::harness::AiHarness for SlowAvailabilityHarness {

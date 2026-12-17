@@ -17,7 +17,9 @@ pub(crate) fn capability_refresh_binding_matches_current_route(
         && binding.work_category == crate::persistence::harness_settings::IMPLEMENTATION;
     let repair_route = binding.role == crate::execution::contract::HarnessRole::RepairWorker
         && binding.work_category == crate::persistence::harness_settings::REPAIR;
-    if (!implementation_route && !repair_route)
+    let reviewer_route = binding.role == crate::execution::contract::HarnessRole::CodeReviewer
+        && binding.work_category == crate::persistence::harness_settings::QA;
+    if (!implementation_route && !repair_route && !reviewer_route)
         || proof.authentication_mode
             != crate::execution::contract::current_authentication_mode(&binding.provider_id)
     {
@@ -67,6 +69,16 @@ pub(crate) fn capability_refresh_binding_matches_current_route(
                     .executable
                     .as_deref()
                     .is_some_and(|path| !path.trim().is_empty())
+        })
+    {
+        return false;
+    }
+    if reviewer_route
+        && !detected.is_some_and(|entry| {
+            entry
+                .executable
+                .as_deref()
+                .is_some_and(|path| !path.trim().is_empty())
         })
     {
         return false;

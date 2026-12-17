@@ -1,6 +1,6 @@
 //! Resumable ticket implementation. Task repositories and runtime records are
 //! kept independently from planning state; only verified results proceed to a PR.
-pub(crate) const MAX_REVIEW_DIFF_BYTES: u64 = 256 * 1024;
+pub(crate) const MAX_REVIEW_DIFF_BYTES: u64 = 512 * 1024;
 
 mod activity;
 mod board_states;

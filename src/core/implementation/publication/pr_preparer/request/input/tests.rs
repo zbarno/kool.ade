@@ -1,6 +1,12 @@
 use super::*;
 
 #[test]
+fn pr_preparer_rejects_a_diff_above_the_finite_complete_subject_limit() {
+    let oversized = "x".repeat(crate::core::implementation::MAX_REVIEW_DIFF_BYTES as usize + 1);
+    assert!(validate_diff_size(&oversized).is_err());
+}
+
+#[test]
 fn pr_evidence_content_above_the_supported_aggregate_is_rejected() {
     let mut evidence = Vec::new();
     let mut total = 7;
@@ -38,10 +44,14 @@ fn production_request_preserves_large_plan_and_diff_as_quoted_json_evidence() {
     for index in 0..3 {
         plan.push_str(&char::from(b'P' + index).to_string().repeat(10 * 1024));
     }
-    let mut diff = "diff --git a/naïve b/naïve\n+\"quoted\" \\\\ path\n".to_owned();
-    for index in 0..7 {
-        diff.push_str(&char::from(b'A' + index).to_string().repeat(8 * 1024));
+    let mut diff = String::new();
+    for index in 0..61 {
+        diff.push_str(&format!(
+            "diff --git a/file-{index}.rs b/file-{index}.rs\n+++ b/file-{index}.rs\n+\"quoted\" \\\\ path naïve\n{}\n",
+            char::from(b'A' + (index % 26) as u8).to_string().repeat(4_300)
+        ));
     }
+    assert!(diff.len() > 262_144 && diff.len() < 270_000);
     let scope = super::super::scope::bind_scope(super::super::scope::ScopeInputs {
         task_uid: "task-1".into(),
         base_ref: "refs/heads/main".into(),

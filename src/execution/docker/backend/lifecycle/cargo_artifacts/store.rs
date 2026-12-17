@@ -99,6 +99,11 @@ impl CargoArtifactStore {
         if let Some(archive) = self.get(key)? {
             return Ok(Some((archive, true)));
         }
+        if let Some(producer) = key.exact_nextest_producer()
+            && let Some(archive) = self.get(&producer)?
+        {
+            return Ok(Some((archive, false)));
+        }
         let id = key.dependency_id()?;
         let lock = self.lock()?;
         let output = match self.get_locked(&id, Some(&id), None) {
