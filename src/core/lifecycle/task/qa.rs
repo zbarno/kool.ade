@@ -59,6 +59,14 @@ impl QaExecutionStateV1 {
             && self.evidence_manifest_sha256.is_some()
     }
 
+    pub(crate) fn has_blocked_incomplete_report(&self) -> bool {
+        self.status == QaExecutionStatusV1::Blocked
+            && self.blocked_reason.as_deref() == Some("runtime QA outcome: Incomplete")
+            && self.dispatch_task_revision.is_some()
+            && self.result_sha256.is_some()
+            && self.evidence_manifest_sha256.is_some()
+    }
+
     pub(crate) fn has_dispatched_block_without_report(&self) -> bool {
         self.status == QaExecutionStatusV1::Blocked
             && self.blocked_reason.as_deref()

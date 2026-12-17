@@ -107,6 +107,8 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
         }
         if proposal.infrastructure_retry {
             ui.label("The previous attempt stopped before a reviewable report was saved. Request revised scenarios for a new run of this reviewed build.");
+        } else if proposal.incomplete_report_revision {
+            ui.label("The previous production Linux Desktop report is Incomplete. Its report, findings, and dispositions remain preserved; request revised scenarios with explicit feedback to collect the missing evidence. The previous result is neither a pass nor a fail.");
         } else if proposal.stale {
             ui.colored_label(crate::ui::theme::WARNING, "This proposal belongs to an earlier task revision and cannot be approved. Create a fresh Runtime QA request before continuing.");
             return;
@@ -150,7 +152,7 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
                 ui.data_mut(|data| data.insert_temp(id, feedback));
             });
             }
-            if proposal.infrastructure_retry { return; }
+            if proposal.infrastructure_retry || proposal.incomplete_report_revision { return; }
             ui.label("This applies only to an isolated Linux desktop app with one approved startup ELF, no workflow subject, and no target fixture. The request may have no fixture or use the explicitly selected synthetic empty offline Git fixture. No staged bundle is used. Approval stages that receipt-verified ELF offline as container input, up to 384 MiB. An existing higher request budget is honored up to 512 MiB. Only verified size and SHA-256 metadata can be sent to the model, never executable bytes. The separate report and screenshot output evidence limit remains 64 MiB.");
             if ui.button("Approve these exact scenarios in the isolated QA container").clicked() {
                 surface.dispatch(crate::ui::ApplicationCommand::ApproveRuntimeQaScenarios {

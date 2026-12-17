@@ -44,7 +44,7 @@ macro_rules! executable_workflow_surface_methods {
                     &request,
                     revision,
                     None,
-                    false,
+                    details::runtime_qa_scenario_proposal::RetryEligibility::default(),
                     active_worker,
                 )?,
             ))

@@ -5,6 +5,7 @@ use prerequisites::unavailable_reason;
 pub(super) mod advance;
 pub(in crate::app::root) mod scenario_status;
 pub(super) use advance::computer_use_context::ComputerQaRuntimeContextV1;
+mod incomplete_revision;
 mod prerequisites;
 pub(crate) mod recipe_queue;
 mod recovery_guard;
@@ -88,6 +89,9 @@ pub(crate) fn request_scenario_revision(
         .map_err(|e| e.to_string())
 }
 
+pub(crate) use incomplete_revision::{
+    revision_window_is_current, validated_incomplete_report_context,
+};
 pub(crate) use recovery_guard::acquire_reportless_run_lock;
 
 pub(crate) fn validate_request_fresh(

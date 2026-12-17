@@ -308,6 +308,89 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
     assert!(recovered.result_sha256.is_none() && recovered.evidence_manifest_sha256.is_none());
     evidence_blocked.validate().unwrap();
 
+    let mut desktop_incomplete = task.clone();
+    let mut desktop_request = request.clone();
+    desktop_request.relevant_platforms = vec![crate::runtime_qa::QaPlatform::LinuxDesktop];
+    desktop_incomplete.qa_execution.as_mut().unwrap().request = Some(desktop_request.clone());
+    desktop_incomplete
+        .apply(
+            desktop_incomplete.revision,
+            TaskEvent::RuntimeQaWorkerStarted {
+                request_id: desktop_request.qa_run_id.clone(),
+            },
+        )
+        .unwrap();
+    desktop_incomplete
+        .apply(
+            desktop_incomplete.revision,
+            TaskEvent::RuntimeQaBlocked {
+                request_id: desktop_request.qa_run_id.clone(),
+                reason: "runtime QA outcome: Incomplete".into(),
+                result_sha256: Some("6".repeat(64)),
+                evidence_manifest_sha256: Some("7".repeat(64)),
+            },
+        )
+        .unwrap();
+    let mut incomplete_replacement = desktop_request.clone();
+    incomplete_replacement.qa_run_id = id();
+    incomplete_replacement.execution_session_id = id();
+    let revision_event = revise(incomplete_replacement.clone());
+    let mut delayed_incomplete = desktop_incomplete.clone();
+    delayed_incomplete.revision += 1;
+    let delayed_error = delayed_incomplete
+        .apply(delayed_incomplete.revision, revision_event.clone())
+        .unwrap_err();
+    assert!(delayed_error.contains("Incomplete report scenario revision is stale"));
+    assert_eq!(
+        delayed_incomplete.qa_execution.as_ref().unwrap().status,
+        QaExecutionStatusV1::Blocked
+    );
+    assert!(
+        desktop_incomplete
+            .clone()
+            .apply(desktop_incomplete.revision - 1, revision_event.clone())
+            .is_err()
+    );
+    desktop_incomplete
+        .apply(desktop_incomplete.revision, revision_event)
+        .unwrap();
+    let revised_incomplete = desktop_incomplete.qa_execution.as_ref().unwrap();
+    assert_eq!(revised_incomplete.status, QaExecutionStatusV1::Pending);
+    assert_eq!(
+        revised_incomplete.request.as_ref(),
+        Some(&incomplete_replacement)
+    );
+    assert!(revised_incomplete.dispatch_task_revision.is_none());
+
+    let mut web_incomplete = task.clone();
+    web_incomplete
+        .apply(
+            web_incomplete.revision,
+            TaskEvent::RuntimeQaWorkerStarted {
+                request_id: request.qa_run_id.clone(),
+            },
+        )
+        .unwrap();
+    web_incomplete
+        .apply(
+            web_incomplete.revision,
+            TaskEvent::RuntimeQaBlocked {
+                request_id: request.qa_run_id.clone(),
+                reason: "runtime QA outcome: Incomplete".into(),
+                result_sha256: Some("6".repeat(64)),
+                evidence_manifest_sha256: Some("7".repeat(64)),
+            },
+        )
+        .unwrap();
+    let mut web_replacement = request.clone();
+    web_replacement.qa_run_id = id();
+    web_replacement.execution_session_id = id();
+    assert!(
+        web_incomplete
+            .apply(web_incomplete.revision, revise(web_replacement))
+            .is_err()
+    );
+
     let mut unrelated_block = task.clone();
     unrelated_block
         .apply(
@@ -353,6 +436,11 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
     }
     assert!(task.apply(task.revision, diff_bound_report).is_err());
     task.apply(task.revision, qa_event).unwrap();
+    assert!(
+        task.clone()
+            .apply(task.revision, revise(incomplete_replacement))
+            .is_err()
+    );
     assert!(
         task.qa_execution
             .as_ref()

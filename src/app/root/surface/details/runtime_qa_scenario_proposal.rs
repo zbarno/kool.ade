@@ -1,5 +1,11 @@
 use crate::{app::session::Project, ui::task_detail::RuntimeQaScenarioProposal};
 
+#[derive(Default)]
+pub(in crate::app::root::surface) struct RetryEligibility {
+    infrastructure: bool,
+    incomplete_report: bool,
+}
+
 pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaScenarioProposal> {
     let item_uid = project
         .task_documents
@@ -16,6 +22,8 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaSce
     }
     let execution = task.qa_execution.as_ref()?;
     let request = execution.request.as_ref()?;
+    let incomplete_report_revision =
+        incomplete_report_revision_available(project, &task, request, execution);
     let no_fixture_target =
         crate::project_runtime::ProjectRuntimeStore::new(&project.state.planning_store)
             .load_manifest()
@@ -41,8 +49,11 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaSce
         request,
         task.revision,
         Some(execution),
-        execution.has_blocked_infrastructure_report()
-            || execution.has_dispatched_block_without_report(),
+        RetryEligibility {
+            infrastructure: execution.has_blocked_infrastructure_report()
+                || execution.has_dispatched_block_without_report(),
+            incomplete_report: incomplete_report_revision,
+        },
         false,
     )?;
     proposal.prepare_empty_desktop_fixture = execution.status
@@ -64,7 +75,7 @@ pub(in crate::app::root::surface) fn for_request(
     request: &crate::runtime_qa::QaRunRequestV1,
     revision: u64,
     execution: Option<&crate::core::lifecycle::QaExecutionStateV1>,
-    infrastructure_retry: bool,
+    retry: RetryEligibility,
     active_workflow_worker: bool,
 ) -> Option<RuntimeQaScenarioProposal> {
     request.require_runnable().ok()?;
@@ -162,7 +173,8 @@ pub(in crate::app::root::surface) fn for_request(
             .map(|evidence| evidence.disclosure_items())
             .unwrap_or_default(),
         operator_observations,
-        infrastructure_retry,
+        infrastructure_retry: retry.infrastructure,
+        incomplete_report_revision: retry.incomplete_report,
         synthesis_status:
             crate::app::root::tick::activity::runtime_qa::scenario_status::for_request(
                 project, request,
@@ -174,6 +186,42 @@ pub(in crate::app::root::surface) fn for_request(
             == [crate::runtime_qa::QaPlatform::LinuxDesktop],
         stale,
     })
+}
+
+fn incomplete_report_revision_available(
+    project: &crate::app::session::Project,
+    task: &crate::core::lifecycle::TaskRecord,
+    request: &crate::runtime_qa::QaRunRequestV1,
+    execution: &crate::core::lifecycle::QaExecutionStateV1,
+) -> bool {
+    if !execution.has_blocked_incomplete_report()
+        || request.mode != crate::runtime_qa::QaRunMode::Production
+        || request.relevant_platforms != [crate::runtime_qa::QaPlatform::LinuxDesktop]
+        || request.workflow_subject.is_some()
+    {
+        return false;
+    }
+    let Ok(root) = crate::runtime_qa::RuntimeQaStore::local_root_for_workspace(
+        project.state.planning_store.project_id,
+    ) else {
+        return false;
+    };
+    let store = crate::runtime_qa::RuntimeQaStore::new(root);
+    let Ok(proposal) = store.load_scenario_proposal(request) else {
+        return false;
+    };
+    let Ok(approved) = store.load_approved_scenario_proposal(request, proposal.task_revision)
+    else {
+        return false;
+    };
+    crate::app::root::tick::activity::runtime_qa::revision_window_is_current(
+        execution.dispatch_task_revision,
+        proposal.task_revision,
+        task.revision,
+    ) && proposal
+        .proposal_sha256()
+        .is_ok_and(|digest| approved.proposal_sha256.as_deref() == Some(digest.as_str()))
+        && approved.task_revision == Some(proposal.task_revision)
 }
 
 fn is_same_running_dispatch(

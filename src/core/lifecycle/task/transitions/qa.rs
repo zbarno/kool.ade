@@ -11,13 +11,15 @@ impl TaskRecord {
         use crate::core::lifecycle::{QaExecutionStatusV1, types::is_sha256};
         let qa = self.qa_execution.as_mut().ok_or("missing QA state")?;
         let old = qa.request.as_ref().ok_or("missing QA request")?;
+        let incomplete_report_revision = qa.has_blocked_incomplete_report();
         if !is_sha256(&previous_proposal_sha256)
             || feedback.trim().is_empty()
             || feedback.len() > 4096
             || feedback.contains('\0')
             || !((qa.status == QaExecutionStatusV1::Pending && qa.dispatch_task_revision.is_none())
                 || qa.has_blocked_infrastructure_report()
-                || qa.has_dispatched_block_without_report())
+                || qa.has_dispatched_block_without_report()
+                || incomplete_report_revision)
             || request.target_id.is_none()
             || request.qa_run_id == request.execution_session_id
             || request.qa_run_id == old.qa_run_id
@@ -27,6 +29,23 @@ impl TaskRecord {
         {
             return Err("scenario revision requires an undispatched proposal or a recorded infrastructure failure and bounded feedback".into());
         }
+        if incomplete_report_revision
+            && (old.mode != crate::runtime_qa::QaRunMode::Production
+                || old.relevant_platforms != [crate::runtime_qa::QaPlatform::LinuxDesktop]
+                || old.workflow_subject.is_some())
+        {
+            return Err("incomplete report scenario revision is limited to production Linux Desktop requests".into());
+        }
+        if incomplete_report_revision
+            && qa
+                .dispatch_task_revision
+                .and_then(|revision| revision.checked_add(2))
+                != Some(expected_revision)
+        {
+            return Err(
+                "Incomplete report scenario revision is stale for the current task revision".into(),
+            );
+        }
         let mut comparable = request.clone();
         comparable.qa_run_id.clone_from(&old.qa_run_id);
         comparable
@@ -35,7 +54,10 @@ impl TaskRecord {
         if &comparable != old {
             return Err("reviewed QA inputs changed before scenario revision".into());
         }
-        if qa.has_blocked_infrastructure_report() || qa.has_dispatched_block_without_report() {
+        if qa.has_blocked_infrastructure_report()
+            || qa.has_dispatched_block_without_report()
+            || incomplete_report_revision
+        {
             *qa = crate::core::lifecycle::QaExecutionStateV1::pending();
         }
         qa.request = Some(request);
