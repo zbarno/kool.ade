@@ -71,6 +71,7 @@ fn trigger_for_event(event: &LifecycleEventRecord) -> (SpecSyncTriggerKindV1, Op
                 (SpecSyncTriggerKindV1::CodeReview, None)
             }
             TaskEvent::BeginRepair => (SpecSyncTriggerKindV1::Repair, None),
+            TaskEvent::BeginConsolidatedRepair => (SpecSyncTriggerKindV1::Repair, None),
             TaskEvent::RuntimeQaScenarioRevisionRequested { .. }
             | TaskEvent::RuntimeQaScenarioObservationsProvided { .. }
             | TaskEvent::RuntimeQaRequested(_)
@@ -92,6 +93,12 @@ fn trigger_for_event(event: &LifecycleEventRecord) -> (SpecSyncTriggerKindV1, Op
             | TaskEvent::SpecReconciliationSizePreflightRetry { .. }
             | TaskEvent::SpecReconciliationCorrectionRequested { .. } => {
                 (SpecSyncTriggerKindV1::SpecificationReconciliation, None)
+            }
+            TaskEvent::ConsolidatedRepairAuthorized { .. } => {
+                (SpecSyncTriggerKindV1::LifecycleOther, None)
+            }
+            TaskEvent::ConsolidatedRepairDispatchClaimed { .. } => {
+                (SpecSyncTriggerKindV1::LifecycleOther, None)
             }
             TaskEvent::Start | TaskEvent::Cancel | TaskEvent::PublicationHeadChanged { .. } => (
                 SpecSyncTriggerKindV1::LifecycleOther,

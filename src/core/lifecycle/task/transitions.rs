@@ -9,6 +9,60 @@ use super::{
 use crate::core::lifecycle::types::{GateActor, GateDecision, is_sha256, is_uuid};
 
 impl TaskRecord {
+    pub(super) fn valid_consolidated_repair_authorization(
+        &self,
+        authorization: &super::super::ConsolidatedRepairAuthorizationV1,
+    ) -> bool {
+        authorization.task_uid == self.task_uid
+            && authorization.approved_plan_sha256 == self.approved_plan_sha256
+            && authorization.direction_revision > 0
+            && authorization.direction_created_at_unix_ms
+                > self
+                    .code_review
+                    .as_ref()
+                    .map(|receipt| receipt.recorded_at_unix_ms)
+                    .unwrap_or(u64::MAX)
+            && authorization.authorized_at_revision == self.revision
+            && crate::core::lifecycle::types::is_uuid(&authorization.direction_decision_uid)
+            && !authorization.source_message_id.trim().is_empty()
+            && authorization.source_message_id.len() <= 128
+            && crate::core::lifecycle::types::is_sha256(&authorization.source_context_sha256)
+            && crate::core::lifecycle::types::is_sha256(&authorization.direction_sha256)
+            && crate::core::lifecycle::types::is_uuid(&authorization.review_receipt_uid)
+            && crate::core::lifecycle::types::is_sha256(&authorization.review_subject_sha256)
+            && crate::core::lifecycle::types::is_sha256(&authorization.review_diff_sha256)
+            && crate::core::lifecycle::types::is_git_oid(&authorization.reviewed_head_sha)
+            && !authorization.blocking_finding_ids.is_empty()
+            && authorization.blocking_finding_ids.len() <= 128
+            && authorization
+                .blocking_finding_ids
+                .iter()
+                .all(|id| !id.trim().is_empty() && id.len() <= 128 && !id.contains('\0'))
+            && authorization
+                .blocking_finding_ids
+                .iter()
+                .enumerate()
+                .all(|(i, id)| !authorization.blocking_finding_ids[..i].contains(id))
+            && !authorization.consumed
+            && self.implementation_sha256.as_deref()
+                == Some(authorization.review_diff_sha256.as_str())
+            && self.reviewed_code_subject_sha256.as_deref()
+                == Some(authorization.review_subject_sha256.as_str())
+            && self.reviewed_code_head_sha.as_deref()
+                == Some(authorization.reviewed_head_sha.as_str())
+            && self.code_review.as_ref().is_some_and(|receipt| {
+                receipt.receipt_uid == authorization.review_receipt_uid
+                    && receipt.actor == GateActor::IndependentReviewer
+                    && receipt.decision == GateDecision::ChangesRequested
+                    && receipt.subject_sha256 == authorization.review_diff_sha256
+                    && receipt.subject_uid == self.task_uid
+            })
+            && self
+                .review_history
+                .last()
+                .is_some_and(|receipt| receipt.receipt_uid == authorization.review_receipt_uid)
+    }
+
     fn record_review(
         &mut self,
         receipt: GateReceipt,
@@ -147,6 +201,72 @@ impl TaskRecord {
                     && self.repair_attempts < MAX_REPAIR_ATTEMPTS =>
             {
                 self.repair_attempts += 1;
+                self.phase = TaskPhase::Running;
+                self.code_review = None;
+                self.reviewed_code_head_sha = None;
+                self.reviewed_code_subject_sha256 = None;
+                self.runtime_qa = None;
+                self.qa_execution = None;
+                self.spec_reconciliation = None;
+            }
+            TaskEvent::ConsolidatedRepairAuthorized { authorization }
+                if self.phase == TaskPhase::Repairing
+                    && self.repair_attempts == MAX_REPAIR_ATTEMPTS
+                    && self.consolidated_repair.is_none()
+                    && self.valid_consolidated_repair_authorization(&authorization) =>
+            {
+                self.consolidated_repair = Some(authorization.clone());
+            }
+            TaskEvent::ConsolidatedRepairDispatchClaimed {
+                review_subject_sha256,
+                reviewed_head_sha,
+                blocking_finding_ids,
+            } if self.phase == TaskPhase::Repairing
+                && self.repair_attempts == MAX_REPAIR_ATTEMPTS
+                && self
+                    .consolidated_repair
+                    .as_ref()
+                    .is_some_and(|authorization| {
+                        !authorization.consumed
+                            && authorization.review_subject_sha256.as_str() == review_subject_sha256
+                            && authorization.reviewed_head_sha.as_str() == reviewed_head_sha
+                            && !blocking_finding_ids.is_empty()
+                            && blocking_finding_ids.len() <= 128
+                            && blocking_finding_ids.iter().all(|id| !id.trim().is_empty())
+                            && blocking_finding_ids
+                                .iter()
+                                .enumerate()
+                                .all(|(i, id)| !blocking_finding_ids[..i].contains(id))
+                            && blocking_finding_ids
+                                .iter()
+                                .all(|id| authorization.blocking_finding_ids.contains(id))
+                    }) =>
+            {
+                self.consolidated_repair.as_mut().expect("guarded").consumed = true;
+            }
+            TaskEvent::BeginConsolidatedRepair
+                if self.phase == TaskPhase::Repairing
+                    && self.repair_attempts == MAX_REPAIR_ATTEMPTS
+                    && self
+                        .consolidated_repair
+                        .as_ref()
+                        .is_some_and(|authorization| {
+                            authorization.consumed
+                                && authorization.task_uid == self.task_uid
+                                && authorization.approved_plan_sha256 == self.approved_plan_sha256
+                                && self.reviewed_code_subject_sha256.as_deref()
+                                    == Some(authorization.review_subject_sha256.as_str())
+                                && self.reviewed_code_head_sha.as_deref()
+                                    == Some(authorization.reviewed_head_sha.as_str())
+                                && self.code_review.as_ref().is_some_and(|receipt| {
+                                    receipt.receipt_uid == authorization.review_receipt_uid
+                                        && receipt.decision == GateDecision::ChangesRequested
+                                        && receipt.actor == GateActor::IndependentReviewer
+                                })
+                        }) =>
+            {
+                self.repair_attempts += 1;
+                self.consolidated_repair.as_mut().expect("guarded").consumed = true;
                 self.phase = TaskPhase::Running;
                 self.code_review = None;
                 self.reviewed_code_head_sha = None;

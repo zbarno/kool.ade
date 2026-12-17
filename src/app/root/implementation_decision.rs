@@ -1,6 +1,7 @@
 //! Save an explicit implementation decision without launching a planner turn.
 use super::{ChatMessage, ChatRole, KooladeApp, Screen};
 use sha2::Digest as _;
+mod consolidated_repair;
 #[cfg(test)]
 mod context;
 mod interrupted_guidance;
@@ -63,7 +64,22 @@ fn task_for_document(
 
 impl KooladeApp {
     pub(super) fn submit_implementation_decision(&mut self, key: &str) -> bool {
-        self.submit_implementation_decision_inner(key, false, None)
+        self.submit_implementation_decision_inner(key, false, None, None)
+    }
+
+    pub(super) fn submit_consolidated_repair_approval(
+        &mut self,
+        key: &str,
+        draft: &str,
+        binding: &crate::ui::task_detail::ConsolidatedRepairApprovalBinding,
+    ) -> bool {
+        if let Screen::Connected(project) = &mut self.screen {
+            project
+                .task_chats
+                .drafts
+                .insert(key.to_owned(), draft.to_owned());
+        }
+        self.submit_implementation_decision_inner(key, false, None, Some(binding.clone()))
     }
 
     pub(super) fn submit_interrupted_implementation_guidance(
@@ -101,7 +117,7 @@ impl KooladeApp {
                 .drafts
                 .insert(key.to_owned(), draft.to_owned());
         }
-        self.submit_implementation_decision_inner(key, true, Some(source_context))
+        self.submit_implementation_decision_inner(key, true, Some(source_context), None)
     }
 
     fn submit_implementation_decision_inner(
@@ -109,6 +125,9 @@ impl KooladeApp {
         key: &str,
         allow_interrupted: bool,
         source_context: Option<String>,
+        consolidated_repair_binding: Option<
+            crate::ui::task_detail::ConsolidatedRepairApprovalBinding,
+        >,
     ) -> bool {
         let ambiguous_identity = match &mut self.screen {
             Screen::Connected(project) => project.task_conversation_identity_is_ambiguous(key),
@@ -126,7 +145,12 @@ impl KooladeApp {
         let blocked = project.queue.blocked.contains_key(key)
             || project.implementation_states.get(key).is_some_and(|state| {
                 state.status == crate::core::implementation::ImplementationStatus::Blocked
-            });
+            })
+            || (consolidated_repair_binding.is_some()
+                && project.implementation_states.get(key).is_some_and(|state| {
+                    state.status
+                        == crate::core::implementation::ImplementationStatus::ChangesRequested
+                }));
         let interrupted = project.implementation_states.get(key).is_some_and(|state| {
             state.status == crate::core::implementation::ImplementationStatus::Implementing
         });
@@ -219,6 +243,13 @@ impl KooladeApp {
                 .warning("Cannot save a task direction before the task contract is validated.");
             return false;
         };
+        if let Some(binding) = consolidated_repair_binding.as_ref()
+            && let Err(error) =
+                consolidated_repair::preflight(project, &task, &metadata.uid, binding)
+        {
+            self.toasts.warning(format!("{error:#}"));
+            return false;
+        }
         let created_at_unix_ms = chrono::Utc::now().timestamp_millis().max(1) as u64;
         let decision = crate::core::planning_work::TaskDecisionRecordV1 {
             schema_version: 1,
@@ -266,11 +297,18 @@ impl KooladeApp {
         if let Err(error) = crate::core::planning_work::save_task_decision(
             &project.state.planning_store,
             task_intent_uid,
-            decision,
+            decision.clone(),
         ) {
             self.toasts.warning(format!(
                 "Cannot persist this implementation direction: {error:#}"
             ));
+            return false;
+        }
+        if let Some(binding) = consolidated_repair_binding.as_ref()
+            && let Err(error) =
+                consolidated_repair::authorize(project, &task, task_intent_uid, &decision, binding)
+        {
+            self.toasts.warning(format!("{error:#}"));
             return false;
         }
         project.task_chats.drafts.remove(key);

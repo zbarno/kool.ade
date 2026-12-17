@@ -49,6 +49,13 @@ pub(super) fn dispatch(app: &mut KooladeApp, command: TaskDetailCommand) {
                 project.task_chats.drafts.insert(ticket, previous);
             }
         }
+        TaskDetailCommand::SubmitConsolidatedRepairApproval {
+            ticket,
+            draft,
+            binding,
+        } => {
+            app.submit_consolidated_repair_approval(&ticket, &draft, &binding);
+        }
 
         TaskDetailCommand::AskQuestion { ticket, draft } => {
             let previous = if let crate::app::root::Screen::Connected(project) = &mut app.screen {

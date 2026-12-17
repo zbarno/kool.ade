@@ -36,6 +36,18 @@ pub enum TaskEvent {
         verification_sha256: String,
     },
     BeginRepair,
+    /// Explicit user authorization for one additional same-subject batch after
+    /// the ordinary repair budget. The bound direction is persisted separately.
+    ConsolidatedRepairAuthorized {
+        authorization: super::super::ConsolidatedRepairAuthorizationV1,
+    },
+    ConsolidatedRepairDispatchClaimed {
+        review_subject_sha256: String,
+        reviewed_head_sha: String,
+        blocking_finding_ids: Vec<String>,
+    },
+    /// Manager consumes the one authorization only after current batch checks.
+    BeginConsolidatedRepair,
     RuntimeQaRequested(crate::runtime_qa::QaRunRequestV1),
     RuntimeQaScenarioRevisionRequested {
         request: Box<crate::runtime_qa::QaRunRequestV1>,

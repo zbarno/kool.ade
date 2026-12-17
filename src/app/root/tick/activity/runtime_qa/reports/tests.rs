@@ -29,6 +29,7 @@ fn task() -> TaskRecord {
         code_review: None,
         review_history: vec![],
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

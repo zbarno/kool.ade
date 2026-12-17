@@ -22,6 +22,7 @@ fn headless_not_applicable_requires_exact_reviewer_assessment_and_manager_signof
         code_review: None,
         review_history: Vec::new(),
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

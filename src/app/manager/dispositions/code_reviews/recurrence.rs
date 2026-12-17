@@ -22,7 +22,19 @@ pub(super) fn merge(
         return Err("new code-review disposition was not constructed".into());
     };
     if previous.subject_hash == current.subject_hash {
-        return Ok(None);
+        if previous.receipt_binding == current.receipt_binding {
+            return Ok(None);
+        }
+        if existing.status == WorkStatus::InProgress {
+            return Err("review receipt changed while its disposition is active".into());
+        }
+        let mut refreshed = existing.clone();
+        refreshed.status = proposed.status;
+        current.occurrence_count = previous.occurrence_count;
+        current.arbitration_attempts = previous.arbitration_attempts;
+        current.owner_work_id = refreshed.uid.clone();
+        refreshed.code_review_disposition = Some(current);
+        return Ok(Some(refreshed));
     }
     if existing.status == WorkStatus::InProgress {
         return Err("recurring code-review finding already has an active disposition".into());

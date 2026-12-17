@@ -146,6 +146,7 @@ fn retry_skips_only_the_exact_failed_receipt_already_recorded_by_lifecycle() {
         }),
         review_history: Vec::new(),
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

@@ -105,6 +105,7 @@ fn repairing_review_snapshot_with_distinct_task_uids_offers_guidance_and_fences_
             code_review: Some(review.clone()),
             review_history: vec![review],
             repair_attempts: 1,
+            consolidated_repair: None,
             runtime_qa: None,
             qa_execution: None,
             spec_reconciliation: None,

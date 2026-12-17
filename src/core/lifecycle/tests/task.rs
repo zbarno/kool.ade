@@ -28,6 +28,7 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
         code_review: None,
         review_history: Vec::new(),
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,
@@ -38,6 +39,19 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
         pr_work_item_uid: None,
     };
     let mut missing_requirements = serde_json::to_value(&task).unwrap();
+    assert!(
+        !missing_requirements
+            .as_object()
+            .unwrap()
+            .contains_key("consolidated_repair")
+    );
+    let mut legacy_record = missing_requirements.clone();
+    legacy_record
+        .as_object_mut()
+        .unwrap()
+        .remove("consolidated_repair");
+    let restored: TaskRecord = serde_json::from_value(legacy_record).unwrap();
+    assert!(restored.consolidated_repair.is_none());
     missing_requirements
         .as_object_mut()
         .unwrap()
@@ -604,6 +618,7 @@ fn typed_fresh_evidence_review_reenters_from_repairing_without_a_repair_attempt(
         code_review: None,
         review_history: Vec::new(),
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,
@@ -730,6 +745,7 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
         code_review: None,
         review_history: Vec::new(),
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,
@@ -769,6 +785,84 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
             .unwrap();
         if attempt == 3 {
             assert!(task.apply(task.revision, TaskEvent::BeginRepair).is_err());
+            let review = task.code_review.as_ref().unwrap().clone();
+            let authorization = ConsolidatedRepairAuthorizationV1 {
+                task_uid: task.task_uid.clone(),
+                approved_plan_sha256: task.approved_plan_sha256.clone(),
+                source_message_id: id(),
+                source_context_sha256: "1".repeat(64),
+                direction_decision_uid: id(),
+                direction_revision: 1,
+                direction_created_at_unix_ms: review.recorded_at_unix_ms + 1,
+                direction_sha256: "2".repeat(64),
+                review_receipt_uid: review.receipt_uid.clone(),
+                review_subject_sha256: task.reviewed_code_subject_sha256.clone().unwrap(),
+                review_diff_sha256: task.implementation_sha256.clone().unwrap(),
+                reviewed_head_sha: task.reviewed_code_head_sha.clone().unwrap(),
+                blocking_finding_ids: vec!["finding-1".into()],
+                authorized_at_revision: task.revision,
+                consumed: false,
+            };
+            let mut stale = authorization.clone();
+            stale.review_receipt_uid = id();
+            assert!(
+                task.clone()
+                    .apply(
+                        task.revision,
+                        TaskEvent::ConsolidatedRepairAuthorized {
+                            authorization: stale
+                        },
+                    )
+                    .is_err()
+            );
+            task.apply(
+                task.revision,
+                TaskEvent::ConsolidatedRepairAuthorized { authorization },
+            )
+            .unwrap();
+            assert!(task.apply(task.revision, TaskEvent::BeginRepair).is_err());
+            let subject = task.reviewed_code_subject_sha256.clone().unwrap();
+            let head = task.reviewed_code_head_sha.clone().unwrap();
+            assert!(
+                task.apply(
+                    task.revision,
+                    TaskEvent::ConsolidatedRepairDispatchClaimed {
+                        review_subject_sha256: "f".repeat(64),
+                        reviewed_head_sha: head.clone(),
+                        blocking_finding_ids: vec!["finding-1".into()],
+                    },
+                )
+                .is_err()
+            );
+            task.apply(
+                task.revision,
+                TaskEvent::ConsolidatedRepairDispatchClaimed {
+                    review_subject_sha256: subject,
+                    reviewed_head_sha: head,
+                    blocking_finding_ids: vec!["finding-1".into()],
+                },
+            )
+            .unwrap();
+            assert!(
+                task.apply(
+                    task.revision,
+                    TaskEvent::ConsolidatedRepairDispatchClaimed {
+                        review_subject_sha256: task.reviewed_code_subject_sha256.clone().unwrap(),
+                        reviewed_head_sha: task.reviewed_code_head_sha.clone().unwrap(),
+                        blocking_finding_ids: vec!["finding-1".into()],
+                    },
+                )
+                .is_err()
+            );
+            let history_len = task.review_history.len();
+            task.apply(task.revision, TaskEvent::BeginConsolidatedRepair)
+                .unwrap();
+            assert_eq!(task.repair_attempts, 4);
+            assert_eq!(task.review_history.len(), history_len);
+            assert!(
+                task.apply(task.revision, TaskEvent::BeginConsolidatedRepair)
+                    .is_err()
+            );
             break;
         }
         task.apply(task.revision, TaskEvent::BeginRepair).unwrap();
@@ -781,7 +875,7 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
         )
         .unwrap();
     }
-    assert_eq!(task.repair_attempts, 3);
+    assert_eq!(task.repair_attempts, 4);
     assert!(task.repair_budget_exhausted());
     assert_eq!(task.review_history.len(), 4);
 }

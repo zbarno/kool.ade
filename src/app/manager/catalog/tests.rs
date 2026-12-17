@@ -94,6 +94,7 @@ fn shared_manager_dispositions_route_by_their_evidence_type() {
         finding_id: "finding-1".into(),
         finding_fingerprint: "c".repeat(64),
         scope: FindingScopeV1::NonBlocking,
+        receipt_binding: "f".repeat(64),
     };
     let code_targets = [(code_id.clone(), code_target.clone())].into();
     let evidence: HashSet<String> = [plan_id.clone(), code_id.clone()].into();

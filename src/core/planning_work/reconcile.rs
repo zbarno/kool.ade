@@ -56,6 +56,11 @@ pub fn reconcile_inactive_excluding(
             // Plan-confirmation cards own their lifecycle exclusively;
             // reconcile_plan_confirmation is the only writer of their status.
             && item.kind != WorkKind::PlanConfirmation
+            // Manager code-review repairs are reconciled only by the scoped
+            // repair lifecycle after an independently validated fresh receipt.
+            && !item.code_review_disposition.as_ref().is_some_and(|disposition| {
+                disposition.status == super::CodeReviewDispositionStatusV1::AssignedRepair
+            })
     }) {
         if let Some(binding) = &item.planning_workflow
             && binding.stage != PlanningStage::Finished
@@ -192,6 +197,50 @@ mod tests {
             completed_turn_status(WorkKind::TaskGeneration, true, false, false, false),
             WorkStatus::NeedsAttention
         );
+    }
+
+    #[test]
+    fn generic_planning_reconciliation_does_not_own_assigned_code_review_repairs() {
+        let root = std::env::temp_dir().join(format!(
+            "koolade_repair_reconcile_{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(
+            std::process::Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(&root)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let state = PlannerState::load(&root).unwrap();
+        let mut repair = Work::new(
+            "repair:assigned".into(),
+            "Repair finding".into(),
+            "Repair finding".into(),
+            "Assigned".into(),
+        );
+        repair.kind = WorkKind::CodeReviewDisposition;
+        repair.status = WorkStatus::InProgress;
+        repair.code_review_disposition = Some(super::super::CodeReviewFindingDispositionV1 {
+            finding_id: "finding-1".into(),
+            subject_hash: "a".repeat(64),
+            scope: Some(crate::harness::prompt_catalog::FindingScopeV1::Blocking),
+            finding_fingerprint: Some("b".repeat(64)),
+            occurrence_count: 1,
+            arbitration_attempts: 0,
+            status: super::super::CodeReviewDispositionStatusV1::AssignedRepair,
+            decision_reason: "Repair this exact validated blocking finding.".into(),
+            owner_work_id: repair.uid.clone(),
+            evidence_ref: "code-review-finding:0123456789abcdef01234567".into(),
+            receipt_binding: Some("c".repeat(64)),
+        });
+
+        assert!(reconcile_inactive(&state, std::slice::from_mut(&mut repair), None).is_empty());
+        assert_eq!(repair.status, WorkStatus::InProgress);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

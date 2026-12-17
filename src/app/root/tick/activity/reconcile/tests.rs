@@ -137,6 +137,7 @@ fn interrupted_code_review_arbitration_returns_to_needs_attention() {
             decision_reason: "The evidence is materially disputed.".into(),
             owner_work_id: work.uid.clone(),
             evidence_ref: format!("code-review-finding:{}", "c".repeat(24)),
+            receipt_binding: None,
         });
     let uid = work.uid.clone();
     project.planning_work.push(work);

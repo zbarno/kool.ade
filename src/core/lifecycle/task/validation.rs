@@ -128,7 +128,45 @@ impl TaskRecord {
                         != (receipt.decision == GateDecision::NotApplicable)
                 })
             })
-            || self.repair_attempts > MAX_REPAIR_ATTEMPTS
+            || self.repair_attempts > MAX_REPAIR_ATTEMPTS + 1
+            || (self.repair_attempts > MAX_REPAIR_ATTEMPTS
+                && (self.repair_attempts != MAX_REPAIR_ATTEMPTS + 1
+                    || !self
+                        .consolidated_repair
+                        .as_ref()
+                        .is_some_and(|authorization| authorization.consumed)))
+            || self
+                .consolidated_repair
+                .as_ref()
+                .is_some_and(|authorization| {
+                    !is_uuid(&authorization.task_uid)
+                        || authorization.task_uid != self.task_uid
+                        || !is_sha256(&authorization.approved_plan_sha256)
+                        || authorization.approved_plan_sha256 != self.approved_plan_sha256
+                        || !is_uuid(&authorization.direction_decision_uid)
+                        || authorization.direction_revision == 0
+                        || authorization.direction_created_at_unix_ms == 0
+                        || authorization.source_message_id.trim().is_empty()
+                        || authorization.source_message_id.len() > 128
+                        || !is_sha256(&authorization.source_context_sha256)
+                        || !is_sha256(&authorization.direction_sha256)
+                        || !is_uuid(&authorization.review_receipt_uid)
+                        || !is_sha256(&authorization.review_subject_sha256)
+                        || !is_sha256(&authorization.review_diff_sha256)
+                        || !super::super::types::is_git_oid(&authorization.reviewed_head_sha)
+                        || authorization.blocking_finding_ids.is_empty()
+                        || authorization.blocking_finding_ids.len() > 128
+                        || authorization
+                            .blocking_finding_ids
+                            .iter()
+                            .any(|id| id.trim().is_empty() || id.len() > 128)
+                        || authorization
+                            .blocking_finding_ids
+                            .iter()
+                            .enumerate()
+                            .any(|(i, id)| authorization.blocking_finding_ids[..i].contains(id))
+                        || authorization.authorized_at_revision >= self.revision
+                })
             || self
                 .spec_reconciliation_blocker
                 .as_deref()

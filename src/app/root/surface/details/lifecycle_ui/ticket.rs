@@ -142,6 +142,29 @@ pub fn for_ticket(
             dependencies,
             subtasks,
             task_revision: task.revision,
+            consolidated_repair_approval: (task.phase
+                == crate::core::lifecycle::TaskPhase::Repairing
+                && task.repair_budget_exhausted()
+                && task.consolidated_repair.is_none())
+            .then(|| {
+                task.code_review
+                    .as_ref()
+                    .filter(|receipt| {
+                        receipt.actor == crate::core::lifecycle::GateActor::IndependentReviewer
+                            && receipt.decision
+                                == crate::core::lifecycle::GateDecision::ChangesRequested
+                    })
+                    .zip(task.reviewed_code_subject_sha256.as_ref())
+                    .map(|(receipt, subject)| {
+                        crate::ui::task_detail::ConsolidatedRepairApprovalBinding {
+                            task_uid: task.task_uid.clone(),
+                            task_revision: task.revision,
+                            review_receipt_uid: receipt.receipt_uid.clone(),
+                            review_subject_sha256: subject.clone(),
+                        }
+                    })
+            })
+            .flatten(),
             code_review: task.code_review,
             code_review_attempts: task.review_history,
             current_code_review,

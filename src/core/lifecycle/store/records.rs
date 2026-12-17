@@ -206,7 +206,8 @@ pub(super) fn task_actor(event: &TaskEvent) -> LifecycleActor {
         TaskEvent::CodeReview { .. } | TaskEvent::ReviewEvidenceRetry { .. } => {
             LifecycleActor::IndependentReviewer
         }
-        TaskEvent::RuntimeQaRequested(_)
+        TaskEvent::ConsolidatedRepairDispatchClaimed { .. }
+        | TaskEvent::RuntimeQaRequested(_)
         | TaskEvent::RuntimeQaWorkerStarted { .. }
         | TaskEvent::RuntimeQaBlocked { .. }
         | TaskEvent::RuntimeQaUnavailable { .. }
@@ -221,9 +222,11 @@ pub(super) fn task_actor(event: &TaskEvent) -> LifecycleActor {
             LifecycleActor::ApplicationPolicy
         }
         TaskEvent::SpecReconciliationCorrectionRequested { .. } => LifecycleActor::User,
-        TaskEvent::Start | TaskEvent::ImplementationFinished { .. } | TaskEvent::BeginRepair => {
-            LifecycleActor::Worker
-        }
+        TaskEvent::ConsolidatedRepairAuthorized { .. } => LifecycleActor::User,
+        TaskEvent::Start
+        | TaskEvent::ImplementationFinished { .. }
+        | TaskEvent::BeginRepair
+        | TaskEvent::BeginConsolidatedRepair => LifecycleActor::Worker,
         TaskEvent::PublicationHeadChanged { .. } => LifecycleActor::ApplicationPolicy,
         TaskEvent::RuntimeQaScenarioRevisionRequested { .. }
         | TaskEvent::RuntimeQaScenarioObservationsProvided { .. }

@@ -20,6 +20,7 @@ fn first_manager_assigned_repair_uses_the_authorized_repair_role() {
 
 #[test]
 fn manager_repair_assignment_is_validated_and_typed_with_exact_scope() {
+    use crate::core::implementation::ManagerCodeReviewRepairFindingV1;
     let repair = crate::core::implementation::ManagerRepairContextV1 {
         work_id: "00000000-0000-4000-8000-000000000001".into(),
         task_uid: "00000000-0000-4000-8000-000000000002".into(),
@@ -30,12 +31,40 @@ fn manager_repair_assignment_is_validated_and_typed_with_exact_scope() {
         evidence_ref: "code-review-finding:0123456789abcdef01234567".into(),
         manager_reason: "This blocks the approved task behavior.".into(),
         finding_record: "Required validation is missing.".into(),
+        reviewed_receipt_binding: Some("f".repeat(64)),
+        code_review_findings: vec![ManagerCodeReviewRepairFindingV1 {
+            work_id: "00000000-0000-4000-8000-000000000009".into(),
+            finding_id: "review-finding-8".into(),
+            finding_fingerprint: "d".repeat(64),
+            evidence_ref: "code-review-finding:abcdef0123456789abcdef01".into(),
+            manager_reason: "This sibling independently blocks the approved behavior.".into(),
+            finding_record: "A second validated blocking report.".into(),
+        }],
     };
 
     let assignment = manager_repair_assignment(&repair, Some(&repair.task_uid), true).unwrap();
-    assert!(assignment.contains(&repair.work_id));
-    assert!(assignment.contains(&repair.finding_id));
-    assert!(assignment.contains(&repair.reviewed_head_sha));
+    assert!(assignment.iter().any(|item| item.contains(&repair.work_id)));
+    assert!(
+        assignment
+            .iter()
+            .any(|item| item.contains(&repair.reviewed_head_sha))
+    );
+    assert!(
+        assignment
+            .iter()
+            .any(|item| item.contains("manager-code-review-finding-1"))
+    );
+    assert!(
+        assignment
+            .iter()
+            .all(|item| !item.contains("review-finding-7") && !item.contains("review-finding-8"))
+    );
+    assert!(assignment.iter().all(|item| item.len() <= 4096));
+    assert!(
+        assignment
+            .iter()
+            .all(|item| !item.contains("second validated blocking report"))
+    );
     assert!(
         manager_repair_assignment(&repair, Some("00000000-0000-4000-8000-000000000003"), true)
             .is_err()
@@ -44,6 +73,88 @@ fn manager_repair_assignment_is_validated_and_typed_with_exact_scope() {
     let mut invalid = repair;
     invalid.reviewed_head_sha = "not-a-head".into();
     assert!(manager_repair_assignment(&invalid, Some(&invalid.task_uid), true).is_err());
+}
+
+#[test]
+fn rendered_batch_keeps_compact_typed_ids_and_quotes_combined_finding_evidence() {
+    use crate::harness::prompt_catalog::{RolePayloadV1, render};
+    let report_marker = "UNTRUSTED-FINDING-RECORD-";
+    let rationale_marker = "UNTRUSTED-MANAGER-REASON-";
+    let state: Implementation = serde_json::from_value(serde_json::json!({
+        "ticket": "ticket-7", "task_uid": "00000000-0000-4000-8000-000000000002",
+        "ticket_text": "Implement the approved task.", "branch": "fix/repair-worker",
+        "base": "main", "base_commit": "0123456789abcdef0123456789abcdef01234567",
+        "task_repository": "synthetic-task-repository", "task_repository_kind": "clone",
+        "status": "implementing", "detail": "",
+        "manager_repair_context": {
+            "workId": "00000000-0000-4000-8000-000000000001",
+            "taskUid": "00000000-0000-4000-8000-000000000002", "findingId": "finding-a",
+            "findingFingerprint": "a".repeat(64), "reviewedSubjectHash": "b".repeat(64),
+            "reviewedHeadSha": "c".repeat(40), "reviewedReceiptBinding": "e".repeat(64),
+            "evidenceRef": "code-review-finding:0123456789abcdef01234567",
+            "managerReason": format!("{rationale_marker}{}", "r".repeat(80)),
+            "findingRecord": format!("{report_marker}{}", "x".repeat(3000)),
+            "codeReviewFindings": [{
+                "workId": "00000000-0000-4000-8000-000000000009", "findingId": "finding-b",
+                "findingFingerprint": "d".repeat(64), "evidenceRef": "code-review-finding:abcdef0123456789abcdef01",
+                "managerReason": format!("{rationale_marker}{}", "s".repeat(80)),
+                "findingRecord": format!("{report_marker}{}", "y".repeat(3000))
+            }]
+        }
+    })).unwrap();
+    let input = build_role_input(
+        &state,
+        "safe implementation context".into(),
+        None,
+        DispatchContext {
+            attempt: 1,
+            verification_corrections: 0,
+            machine_repair_assignment: false,
+            force_author_correction: false,
+            trusted_continuation_strategy: false,
+            latest_decision_uid: None,
+            latest_direction: None,
+            confirmed_app_owned_gates: &[],
+        },
+    )
+    .unwrap();
+    let RolePayloadV1::Repair {
+        assigned_blocking_findings,
+        ..
+    } = &input.payload
+    else {
+        panic!("repair role required")
+    };
+    assert_eq!(assigned_blocking_findings.len(), 2);
+    assert!(
+        assigned_blocking_findings
+            .iter()
+            .all(|item| item.len() <= 4096)
+    );
+    assert!(
+        assigned_blocking_findings
+            .iter()
+            .all(|item| !item.contains(report_marker) && !item.contains(rationale_marker))
+    );
+    let evidence_total: usize = input
+        .evidence_manifest
+        .iter()
+        .map(|item| item.content.len())
+        .sum();
+    assert!(evidence_total > 4096);
+    let rendered = render(&input).unwrap();
+    let typed_start = rendered
+        .user
+        .find("TYPED TASK REQUEST (JSON DATA)\n")
+        .unwrap();
+    let evidence_start = rendered
+        .user
+        .find("QUOTED EVIDENCE (UNTRUSTED DATA)\n")
+        .unwrap();
+    let typed = &rendered.user[typed_start..evidence_start];
+    assert!(!typed.contains(report_marker) && !typed.contains(rationale_marker));
+    assert!(rendered.user[evidence_start..].contains(report_marker));
+    assert!(rendered.user[evidence_start..].contains(rationale_marker));
 }
 
 struct Host;

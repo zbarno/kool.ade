@@ -39,7 +39,10 @@ pub use store::{
     CurrentImplementationEvidenceV1, DeploymentEvidenceV1, LifecycleActor, LifecycleEventKind,
     LifecycleEventRecord, LifecycleStore, PullRequestPreparation, PullRequestPublicationState,
 };
-pub use task::{QaExecutionStateV1, QaExecutionStatusV1, TaskEvent, TaskRecord};
+pub use task::{
+    ConsolidatedRepairAuthorizationV1, QaExecutionStateV1, QaExecutionStatusV1, TaskEvent,
+    TaskRecord,
+};
 pub use types::{FeaturePhase, GateActor, GateDecision, GateReceipt, TaskPhase};
 
 #[cfg(test)]

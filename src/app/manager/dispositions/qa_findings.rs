@@ -176,6 +176,8 @@ fn next_repair_with_store(project: &mut Project, qa: &RuntimeQaStore) -> Option<
         evidence_ref: format!("runtime-qa-finding:{finding_id}"),
         manager_reason: crate::core::context_build::clip(&work.request, 2048),
         finding_record,
+        reviewed_receipt_binding: None,
+        code_review_findings: Vec::new(),
     };
     if context.validate().is_err() {
         return mark_attention(

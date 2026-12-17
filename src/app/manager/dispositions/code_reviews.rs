@@ -134,6 +134,7 @@ pub(super) fn prepare(
             decision_reason: reason.clone(),
             owner_work_id: record.uid.clone(),
             evidence_ref: evidence_id.clone(),
+            receipt_binding: Some(target.receipt_binding.clone()),
         });
         if let Some(existing) = work
             .iter()

@@ -60,6 +60,7 @@ pub(super) fn seed_task(
         code_review: None,
         review_history: Vec::new(),
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

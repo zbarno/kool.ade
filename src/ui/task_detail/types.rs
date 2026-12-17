@@ -70,6 +70,7 @@ pub struct LifecycleView {
     pub dependencies: Vec<TaskRelationView>,
     pub subtasks: Vec<TaskRelationView>,
     pub task_revision: u64,
+    pub consolidated_repair_approval: Option<ConsolidatedRepairApprovalBinding>,
     pub code_review: Option<crate::core::lifecycle::GateReceipt>,
     pub code_review_attempts: Vec<crate::core::lifecycle::GateReceipt>,
     pub current_code_review: Option<CodeReviewInspectionView>,
@@ -93,6 +94,14 @@ pub struct LifecycleView {
     pub runtime_qa_evidence: Option<RuntimeQaEvidenceView>,
     pub runtime_qa_evidence_error: Option<String>,
     pub runtime_qa_applicability: Option<crate::runtime_qa::QaApplicabilityAssessmentV1>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConsolidatedRepairApprovalBinding {
+    pub task_uid: String,
+    pub task_revision: u64,
+    pub review_receipt_uid: String,
+    pub review_subject_sha256: String,
 }
 
 #[derive(Clone)]

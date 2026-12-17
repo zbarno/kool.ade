@@ -66,6 +66,7 @@ pub(super) fn completed(feature_uid: &str, work_uid: &str, head: &str) -> TaskRe
         code_review: Some(review.clone()),
         review_history: vec![review],
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: Some(policy_receipt(&task_uid)),
         qa_execution: Some(QaExecutionStateV1 {
             schema_version: 1,

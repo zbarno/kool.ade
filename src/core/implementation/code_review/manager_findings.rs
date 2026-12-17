@@ -55,6 +55,36 @@ pub(crate) fn finding_fingerprint(
     format!("{:x}", Sha256::digest(normalized.as_bytes()))
 }
 
+pub(crate) fn receipt_binding(summary: &ManagerCodeReviewFindings) -> String {
+    let receipt_details = format!(
+        "{:?}",
+        (
+            summary.pass,
+            &summary.outcome,
+            &summary.coverage,
+            &summary.untested,
+            &summary.examined_files,
+            &summary.tested_evidence_ids,
+            &summary.unexamined_areas,
+            &summary.findings,
+        )
+    );
+    let identity = format!(
+        "{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
+        summary.task_uid,
+        summary.subject_hash,
+        summary.diff_hash,
+        summary.head_sha,
+        summary.prompt_hash,
+        summary.reviewer_run_id,
+        summary.reviewer_session_id,
+        summary.author_run_id,
+        summary.author_session_id,
+        receipt_details,
+    );
+    format!("{:x}", Sha256::digest(identity.as_bytes()))
+}
+
 /// Load findings from the validated receipt for the task's current verified head.
 pub(crate) fn manager_findings_for_task(
     repo: &Path,

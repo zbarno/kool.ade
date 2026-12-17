@@ -9,6 +9,7 @@ fn disposition_identity_is_task_scoped_and_stable_for_retries() {
         finding_id: "F-1".into(),
         finding_fingerprint: "c".repeat(64),
         scope: crate::harness::prompt_catalog::FindingScopeV1::NonBlocking,
+        receipt_binding: "f".repeat(64),
     };
     let retry = target.clone();
     let other_task = FindingTarget {
@@ -29,6 +30,7 @@ fn only_current_subject_follow_up_or_explicit_risk_approval_satisfies_nonblockin
         finding_id: "F-1".into(),
         finding_fingerprint: "c".repeat(64),
         scope: crate::harness::prompt_catalog::FindingScopeV1::NonBlocking,
+        receipt_binding: "f".repeat(64),
     };
     let mut work = Work::new(
         "follow-up".into(),
@@ -47,6 +49,7 @@ fn only_current_subject_follow_up_or_explicit_risk_approval_satisfies_nonblockin
         decision_reason: "This is an independent improvement.".into(),
         owner_work_id: work.uid.clone(),
         evidence_ref: "code-review-finding:0123456789abcdef01234567".into(),
+        receipt_binding: None,
     });
     assert!(has_terminal_nonblocking_disposition(
         std::slice::from_ref(&work),
