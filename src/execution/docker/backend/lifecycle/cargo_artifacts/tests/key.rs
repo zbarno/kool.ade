@@ -82,6 +82,55 @@ fn toolchain_and_cargo_configuration_changes_invalidate_artifacts() {
 }
 
 #[test]
+fn only_exact_verification_doc_command_maps_to_exact_nextest_producer() {
+    use crate::execution::{contract::ExecutionModeV1, policy::ExecutionPolicyV1};
+
+    let mut doc = key();
+    doc.mode = ExecutionModeV1::Verification;
+    doc.policy = ExecutionPolicyV1::for_mode(
+        ExecutionModeV1::Verification,
+        crate::execution::contract::ResourceBudgetV1::default(),
+        std::collections::BTreeSet::new(),
+    )
+    .unwrap();
+    doc.command = vec!["cargo +1.98.1 test --locked --doc".into()];
+    let producer = doc.exact_nextest_producer().unwrap();
+    assert_eq!(
+        producer.command,
+        ["cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast"]
+    );
+    assert_ne!(doc.id().unwrap(), producer.id().unwrap());
+
+    doc.command[0] = "cargo +1.103.27 test --locked --doc".into();
+    assert_eq!(
+        doc.exact_nextest_producer().unwrap().command,
+        ["cargo +1.103.27 nextest run --locked --all-targets --no-fail-fast"]
+    );
+
+    let mut variant = doc.clone();
+    variant.command[0].push_str(" --offline");
+    assert!(variant.exact_nextest_producer().is_none());
+    for noncanonical in [
+        "cargo test --locked --doc",
+        "cargo +stable test --locked --doc",
+        "cargo +1.2 test --locked --doc",
+        "cargo +01.2.3 test --locked --doc",
+        "cargo +1.2.3.4 test --locked --doc",
+        "cargo +1.2.3 test --locked --doc --features extra",
+    ] {
+        let mut candidate = doc.clone();
+        candidate.command[0] = noncanonical.into();
+        assert!(
+            candidate.exact_nextest_producer().is_none(),
+            "{noncanonical}"
+        );
+    }
+    let mut other_mode = doc;
+    other_mode.mode = ExecutionModeV1::Implementation;
+    assert!(other_mode.exact_nextest_producer().is_none());
+}
+
+#[test]
 fn wrapper_environment_is_part_of_the_artifact_key() {
     let original = key();
     let mut changed_wrapper = original.clone();

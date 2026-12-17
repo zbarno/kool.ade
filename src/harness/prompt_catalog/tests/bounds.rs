@@ -144,7 +144,7 @@ fn current_code_reviewer_accepts_complete_evidence_over_64_kib() {
 }
 
 #[test]
-fn expanded_evidence_limit_rejects_oversized_target_and_preserves_other_roles() {
+fn large_review_limit_rejects_oversized_target_and_preserves_other_roles() {
     let mut reviewer = base(
         PromptRole::CodeReviewer,
         RolePayloadV1::Review {
@@ -159,14 +159,14 @@ fn expanded_evidence_limit_rejects_oversized_target_and_preserves_other_roles() 
         },
     );
     reviewer.evidence_manifest.clear();
-    for index in 0..49 {
+    for index in 0..81 {
         reviewer.evidence_manifest.push(EvidenceItem {
             id: format!("evidence-{index}"),
             workspace_uid: reviewer.workspace_uid.clone(),
             origin: EvidenceOrigin::Repository,
             confidentiality: EvidenceConfidentiality::WorkspacePrivate,
             source: "source".into(),
-            content: "x".repeat(8 * 1024),
+            content: "x".repeat(64 * 1024),
         });
     }
     assert!(render(&reviewer).is_err());

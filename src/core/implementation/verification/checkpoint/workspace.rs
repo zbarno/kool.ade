@@ -23,13 +23,26 @@ pub(in crate::core::implementation) fn revision(
     let _cleanup = TemporaryFiles([status_path.clone(), diff_path.clone()]);
     runner.git_to_file_bounded(
         repository,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        &[
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+        ],
         &status_path,
         MAX_STATUS_BYTES,
     )?;
     runner.git_to_file_bounded(
         repository,
-        &["diff", "--binary", "HEAD"],
+        &[
+            "-c",
+            "diff.autoRefreshIndex=false",
+            "--no-optional-locks",
+            "diff",
+            "--binary",
+            "HEAD",
+        ],
         &diff_path,
         MAX_DIFF_BYTES,
     )?;

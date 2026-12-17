@@ -1,4 +1,8 @@
 use super::super::*;
+#[cfg(target_os = "linux")]
+mod metadata;
+#[cfg(target_os = "linux")]
+use metadata::{reject_git_routing_environment, validate_owned_clone_git_metadata};
 use std::{
     fs,
     path::{Component, Path, PathBuf},
@@ -15,11 +19,29 @@ impl ReportCheckClone {
         artifact_dir: &Path,
         runner: &Runner,
     ) -> anyhow::Result<Self> {
-        crate::core::implementation::initial_reconciliation::support::generated::quarantine_untrusted_ignored(
-            runner,
-            state,
-            artifact_dir,
-        )?;
+        Self::create_with_git_environment_check(state, artifact_dir, runner, |name| {
+            std::env::var_os(name).is_some()
+        })
+    }
+
+    fn create_with_git_environment_check(
+        state: &Implementation,
+        artifact_dir: &Path,
+        runner: &Runner,
+        is_environment_variable_set: impl FnMut(&str) -> bool,
+    ) -> anyhow::Result<Self> {
+        #[cfg(target_os = "linux")]
+        reject_git_routing_environment(is_environment_variable_set)?;
+        #[cfg(not(target_os = "linux"))]
+        let _ = is_environment_variable_set;
+        Self::create_after_environment_check(state, artifact_dir, runner)
+    }
+
+    fn create_after_environment_check(
+        state: &Implementation,
+        artifact_dir: &Path,
+        runner: &Runner,
+    ) -> anyhow::Result<Self> {
         let source = &state.task_repository;
         let key = task_repository::allocation_key(state)?;
         let nonce = chrono::Utc::now()
@@ -30,11 +52,19 @@ impl ReportCheckClone {
         let path = source.with_file_name(format!("{key}-verification-{nonce:012x}"));
         let patch = path.with_extension("patch");
         anyhow::ensure!(
-            !path.exists() && !patch.exists(),
+            !path_entry_exists(&patch)?,
             "Temporary report verification clone already exists"
         );
+        create_scratch_directory(&path)?;
 
-        let result = Self::populate(source, &path, &patch, state, artifact_dir, runner);
+        let result = (|| {
+            crate::core::implementation::initial_reconciliation::support::generated::quarantine_untrusted_ignored(
+                runner,
+                state,
+                artifact_dir,
+            )?;
+            Self::populate(source, &path, &patch, state, artifact_dir, runner)
+        })();
         if result.is_err() {
             let _ = fs::remove_dir_all(&path);
             let _ = fs::remove_file(&patch);
@@ -133,8 +163,20 @@ impl ReportCheckClone {
         {
             copy_entry(source, destination, relative)?;
         }
+        #[cfg(target_os = "linux")]
+        reset_report_clone_index(destination, runner)?;
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn reset_report_clone_index(destination: &Path, runner: &Runner) -> anyhow::Result<()> {
+    validate_owned_clone_git_metadata(destination)?;
+    // Rebuild after checkout and working-tree copies so index stat data cannot
+    // vary between equivalent report clones or make their snapshots diverge.
+    runner.git(destination, &["read-tree", "--empty"])?;
+    runner.git(destination, &["read-tree", "HEAD"])?;
+    Ok(())
 }
 
 impl Drop for ReportCheckClone {
@@ -188,3 +230,29 @@ fn copy_entry(source: &Path, destination: &Path, relative: &str) -> anyhow::Resu
     }
     Ok(())
 }
+
+fn path_entry_exists(path: &Path) -> anyhow::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn create_scratch_directory(path: &Path) -> anyhow::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    let mut builder = fs::DirBuilder::new();
+    builder.mode(0o700).create(path)?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn create_scratch_directory(path: &Path) -> anyhow::Result<()> {
+    fs::create_dir(path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod tests;

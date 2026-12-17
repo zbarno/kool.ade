@@ -19,13 +19,13 @@ impl RoutedHarness {
             return Ok(false);
         }
         crate::app::dialogs::request_cli_auto_refresh();
+        // The coordinator keeps `requested` true until it installs the worker,
+        // so this observes both the queued request and the running sweep.
         if !crate::app::dialogs::cli_auto_refresh_in_flight() {
             return Ok(false);
         }
         let _ = request.progress_tx.send(crate::harness::LiveProgress {
-            activity: Some(
-                "Refreshing the selected CLI readiness for this implementation assignment…".into(),
-            ),
+            activity: Some("Refreshing the selected CLI readiness for this assignment…".into()),
             ..Default::default()
         });
         let deadline = Instant::now() + timeout;
@@ -56,8 +56,7 @@ impl RoutedHarness {
             if last_progress.elapsed() >= super::READINESS_PROGRESS_INTERVAL {
                 let _ = request.progress_tx.send(crate::harness::LiveProgress {
                     activity: Some(
-                        "Refreshing the selected CLI readiness for this implementation assignment…"
-                            .into(),
+                        "Refreshing the selected CLI readiness for this assignment…".into(),
                     ),
                     ..Default::default()
                 });
@@ -102,13 +101,15 @@ impl RoutedHarness {
         let now = crate::persistence::harness_settings::current_unix_ms();
         let detected = settings.discovered.get(&binding.provider_id).ok_or(())?;
         let snapshot = detected.capability_snapshot.as_ref().ok_or(())?;
+        let reviewer_route = binding.role == crate::execution::contract::HarnessRole::CodeReviewer
+            && binding.work_category == crate::persistence::harness_settings::QA;
         if !detected.is_fresh_at(now) {
             return Ok(None);
         }
         if !detected.has_current_authenticated_capability(&binding.provider_id, now)
             || !detected.supports_role_at(binding.role, now)
             || !detected.has_verified_model_at(&binding.provider_id, &binding.selected_model, now)
-            || !detected.implementation_available
+            || (!reviewer_route && !detected.implementation_available)
             || detected.executable.as_deref().is_none_or(str::is_empty)
         {
             return Err(());

@@ -6,7 +6,7 @@ use crate::harness::prompt_catalog::{
 };
 use crate::harness::{ExecutionMode, PlanningRequest};
 
-const MAX_EVIDENCE_BYTES: usize = 320 * 1024;
+const MAX_EVIDENCE_BYTES: usize = 768 * 1024;
 pub(in crate::core::implementation::publication::pr_preparer) fn build_request(
     state: &Implementation,
     task: &TaskRecord,
@@ -75,6 +75,7 @@ pub(in crate::core::implementation::publication::pr_preparer) fn render_request(
         reviewed_task_refs,
         approved_subtasks,
     } = subject;
+    validate_diff_size(&scope.diff)?;
     let role = PromptRole::PrPreparer;
     let mut evidence = Vec::new();
     let mut evidence_bytes = 0usize;
@@ -193,6 +194,14 @@ pub(in crate::core::implementation::publication::pr_preparer) fn render_request(
         request,
         manifest: rendered.manifest,
     })
+}
+
+fn validate_diff_size(diff: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        diff.len() as u64 <= crate::core::implementation::MAX_REVIEW_DIFF_BYTES,
+        "PR Preparer diff exceeds the supported complete publication size"
+    );
+    Ok(())
 }
 
 fn add_chunks(

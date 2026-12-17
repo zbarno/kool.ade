@@ -89,6 +89,43 @@ impl CargoArtifactKeyV1 {
         dependency_key.source_sha256.clear();
         dependency_key.id()
     }
+
+    pub(super) fn exact_nextest_producer(&self) -> Option<Self> {
+        use crate::execution::contract::ExecutionModeV1;
+        const DOC_SUFFIX: &str = " test --locked --doc";
+        if self.mode != ExecutionModeV1::Verification || self.command.len() != 1 {
+            return None;
+        }
+        let command = &self.command[0];
+        let toolchain = command.strip_prefix("cargo +")?.strip_suffix(DOC_SUFFIX)?;
+        if !canonical_numeric_toolchain(toolchain) {
+            return None;
+        }
+        let mut producer = self.clone();
+        producer.command = vec![format!(
+            "cargo +{toolchain} nextest run --locked --all-targets --no-fail-fast"
+        )];
+        Some(producer)
+    }
+}
+
+fn canonical_numeric_toolchain(toolchain: &str) -> bool {
+    let mut parts = toolchain.split('.');
+    let Some(major) = parts.next() else {
+        return false;
+    };
+    let Some(minor) = parts.next() else {
+        return false;
+    };
+    let Some(patch) = parts.next() else {
+        return false;
+    };
+    parts.next().is_none()
+        && [major, minor, patch].into_iter().all(|part| {
+            !part.is_empty()
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && (part == "0" || !part.starts_with('0'))
+        })
 }
 
 fn normalize_test_filter(script: &str) -> String {

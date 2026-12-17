@@ -52,14 +52,20 @@ impl RoutedHarness {
         started: Instant,
     ) -> Result<(), crate::error::AppError> {
         let mut provenance = self.provenance();
+        let code_review_dispatch = provenance.role
+            == crate::execution::contract::HarnessRole::CodeReviewer
+            && provenance.work_category.as_deref()
+                == Some(crate::persistence::harness_settings::QA)
+            && Self::is_code_review_dispatch(request);
         let now = crate::persistence::harness_settings::current_unix_ms();
         let mut expires_at = provenance.capability_expires_at_unix_ms;
-        if matches!(
+        if (matches!(
             provenance.role,
             crate::execution::contract::HarnessRole::Implementer
                 | crate::execution::contract::HarnessRole::RepairWorker
-        ) && expires_at
-            .is_some_and(|expires| expires.saturating_sub(now) <= READINESS_REFRESH_LEAD_MS)
+        ) || code_review_dispatch)
+            && expires_at
+                .is_some_and(|expires| expires.saturating_sub(now) <= READINESS_REFRESH_LEAD_MS)
         {
             // Discovery is app-owned and asynchronous. Asking before the
             // evidence expires lets long-running assignments keep their
@@ -115,13 +121,17 @@ impl RoutedHarness {
                 missing: vec!["current CLI version and role-profile evidence (eligibility refresh requested; Resume implementation after it completes)".into()],
             });
         }
-        if self.validate_current_route
-            && matches!(
-                provenance.role,
-                crate::execution::contract::HarnessRole::Implementer
-                    | crate::execution::contract::HarnessRole::RepairWorker
+        let implementation_or_repair = matches!(
+            (provenance.role, provenance.work_category.as_deref()),
+            (
+                crate::execution::contract::HarnessRole::Implementer,
+                Some(crate::persistence::harness_settings::IMPLEMENTATION)
+            ) | (
+                crate::execution::contract::HarnessRole::RepairWorker,
+                Some(crate::persistence::harness_settings::REPAIR)
             )
-        {
+        );
+        if self.validate_current_route && (implementation_or_repair || code_review_dispatch) {
             match self.same_route_fresh_provenance(&provenance) {
                 Ok(Some(refreshed)) => {
                     self.replace_provenance(refreshed.clone());
@@ -142,41 +152,19 @@ impl RoutedHarness {
         });
         if expired
             && self.validate_current_route
-            && request.mode == crate::harness::ExecutionMode::Implementation
+            && ((implementation_or_repair
+                && request.mode == crate::harness::ExecutionMode::Implementation)
+                || code_review_dispatch)
         {
-            let implementation_or_repair = matches!(
-                (provenance.role, provenance.work_category.as_deref()),
-                (
-                    crate::execution::contract::HarnessRole::Implementer,
-                    Some(crate::persistence::harness_settings::IMPLEMENTATION)
-                ) | (
-                    crate::execution::contract::HarnessRole::RepairWorker,
-                    Some(crate::persistence::harness_settings::REPAIR)
-                )
-            );
-            if implementation_or_repair {
-                let wait_budget =
-                    EXPIRED_READINESS_WAIT.min(request.timeout.saturating_sub(started.elapsed()));
-                match self.wait_for_same_fresh_readiness(request, wait_budget) {
-                    Ok(true) => return Ok(()),
-                    Ok(false) => {}
-                    Err(error) => return Err(error),
-                }
+            let wait_budget =
+                EXPIRED_READINESS_WAIT.min(request.timeout.saturating_sub(started.elapsed()));
+            match self.wait_for_same_fresh_readiness(request, wait_budget) {
+                Ok(true) => return Ok(()),
+                Ok(false) => {}
+                Err(error) => return Err(error),
             }
         }
         if expired {
-            let code_review_dispatch = request.mode
-                == crate::harness::ExecutionMode::ReadOnlyAnalysis
-                && request.telemetry_phase.as_deref() == Some("independent_code_review")
-                && request.prompt_manifest.as_ref().is_some_and(|manifest| {
-                    crate::harness::prompt_catalog::validate_prompt_manifest(manifest)
-                        == Ok(crate::harness::prompt_catalog::PromptRole::CodeReviewer)
-                })
-                && request.review_identity.is_some()
-                && crate::harness::validate_review_invocation(request).is_ok()
-                && provenance.role == crate::execution::contract::HarnessRole::CodeReviewer
-                && provenance.work_category.as_deref()
-                    == Some(crate::persistence::harness_settings::QA);
             if (request.mode == crate::harness::ExecutionMode::Implementation
                 || code_review_dispatch)
                 && let Some(mut binding) = self.capability_refresh_binding()
@@ -206,5 +194,16 @@ impl RoutedHarness {
             });
         }
         Ok(())
+    }
+
+    fn is_code_review_dispatch(request: &PlanningRequest) -> bool {
+        request.mode == crate::harness::ExecutionMode::ReadOnlyAnalysis
+            && request.telemetry_phase.as_deref() == Some("independent_code_review")
+            && request.prompt_manifest.as_ref().is_some_and(|manifest| {
+                crate::harness::prompt_catalog::validate_prompt_manifest(manifest)
+                    == Ok(crate::harness::prompt_catalog::PromptRole::CodeReviewer)
+            })
+            && request.review_identity.is_some()
+            && crate::harness::validate_review_invocation(request).is_ok()
     }
 }
