@@ -116,6 +116,27 @@ impl KooladeApp {
                 }
                 project.refresh_implementations();
                 project.last_pr_refresh = None;
+                let fresh_blocking_repair_review = result.is_err()
+                    && project
+                        .implementation_states
+                        .get(&ticket)
+                        .and_then(|state| state.manager_repair_context.as_ref())
+                        .and_then(|context| {
+                            crate::core::implementation::manager_findings_for_task(
+                                &project.state.planning_store.root,
+                                &ticket,
+                                &context.task_uid,
+                            )
+                            .ok()
+                            .flatten()
+                            .filter(|review| {
+                                !review.pass && review.head_sha != context.reviewed_head_sha
+                            })
+                        })
+                        .is_some();
+                if fresh_blocking_repair_review {
+                    crate::app::manager::finish_code_review_repair(project, &ticket);
+                }
                 let cleanup_note = result
                     .as_ref()
                     .ok()
@@ -190,7 +211,11 @@ impl KooladeApp {
                         }
                     }
                     Err(error) => {
-                        if cancellation_requested {
+                        if fresh_blocking_repair_review {
+                            project.queue.blocked.remove(&ticket);
+                            project.queue.recovery_attempts.remove(&ticket);
+                            "Fresh independent review found blocking findings. The current repair batch was reconciled and requires Manager attention.".into()
+                        } else if cancellation_requested {
                             crate::app::manager::mark_code_review_repair_failed(
                                 project,
                                 &ticket,

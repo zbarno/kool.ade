@@ -86,6 +86,11 @@ pub enum Command {
         draft: String,
         binding: InterruptedGuidanceBinding,
     },
+    SubmitConsolidatedRepairApproval {
+        ticket: String,
+        draft: String,
+        binding: ConsolidatedRepairApprovalBinding,
+    },
     AskQuestion {
         ticket: String,
         draft: String,

@@ -1,5 +1,6 @@
 //! Independent project-manager updates; task workers never write into main chat.
 mod catalog;
+mod consolidated_repair;
 mod dependency;
 mod dispositions;
 mod execute;
@@ -10,6 +11,7 @@ mod output;
 mod prompt;
 mod telemetry;
 pub(crate) const MAX_PLAN_ARBITRATION_ATTEMPTS: usize = 2;
+pub(crate) use consolidated_repair::current_blocking_review_finding_ids;
 pub(crate) use dependency::{DependencyReview, DependencyTriage, enforce_policy};
 pub(crate) use dispositions::has_unpromoted_nonblocking_findings;
 #[cfg(test)]
@@ -22,6 +24,7 @@ pub(crate) use dispositions::{
     finish_code_review_repair, finish_qa_finding_repair, mark_code_review_repair_failed,
     next_code_review_arbitration, next_code_review_repair, next_qa_finding_repair,
 };
+
 pub(super) use dispositions::{
     has_pending_plan_contest, has_pending_plan_repair, next_plan_arbitration, next_plan_repair,
 };

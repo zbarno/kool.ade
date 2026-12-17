@@ -125,6 +125,7 @@ fn only_declared_successfully_prepared_task_dependencies_are_available() {
         code_review: None,
         review_history: Vec::new(),
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

@@ -26,6 +26,8 @@ fn implementation(reviewed_head: &str, verified_head: &str) -> Implementation {
         evidence_ref: "code-review-finding:0123456789abcdef01234567".into(),
         manager_reason: "Repair this blocking review finding.".into(),
         finding_record: "Blocking finding in src/lib.rs".into(),
+        reviewed_receipt_binding: None,
+        code_review_findings: Vec::new(),
     });
     state
 }

@@ -269,7 +269,7 @@ use receipt::{
 };
 mod manager_findings;
 pub(crate) use manager_findings::{
-    ManagerCodeReviewFindings, finding_fingerprint, manager_findings_for_task,
+    ManagerCodeReviewFindings, finding_fingerprint, manager_findings_for_task, receipt_binding,
 };
 
 #[cfg(target_os = "linux")]

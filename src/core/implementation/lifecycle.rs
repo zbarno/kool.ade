@@ -1,9 +1,12 @@
 use super::*;
 use crate::artifacts::planning_store::PlanningStore;
 
+mod consolidated_repair_dispatch;
 mod pull_request;
 mod review_result;
 mod task_progress;
+use consolidated_repair_dispatch::authorized as consolidated_repair_dispatch_authorized;
+
 use pull_request::prepare_and_publish;
 #[cfg(test)]
 use pull_request::reopen_if_publication_head_changed;
@@ -17,6 +20,14 @@ mod tests;
 pub(super) struct LifecycleExecutionContext<'a> {
     pub(super) planning_store: &'a PlanningStore,
     pub(super) state_root: &'a Path,
+}
+
+fn exhausted_author_dispatch_blocked(
+    exhausted: bool,
+    validated_consolidated_authorization: bool,
+    review_only_resume: bool,
+) -> bool {
+    exhausted && !validated_consolidated_authorization && !review_only_resume
 }
 
 pub(super) fn execute(
@@ -56,10 +67,21 @@ pub(super) fn execute(
         })
         .transpose()?
         .flatten();
+    let exhausted_repair_correction = !review_refresh_resume
+        && lifecycle_task.as_ref().is_some_and(|task| {
+            task.phase == crate::core::lifecycle::TaskPhase::Repairing
+                && task.repair_budget_exhausted()
+        })
+        && consolidated_repair_dispatch_authorized(
+            planning_store,
+            lifecycle_task.as_ref().expect("checked above"),
+            state,
+        )?;
     let direction_correction = !review_refresh_resume
-        && lifecycle_task
-            .as_ref()
-            .is_some_and(|task| task.phase == crate::core::lifecycle::TaskPhase::Repairing)
+        && lifecycle_task.as_ref().is_some_and(|task| {
+            task.phase == crate::core::lifecycle::TaskPhase::Repairing
+                && !task.repair_budget_exhausted()
+        })
         && super::code_review::has_fresh_explicit_direction(
             planning_store,
             dir,
@@ -67,7 +89,8 @@ pub(super) fn execute(
             lifecycle_task.as_ref().expect("checked above"),
             policy.latest_decision_uid,
         )?;
-    let review_unable_retry_proof = if direction_correction {
+    let author_correction = direction_correction || exhausted_repair_correction;
+    let review_unable_retry_proof = if author_correction {
         None
     } else {
         super::code_review::resume_review_unable_without_verification(
@@ -78,11 +101,24 @@ pub(super) fn execute(
         )?
     };
     let review_unable_retry_resume = review_unable_retry_proof.is_some();
+    let exhausted_repair = lifecycle_task.as_ref().is_some_and(|task| {
+        task.phase == crate::core::lifecycle::TaskPhase::Repairing && task.repair_budget_exhausted()
+    });
+    if !review_refresh_resume
+        && !author_correction
+        && exhausted_author_dispatch_blocked(
+            exhausted_repair,
+            exhausted_repair_correction,
+            review_unable_retry_resume,
+        )
+    {
+        anyhow::bail!("Lifecycle repair budget is exhausted; author dispatch is blocked");
+    }
     if !review_refresh_resume && !review_unable_retry_resume {
-        if direction_correction {
+        if author_correction {
             let task = lifecycle_task.as_ref().expect("direction correction task");
             anyhow::ensure!(
-                !task.repair_budget_exhausted(),
+                !task.repair_budget_exhausted() || exhausted_repair_correction,
                 "Lifecycle repair budget is exhausted; author dispatch is blocked"
             );
             anyhow::ensure!(
@@ -90,7 +126,7 @@ pub(super) fn execute(
                 "Implementation task contents differ from the approved lifecycle task"
             );
         }
-        let prior_reviewed_head = direction_correction
+        let prior_reviewed_head = author_correction
             .then(|| {
                 lifecycle_task
                     .as_ref()
@@ -138,7 +174,7 @@ pub(super) fn execute(
             policy.validated_direction,
             policy.accrual.as_ref(),
             policy.computer_use,
-            direction_correction,
+            author_correction,
             lifecycle_task
                 .as_ref()
                 .is_some_and(|task| task.phase == crate::core::lifecycle::TaskPhase::Repairing),

@@ -52,6 +52,10 @@ pub struct TaskRecord {
     pub review_history: Vec<GateReceipt>,
     #[serde(default)]
     pub repair_attempts: u8,
+    /// One explicitly approved consolidated review repair, scoped to the latest
+    /// blocking review and consumed by the normal Manager batch dispatcher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consolidated_repair: Option<ConsolidatedRepairAuthorizationV1>,
     pub runtime_qa: Option<GateReceipt>,
     #[serde(default)]
     pub qa_execution: Option<QaExecutionStateV1>,
@@ -66,6 +70,26 @@ pub struct TaskRecord {
     #[serde(default)]
     pub spec_reconciliation_proposal_json: Option<String>,
     pub pr_work_item_uid: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConsolidatedRepairAuthorizationV1 {
+    pub task_uid: String,
+    pub approved_plan_sha256: String,
+    pub source_message_id: String,
+    pub source_context_sha256: String,
+    pub direction_decision_uid: String,
+    pub direction_revision: u64,
+    pub direction_created_at_unix_ms: u64,
+    pub direction_sha256: String,
+    pub review_receipt_uid: String,
+    pub review_subject_sha256: String,
+    pub review_diff_sha256: String,
+    pub reviewed_head_sha: String,
+    pub blocking_finding_ids: Vec<String>,
+    pub authorized_at_revision: u64,
+    pub consumed: bool,
 }
 
 impl TaskRecord {

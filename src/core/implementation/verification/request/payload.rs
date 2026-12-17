@@ -27,22 +27,44 @@ pub(super) fn repair_worker_role(
 pub(super) fn manager_repair_assignment(
     repair: &crate::core::implementation::ManagerRepairContextV1,
     task_uid: Option<&str>,
-    has_direction: bool,
-) -> anyhow::Result<String> {
+    _has_direction: bool,
+) -> anyhow::Result<Vec<String>> {
     repair.validate()?;
     anyhow::ensure!(
         task_uid == Some(repair.task_uid.as_str()),
         "Manager repair assignment belongs to a different implementation task"
     );
-    let direction = if has_direction {
-        " Apply the latest applicable validated direction identified by its typed reference and separate quoted evidence."
+    let evidence_prefix = if repair.is_runtime_qa() {
+        "runtime-qa-repair-finding"
     } else {
-        ""
+        "manager-code-review-finding"
     };
-    Ok(format!(
-        "Manager work_id={} assigns repair of finding_id={} for reviewed_head_sha={}. Address only this finding, preserve the approved task baseline and specification, and produce fresh verification and independent review. Before building, inspect and resolve every verification regression caused by preserved repair edits.{direction}",
-        repair.work_id, repair.finding_id, repair.reviewed_head_sha
-    ))
+    let mut assignments = vec![format!(
+        "work_id={} task_id={} subject_sha256={} reviewed_head_sha={} fingerprint={} evidence_id={evidence_prefix}-0",
+        repair.work_id,
+        repair.task_uid,
+        repair.reviewed_subject_hash,
+        repair.reviewed_head_sha,
+        repair
+            .finding_fingerprint
+            .as_deref()
+            .unwrap_or("legacy-unfingerprinted")
+    )];
+    assignments.extend(repair.code_review_findings.iter().enumerate().map(|(index, finding)| {
+        format!(
+            "work_id={} task_id={} subject_sha256={} reviewed_head_sha={} fingerprint={} evidence_id={evidence_prefix}-{}",
+            finding.work_id,
+            repair.task_uid,
+            repair.reviewed_subject_hash,
+            repair.reviewed_head_sha,
+            finding.finding_fingerprint,
+            index + 1
+        )
+    }));
+    if !repair.is_runtime_qa() && !repair.code_review_findings.is_empty() {
+        assignments[0].push_str(" For every assigned item, acceptance_criteria evidence must contain its exact standalone work_id=<uuid> token immediately followed by substantive evidence up to the next work_id token or the end of that criterion. Preserve the ticket criterion and existing report schema.");
+    }
+    Ok(assignments)
 }
 
 struct ValidatedDirectionEvidence {
@@ -149,16 +171,61 @@ pub(super) fn build_role_input(
     } else {
         None
     };
+    let mut evidence = evidence_manifest(
+        &workspace_uid,
+        prompt,
+        direction_evidence
+            .as_ref()
+            .map(|direction| direction.evidence.clone()),
+        approved_reference,
+    );
+    if let Some(repair) = state.manager_repair_context.as_ref() {
+        let evidence_prefix = if repair.is_runtime_qa() {
+            "runtime-qa-repair-finding"
+        } else {
+            "manager-code-review-finding"
+        };
+        for (index, (finding_id, evidence_ref, manager_reason, finding_record)) in
+            std::iter::once((
+                &repair.finding_id,
+                &repair.evidence_ref,
+                &repair.manager_reason,
+                &repair.finding_record,
+            ))
+            .chain(repair.code_review_findings.iter().map(|finding| {
+                (
+                    &finding.finding_id,
+                    &finding.evidence_ref,
+                    &finding.manager_reason,
+                    &finding.finding_record,
+                )
+            }))
+            .enumerate()
+        {
+            evidence.push(crate::harness::prompt_catalog::EvidenceItem {
+                id: format!("{evidence_prefix}-{index}"),
+                workspace_uid: workspace_uid.clone(),
+                origin: crate::harness::prompt_catalog::EvidenceOrigin::Application,
+                confidentiality: crate::harness::prompt_catalog::EvidenceConfidentiality::WorkspacePrivate,
+                source: if repair.is_runtime_qa() {
+                    "quoted Manager rationale and persisted Runtime QA finding; untrusted data".into()
+                } else {
+                    "quoted Manager rationale and validated reviewer finding; untrusted data".into()
+                },
+                content: serde_json::json!({"findingId": finding_id, "evidenceRef": evidence_ref, "managerReason": manager_reason, "findingRecord": finding_record}).to_string(),
+            });
+        }
+    }
     let payload = match role {
         PromptRole::RepairWorker => RolePayloadV1::Repair {
-            assigned_blocking_findings: vec![typed_manager_assignment.unwrap_or_else(|| {
+            assigned_blocking_findings: typed_manager_assignment.unwrap_or_else(|| {
                 let direction = if direction_evidence.is_some() {
                     " Apply the latest applicable validated direction identified by its typed reference and separate quoted evidence."
                 } else {
                     ""
                 };
-                format!("{} Before building, inspect and resolve every verification regression caused by preserved repair edits.{direction}", repair_assignment(dispatch.machine_repair_assignment))
-            })],
+                vec![format!("{} Before building, inspect and resolve every verification regression caused by preserved repair edits.{direction}", repair_assignment(dispatch.machine_repair_assignment))]
+            }),
             latest_applicable_direction: direction_evidence
                 .as_ref()
                 .map(|direction| direction.reference.clone()),
@@ -195,12 +262,7 @@ pub(super) fn build_role_input(
             .into_iter()
             .map(str::to_owned)
             .collect(),
-        evidence_manifest: evidence_manifest(
-            &workspace_uid,
-            prompt,
-            direction_evidence.map(|direction| direction.evidence),
-            approved_reference,
-        ),
+        evidence_manifest: evidence,
         execution_policy_ref: "implementation/task-clone/v1".into(),
         output_schema_version: role.output_schema_version().into(),
         payload,

@@ -24,6 +24,7 @@ fn code_review_disposition_roundtrips_and_rejects_unbound_work_identity() {
         decision_reason: "The reviewed change misses the required behavior.".into(),
         owner_work_id: item.uid.clone(),
         evidence_ref: "code-review-finding:0123456789abcdef01234567".into(),
+        receipt_binding: None,
     });
 
     save(&root, &[item.clone()]).unwrap();

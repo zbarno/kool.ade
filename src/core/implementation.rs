@@ -62,7 +62,7 @@ pub use board_states::{
 };
 pub(crate) use code_review::{
     CodeReviewArbitrationContext, ManagerCodeReviewFindings, finding_fingerprint,
-    manager_findings_for_task,
+    manager_findings_for_task, receipt_binding,
 };
 pub use controller::Controller;
 pub(crate) use controller::ProjectStartRequest;
@@ -90,7 +90,7 @@ use publication::remote_repository;
 use queries::{history_preflight_context, resume_failure_context};
 pub use queries::{load, load_all, load_with_store};
 pub use recovery::latest_external_blocker;
-pub use repair_context::ManagerRepairContextV1;
+pub use repair_context::{ManagerCodeReviewRepairFindingV1, ManagerRepairContextV1};
 pub(crate) use report::{BlockerDisposition, Report, ReportStatus, parse_report};
 use report::{external_blocker, external_blocker_detail, validate_report};
 #[cfg(test)]

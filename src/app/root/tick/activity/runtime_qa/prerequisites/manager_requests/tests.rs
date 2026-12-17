@@ -172,6 +172,7 @@ fn missing_recipe_toolchain_is_source_bound_and_deduplicated_in_manager_queue() 
         code_review: None,
         review_history: Vec::new(),
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

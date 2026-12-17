@@ -121,6 +121,21 @@ pub(super) fn paint(
     ui.add(egui::Label::new(RichText::new(explanation).size(18.0).color(theme::TEXT_DIM)).wrap());
     ui.add_space(24.0);
     details::paint_required_actions(ui, surface, state.ticket, state.view);
+    let consolidated_binding = state
+        .view
+        .lifecycle
+        .as_ref()
+        .and_then(|lifecycle| lifecycle.consolidated_repair_approval.as_ref());
+    if answer::approval_control_available(
+        state.active,
+        state.column,
+        state.view.conversation_active,
+        state.decision_sent,
+        consolidated_binding,
+    ) {
+        answer::paint_consolidated_repair_approval(ui, surface, state);
+        ui.add_space(12.0);
+    }
     if needs_answer {
         ui.label(RichText::new("Choose one").font(theme::task_heading_font(ui.ctx(), 21.0)));
         ui.add_space(8.0);

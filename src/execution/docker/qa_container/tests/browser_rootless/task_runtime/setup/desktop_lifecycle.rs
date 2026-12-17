@@ -143,6 +143,7 @@ pub(in crate::execution::docker::qa_container::tests::browser_rootless::task_run
         code_review: Some(review),
         review_history: Vec::new(),
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

@@ -30,6 +30,9 @@ pub struct CodeReviewFindingDispositionV1 {
     pub decision_reason: String,
     pub owner_work_id: String,
     pub evidence_ref: String,
+    /// Exact validated review receipt for newly recorded dispositions; absent on legacy records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt_binding: Option<String>,
 }
 
 fn default_occurrence_count() -> u32 {

@@ -59,6 +59,17 @@ pub(super) fn resume_if_present(
         AcceptedCandidate::clear(dir)?;
         return Ok(false);
     }
+    if state.manager_repair_context.as_ref().is_some_and(|repair| {
+        super::attempts::verify::validate_batch_work_evidence(&candidate.report, repair).is_err()
+    }) {
+        if candidate_requires_fail_closed(&candidate, explicit_resume_pending) {
+            return Err(do_not_retry(
+                "Accepted multi-finding code-review report lacks per-work-item acceptance evidence while verification outcome is unresolved",
+            ));
+        }
+        AcceptedCandidate::clear(dir)?;
+        return Ok(false);
+    }
     let task_gates = initial_reconciliation::support::required_task_checks_at_commit(
         &state.task_repository,
         runner,

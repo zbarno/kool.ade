@@ -16,6 +16,11 @@ pub(crate) struct FindingTarget {
     pub(crate) finding_id: String,
     pub(crate) finding_fingerprint: String,
     pub(crate) scope: crate::harness::prompt_catalog::FindingScopeV1,
+    pub(crate) receipt_binding: String,
+}
+
+pub(crate) fn receipt_binding(summary: &implementation::ManagerCodeReviewFindings) -> String {
+    implementation::receipt_binding(summary)
 }
 
 pub(super) fn validate_dispositions(
@@ -155,6 +160,7 @@ pub(in crate::app::manager) fn current_findings(
         {
             continue;
         }
+        let receipt_binding = receipt_binding(&summary);
         let task_uid = summary.task_uid;
         let subject_hash = summary.subject_hash;
         let diff_hash = summary.diff_hash;
@@ -209,6 +215,7 @@ pub(in crate::app::manager) fn current_findings(
                     scope: finding.scope.ok_or_else(|| {
                         "current code-review finding is missing its validated scope".to_owned()
                     })?,
+                    receipt_binding: receipt_binding.clone(),
                 },
             ));
         }

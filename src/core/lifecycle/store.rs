@@ -1,6 +1,7 @@
 use crate::artifacts::planning_store::{PlanningStore, StoreError};
 
 use super::{FeatureEvent, FeatureGoal, TaskEvent, TaskRecord};
+mod consolidated_repair;
 mod current_implementation;
 mod deployment;
 mod feature_delta_authorization;
@@ -297,6 +298,19 @@ impl<'a> LifecycleStore<'a> {
             return Err(StoreError::MalformedState(
                 "runtime QA completion and applicability decisions must be recorded through validated evidence paths".into(),
             ));
+        }
+        let authorization_to_validate = match &proposal {
+            TaskEvent::ConsolidatedRepairAuthorized { authorization } => {
+                Some(authorization.clone())
+            }
+            TaskEvent::ConsolidatedRepairDispatchClaimed { .. } => {
+                self.load_task(task_uid)?.consolidated_repair.clone()
+            }
+            _ => None,
+        };
+        if let Some(authorization) = authorization_to_validate.as_ref() {
+            let task = self.load_task(task_uid)?;
+            consolidated_repair::validate_direction(self.store, &task, authorization)?;
         }
         task_transition::apply_task_event(
             self.store,

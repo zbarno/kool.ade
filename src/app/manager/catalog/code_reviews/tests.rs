@@ -9,6 +9,7 @@ fn target() -> (String, FindingTarget) {
         finding_id: "finding-1".into(),
         finding_fingerprint: "c".repeat(64),
         scope: crate::harness::prompt_catalog::FindingScopeV1::Blocking,
+        receipt_binding: "f".repeat(64),
     };
     (evidence_id, target)
 }
@@ -41,6 +42,49 @@ fn code_review_dispositions_bind_one_action_to_the_current_subject_and_finding()
 
     let duplicate = action(&evidence_id, &target);
     assert!(validate_dispositions(&[duplicate.clone(), duplicate], &targets, &evidence).is_err());
+}
+
+#[test]
+fn receipt_binding_changes_when_the_validated_receipt_changes() {
+    let mut summary = crate::core::implementation::ManagerCodeReviewFindings {
+        task_uid: "00000000-0000-4000-8000-000000000001".into(),
+        subject_hash: "a".repeat(64),
+        diff_hash: "b".repeat(64),
+        head_sha: "c".repeat(40),
+        prompt_hash: "d".repeat(64),
+        reviewer_run_id: "review-run".into(),
+        reviewer_session_id: "review-session".into(),
+        author_run_id: "author-run".into(),
+        author_session_id: "author-session".into(),
+        pass: false,
+        outcome: None,
+        coverage: Vec::new(),
+        untested: Vec::new(),
+        examined_files: Vec::new(),
+        tested_evidence_ids: Vec::new(),
+        unexamined_areas: Vec::new(),
+        findings: vec![crate::harness::prompt_catalog::ReviewFindingV1 {
+            id: "finding-1".into(),
+            requirement: "REQ-1".into(),
+            location_detail: None,
+            rationale: "Missing behavior".into(),
+            affected_requirement_ids: vec!["REQ-1".into()],
+            suggested_action: None,
+            severity: crate::harness::prompt_catalog::Severity::High,
+            kind: crate::harness::prompt_catalog::FindingKind::Correctness,
+            scope: Some(crate::harness::prompt_catalog::FindingScopeV1::Blocking),
+            location: "src/lib.rs:1".into(),
+            evidence: vec!["diff-1".into()],
+            repro: None,
+            proposed_correction: "Implement the required behavior.".into(),
+        }],
+    };
+    let original = receipt_binding(&summary);
+    summary.reviewer_run_id.push_str("-changed");
+    assert_ne!(original, receipt_binding(&summary));
+    summary.reviewer_run_id = "review-run".into();
+    summary.findings[0].rationale.push_str(" changed");
+    assert_ne!(original, receipt_binding(&summary));
 }
 
 #[test]

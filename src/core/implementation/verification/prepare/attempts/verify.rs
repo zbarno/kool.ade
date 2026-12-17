@@ -53,6 +53,14 @@ pub(super) fn run(
             verification_failure,
         });
     }
+    if let Some(repair) = state.manager_repair_context.as_ref()
+        && let Err(error) = validate_batch_work_evidence(&report, repair)
+    {
+        return Ok(ReportCheckResult::Failed {
+            detail: error.to_string(),
+            verification_failure,
+        });
+    }
 
     state.status = ImplementationStatus::Verifying;
     save(dir, state)?;
@@ -159,4 +167,148 @@ pub(super) fn run(
         });
     }
     Ok(ReportCheckResult::Passed(report))
+}
+
+pub(in crate::core::implementation::verification::prepare) fn validate_batch_work_evidence(
+    report: &Report,
+    repair: &crate::core::implementation::ManagerRepairContextV1,
+) -> anyhow::Result<()> {
+    if repair.is_runtime_qa() || repair.code_review_findings.is_empty() {
+        return Ok(());
+    }
+    let assigned = std::iter::once(repair.work_id.as_str()).chain(
+        repair
+            .code_review_findings
+            .iter()
+            .map(|finding| finding.work_id.as_str()),
+    );
+    let mut missing = Vec::new();
+    let mut duplicate = Vec::new();
+    for work_id in assigned {
+        let token = format!("work_id={work_id}");
+        let mut count = 0usize;
+        let mut substantive = false;
+        for criterion in &report.acceptance_criteria {
+            let parts = criterion.evidence.split_whitespace().collect::<Vec<_>>();
+            for (index, _) in parts.iter().enumerate().filter(|(_, part)| **part == token) {
+                count += 1;
+                let end = parts[index + 1..]
+                    .iter()
+                    .position(|part| part.starts_with("work_id="))
+                    .map_or(parts.len(), |offset| index + 1 + offset);
+                substantive |= parts[index + 1..end]
+                    .iter()
+                    .flat_map(|part| part.chars())
+                    .filter(|ch| ch.is_alphanumeric())
+                    .count()
+                    >= 12;
+            }
+        }
+        if count == 0 {
+            missing.push(work_id.to_owned());
+        } else if count > 1 {
+            duplicate.push(work_id.to_owned());
+        } else if !substantive {
+            missing.push(work_id.to_owned());
+        }
+    }
+    anyhow::ensure!(
+        duplicate.is_empty() && missing.is_empty(),
+        "Multi-finding code-review report needs one exact work_id token and substantive acceptance_criteria evidence for each assigned item; missing IDs: [{}]; duplicate IDs: [{}]",
+        missing.join(", "),
+        duplicate.join(", ")
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod batch_evidence_tests {
+    use super::*;
+
+    fn repair() -> crate::core::implementation::ManagerRepairContextV1 {
+        crate::core::implementation::ManagerRepairContextV1 {
+            work_id: "00000000-0000-4000-8000-000000000001".into(),
+            task_uid: "00000000-0000-4000-8000-000000000010".into(),
+            finding_id: "finding-one".into(),
+            finding_fingerprint: None,
+            reviewed_subject_hash: "a".repeat(64),
+            reviewed_head_sha: "b".repeat(40),
+            evidence_ref: format!("code-review-finding:{}", "c".repeat(24)),
+            manager_reason: "A sufficiently detailed reason".into(),
+            finding_record: "finding record".into(),
+            reviewed_receipt_binding: Some("d".repeat(64)),
+            code_review_findings: vec![
+                crate::core::implementation::ManagerCodeReviewRepairFindingV1 {
+                    work_id: "00000000-0000-4000-8000-000000000002".into(),
+                    finding_id: "finding-two".into(),
+                    finding_fingerprint: "e".repeat(64),
+                    evidence_ref: format!("code-review-finding:{}", "f".repeat(24)),
+                    manager_reason: "Another sufficiently detailed reason".into(),
+                    finding_record: "another finding record".into(),
+                },
+            ],
+        }
+    }
+
+    fn report(evidence: &str) -> Report {
+        Report {
+            status: crate::core::implementation::report::ReportStatus::Complete,
+            blocker_disposition: crate::core::implementation::report::BlockerDisposition::None,
+            summary: "Repair is complete".into(),
+            acceptance_criteria: vec![crate::core::implementation::report::Criterion {
+                criterion: "Ticket criterion remains unchanged".into(),
+                evidence: evidence.into(),
+            }],
+            verification: vec!["cargo test".into()],
+            remaining: Vec::new(),
+            human_choices: Vec::new(),
+        }
+    }
+
+    const FIRST: &str = "00000000-0000-4000-8000-000000000001";
+    const SECOND: &str = "00000000-0000-4000-8000-000000000002";
+
+    #[test]
+    fn rejects_partial_batch_evidence_and_accepts_all_work_ids() {
+        let repair = repair();
+        assert!(validate_batch_work_evidence(
+            &report(&format!("work_id={FIRST} Fixed the first assigned finding with a focused regression check.")),
+            &repair
+        )
+        .unwrap_err()
+        .to_string()
+        .contains(SECOND));
+        validate_batch_work_evidence(
+            &report(&format!("work_id={FIRST} Fixed first assigned finding with focused regression evidence. work_id={SECOND} Fixed second assigned finding with focused regression evidence.")),
+            &repair,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_and_substring_only_ids() {
+        let repair = repair();
+        let duplicate = format!(
+            "work_id={FIRST} First finding evidence is substantive. work_id={FIRST} Duplicate first finding evidence. work_id={SECOND} Second finding evidence is substantive."
+        );
+        assert!(validate_batch_work_evidence(&report(&duplicate), &repair).is_err());
+        let substring = format!(
+            "prefixwork_id={FIRST} First finding evidence is substantive. work_id={SECOND} Second finding evidence is substantive."
+        );
+        assert!(validate_batch_work_evidence(&report(&substring), &repair).is_err());
+    }
+
+    #[test]
+    fn each_work_id_requires_its_own_following_proof_segment() {
+        let repair = repair();
+        let evidence = format!(
+            "work_id={FIRST} Fixed both assigned findings with a focused regression check. work_id={SECOND}"
+        );
+        assert!(
+            validate_batch_work_evidence(&report(&evidence), &repair)
+                .unwrap_err()
+                .to_string()
+                .contains(SECOND)
+        );
+    }
 }

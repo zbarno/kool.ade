@@ -18,6 +18,20 @@ fn explicit_direction_requires_a_new_verified_candidate_before_review() {
 }
 
 #[test]
+fn exhausted_repair_rejects_invalid_authorization_before_author_dispatch_but_keeps_review_only_resume()
+ {
+    let dispatches = std::cell::Cell::new(0);
+    assert!(exhausted_author_dispatch_blocked(true, false, false));
+    if !exhausted_author_dispatch_blocked(true, false, false) {
+        dispatches.set(dispatches.get() + 1);
+    }
+    assert_eq!(dispatches.get(), 0);
+    assert!(!exhausted_author_dispatch_blocked(true, false, true));
+    assert!(!exhausted_author_dispatch_blocked(true, true, false));
+    assert!(!exhausted_author_dispatch_blocked(false, false, false));
+}
+
+#[test]
 fn lifecycle_persistence_wrapper_skips_expiry_and_persists_changes_requested() {
     let expiry = anyhow::Error::new(crate::error::AppError::ProviderCapabilityEvidenceExpired {
         binding: Box::new(crate::harness::CapabilityRefreshBindingV1 {

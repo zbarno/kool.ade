@@ -99,33 +99,21 @@ impl KooladeApp {
         if let Some(evaluation) = plan_confirmation_evaluation {
             self.advance_plan_readiness(evaluation);
         }
-        if let Some((ticket, work_id)) = code_review_repair {
+        if let Some((ticket, _work_id)) = code_review_repair {
             self.start_implementation(ticket.clone(), false);
             if let Screen::Connected(project) = &mut self.screen
                 && !project.active_implementations.contains_key(&ticket)
             {
                 let start_error = project.queue.last_error.clone();
-                if let Some(work) = project
-                    .planning_work
-                    .iter_mut()
-                    .find(|work| work.uid == work_id)
-                {
-                    work.status = crate::core::planning_work::WorkStatus::NeedsAttention;
-                    work.detail.push_str(&format!(
-                        "\n\nBlocked: the application could not start the scoped Manager repair worker. {}",
-                        if start_error.trim().is_empty() {
-                            "Check implementation capability and queue state before retrying."
-                                .into()
-                        } else {
-                            start_error
-                        }
-                    ));
-                    if let Err(error) = project.save_planning_work() {
-                        project.activity.pending.push(format!(
-                            "The scoped Manager repair could not start, and its attention state could not be saved: {error}"
-                        ));
-                    }
-                }
+                crate::app::manager::mark_code_review_repair_failed(
+                    project,
+                    &ticket,
+                    if start_error.trim().is_empty() {
+                        "the application could not start the scoped Manager repair worker"
+                    } else {
+                        start_error.as_str()
+                    },
+                );
             }
         }
         if let Some((key, request, feature_id)) = liveness_recovery {

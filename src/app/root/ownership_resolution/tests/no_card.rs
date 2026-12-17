@@ -142,6 +142,7 @@ fn no_card_dispatch_refuses_durable_lifecycle_ownership() {
         code_review: None,
         review_history: Vec::new(),
         repair_attempts: 0,
+        consolidated_repair: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

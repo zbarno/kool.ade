@@ -3,7 +3,7 @@ use super::*;
 mod dispatch_gates;
 mod no_progress;
 mod report;
-mod verify;
+pub(super) mod verify;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(

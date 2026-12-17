@@ -116,10 +116,11 @@ fn rendered_repair_request_exposes_latest_direction_across_distinct_task_ids() {
     assert!(typed_request.contains(decision_uid));
     assert!(typed_request.contains(lifecycle_task_uid));
     assert!(typed_request.contains(runtime_task_uid));
-    assert!(typed_request.contains("review-finding-full-id"));
-    assert!(typed_request.contains("Before building"));
+    assert!(!typed_request.contains("review-finding-full-id"));
+    assert!(typed_request.contains("manager-code-review-finding-0"));
     assert!(!typed_request.contains(hostile));
     assert!(rendered.user[evidence_start..].contains(hostile));
+    assert!(rendered.user[evidence_start..].contains("review-finding-full-id"));
     assert!(rendered.user[evidence_start..].contains("Earlier validated direction"));
     assert!(
         rendered.user[evidence_start..].find(hostile).unwrap()
