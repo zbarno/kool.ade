@@ -58,6 +58,7 @@ fn provider_auth_failure_is_typed_at_the_selected_role_and_workspace() {
     );
     assert_eq!(failure.category, HarnessFailureCategory::Authentication);
     assert!(!failure.sanitized_message.contains("token"));
+    assert!(!failure.sanitized_message.contains("user:token"));
     assert!(!failure.retryable);
 }
 
@@ -114,6 +115,74 @@ fn host_code_mode_error_stays_separate_from_app_tool_bridge_readiness() {
             .contains("Docker tool session")
     );
     assert!(!failure.sanitized_message.contains("bridge unavailable"));
+}
+
+#[test]
+fn authentication_remains_terminal_when_message_also_mentions_disabled_host_code_mode() {
+    let request = request(ExecutionMode::Implementation);
+    for reason in [
+        "Authentication expired; code mode is disabled on host",
+        "Not logged in; code mode is disabled on host",
+        "Login required; code mode is disabled on host",
+    ] {
+        let failure = failure(normalize_provider_error(
+            "codex",
+            HarnessRole::Implementer,
+            &request,
+            AppError::HarnessFailed {
+                reason: reason.into(),
+                stderr_tail: String::new(),
+            },
+        ));
+        assert_eq!(
+            failure.category,
+            HarnessFailureCategory::Authentication,
+            "{reason}"
+        );
+        assert!(
+            failure
+                .actionable_fix
+                .unwrap()
+                .contains("Refresh this provider's login")
+        );
+    }
+}
+
+#[test]
+fn docker_permission_failure_is_bridge_failure_not_login_failure() {
+    let request = request(ExecutionMode::Implementation);
+    let failure = failure(normalize_provider_error(
+        "codex",
+        HarnessRole::Implementer,
+        &request,
+        AppError::HarnessFailed {
+            reason: "Docker socket permission denied".into(),
+            stderr_tail: String::new(),
+        },
+    ));
+    assert_eq!(
+        failure.category,
+        HarnessFailureCategory::ToolBridgeUnavailable
+    );
+    assert!(!failure.sanitized_message.contains("[REDACTED]"));
+}
+
+#[test]
+fn generic_permission_denial_is_not_misclassified_as_login_failure() {
+    let request = request(ExecutionMode::Implementation);
+    let failure = failure(normalize_provider_error(
+        "codex",
+        HarnessRole::Implementer,
+        &request,
+        AppError::HarnessFailed {
+            reason: "Permission denied; code mode is disabled on host".into(),
+            stderr_tail: String::new(),
+        },
+    ));
+    assert_eq!(
+        failure.category,
+        HarnessFailureCategory::ProviderRejectedRequest
+    );
 }
 
 #[test]

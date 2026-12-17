@@ -1,10 +1,14 @@
 use super::{BridgeRequest, CACHE_HEADER_LIMIT, MESSAGE_LIMIT, SessionBinding, ToolResponse};
 mod capacity;
+mod check_handoff;
+mod dependency;
 mod stage_out_diagnostic;
 use crate::execution::session::ExecutionSession;
 #[cfg(test)]
 use capacity::retry_until_deadline;
 use capacity::run_tool_command_with_capacity_retry;
+use check_handoff::{preflight_tool_request, record_check_outcome};
+use dependency::prepare_remote_dependency;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
@@ -22,6 +26,7 @@ pub(super) fn serve_request(
     binding: &SessionBinding,
     cancel: &Arc<AtomicBool>,
     resource_bridge: Option<&crate::harness::resource_bridge::ResourceBridge>,
+    check_handoff: Option<&crate::harness::execution_security::ImplementationCheckHandoffBuffer>,
     planner_reference: Option<&crate::artifacts::reference_selection::PlannerReferenceLease>,
 ) -> anyhow::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -173,17 +178,12 @@ pub(super) fn serve_request(
             request
         }
     };
-    verify_binding(
-        &request.session_id,
-        &request.capability_id,
-        &request.task_id,
-        &request.workspace_id,
-        &request.access,
-        binding,
-    )
-    .map_err(|_| {
-        anyhow::anyhow!("Execution tool request does not match its application-owned session")
-    })?;
+    if let Some(response) = preflight_tool_request(&request, binding, check_handoff)? {
+        serde_json::to_writer(&mut stream, &response)?;
+        stream.write_all(b"\n")?;
+        stream.flush()?;
+        return Ok(());
+    }
     let timeout = Duration::from_secs(request.timeout_seconds.clamp(
         1,
         crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS,
@@ -207,15 +207,27 @@ pub(super) fn serve_request(
     done.store(true, Ordering::Release);
     let _ = cancel_watcher.join();
     let response = match output {
-        Ok(output) => ToolResponse {
-            stdout: stage_out_diagnostic::add_stage_out_diagnostic(output.stdout, &output.result),
-            stderr: output.stderr,
-            exit_code: output.result.exit_code,
-            is_error: output.result.exit_code != Some(0)
-                || output.result.failure.is_some()
-                || output.result.timed_out
-                || output.result.cancelled,
-        },
+        Ok(output) => {
+            let repeated_failure = check_handoff
+                .and_then(|handoff| record_check_outcome(handoff, &request.command, &output));
+            let mut stdout =
+                stage_out_diagnostic::add_stage_out_diagnostic(output.stdout, &output.result);
+            if let Some(guidance) = repeated_failure {
+                if !stdout.is_empty() {
+                    stdout.push('\n');
+                }
+                stdout.push_str(&guidance);
+            }
+            ToolResponse {
+                stdout,
+                stderr: output.stderr,
+                exit_code: output.result.exit_code,
+                is_error: output.result.exit_code != Some(0)
+                    || output.result.failure.is_some()
+                    || output.result.timed_out
+                    || output.result.cancelled,
+            }
+        }
         Err(error) => ToolResponse {
             stdout: String::new(),
             stderr: error.message,
@@ -227,67 +239,6 @@ pub(super) fn serve_request(
     stream.write_all(b"\n")?;
     stream.flush()?;
     Ok(())
-}
-
-pub(crate) fn prepare_remote_dependency(
-    session: &ExecutionSession,
-    resource_bridge: Option<&crate::harness::resource_bridge::ResourceBridge>,
-    need: crate::harness::DependencyNeed,
-) -> anyhow::Result<super::DependencyRelayStartResponse> {
-    let relay = session
-        .relay_dependency_request(need)
-        .map_err(|error| anyhow::anyhow!(error.message))?;
-    let prepared_result = (|| {
-        resource_bridge
-            .ok_or_else(|| anyhow::anyhow!("Remote resource broker is unavailable"))?
-            .bind_remote_execution(
-                relay.worker_id.clone(),
-                relay.execution_id.clone(),
-                relay.task_id.clone(),
-                relay.authorization_generation.clone(),
-                session.authorization_verifier()?,
-            )?
-            .prepare(relay.clone())
-    })();
-    let (outcome, broker_response) = match prepared_result {
-        Ok(prepared) => (prepared.relay_response, prepared.broker_response),
-        Err(_) => (
-            relay_response(
-                &relay,
-                crate::execution::remote::dependency::DependencyRelayOutcomeV1::Failed,
-                None,
-            ),
-            serde_json::json!({
-                "status": "error",
-                "summary": "The controller resource broker could not prepare this remote dependency."
-            }),
-        ),
-    };
-    session
-        .relay_dependency_decision(outcome)
-        .map_err(|error| anyhow::anyhow!(error.message))?;
-    Ok(super::DependencyRelayStartResponse {
-        request: relay,
-        broker_response,
-    })
-}
-
-fn relay_response(
-    request: &crate::execution::remote::dependency::DependencyRelayRequestV1,
-    outcome: crate::execution::remote::dependency::DependencyRelayOutcomeV1,
-    dependency_request_id: Option<String>,
-) -> crate::execution::remote::dependency::DependencyRelayResponseV1 {
-    crate::execution::remote::dependency::DependencyRelayResponseV1 {
-        request_id: request.request_id.clone(),
-        worker_id: request.worker_id.clone(),
-        execution_id: request.execution_id.clone(),
-        task_id: request.task_id.clone(),
-        workspace: request.workspace.clone(),
-        authorization_generation: request.authorization_generation.clone(),
-        cancellation_generation: request.cancellation_generation,
-        outcome,
-        dependency_request_id,
-    }
 }
 
 fn verify_binding(

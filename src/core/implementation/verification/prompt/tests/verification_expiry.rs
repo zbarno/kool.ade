@@ -22,6 +22,7 @@ fn retry_prompt_keeps_actionable_nextest_and_rust_diagnostics_from_noisy_output(
         prior_failure: "",
         feedback: &output,
         previous_response: "",
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 4,
     });
@@ -56,6 +57,7 @@ fn retry_prompt_keeps_actionable_nextest_and_rust_diagnostics_from_noisy_output(
         prior_failure: "",
         feedback: &rust_output,
         previous_response: "",
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 5,
     });

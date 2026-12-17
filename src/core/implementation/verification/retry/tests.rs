@@ -1,6 +1,13 @@
 use super::*;
 
 fn provider_error(category: crate::harness::HarnessFailureCategory) -> crate::error::AppError {
+    provider_error_message(category, "role-profile evidence is expired")
+}
+
+fn provider_error_message(
+    category: crate::harness::HarnessFailureCategory,
+    sanitized_message: &str,
+) -> crate::error::AppError {
     crate::error::AppError::HarnessExecutionFailed {
         failure: Box::new(crate::harness::HarnessExecutionFailure {
             provider_id: "codex".into(),
@@ -9,7 +16,7 @@ fn provider_error(category: crate::harness::HarnessFailureCategory) -> crate::er
             target: Some("task-test".into()),
             category,
             provider_code: None,
-            sanitized_message: "role-profile evidence is expired".into(),
+            sanitized_message: sanitized_message.into(),
             actionable_fix: Some("refresh eligibility".into()),
             retryable: false,
         }),
@@ -84,6 +91,96 @@ fn ordinary_harness_failures_keep_bounded_recovery() {
             crate::harness::HarnessFailureCategory::ProviderUnavailable,
         ))
         .is_none()
+    );
+}
+
+#[test]
+fn provider_and_tool_bridge_outages_are_classified_as_infrastructure() {
+    for category in [
+        crate::harness::HarnessFailureCategory::ProviderUnavailable,
+        crate::harness::HarnessFailureCategory::ToolBridgeUnavailable,
+    ] {
+        assert!(is_provider_infrastructure_failure(&provider_error(
+            category
+        )));
+    }
+    assert!(!is_provider_infrastructure_failure(&provider_error(
+        crate::harness::HarnessFailureCategory::ProviderRejectedRequest,
+    )));
+}
+
+#[test]
+fn identical_provider_rejections_have_a_stable_bounded_retry_identity() {
+    let category = crate::harness::HarnessFailureCategory::ProviderRejectedRequest;
+    let first = provider_error_message(
+        category,
+        "Selected model is unavailable\nstderr: first detail",
+    );
+    let second = provider_error_message(
+        category,
+        "Selected model is unavailable\nstderr: changed detail",
+    );
+    assert_eq!(
+        provider_failure_identity(&first),
+        provider_failure_identity(&second)
+    );
+    assert!(
+        provider_failure_identity(&provider_error(
+            crate::harness::HarnessFailureCategory::Authentication,
+        ))
+        .is_none()
+    );
+}
+
+#[test]
+fn generic_provider_rejections_include_provider_and_stable_route_detail() {
+    let category = crate::harness::HarnessFailureCategory::ProviderRejectedRequest;
+    let mut first =
+        provider_error_message(category, "Provider rejected request\nstderr: detail one");
+    let mut second =
+        provider_error_message(category, "Provider rejected request\nstderr: detail two");
+    for error in [&mut first, &mut second] {
+        let crate::error::AppError::HarnessExecutionFailed { failure } = error else {
+            unreachable!()
+        };
+        failure.provider_code = Some("request_rejected".into());
+    }
+    assert_eq!(
+        provider_failure_identity(&first),
+        provider_failure_identity(&second)
+    );
+    let crate::error::AppError::HarnessExecutionFailed { failure } = &mut second else {
+        unreachable!()
+    };
+    failure.provider_id = "pi".into();
+    assert_ne!(
+        provider_failure_identity(&first),
+        provider_failure_identity(&second)
+    );
+}
+
+#[test]
+fn generic_codex_headline_uses_first_substantive_cause_for_retry_identity() {
+    let category = crate::harness::HarnessFailureCategory::ProviderRejectedRequest;
+    let first = provider_error_message(
+        category,
+        "Codex CLI exited with a failure status\nReading prompt from stdin...\nstderr:\nmodel route is unavailable",
+    );
+    let repeated = provider_error_message(
+        category,
+        "Codex CLI exited with a failure status\nReading prompt from stdin...\nstderr_tail:\nmodel route is unavailable",
+    );
+    let distinct = provider_error_message(
+        category,
+        "Codex CLI exited with a failure status\nReading prompt from stdin...\nstderr:\nmodel credentials were rejected",
+    );
+    assert_eq!(
+        provider_failure_identity(&first),
+        provider_failure_identity(&repeated)
+    );
+    assert_ne!(
+        provider_failure_identity(&first),
+        provider_failure_identity(&distinct)
     );
 }
 

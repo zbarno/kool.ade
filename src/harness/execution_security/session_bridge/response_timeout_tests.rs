@@ -37,6 +37,7 @@ fn delayed_bridge_response_uses_the_injected_socket_read_timeout() {
         &binding,
         "true",
         1,
+        None,
         Duration::from_millis(25),
     ) {
         Ok(_) => panic!("delayed response unexpectedly arrived before the injected timeout"),

@@ -139,6 +139,7 @@ fn valid_provider_code(code: &str) -> bool {
     let code = code.trim();
     !code.is_empty()
         && code.len() <= 128
+        && crate::harness::safe_activity_text(code) == code
         && code
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
@@ -169,6 +170,32 @@ fn classify(message: &str) -> HarnessFailureCategory {
     let normalized = message.to_ascii_lowercase();
     if normalized.contains("cancelled by user") || normalized.contains("canceled by user") {
         HarnessFailureCategory::Cancelled
+    } else if [
+        "authentication",
+        "unauthorized",
+        "not logged in",
+        "login required",
+        "not authenticated",
+        "auth required",
+        "invalid api key",
+        "credential",
+    ]
+    .iter()
+    .any(|needle| normalized.contains(needle))
+    {
+        HarnessFailureCategory::Authentication
+    } else if is_tool_bridge_permission_failure(&normalized) {
+        HarnessFailureCategory::ToolBridgeUnavailable
+    } else if [
+        "permission denied",
+        "access denied",
+        "forbidden",
+        "not permitted",
+    ]
+    .iter()
+    .any(|needle| normalized.contains(needle))
+    {
+        HarnessFailureCategory::ProviderRejectedRequest
     } else if normalized.contains("code mode")
         && normalized.contains("host")
         && (normalized.contains("disabled") || normalized.contains("not available"))
@@ -180,16 +207,6 @@ fn classify(message: &str) -> HarnessFailureCategory {
             || normalized.contains("not advertised"))
     {
         HarnessFailureCategory::ToolBridgeUnavailable
-    } else if [
-        "authentication",
-        "unauthorized",
-        "not logged in",
-        "login required",
-    ]
-    .iter()
-    .any(|needle| normalized.contains(needle))
-    {
-        HarnessFailureCategory::Authentication
     } else if [
         "unsupported",
         "unknown option",
@@ -203,6 +220,27 @@ fn classify(message: &str) -> HarnessFailureCategory {
     } else {
         HarnessFailureCategory::ProviderRejectedRequest
     }
+}
+
+fn is_tool_bridge_permission_failure(normalized: &str) -> bool {
+    let bridge_context = [
+        "docker",
+        "docker.sock",
+        "mcp",
+        "tool bridge",
+        "execution session",
+    ]
+    .iter()
+    .any(|marker| normalized.contains(marker));
+    bridge_context
+        && [
+            "permission denied",
+            "access denied",
+            "forbidden",
+            "not permitted",
+        ]
+        .iter()
+        .any(|marker| normalized.contains(marker))
 }
 
 fn remediation(category: HarnessFailureCategory, mode: ExecutionMode) -> String {
@@ -245,7 +283,7 @@ fn bounded_redacted(message: &str) -> String {
                 .ok()
                 .and_then(|value| extract_code_from_value(&value));
             structured_code.map_or_else(
-                || crate::error::redact_secrets(line),
+                || crate::harness::safe_activity_text(line),
                 |code| format!("provider returned structured error (code: {code})"),
             )
         })

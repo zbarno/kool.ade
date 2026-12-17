@@ -55,6 +55,36 @@ fn implementation_state(ticket: &str, ticket_text: &str) -> Implementation {
 }
 
 #[test]
+fn retry_prompt_labels_successful_focused_checks_as_historical_advisory() {
+    let state = implementation_state("T-1", "AC-1: implement the change");
+    let handoff = crate::harness::execution_security::ImplementationCheckHandoff::begin(
+        "prompt-test-workspace",
+    );
+    handoff.record_successful_command(
+        "cargo test --locked --offline --lib catalog_cache_entry_accepts_matching_record_and_rejects_absence",
+    );
+    let (prompt, _) = build(Context {
+        state: &state,
+        status: "status",
+        log: "log",
+        specification: "specification",
+        history_evidence: "",
+        user_context: None,
+        prior_failure: "",
+        feedback: "",
+        previous_response: "",
+        successful_checks: handoff.commands(),
+        dir: Path::new("/task"),
+        stamp: 1,
+    });
+    assert!(prompt.contains("HISTORICAL ADVISORY CHECK EVIDENCE"));
+    assert!(prompt.contains("command exited 0; test count unknown; rerun if needed"));
+    assert!(prompt.contains("cargo test --locked --offline --lib catalog_cache_entry_accepts_matching_record_and_rejects_absence"));
+    assert!(prompt.contains("does not satisfy any acceptance criterion or mandatory gate"));
+    assert!(!prompt.contains("tool output"));
+}
+
+#[test]
 fn resumed_prompt_keeps_latest_redacted_criterion_correction_only() {
     let mut state = implementation_state(
         "T-1",
@@ -96,6 +126,7 @@ fn resumed_prompt_keeps_latest_redacted_criterion_correction_only() {
         prior_failure: &resumed,
         feedback: "",
         previous_response: "",
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 3,
     });
@@ -142,6 +173,7 @@ fn resumed_prompt_keeps_latest_redacted_criterion_correction_only() {
         prior_failure: &current_only,
         feedback: "",
         previous_response: "",
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 4,
     });
@@ -190,6 +222,7 @@ fn expired_saved_verification_correction_without_feedback_includes_report_only_g
         prior_failure: &saved_correction,
         feedback: "",
         previous_response: "",
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 5,
     });
@@ -234,6 +267,7 @@ fn expired_repeated_checkpoint_keeps_trusted_strategy_ahead_of_long_untrusted_ar
         prior_failure: &saved,
         feedback: "",
         previous_response: "",
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 6,
     });
@@ -261,6 +295,7 @@ fn built_prompt_context_maps_every_value_and_requires_valid_status() {
         prior_failure: "",
         feedback: "",
         previous_response: "",
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 1,
     });
@@ -289,6 +324,7 @@ fn built_prompt_context_maps_every_value_and_requires_valid_status() {
         prior_failure: "prior failure context",
         feedback,
         previous_response,
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 2,
     });
@@ -318,6 +354,7 @@ fn built_prompt_context_maps_every_value_and_requires_valid_status() {
         prior_failure: "",
         feedback,
         previous_response,
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 3,
     });
@@ -354,6 +391,7 @@ fn implementation_prompt_continues_feasible_work_and_resumes_from_saved_evidence
         prior_failure: "",
         feedback: "",
         previous_response: "",
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 6,
     });

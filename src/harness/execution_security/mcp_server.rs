@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+mod check_handoff;
 mod protocol;
 #[cfg(unix)]
 mod resource;
@@ -8,6 +9,13 @@ mod resource;
 #[path = "mcp_server/resource_windows.rs"]
 mod resource;
 mod tools;
+
+pub(crate) use check_handoff::CheckHandoffGuard;
+#[cfg(unix)]
+pub(crate) use check_handoff::{
+    Handoff, check_before_focused_test, record_failed_focused_test,
+    record_successful_focused_check, record_successful_source_inspection,
+};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

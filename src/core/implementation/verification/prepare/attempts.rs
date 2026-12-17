@@ -50,8 +50,17 @@ pub(super) fn run(
     let mut report_corrections = 0;
     let mut verification_corrections = 0;
     let mut harness_failures = 0;
+    let mut previous_provider_failure = None;
     let mut healing_attempts = 0;
     let mut no_progress = no_progress::Tracker::load(dir)?;
+    let handoff_workspace = state
+        .workspace_uid
+        .as_ref()
+        .zip(state.task_uid.as_ref())
+        .map(|(project, task)| format!("{project}:{task}:{}", state.base_commit));
+    let check_handoff = handoff_workspace
+        .as_deref()
+        .map(crate::harness::execution_security::ImplementationCheckHandoff::begin);
     let confirmed_app_owned_gates = dispatch_gates::confirmed_app_owned_gates(dir, state, runner);
     let report = loop {
         runner.remaining()?;
@@ -96,6 +105,14 @@ pub(super) fn run(
             prior_failure: &prior_failure,
             feedback: &feedback,
             previous_response: &previous_response,
+            successful_checks: if attempt > 1 {
+                check_handoff
+                    .as_ref()
+                    .map(crate::harness::execution_security::ImplementationCheckHandoff::commands)
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            },
             dir,
             stamp,
         });
@@ -124,6 +141,7 @@ pub(super) fn run(
         let span_guard = accrual.and_then(crate::core::time_accrual::span_begin);
         let outcome = match harness.execute(&request) {
             Ok(outcome) => {
+                previous_provider_failure = None;
                 if let Some(feedback_id) = known_failure_feedback_in_flight.take() {
                     super::recovery::confirm_feedback_delivery(dir, Some(feedback_id.as_str()));
                     delivered_known_failure_feedback = Some(feedback_id);
@@ -138,6 +156,21 @@ pub(super) fn run(
                         &detail,
                     )
                     .map_err(|write_error| anyhow::anyhow!("Harness failed: {detail}\nCould not save diagnostics at {}: {write_error}. Check available disk space and permissions before resuming.", dir.display()))?;
+                let provider_failure = retry::provider_failure_identity(&error);
+                if let (Some((category, message)), Some((previous_category, previous_message))) =
+                    (&provider_failure, &previous_provider_failure)
+                    && category == previous_category
+                    && message == previous_message
+                {
+                    state.detail = if retry::is_provider_infrastructure_failure(&error) {
+                        "The same provider or MCP infrastructure failure repeated. The task workspace is preserved; do not repair provider infrastructure in the task repository. Restore the configured provider/MCP session, then Resume implementation once it is available.".into()
+                    } else {
+                        "The provider returned the same rejection twice. The task workspace is preserved; do not attempt repository self-repair for this provider rejection. Review the selected provider/model and retry only after the dispatch issue is addressed.".into()
+                    };
+                    save(dir, state)?;
+                    anyhow::bail!("{}", state.detail);
+                }
+                previous_provider_failure = provider_failure;
                 if let Some(failure) = retry::terminal_harness_failure(&error) {
                     let is_expiry = matches!(
                         error,
@@ -183,7 +216,7 @@ pub(super) fn run(
                     feedback.push_str(&format!("\nHarness failure {harness_failures}: {detail}\n"));
                     state.detail = super::correction_context::bounded_diagnostic(&feedback);
                     save(dir, state)?;
-                    if harness_failures >= 3 {
+                    if harness_failures >= 3 && retry::provider_failure_identity(&error).is_none() {
                         feedback.push_str("\nSELF-REPAIR REQUIRED: repeated harness failures. Diagnose their cause using the saved diagnostics, repair preventable causes in the task repository, and add a regression check. Do not repeat the same failed approach. Return the complete JSON report in your final response so Kool.ad/e can save it.\n");
                     }
                     anyhow::ensure!(
@@ -296,10 +329,12 @@ pub(super) fn run(
                 dir.display()
             );
             healing_attempts += 1;
-            feedback.push_str("\nSELF-REPAIR REQUIRED: ordinary retries are exhausted. Diagnose and fix the root cause in this task repository, add a regression check that reproduces the failure, and rerun the complete verification. Preserve existing task work and checks. Kool.ad/e will commit the verified repair atomically with this task.\n");
-            runner.update(format!(
-                "Diagnosing root cause and self-repairing ({healing_attempts}/2)…"
-            ));
+            if previous_provider_failure.is_none() {
+                feedback.push_str("\nSELF-REPAIR REQUIRED: ordinary retries are exhausted. Diagnose and fix the root cause in this task repository, add a regression check that reproduces the failure, and rerun the complete verification. Preserve existing task work and checks. Kool.ad/e will commit the verified repair atomically with this task.\n");
+                runner.update(format!(
+                    "Diagnosing root cause and self-repairing ({healing_attempts}/2)…"
+                ));
+            }
         }
         previous_response.clear();
         append_tail(&mut previous_response, &outcome.final_text);

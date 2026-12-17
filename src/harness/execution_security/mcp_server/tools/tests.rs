@@ -196,9 +196,11 @@ fn implementation_tools_are_exactly_the_shared_policy_surface() {
         "Do not rerun successful checks with unchanged inputs",
         "Before expensive verification, compare prior reports with the assignment and source",
         "implement outstanding feasible in-scope production paths first",
+        "Finish related edits and format changed Rust sources within the permitted task scope before the first expensive compilation",
+        "Select one inclusive focused test filter covering all related cases instead of running a narrow filter followed by a broader series",
         "Continue in the same call until all feasible assigned criteria are implemented and verified or a concrete blocker applies",
         "one passing test is not a reason to stop or report machine_repair",
-        "For focused Rust work, use one relevant test filter covering related cases",
+        "For focused Rust work, use one inclusive relevant test filter covering all related cases",
         "avoid a separate check when that test builds affected targets unless instructions or coverage require it",
         "cargo check --locked --offline --tests",
         "cargo test --locked --offline --lib <filter>",
@@ -211,6 +213,8 @@ fn implementation_tools_are_exactly_the_shared_policy_surface() {
         "Git metadata remains read-only",
         "canonical app-owned full Rust suite command is deferred",
         "Deferred commands do not execute and produce no test result",
+        "Before first compilation and again before final handoff, reconcile every current application-validated direction, including required fixture and test corrections",
+        "These current directions take priority over historical stop narratives; preserve genuine hard stops and task scope",
     ] {
         assert!(
             bash["description"].as_str().unwrap().contains(guidance),
