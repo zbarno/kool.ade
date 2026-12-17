@@ -60,6 +60,7 @@ fn commit_boundary_uses_only_the_claimed_lifecycle_review_binding() {
             blocking_finding_ids: vec!["finding-1".into()],
             authorized_at_revision: 2,
             consumed: true,
+            prior_review_bindings: Vec::new(),
         }),
         runtime_qa: None,
         qa_execution: None,

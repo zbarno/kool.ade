@@ -128,13 +128,8 @@ impl TaskRecord {
                         != (receipt.decision == GateDecision::NotApplicable)
                 })
             })
-            || self.repair_attempts > MAX_REPAIR_ATTEMPTS + 1
-            || (self.repair_attempts > MAX_REPAIR_ATTEMPTS
-                && (self.repair_attempts != MAX_REPAIR_ATTEMPTS + 1
-                    || !self
-                        .consolidated_repair
-                        .as_ref()
-                        .is_some_and(|authorization| authorization.consumed)))
+            || (self.repair_attempts as usize) > MAX_REVIEW_ATTEMPTS - 1
+            || (self.repair_attempts > MAX_REPAIR_ATTEMPTS && self.consolidated_repair.is_none())
             || self
                 .consolidated_repair
                 .as_ref()
@@ -166,6 +161,7 @@ impl TaskRecord {
                             .enumerate()
                             .any(|(i, id)| authorization.blocking_finding_ids[..i].contains(id))
                         || authorization.authorized_at_revision >= self.revision
+                        || !self.valid_saved_consolidated_repair_history(authorization)
                 })
             || self
                 .spec_reconciliation_blocker

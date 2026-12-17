@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::types::{GateReceipt, TaskPhase};
 
+mod consolidated_repair;
 mod events;
 mod qa;
 mod transitions;
@@ -90,6 +91,18 @@ pub struct ConsolidatedRepairAuthorizationV1 {
     pub blocking_finding_ids: Vec<String>,
     pub authorized_at_revision: u64,
     pub consumed: bool,
+    /// Earlier authorized review subjects remain available for replay checks.
+    #[serde(default)]
+    pub prior_review_bindings: Vec<ConsolidatedRepairReviewBindingV1>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConsolidatedRepairReviewBindingV1 {
+    pub review_receipt_uid: String,
+    pub review_subject_sha256: String,
+    pub review_diff_sha256: String,
+    pub reviewed_head_sha: String,
 }
 
 impl TaskRecord {

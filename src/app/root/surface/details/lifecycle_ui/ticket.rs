@@ -145,7 +145,7 @@ pub fn for_ticket(
             consolidated_repair_approval: (task.phase
                 == crate::core::lifecycle::TaskPhase::Repairing
                 && task.repair_budget_exhausted()
-                && task.consolidated_repair.is_none())
+                && task.can_receive_consolidated_repair_approval())
             .then(|| {
                 task.code_review
                     .as_ref()

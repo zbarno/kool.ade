@@ -26,7 +26,7 @@ fn unclaimed_exhausted_repair(
     runtime_qa: bool,
 ) -> bool {
     phase == crate::core::lifecycle::TaskPhase::Repairing
-        && repair_attempts == 3
+        && repair_attempts >= 3
         && !authorization_consumed
         && !runtime_qa
 }

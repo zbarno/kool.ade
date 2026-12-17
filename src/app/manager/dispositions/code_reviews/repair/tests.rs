@@ -171,6 +171,7 @@ fn exhausted_repair_authorization_is_exact_subject_single_use_and_plan_bound() {
         blocking_finding_ids: vec!["finding-1".into()],
         authorized_at_revision: 1,
         consumed: false,
+        prior_review_bindings: Vec::new(),
     };
     let task = TaskRecord {
         schema_version: 1,

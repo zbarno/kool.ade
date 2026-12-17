@@ -802,6 +802,7 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
                 blocking_finding_ids: vec!["finding-1".into()],
                 authorized_at_revision: task.revision,
                 consumed: false,
+                prior_review_bindings: Vec::new(),
             };
             let mut stale = authorization.clone();
             stale.review_receipt_uid = id();
@@ -820,6 +821,32 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
                 TaskEvent::ConsolidatedRepairAuthorized { authorization },
             )
             .unwrap();
+            let mut legacy = serde_json::to_value(&task).unwrap();
+            assert!(
+                legacy["consolidated_repair"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("priorReviewBindings")
+            );
+            legacy["consolidated_repair"]
+                .as_object_mut()
+                .unwrap()
+                .remove("priorReviewBindings");
+            assert!(
+                !legacy["consolidated_repair"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("priorReviewBindings")
+            );
+            let restored: TaskRecord = serde_json::from_value(legacy).unwrap();
+            restored.validate().unwrap();
+            assert!(
+                restored
+                    .consolidated_repair
+                    .unwrap()
+                    .prior_review_bindings
+                    .is_empty()
+            );
             assert!(task.apply(task.revision, TaskEvent::BeginRepair).is_err());
             let subject = task.reviewed_code_subject_sha256.clone().unwrap();
             let head = task.reviewed_code_head_sha.clone().unwrap();
@@ -843,6 +870,27 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
                 },
             )
             .unwrap();
+            task.validate().unwrap();
+            let mut legacy_claim = serde_json::to_value(&task).unwrap();
+            assert!(
+                legacy_claim["consolidated_repair"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("priorReviewBindings")
+            );
+            legacy_claim["consolidated_repair"]
+                .as_object_mut()
+                .unwrap()
+                .remove("priorReviewBindings");
+            assert!(
+                !legacy_claim["consolidated_repair"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("priorReviewBindings")
+            );
+            let restored_claim: TaskRecord = serde_json::from_value(legacy_claim).unwrap();
+            restored_claim.validate().unwrap();
+            assert_eq!(restored_claim.repair_attempts, 3);
             assert!(
                 task.apply(
                     task.revision,
@@ -857,12 +905,138 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
             let history_len = task.review_history.len();
             task.apply(task.revision, TaskEvent::BeginConsolidatedRepair)
                 .unwrap();
+            task.validate().unwrap();
             assert_eq!(task.repair_attempts, 4);
             assert_eq!(task.review_history.len(), history_len);
             assert!(
                 task.apply(task.revision, TaskEvent::BeginConsolidatedRepair)
                     .is_err()
             );
+
+            let continued_diff = "9".repeat(64);
+            task.apply(
+                task.revision,
+                TaskEvent::ImplementationFinished {
+                    code_sha256: continued_diff.clone(),
+                },
+            )
+            .unwrap();
+            let mut continued_review = receipt(
+                GateActor::IndependentReviewer,
+                GateDecision::ChangesRequested,
+                &task.task_uid,
+            );
+            continued_review.subject_sha256 = continued_diff.clone();
+            let continued_head = "8".repeat(40);
+            let continued_subject = "7".repeat(64);
+            task.apply(
+                task.revision,
+                TaskEvent::CodeReview {
+                    receipt: continued_review.clone(),
+                    reviewed_head_sha: continued_head.clone(),
+                    review_subject_sha256: continued_subject.clone(),
+                },
+            )
+            .unwrap();
+            let prior = task.consolidated_repair.as_ref().unwrap().clone();
+            let mut prior_review_bindings = prior.prior_review_bindings.clone();
+            prior_review_bindings.push(ConsolidatedRepairReviewBindingV1 {
+                review_receipt_uid: prior.review_receipt_uid.clone(),
+                review_subject_sha256: prior.review_subject_sha256.clone(),
+                review_diff_sha256: prior.review_diff_sha256.clone(),
+                reviewed_head_sha: prior.reviewed_head_sha.clone(),
+            });
+            let continued_authorization = ConsolidatedRepairAuthorizationV1 {
+                task_uid: task.task_uid.clone(),
+                approved_plan_sha256: task.approved_plan_sha256.clone(),
+                source_message_id: id(),
+                source_context_sha256: "3".repeat(64),
+                direction_decision_uid: id(),
+                direction_revision: 2,
+                direction_created_at_unix_ms: continued_review.recorded_at_unix_ms + 1,
+                direction_sha256: "4".repeat(64),
+                review_receipt_uid: continued_review.receipt_uid.clone(),
+                review_subject_sha256: continued_subject.clone(),
+                review_diff_sha256: continued_diff.clone(),
+                reviewed_head_sha: continued_head.clone(),
+                blocking_finding_ids: vec!["finding-2".into()],
+                authorized_at_revision: task.revision,
+                consumed: false,
+                prior_review_bindings,
+            };
+            let mut replay = continued_authorization.clone();
+            replay.review_subject_sha256 = prior.review_subject_sha256.clone();
+            replay.review_diff_sha256 = prior.review_diff_sha256.clone();
+            replay.reviewed_head_sha = prior.reviewed_head_sha.clone();
+            replay.review_receipt_uid = prior.review_receipt_uid.clone();
+            assert!(
+                task.clone()
+                    .apply(
+                        task.revision,
+                        TaskEvent::ConsolidatedRepairAuthorized {
+                            authorization: replay
+                        },
+                    )
+                    .is_err()
+            );
+            let mut no_progress = continued_authorization.clone();
+            no_progress.review_subject_sha256 = prior.review_subject_sha256.clone();
+            assert!(
+                task.clone()
+                    .apply(
+                        task.revision,
+                        TaskEvent::ConsolidatedRepairAuthorized {
+                            authorization: no_progress
+                        },
+                    )
+                    .is_err()
+            );
+            let mut replayed_direction = continued_authorization.clone();
+            replayed_direction.direction_decision_uid = prior.direction_decision_uid.clone();
+            assert!(
+                task.clone()
+                    .apply(
+                        task.revision,
+                        TaskEvent::ConsolidatedRepairAuthorized {
+                            authorization: replayed_direction,
+                        },
+                    )
+                    .is_err()
+            );
+            let mut replayed_message = continued_authorization.clone();
+            replayed_message.source_message_id = prior.source_message_id.clone();
+            assert!(
+                task.clone()
+                    .apply(
+                        task.revision,
+                        TaskEvent::ConsolidatedRepairAuthorized {
+                            authorization: replayed_message,
+                        },
+                    )
+                    .is_err()
+            );
+            let mut stale_direction_revision = continued_authorization.clone();
+            stale_direction_revision.direction_revision = prior.direction_revision;
+            assert!(
+                task.clone()
+                    .apply(
+                        task.revision,
+                        TaskEvent::ConsolidatedRepairAuthorized {
+                            authorization: stale_direction_revision,
+                        },
+                    )
+                    .is_err()
+            );
+            task.apply(
+                task.revision,
+                TaskEvent::ConsolidatedRepairAuthorized {
+                    authorization: continued_authorization,
+                },
+            )
+            .unwrap();
+            let mut exhausted = task.clone();
+            exhausted.review_history.resize(8, continued_review);
+            assert!(!exhausted.can_receive_consolidated_repair_approval());
             break;
         }
         task.apply(task.revision, TaskEvent::BeginRepair).unwrap();
@@ -877,5 +1051,5 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
     }
     assert_eq!(task.repair_attempts, 4);
     assert!(task.repair_budget_exhausted());
-    assert_eq!(task.review_history.len(), 4);
+    assert_eq!(task.review_history.len(), 5);
 }
