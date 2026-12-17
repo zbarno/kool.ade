@@ -152,6 +152,7 @@ pub enum RolePayloadV1 {
         immutable_baseline: String,
         allowed_execution_tools: Vec<String>,
         force_author_correction: bool,
+        trusted_continuation_strategy: bool,
     },
     SpecSync {
         approved_requirements: Vec<String>,
@@ -163,6 +164,7 @@ pub enum RolePayloadV1 {
         approved_task_baseline: String,
         allowed_execution_tools: Vec<String>,
         force_author_correction: bool,
+        trusted_continuation_strategy: bool,
     },
     Pr {
         reviewed_task_refs: Vec<String>,

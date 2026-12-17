@@ -165,6 +165,7 @@ pub(super) fn build_role_input(
             approved_task_baseline: state.base_commit.clone(),
             allowed_execution_tools,
             force_author_correction: dispatch.force_author_correction,
+            trusted_continuation_strategy: dispatch.trusted_continuation_strategy,
         },
         _ => RolePayloadV1::Worker {
             assigned_task: state.ticket_text.clone(),
@@ -172,6 +173,7 @@ pub(super) fn build_role_input(
             immutable_baseline: state.base_commit.clone(),
             allowed_execution_tools,
             force_author_correction: dispatch.force_author_correction,
+            trusted_continuation_strategy: dispatch.trusted_continuation_strategy,
         },
     };
     Ok(RoleInputV1 {

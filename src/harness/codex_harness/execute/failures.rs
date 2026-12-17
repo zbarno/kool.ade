@@ -9,7 +9,8 @@ enum CodexFailureCategory {
 
 fn classify_provider_failure(reason: &str) -> CodexFailureCategory {
     let normalized = reason.to_ascii_lowercase();
-    if normalized.contains("code mode")
+    if !is_terminal_auth_or_permission(&normalized)
+        && normalized.contains("code mode")
         && normalized.contains("host")
         && (normalized.contains("disabled") || normalized.contains("not available"))
     {
@@ -21,6 +22,24 @@ fn classify_provider_failure(reason: &str) -> CodexFailureCategory {
 
 pub(super) fn is_host_code_mode_disabled(reason: &str) -> bool {
     classify_provider_failure(reason) == CodexFailureCategory::HostCodeModeDisabled
+}
+
+fn is_terminal_auth_or_permission(normalized: &str) -> bool {
+    [
+        "authentication",
+        "unauthorized",
+        "not authenticated",
+        "not logged in",
+        "login required",
+        "auth required",
+        "invalid api key",
+        "credential",
+        "permission",
+        "forbidden",
+        "denied",
+    ]
+    .iter()
+    .any(|marker| normalized.contains(marker))
 }
 
 pub(super) fn diagnose_provider_failure(reason: &str, access: ToolAccess) -> String {
@@ -63,7 +82,7 @@ mod tests {
 
     #[test]
     fn host_code_mode_event_is_recognized_as_recoverable_when_a_turn_continues() {
-        let Some(crate::harness::codex_harness::CodexEvent::Failure(provider_message)) =
+        let Some(crate::harness::codex_harness::CodexEvent::TurnFailure(provider_message)) =
             crate::harness::codex_harness::parse_event(
                 r#"{"type":"turn.failed","error":{"message":"code mode is disabled on host"}}"#,
             )
@@ -75,6 +94,27 @@ mod tests {
             diagnose_provider_failure(&provider_message, ToolAccess::BoundedImplementation)
                 .contains("application MCP tools are configured")
         );
+    }
+
+    #[test]
+    fn terminal_auth_phrases_are_not_deferred_as_host_code_mode_warnings() {
+        for reason in [
+            "not logged in; code mode is disabled on host",
+            "login required; host code mode is disabled",
+            "Authentication expired; code mode is disabled on host",
+            "permission denied; code mode is disabled on host",
+        ] {
+            assert_eq!(
+                classify_provider_failure(reason),
+                CodexFailureCategory::ProviderFailure,
+                "{reason}"
+            );
+            assert!(!super::is_host_code_mode_disabled(reason), "{reason}");
+            assert!(
+                !diagnose_provider_failure(reason, ToolAccess::BoundedImplementation)
+                    .contains("use those tools for repository access")
+            );
+        }
     }
 
     #[test]

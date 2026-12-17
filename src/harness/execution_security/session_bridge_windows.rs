@@ -62,6 +62,16 @@ pub(super) fn call(
     anyhow::bail!("Docker execution sessions are unavailable on Windows")
 }
 
+pub(super) fn call_with_strategy(
+    _config_path: &Path,
+    _binding: &SessionBinding,
+    _command: &str,
+    _timeout_seconds: u64,
+    _diagnostic_strategy: Option<&str>,
+) -> anyhow::Result<ToolResponse> {
+    anyhow::bail!("Docker execution sessions are unavailable on Windows")
+}
+
 pub(crate) fn stage_cache(
     _config_path: &Path,
     _binding: &SessionBinding,

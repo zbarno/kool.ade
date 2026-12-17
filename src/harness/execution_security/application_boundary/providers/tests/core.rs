@@ -22,9 +22,11 @@ fn bounded_implementation_policy_contains_scoped_handoff_guidance() {
         "not test passes",
         "Before expensive verification, compare prior reports with the assignment and source",
         "implement outstanding feasible in-scope production paths first and batch related edits",
+        "Finish related edits and format changed Rust sources within the permitted task scope before the first expensive compilation",
+        "Select one inclusive focused test filter covering all related cases instead of running a narrow filter followed by a broader series",
         "Keep working in the same call until all feasible assigned criteria are implemented and verified or a concrete blocker applies",
         "incomplete work or one passing test is not a reason to stop or report machine_repair",
-        "one relevant `cargo test --locked --offline --lib <filter>` filter that covers related cases",
+        "one inclusive `cargo test --locked --offline --lib <filter>` filter that covers all related cases",
         "Avoid a separate check when that test builds the affected targets",
         "When required by instructions or coverage, run scoped `cargo check --locked --offline --tests` as its own standalone command",
         "Batch related read-only inspections",
@@ -44,6 +46,8 @@ fn bounded_implementation_policy_contains_scoped_handoff_guidance() {
         "Assess source writability only for assigned source paths through koolade_bash",
         "Git metadata remains read-only",
         "After implementing changes, verify the changed work",
+        "Before first compilation and again before final handoff, reconcile every current application-validated direction, including required fixture and test corrections",
+        "These current directions take priority over historical stop narratives; preserve genuine hard stops and task scope",
     ] {
         assert!(
             policy.contains(guidance),

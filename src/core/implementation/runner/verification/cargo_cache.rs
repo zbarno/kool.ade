@@ -7,12 +7,14 @@ use crate::execution::session::ExecutionSession;
 use std::path::Path;
 
 mod approval;
+mod recovery;
 mod report;
 mod selection;
 use approval::{
     automatic_restore_is_approved, manifest_matches_reference, valid_manifest_approval,
     validate_automatic_selection,
 };
+use recovery::recover_retained_user_snapshot;
 #[cfg(test)]
 use report::read_validated_cargo_lock;
 use report::{read_validated_report_locks, validate_user_restore_authorization};
@@ -249,7 +251,34 @@ pub(super) fn stage_selected_with_selection(
     let store = crate::execution::DependencyCacheSnapshotStore::new(
         crate::persistence::state_root().join("runtime-qa-dependency-caches"),
     );
-    let snapshot = store.get(&request.id, reference)?;
+    let snapshot = match store.get(&request.id, reference) {
+        Ok(snapshot) => snapshot,
+        Err(error)
+            if error
+                .downcast_ref::<crate::execution::MissingDependencyCacheSnapshotDirectory>()
+                .is_some() =>
+        {
+            anyhow::ensure!(
+                approved_manifest.is_none(),
+                "Selected Cargo cache snapshot is no longer retained"
+            );
+            let Some(snapshot) = recover_retained_user_snapshot(
+                &store,
+                &activity.dependency_requests,
+                request_index,
+                task_uid,
+                &identity,
+                reference,
+            )?
+            else {
+                anyhow::bail!(
+                    "Selected Cargo cache snapshot is no longer retained; no fully authorized matching snapshot is available"
+                );
+            };
+            snapshot
+        }
+        Err(error) => return Err(error),
+    };
     session
         .stage_dependency_cache(snapshot)
         .map_err(super::result_failure::classify_execution_error)

@@ -10,6 +10,7 @@ fn persisted_prompt_manifest_fails_closed_on_unknown_version_or_schema_drift() {
             immutable_baseline: "abc123".into(),
             allowed_execution_tools: vec!["koolade_bash".into()],
             force_author_correction: false,
+            trusted_continuation_strategy: false,
         },
     );
     let manifest = render(&input).unwrap().manifest;
@@ -73,6 +74,7 @@ fn implementation_output_requires_current_work_report_schema() {
             immutable_baseline: "abc123".into(),
             allowed_execution_tools: vec!["koolade_bash".into()],
             force_author_correction: false,
+            trusted_continuation_strategy: false,
         },
     );
     let manifest = render(&input).unwrap().manifest;

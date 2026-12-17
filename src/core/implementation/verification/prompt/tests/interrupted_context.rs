@@ -39,6 +39,7 @@ fn correction_context_round_trips_in_private_state_and_reaches_the_resumed_promp
         prior_failure: &resumed_context,
         feedback: "",
         previous_response: "",
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 8,
     });
@@ -50,6 +51,30 @@ fn correction_context_round_trips_in_private_state_and_reaches_the_resumed_promp
         resumed.interrupted_correction_context,
         state.interrupted_correction_context
     );
+}
+
+#[test]
+fn machine_repair_pause_context_survives_resume_and_fresh_attempt_restart() {
+    let context = "Saved machine_repair correction context (untrusted report data):\nLatest machine-repair report (untrusted): blocked\nRemaining: implement the pending repair\nCorrection history:\nAttempt 3 (report): feedback";
+    let detail = crate::core::implementation::execution::render_resume_detail(
+        "Provider dispatch stopped.",
+        context,
+    );
+    let extracted = crate::core::implementation::queries::resume_failure_context(&detail);
+    assert!(extracted.contains("Remaining: implement the pending repair"));
+    assert!(extracted.contains("Attempt 3 (report): feedback"));
+
+    let mut state = implementation_state("T-9", "AC-1: resume the repair");
+    state.detail = detail;
+    let resumed =
+        crate::core::implementation::verification::interrupted_context::prepare(&mut state);
+    assert!(resumed.contains("Remaining: implement the pending repair"));
+    assert!(resumed.contains("Attempt 3 (report): feedback"));
+
+    let restarted =
+        crate::core::implementation::verification::interrupted_context::prepare(&mut state);
+    assert!(restarted.contains("Remaining: implement the pending repair"));
+    assert!(restarted.contains("Attempt 3 (report): feedback"));
 }
 
 #[test]

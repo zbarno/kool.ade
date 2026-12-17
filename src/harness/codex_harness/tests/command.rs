@@ -130,8 +130,33 @@ fn malformed_events_are_ignored_and_failures_are_normalized() {
     assert_eq!(parse_event("{}"), None);
     assert_eq!(
         parse_event(r#"{"type":"turn.failed","error":{"message":"login required"}}"#),
-        Some(CodexEvent::Failure("login required".into()))
+        Some(CodexEvent::TurnFailure("login required".into()))
     );
     assert_eq!(normalize_effort("XHIGH"), "xhigh");
     assert_eq!(normalize_effort("unsupported"), "medium");
+}
+
+#[test]
+fn parses_redacted_top_level_cli_errors_and_reconnect_progress() {
+    assert_eq!(
+        parse_event(r#"{"type":"error","message":"Reconnecting... 1/5"}"#),
+        Some(CodexEvent::TransientProgress)
+    );
+    let event = parse_event(
+        r#"{"type":"error","message":"Authentication failed while reconnecting: Bearer secret-token /home/synthetic/private.txt"}"#,
+    );
+    let Some(CodexEvent::Failure(message)) = event else {
+        panic!("expected structured error");
+    };
+    assert!(!message.contains("secret-token"));
+    assert!(message.contains("[REDACTED]"));
+    assert!(!message.contains("/home/synthetic"));
+    assert!(matches!(
+        parse_event(r#"{"type":"error","message":"Authentication expired while reconnecting"}"#),
+        Some(CodexEvent::Failure(_))
+    ));
+    assert!(matches!(
+        parse_event(r#"{"type":"error","message":"Reconnecting to server"}"#),
+        Some(CodexEvent::Failure(_))
+    ));
 }

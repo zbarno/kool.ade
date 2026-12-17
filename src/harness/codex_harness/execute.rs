@@ -107,6 +107,8 @@ impl AiHarness for CodexHarness {
         let mut stderr = Vec::new();
         let mut exit_status = None;
         let mut final_text = String::new();
+        let mut turn_completed = false;
+        let mut recovery_requires_completion = false;
         let mut deferred_host_code_mode_failure = None;
         let mut activity = Vec::new();
         let mut model_calls = Vec::new();
@@ -142,7 +144,7 @@ impl AiHarness for CodexHarness {
                         match event {
                             CodexEvent::Message(text) => {
                                 final_text = text;
-                                deferred_host_code_mode_failure = None;
+                                turn_completed = false;
                             }
                             CodexEvent::Activity(text) => activity.push(text),
                             CodexEvent::Usage {
@@ -152,6 +154,7 @@ impl AiHarness for CodexHarness {
                                 cached_input,
                                 cache_write_input,
                             } => {
+                                turn_completed = true;
                                 let end = chrono::Utc::now();
                                 model_calls.push(ModelCallUsage {
                                     call_id: call_id.unwrap_or_else(|| {
@@ -175,14 +178,27 @@ impl AiHarness for CodexHarness {
                             }
                             CodexEvent::Failure(reason) => {
                                 if is_host_code_mode_disabled(&reason) {
-                                    // Codex can report its deliberately disabled
-                                    // host-native path while continuing with the
-                                    // application MCP tools. Defer the warning
-                                    // until the turn ends; a later assistant
-                                    // result proves the warning was recoverable.
                                     deferred_host_code_mode_failure = Some(reason);
-                                    continue;
+                                    recovery_requires_completion = true;
+                                    final_text.clear();
+                                    turn_completed = false;
+                                } else {
+                                    if let Some(error) =
+                                        crate::harness::resource_bridge::resource_attention(
+                                            boundary.resource_bridge(),
+                                            &request.progress_tx,
+                                        )
+                                    {
+                                        return Err(error);
+                                    }
+                                    return Err(provider_failure(
+                                        &reason,
+                                        boundary.access(),
+                                        stderr_tail(&stderr),
+                                    ));
                                 }
+                            }
+                            CodexEvent::TurnFailure(reason) => {
                                 if let Some(error) =
                                     crate::harness::resource_bridge::resource_attention(
                                         boundary.resource_bridge(),
@@ -196,6 +212,11 @@ impl AiHarness for CodexHarness {
                                     boundary.access(),
                                     stderr_tail(&stderr),
                                 ));
+                            }
+                            CodexEvent::TransientProgress => {
+                                recovery_requires_completion = true;
+                                final_text.clear();
+                                turn_completed = false;
                             }
                             CodexEvent::Other => {}
                         }
@@ -237,13 +258,6 @@ impl AiHarness for CodexHarness {
         ) {
             return Err(error);
         }
-        if let Some(reason) = deferred_host_code_mode_failure {
-            return Err(provider_failure(
-                &reason,
-                boundary.access(),
-                stderr_tail(&stderr),
-            ));
-        }
         match exit_status {
             Some(true) => {}
             Some(false) => {
@@ -259,9 +273,14 @@ impl AiHarness for CodexHarness {
                 });
             }
         }
-        if final_text.trim().is_empty() {
+        if final_text.trim().is_empty() || (recovery_requires_completion && !turn_completed) {
             return Err(AppError::HarnessFailed {
-                reason: "Codex CLI completed without a final assistant message".into(),
+                reason: if !final_text.trim().is_empty() {
+                    deferred_host_code_mode_failure
+                        .unwrap_or_else(|| "Codex CLI exited without a completed turn".into())
+                } else {
+                    "Codex CLI completed without a final assistant message".into()
+                },
                 stderr_tail: stderr_tail(&stderr),
             });
         }
