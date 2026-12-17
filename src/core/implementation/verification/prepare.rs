@@ -13,6 +13,13 @@ pub(in crate::core::implementation) fn arm_explicit_deadline_resume(
     recovery::arm_explicit_deadline_resume(dir)
 }
 
+pub(in crate::core::implementation) fn arm_explicit_local_verification_resume(
+    dir: &Path,
+    state: &Implementation,
+) -> anyhow::Result<bool> {
+    recovery::arm_explicit_local_verification_resume(dir, state)
+}
+
 #[allow(clippy::too_many_arguments)] // These are run-scoped policies passed through verification.
 pub(in crate::core::implementation) fn prepare_verified(
     planning_store: Option<&crate::artifacts::planning_store::PlanningStore>,
