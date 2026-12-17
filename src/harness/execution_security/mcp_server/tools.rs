@@ -2,6 +2,7 @@ use super::{BoundaryAccess, ServerConfig, resource};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+mod command_deferral;
 mod computer_use;
 mod inspection;
 mod investigation;
@@ -83,7 +84,7 @@ fn repository_tools(config: &ServerConfig) -> Vec<Value> {
             BoundaryAccess::ReadOnly => "Run a read-only shell command in the application-selected workspace inside Kool.ad/e's Docker planning session.".to_owned(),
             BoundaryAccess::InvestigationBroker => "Arbitrary commands are unavailable in Manager investigation sessions.".to_owned(),
             BoundaryAccess::Implementation => format!(
-                "Run a shell command in the assigned task clone inside Kool.ad/e's Docker implementation session. timeout_seconds defaults to 300 seconds (maximum {}); Docker setup, command execution, and output collection all consume this budget. Omit it for short probes; batch related read-only inspections and give long checks adequate time. On task start or resume, first read the current task instructions and inspect preserved workspace changes; use `rg` for searches, with `grep` as a fallback if `rg` is unavailable. Resolve the specific reported failed check first. For a formatting-only correction, apply the reported formatting, then run standalone `cargo +1.98.1 fmt --all --check` first. Do not rerun successful checks with unchanged inputs. Before expensive verification, compare prior reports with the assignment and source, implement outstanding feasible in-scope production paths first, and batch related edits. Continue in the same call until all feasible assigned criteria are implemented and verified or a concrete blocker applies; incomplete work or one passing test is not a reason to stop or report machine_repair. For focused Rust work, use one relevant test filter covering related cases; avoid a separate check when that test builds affected targets unless instructions or coverage require it. Exact standalone guidance: `cargo check --locked --offline --tests` when required by instructions or coverage, and `cargo test --locked --offline --lib <filter>` for focused library tests. Run each locked offline check or focused test as the only command in its own koolade_bash call on every retry; include no edits, formatting, wrappers, or other commands. Only standalone exact commands qualify for configured build resources. For Cargo projects, before the first offline build or test in a fresh or resumed session without prepared dependency evidence, use koolade_dependency with ecosystem cargo, kind existing_restore, and command `cargo fetch --locked --offline`, using the current lock identity. `test -w PATH` exit 0 means the shell reports PATH writable; nonzero means it does not. This reports shell access to that path, not the outer host sandbox or Git metadata. Assess source writability only for assigned source paths through koolade_bash; Git metadata remains read-only. If the response times out, the command outcome may be unknown: inspect state before retrying and never blindly replay writes. Network and host credentials are unavailable.",
+                "Run a shell command in the assigned task clone inside Kool.ad/e's Docker implementation session. timeout_seconds defaults to 300 seconds (maximum {}); Docker setup, command execution, and output collection all consume this budget. Omit it for short probes; batch related read-only inspections and give long checks adequate time. On task start or resume, first read the current task instructions and inspect preserved workspace changes; use `rg` for searches, with `grep` as a fallback if `rg` is unavailable. Resolve the specific reported failed check first. For a formatting-only correction, apply the reported formatting, then run standalone `cargo +1.98.1 fmt --all --check` first. Do not rerun successful checks with unchanged inputs. Before expensive verification, compare prior reports with the assignment and source, implement outstanding feasible in-scope production paths first, and batch related edits. Continue in the same call until all feasible assigned criteria are implemented and verified or a concrete blocker applies; incomplete work or one passing test is not a reason to stop or report machine_repair. Batch related edits before compilation and focused checks. A canonical app-owned full Rust suite command is deferred by koolade_bash during implementation because Kool.ad/e runs it during final verification; use a relevant focused test unless a specific failure diagnosis or task criterion justifies the full suite. Deferred commands do not execute and produce no test result. For focused Rust work, use one relevant test filter covering related cases; avoid a separate check when that test builds affected targets unless instructions or coverage require it. Exact standalone guidance: `cargo check --locked --offline --tests` when required by instructions or coverage, and `cargo test --locked --offline --lib <filter>` for focused library tests. Run each locked offline check or focused test as the only command in its own koolade_bash call on every retry; include no edits, formatting, wrappers, or other commands. Only standalone exact commands qualify for configured build resources. For Cargo projects, before the first offline build or test in a fresh or resumed session without prepared dependency evidence, use koolade_dependency with ecosystem cargo, kind existing_restore, and command `cargo fetch --locked --offline`, using the current lock identity. `test -w PATH` exit 0 means the shell reports PATH writable; nonzero means it does not. This reports shell access to that path, not the outer host sandbox or Git metadata. Assess source writability only for assigned source paths through koolade_bash; Git metadata remains read-only. If the response times out, the command outcome may be unknown: inspect state before retrying and never blindly replay writes. Network and host credentials are unavailable.",
                 crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS
             ),
             BoundaryAccess::RuntimeQaScreenshotReview => "Screenshot inspection is the only tool available in this runtime QA reviewer session.".to_owned(),
@@ -93,6 +94,17 @@ fn repository_tools(config: &ServerConfig) -> Vec<Value> {
             "type": "object",
             "properties": {
                 "command": { "type": "string", "description": "The shell command to run inside the Docker execution session." },
+                "full_suite_diagnostic": {
+                    "type": "object",
+                    "description": "Optional structured justification for executing an otherwise deferred canonical full-suite command to diagnose a specific failure or satisfy an exact task criterion.",
+                    "properties": {
+                        "kind": { "type": "string", "enum": ["failure_diagnosis", "task_requirement"] },
+                        "reference": { "type": "string", "maxLength": 512 },
+                        "question": { "type": "string", "maxLength": 512 }
+                    },
+                    "required": ["kind", "reference", "question"],
+                    "additionalProperties": false
+                },
                 "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS, "description": "Total seconds for Docker setup, command execution, and output collection; defaults to 300. Omit for short probes. Batch related inspections; allow adequate time for long checks." },
             },
             "required": ["command"],
@@ -210,6 +222,14 @@ fn bash(
     else {
         return Err("A non-empty shell command up to 64 KiB is required".into());
     };
+    if let Some(deferred) = command_deferral::defer(
+        config.access,
+        command,
+        &config.confirmed_app_owned_gates,
+        arguments.get("full_suite_diagnostic"),
+    ) {
+        return Ok((deferred, true));
+    }
     let timeout = arguments["timeout_seconds"].as_u64().unwrap_or(300).clamp(
         1,
         crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS,

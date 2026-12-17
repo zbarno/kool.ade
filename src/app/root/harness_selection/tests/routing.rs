@@ -5,6 +5,8 @@ pub(super) mod authentication;
 mod auto_refresh_status;
 #[path = "routing/configured_consumers.rs"]
 mod configured_consumers;
+#[path = "routing/expired_refresh.rs"]
+mod expired_refresh;
 #[path = "routing/model_catalog.rs"]
 mod model_catalog;
 #[path = "routing/model_provenance.rs"]

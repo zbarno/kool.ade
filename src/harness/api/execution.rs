@@ -209,3 +209,6 @@ pub struct PlanningRequest {
     pub planner_reference_context:
         Option<crate::artifacts::reference_selection::PlannerReferenceBinding>,
 }
+
+mod full_suite_gate;
+pub(crate) use full_suite_gate::AppOwnedFullSuiteGate;

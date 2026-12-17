@@ -58,6 +58,7 @@ pub(super) fn server_session(
             investigation_authorization: None,
             computer_use: None,
             planner_reference: None,
+            confirmed_app_owned_gates: Vec::new(),
         }
     };
     let path = case_dir.join("server.json");

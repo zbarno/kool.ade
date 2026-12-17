@@ -25,6 +25,7 @@ fn headless_runtime_qa_boundary_accepts_empty_screenshot_set() {
             user_template_sha256: "c".repeat(64),
             output_schema_version: "ReviewVerdictV1".into(),
             privilege_profile: "read_only; isolated_fresh_review_context".into(),
+            confirmed_full_suite_gates: Vec::new(),
         }),
         mode: ExecutionMode::RuntimeQaVisualReview,
         task_id: Some(task_id.clone()),

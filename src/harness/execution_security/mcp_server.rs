@@ -68,6 +68,8 @@ pub(crate) struct ServerConfigV2 {
     pub computer_use: Option<ComputerUseBridgeConfigV1>,
     #[serde(default)]
     pub planner_reference: Option<PlannerReferenceAccessV1>,
+    #[serde(default)]
+    pub confirmed_app_owned_gates: Vec<crate::harness::AppOwnedFullSuiteGate>,
 }
 
 pub(crate) type ServerConfig = ServerConfigV2;
@@ -76,6 +78,7 @@ impl ServerConfigV2 {
     pub(crate) fn implementation(
         binding: &super::session_bridge::SessionBinding,
         bridge: &crate::harness::resource_bridge::ResourceBridge,
+        confirmed_app_owned_gates: Vec<crate::harness::AppOwnedFullSuiteGate>,
     ) -> Self {
         Self {
             protocol_version: 2,
@@ -92,6 +95,7 @@ impl ServerConfigV2 {
             investigation_authorization: None,
             computer_use: None,
             planner_reference: None,
+            confirmed_app_owned_gates,
         }
     }
 
@@ -114,6 +118,7 @@ impl ServerConfigV2 {
             investigation_authorization: Some(authorization),
             computer_use: None,
             planner_reference: None,
+            confirmed_app_owned_gates: Vec::new(),
         }
     }
 
@@ -133,6 +138,7 @@ impl ServerConfigV2 {
             investigation_authorization: None,
             computer_use: None,
             planner_reference: None,
+            confirmed_app_owned_gates: Vec::new(),
         }
     }
 
@@ -164,6 +170,7 @@ impl ServerConfigV2 {
             investigation_authorization: None,
             computer_use: None,
             planner_reference: None,
+            confirmed_app_owned_gates: Vec::new(),
         }
     }
 
@@ -183,6 +190,7 @@ impl ServerConfigV2 {
             investigation_authorization: None,
             computer_use: Some(binding),
             planner_reference: None,
+            confirmed_app_owned_gates: Vec::new(),
         }
     }
 

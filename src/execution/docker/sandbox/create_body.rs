@@ -215,6 +215,21 @@ pub(super) fn create_body_inner(
         staged_rust_nextest,
         staged_rust_doc,
     );
+    if super::uses_implementation_git_inspection(
+        request.mode,
+        &request.argv,
+        request.stdin.as_deref(),
+    ) {
+        environment.extend([
+            "GIT_OPTIONAL_LOCKS=0".into(),
+            "GIT_CONFIG_NOSYSTEM=1".into(),
+            "GIT_CONFIG_GLOBAL=/dev/null".into(),
+            "GIT_NO_REPLACE_OBJECTS=1".into(),
+            "GIT_NO_LAZY_FETCH=1".into(),
+            "GIT_TERMINAL_PROMPT=0".into(),
+            "GIT_PAGER=cat".into(),
+        ]);
+    }
     if local_build.stage_quality_tools {
         environment.push(STAGED_QUALITY_PATH.into());
     }

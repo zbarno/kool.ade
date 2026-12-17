@@ -12,6 +12,7 @@ fn request() -> crate::harness::PlanningRequest {
             user_template_sha256: String::new(),
             output_schema_version: String::new(),
             privilege_profile: String::new(),
+            confirmed_full_suite_gates: Vec::new(),
         }),
         mode: crate::harness::ExecutionMode::ReadOnlyAnalysis,
         task_id: None,

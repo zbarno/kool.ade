@@ -177,7 +177,15 @@ pub(super) fn new(request: &PlanningRequest) -> anyhow::Result<ApplicationBounda
             Some(bridge.clone()),
             planner_reference.clone(),
         )?;
-        let mut config = ServerConfig::implementation(&ipc.binding, &bridge);
+        let mut config = ServerConfig::implementation(
+            &ipc.binding,
+            &bridge,
+            request
+                .prompt_manifest
+                .as_ref()
+                .map(|manifest| manifest.confirmed_full_suite_gates.clone())
+                .unwrap_or_default(),
+        );
         if let Some(lease) = ipc.planner_reference() {
             config.attach_planner_reference(lease);
         }

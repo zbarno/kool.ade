@@ -17,6 +17,7 @@ pub(super) struct DispatchContext<'a> {
     pub force_author_correction: bool,
     pub latest_decision_uid: Option<&'a str>,
     pub latest_direction: Option<&'a crate::core::planning_work::TaskDecisionRecordV1>,
+    pub confirmed_app_owned_gates: &'a [crate::harness::AppOwnedFullSuiteGate],
 }
 
 pub(super) fn machine_repair_report(report: &crate::core::implementation::report::Report) -> bool {
@@ -35,8 +36,9 @@ pub(super) fn build(
 ) -> anyhow::Result<PlanningRequest> {
     let prompt_input = build_role_input(state, prompt, approved_reference, dispatch)?;
     let role = prompt_input.role;
-    let rendered =
+    let mut rendered =
         crate::harness::prompt_catalog::render(&prompt_input).map_err(anyhow::Error::msg)?;
+    rendered.manifest.confirmed_full_suite_gates = dispatch.confirmed_app_owned_gates.to_vec();
     let computer_use =
         computer_use.and_then(|context| access_for_role(context, state.task_uid.as_deref(), role));
     Ok(PlanningRequest {

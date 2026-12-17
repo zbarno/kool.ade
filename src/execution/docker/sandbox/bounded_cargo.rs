@@ -26,6 +26,76 @@ pub(crate) fn uses_bounded_rust_build(
     }
 }
 
+/// Only stage the full read-only Git view for an implementation shell script
+/// that contains a direct, supported inspection command. This keeps ordinary
+/// shell commands and Cargo executions on the small index-only path.
+pub(crate) fn uses_implementation_git_inspection(
+    mode: ExecutionModeV1,
+    argv: &[String],
+    stdin: Option<&str>,
+) -> bool {
+    if mode != ExecutionModeV1::Implementation
+        || !matches!(argv, [shell, flag] if shell == "sh" && flag == "-s")
+    {
+        return false;
+    }
+    let Some(script) = stdin else { return false };
+    if script
+        .split(['\n', ';', '|', '&'])
+        .any(|command| command.trim().starts_with("cargo ") || command.trim() == "cargo")
+    {
+        return false;
+    }
+    script
+        .split(['\n', ';', '|', '&'])
+        .map(|command| command.trim().trim_start_matches(['(', ')']))
+        .any(is_supported_git_inspection_command)
+}
+
+fn is_supported_git_inspection_command(command: &str) -> bool {
+    let mut args = command.split_ascii_whitespace().peekable();
+    if args.peek() == Some(&"env") {
+        args.next();
+    }
+    while args.peek().is_some_and(|arg| {
+        arg.split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+    }) {
+        args.next();
+    }
+    if args.next() != Some("git") {
+        return false;
+    }
+    let mut subcommand = args.next();
+    loop {
+        match subcommand {
+            Some("-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace") => {
+                let _ = args.next();
+                subcommand = args.next();
+            }
+            Some("--no-pager" | "--literal-pathspecs" | "--no-optional-locks") => {
+                subcommand = args.next();
+            }
+            _ => break,
+        }
+    }
+    matches!(
+        subcommand,
+        Some(
+            "status"
+                | "diff"
+                | "log"
+                | "show"
+                | "rev-parse"
+                | "branch"
+                | "ls-files"
+                | "cat-file"
+                | "merge-base"
+        )
+    )
+}
+
 pub(crate) fn is_report_offline_rust_command(command: &str) -> bool {
     if command.contains([
         '\n', '\r', '\0', ';', '|', '&', '>', '<', '$', '`', '\\', '"', '\'', '(', ')',
@@ -150,6 +220,10 @@ fn uses_bounded_cargo_command(script: &str) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+#[path = "bounded_cargo/tests.rs"]
+mod tests;
 
 pub(crate) fn is_bounded_cargo_nextest_command(command: &str) -> bool {
     if command.contains([

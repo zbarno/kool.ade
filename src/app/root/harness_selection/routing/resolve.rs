@@ -165,11 +165,14 @@ pub(super) fn routed_harness<'a>(
     // effective selection.
     let requested_model = explicit_model.map(str::to_owned);
     let selected_model = explicit_model.or(discovered_default_model);
+    let task_routes = task_route
+        .map(|route| std::collections::BTreeMap::from([(category.to_owned(), route.clone())]))
+        .unwrap_or_default();
     Box::new(RoutedHarness {
         inner: harness,
         harness_id: harness_id.to_owned(),
         model: selected_model.map(str::to_owned),
-        provenance: crate::harness::HarnessRouteProvenance {
+        provenance: std::sync::RwLock::new(crate::harness::HarnessRouteProvenance {
             provider_id: harness_id.to_owned(),
             role,
             work_category: Some(category.to_owned()),
@@ -188,7 +191,10 @@ pub(super) fn routed_harness<'a>(
                     .checked_at_unix_ms
                     .saturating_add(crate::persistence::harness_settings::DISCOVERY_FRESHNESS_MS)
             }),
-        },
+        }),
+        project_routes: project_routes.clone(),
+        task_routes,
+        validate_current_route: true,
     })
 }
 

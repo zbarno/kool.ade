@@ -36,7 +36,10 @@ fn routed_retrieval_uses_the_selected_model() {
         inner: Box::new(CaptureModel(observed.clone())),
         harness_id: "pi".into(),
         model: Some("selected-model".into()),
-        provenance: test_route_provenance("pi"),
+        provenance: std::sync::RwLock::new(test_route_provenance("pi")),
+        project_routes: Default::default(),
+        task_routes: Default::default(),
+        validate_current_route: false,
     };
     let (progress_tx, _progress_rx) = std::sync::mpsc::channel();
     let request = crate::harness::PlanningRequest {
@@ -165,7 +168,10 @@ fn runnable_provider_clis_pass_implementation_requests_through_the_shared_policy
             inner: Box::new(CountHarness(calls.clone(), "supported")),
             harness_id: provider.into(),
             model: None,
-            provenance: test_route_provenance(provider),
+            provenance: std::sync::RwLock::new(test_route_provenance(provider)),
+            project_routes: Default::default(),
+            task_routes: Default::default(),
+            validate_current_route: false,
         };
         harness.execute(&request).unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 1, "{provider}");
@@ -178,7 +184,10 @@ fn runnable_provider_clis_pass_implementation_requests_through_the_shared_policy
             inner: Box::new(CountHarness(calls.clone(), "must not run")),
             harness_id: provider.into(),
             model: None,
-            provenance: test_route_provenance(provider),
+            provenance: std::sync::RwLock::new(test_route_provenance(provider)),
+            project_routes: Default::default(),
+            task_routes: Default::default(),
+            validate_current_route: false,
         };
         let error = harness.execute(&request).unwrap_err().detail();
         assert!(
@@ -193,7 +202,10 @@ fn runnable_provider_clis_pass_implementation_requests_through_the_shared_policy
         inner: Box::new(CountHarness(calls.clone(), "unsupported")),
         harness_id: "unsupported".into(),
         model: None,
-        provenance: test_route_provenance("unsupported"),
+        provenance: std::sync::RwLock::new(test_route_provenance("unsupported")),
+        project_routes: Default::default(),
+        task_routes: Default::default(),
+        validate_current_route: false,
     };
     let error = unsupported.execute(&request).unwrap_err();
     assert!(!error.detail().is_empty());
@@ -281,7 +293,10 @@ fn routed_provider_refuses_expired_or_changed_role_evidence_before_execution() {
             inner: Box::new(CountHarness(calls.clone(), "supported")),
             harness_id: provider.into(),
             model: None,
-            provenance,
+            provenance: std::sync::RwLock::new(provenance),
+            project_routes: Default::default(),
+            task_routes: Default::default(),
+            validate_current_route: false,
         };
         assert!(harness.execute(&request).is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 0);

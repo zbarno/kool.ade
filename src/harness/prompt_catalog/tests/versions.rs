@@ -18,6 +18,7 @@ fn removed_manager_and_planner_manifests_are_unknown() {
             user_template_sha256: "0".repeat(64),
             output_schema_version: "obsolete".into(),
             privilege_profile: "obsolete".into(),
+            confirmed_full_suite_gates: Vec::new(),
         };
         assert!(
             validate_prompt_manifest(&manifest)
@@ -26,6 +27,30 @@ fn removed_manager_and_planner_manifests_are_unknown() {
             "removed role {role_version} must not remain runtime-addressable"
         );
     }
+}
+
+#[test]
+fn runtime_gate_metadata_does_not_change_serialized_prompt_identity() {
+    let mut manifest = PromptManifest {
+        role_version: "implementer/v1".into(),
+        system_template_sha256: "a".repeat(64),
+        policy_template_sha256: "b".repeat(64),
+        user_template_sha256: "c".repeat(64),
+        output_schema_version: "ImplementationReportV1".into(),
+        privilege_profile: "assigned_task_workspace; bounded_repository_tools".into(),
+        confirmed_full_suite_gates: Vec::new(),
+    };
+    let identity = manifest.identity_sha256();
+    manifest.confirmed_full_suite_gates =
+        vec![crate::harness::AppOwnedFullSuiteGate::NextestLockedAllTargets];
+
+    assert_eq!(manifest.identity_sha256(), identity);
+    assert!(
+        serde_json::to_value(manifest)
+            .unwrap()
+            .get("confirmed_full_suite_gates")
+            .is_none()
+    );
 }
 
 #[test]

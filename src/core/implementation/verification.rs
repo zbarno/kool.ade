@@ -35,6 +35,14 @@ pub(super) fn plan_commands(
     })
 }
 
+pub(super) fn confirmed_app_owned_commands(
+    dir: &Path,
+    task_gates: &[String],
+    integration_gates: &[String],
+) -> anyhow::Result<Vec<String>> {
+    requirements::confirmed_app_owned_commands(dir, task_gates, integration_gates)
+}
+
 mod prepare;
 pub(in crate::core::implementation) use prepare::arm_explicit_deadline_resume;
 pub(super) use prepare::prepare_verified;
