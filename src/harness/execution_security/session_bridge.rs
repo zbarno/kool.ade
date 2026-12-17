@@ -46,6 +46,8 @@ struct ToolRequest {
     access: String,
     command: String,
     timeout_seconds: u64,
+    #[serde(default)]
+    diagnostic_strategy: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -160,6 +162,9 @@ impl SessionBridge {
         let thread_stop = stop.clone();
         let thread_binding = binding.clone();
         let thread_resource_bridge = resource_bridge;
+        let check_handoff = (binding.access == "implementation")
+            .then(|| super::ImplementationCheckHandoff::bridge_buffer(&binding.workspace_id))
+            .flatten();
         let thread_planner_reference = planner_reference.clone();
         let worker = thread::Builder::new()
             .name("koolade-execution-session".into())
@@ -173,6 +178,7 @@ impl SessionBridge {
                                 &thread_binding,
                                 &cancel,
                                 thread_resource_bridge.as_deref(),
+                                check_handoff.as_ref(),
                                 thread_planner_reference.as_deref(),
                             );
                         }
@@ -217,11 +223,22 @@ pub(super) fn call(
     command: &str,
     timeout_seconds: u64,
 ) -> anyhow::Result<ToolResponse> {
+    call_with_strategy(config_path, binding, command, timeout_seconds, None)
+}
+
+pub(super) fn call_with_strategy(
+    config_path: &Path,
+    binding: &SessionBinding,
+    command: &str,
+    timeout_seconds: u64,
+    diagnostic_strategy: Option<&str>,
+) -> anyhow::Result<ToolResponse> {
     call_with_read_timeout(
         config_path,
         binding,
         command,
         timeout_seconds,
+        diagnostic_strategy,
         Duration::from_secs(
             timeout_seconds.clamp(
                 1,
@@ -236,6 +253,7 @@ fn call_with_read_timeout(
     binding: &SessionBinding,
     command: &str,
     timeout_seconds: u64,
+    diagnostic_strategy: Option<&str>,
     read_timeout: Duration,
 ) -> anyhow::Result<ToolResponse> {
     let socket_path = config_path
@@ -252,6 +270,7 @@ fn call_with_read_timeout(
         access: binding.access.clone(),
         command: command.to_owned(),
         timeout_seconds,
+        diagnostic_strategy: diagnostic_strategy.map(str::to_owned),
     };
     serde_json::to_writer(&mut stream, &request)?;
     stream.write_all(b"\n")?;

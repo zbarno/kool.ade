@@ -1,6 +1,9 @@
 use super::*;
 use std::time::Instant;
 
+#[path = "tests/check_handoff.rs"]
+mod check_handoff;
+
 fn capacity_rejection() -> crate::execution::errors::ExecutionError {
     crate::execution::errors::ExecutionError::new(
         crate::execution::errors::ExecutionErrorKind::EnvironmentUnavailable,

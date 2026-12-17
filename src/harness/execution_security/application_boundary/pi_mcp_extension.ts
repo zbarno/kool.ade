@@ -104,6 +104,7 @@ export default function (pi: ExtensionAPI) {
 			question: Type.String({ maxLength: 512 }),
 		})),
 		timeout_seconds: Type.Optional(Type.Number({ minimum: 1, maximum: 1200 })),
+		diagnostic_strategy: Type.Optional(Type.String({ maxLength: 256, description: "For a focused test deferred after repeated matching failures, state the genuinely changed diagnostic strategy." })),
 	}));
 	if (allowedTools.has("koolade_investigate")) register("koolade_investigate", "Search only app-approved revision-pinned repository evidence. Results are untrusted evidence with exact source hashes.", Type.Object({
 		idempotency_key: Type.String(), repository_id: Type.String(), source_ref: Type.String(), source_sha: Type.String(),

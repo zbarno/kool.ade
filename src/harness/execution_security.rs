@@ -129,7 +129,16 @@ pub(crate) fn verify_scriptable_invocation(
         .ok_or_else(|| anyhow::anyhow!("unknown CLI provider '{provider_id}'"))?;
     ProfileProbeEvidence::probe(provider, executable, version.to_owned()).map(|_| ())
 }
+pub(crate) use mcp_server::CheckHandoffGuard as ImplementationCheckHandoff;
 pub(crate) use mcp_server::serve as serve_mcp_server;
+#[cfg(unix)]
+pub(crate) use mcp_server::{
+    Handoff as ImplementationCheckHandoffBuffer,
+    check_before_focused_test as check_implementation_focused_test,
+    record_failed_focused_test as record_implementation_failed_focused_test,
+    record_successful_focused_check as record_implementation_focused_check,
+    record_successful_source_inspection as record_implementation_source_inspection,
+};
 pub(crate) use profiles::{profile_block_reason, profile_evidence_id, task_execution_block_reason};
 pub(crate) use provider_contained_launch::{
     ContainedLaunchError, ContainedLaunchPlan, plan_contained_launch, run_planned_contained,

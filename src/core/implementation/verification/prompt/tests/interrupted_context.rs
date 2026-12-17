@@ -39,6 +39,7 @@ fn correction_context_round_trips_in_private_state_and_reaches_the_resumed_promp
         prior_failure: &resumed_context,
         feedback: "",
         previous_response: "",
+        successful_checks: Vec::new(),
         dir: Path::new("/task"),
         stamp: 8,
     });

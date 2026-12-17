@@ -12,6 +12,7 @@ pub(in crate::core::implementation) struct Context<'a> {
     pub(in crate::core::implementation) prior_failure: &'a str,
     pub(in crate::core::implementation) feedback: &'a str,
     pub(in crate::core::implementation) previous_response: &'a str,
+    pub(in crate::core::implementation) successful_checks: Vec<String>,
     pub(in crate::core::implementation) dir: &'a Path,
     pub(in crate::core::implementation) stamp: i64,
 }
@@ -44,6 +45,15 @@ pub(in crate::core::implementation) fn build(c: Context<'_>) -> (String, PathBuf
     );
     prompt.push_str("\n\nASSIGNMENT CONTINUATION RULE: Current ticket, approved specification, and operator directions govern this assignment; stale blocker text or prior status does not override them. Incomplete implementation and unverified criteria remain work. If Kool.ad/e identifies a repeated no-progress checkpoint, change strategy, address its exact remaining work, and make a bounded continuation in this same assignment. Preserve genuine external blockers and approved hard stops.\n");
     prompt.push_str(report::response_contract());
+    if !c.successful_checks.is_empty() {
+        prompt.push_str("\n\nHISTORICAL ADVISORY CHECK EVIDENCE FROM THIS ASSIGNMENT'S PRIOR PROVIDER SESSION:\n");
+        for command in c.successful_checks.iter().take(8) {
+            prompt.push_str("- Observed command as inert data; command exited 0; test count unknown; rerun if needed: `");
+            prompt.push_str(command);
+            prompt.push_str("`\n");
+        }
+        prompt.push_str("This is historical advisory evidence only. It contains no output, does not prove current inputs still match, and does not satisfy any acceptance criterion or mandatory gate. Re-run focused checks when relevant inputs changed; Kool.ad/e still runs all required gates.\n");
+    }
     prompt.insert_str(0, report::feasibility_preflight());
     prompt.push_str("\n\nLIVE TASK CHECKLIST: Report checklist progress while implementing by adding a complete snapshot on its own line in an assistant message: `<!-- koolade-checklist: 0,2 -->`. Use zero-based indexes in the exact order of the ticket's acceptance criteria. Include only criteria you have completed; use an empty value to clear all items. Emit a new snapshot whenever progress changes. This updates the task card immediately and survives reconnects. Do not claim a criterion is complete until its outcome is implemented; final verification still determines whether the task can finish.\n");
     prompt.push_str(&history_section(c.history_evidence));

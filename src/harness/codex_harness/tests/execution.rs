@@ -157,7 +157,7 @@ fn recoverable_host_tool_warning_does_not_end_the_turn() {
     std::fs::create_dir_all(&root).unwrap();
     let binary = fake_cli(
         &root,
-        "printf '%s\\n' '{\"type\":\"error\",\"error\":{\"message\":\"code mode is disabled on host\"}}' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"continued\"}}'",
+        "printf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"partial\"}}' '{\"type\":\"error\",\"error\":{\"message\":\"code mode is disabled on host\"}}' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"continued\"}}' '{\"type\":\"turn.completed\"}'",
     );
     let _env = EnvOverride::set(CODEX_BINARY_ENV, &binary);
     let (tx, _) = mpsc::channel();
@@ -166,6 +166,82 @@ fn recoverable_host_tool_warning_does_not_end_the_turn() {
     })
     .unwrap();
     assert_eq!(outcome.final_text, "continued");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Production boundary: reconnect progress may precede a completed turn, while
+/// provider rejection and missing completion must discard partial messages.
+/// Uses a synthetic local CLI with no network or Docker and negligible setup.
+#[cfg(unix)]
+#[test]
+fn reconnect_progress_waits_for_successful_completed_turn() {
+    let root =
+        std::env::temp_dir().join(format!("koolade-codex-reconnect-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let binary = fake_cli(
+        &root,
+        "printf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"partial\"}}' '{\"type\":\"error\",\"message\":\"Reconnecting... 1/5\"}' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"final\"}}' '{\"type\":\"turn.completed\"}'\nexit 0",
+    );
+    let mut env = EnvOverride::set(CODEX_BINARY_ENV, &binary);
+    let (tx, _) = mpsc::channel();
+    let outcome = crate::harness::with_uncontained_provider_test_execution(|| {
+        CodexHarness.execute(&request(root.clone(), tx))
+    })
+    .unwrap();
+    assert_eq!(outcome.final_text, "final");
+
+    let binary = fake_cli(
+        &root,
+        "printf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"partial\"}}' '{\"type\":\"error\",\"message\":\"Reconnecting... 1/5\"}' '{\"type\":\"turn.completed\"}'\nexit 0",
+    );
+    env.set_value(&binary);
+    let (tx, _) = mpsc::channel();
+    let error = crate::harness::with_uncontained_provider_test_execution(|| {
+        CodexHarness.execute(&request(root.clone(), tx))
+    })
+    .unwrap_err();
+    assert!(error.detail().contains("without a final assistant message"));
+
+    let binary = fake_cli(
+        &root,
+        "printf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"partial\"}}' '{\"type\":\"error\",\"message\":\"Authentication expired; code mode is disabled on host\"}' '{\"type\":\"turn.completed\"}'\nexit 0",
+    );
+    env.set_value(&binary);
+    let (tx, _) = mpsc::channel();
+    let error = crate::harness::with_uncontained_provider_test_execution(|| {
+        CodexHarness.execute(&request(root.clone(), tx))
+    })
+    .unwrap_err();
+    assert!(
+        error
+            .detail()
+            .to_ascii_lowercase()
+            .contains("authentication expired")
+    );
+
+    let binary = fake_cli(
+        &root,
+        "printf '%s\\n' '{\"type\":\"error\",\"message\":\"Reconnecting... 1/5\"}' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"partial\"}}'\nexit 0",
+    );
+    env.set_value(&binary);
+    let (tx, _) = mpsc::channel();
+    let error = crate::harness::with_uncontained_provider_test_execution(|| {
+        CodexHarness.execute(&request(root.clone(), tx))
+    })
+    .unwrap_err();
+    assert!(error.detail().contains("without a completed turn"));
+
+    let binary = fake_cli(
+        &root,
+        "printf '%s\\n' '{\"type\":\"error\",\"message\":\"Reconnecting... 1/5\"}' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"partial\"}}' '{\"type\":\"turn.completed\"}' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"late message\"}}'\nexit 0",
+    );
+    env.set_value(&binary);
+    let (tx, _) = mpsc::channel();
+    let error = crate::harness::with_uncontained_provider_test_execution(|| {
+        CodexHarness.execute(&request(root.clone(), tx))
+    })
+    .unwrap_err();
+    assert!(error.detail().contains("without a completed turn"));
     std::fs::remove_dir_all(root).unwrap();
 }
 
