@@ -44,8 +44,10 @@ pub(super) fn confirmed_app_owned_commands(
 }
 
 mod prepare;
-pub(in crate::core::implementation) use prepare::arm_explicit_deadline_resume;
 pub(super) use prepare::prepare_verified;
+pub(in crate::core::implementation) use prepare::{
+    arm_explicit_deadline_resume, arm_explicit_local_verification_resume,
+};
 
 pub(super) fn clear_known_test_failure(dir: &Path) {
     prepare::clear_known_test_failure(dir);

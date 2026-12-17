@@ -49,14 +49,18 @@ pub(crate) fn mark_resume_started_for_action_with_verification_recovery(
         !verification_deadline_recovery || explicit_user_action,
         "Verification deadline recovery requires an explicit operator Resume."
     );
+    if explicit_user_action && interrupted_retry {
+        increment_interrupted_resume_budget(&dir, budget)?;
+    }
+    let interrupted_local_verification = explicit_user_action
+        && state.status == ImplementationStatus::Blocked
+        && super::super::verification::arm_explicit_local_verification_resume(&dir, &state)?;
     if verification_deadline_recovery
         && explicit_user_action
         && state.status == ImplementationStatus::Blocked
+        && !interrupted_local_verification
     {
         let _ = super::super::verification::arm_explicit_deadline_resume(&dir)?;
-    }
-    if explicit_user_action && interrupted_retry {
-        increment_interrupted_resume_budget(&dir, budget)?;
     }
     if explicit_user_action {
         crate::core::implementation::verification::clear_known_test_failure(&dir);
