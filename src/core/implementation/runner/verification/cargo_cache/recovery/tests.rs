@@ -83,6 +83,12 @@ fn recovery_uses_only_a_retained_matching_user_authorized_request() {
             .downcast_ref::<MissingDependencyCacheSnapshotDirectory>()
             .is_some()
     );
+    assert_eq!(
+        missing_error
+            .downcast_ref::<std::io::Error>()
+            .map(std::io::Error::kind),
+        Some(std::io::ErrorKind::NotFound)
+    );
     let mut missing_history = authorized(HISTORY_ONE_ID, TASK_ID);
     missing_history
         .preparation

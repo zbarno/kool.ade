@@ -166,7 +166,9 @@ impl DependencyCacheSnapshotStore {
         match fs::symlink_metadata(&directory) {
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Err(MissingDependencyCacheSnapshotDirectory.into());
+                return Err(
+                    anyhow::Error::new(error).context(MissingDependencyCacheSnapshotDirectory)
+                );
             }
             Err(error) => return Err(error.into()),
         }

@@ -258,10 +258,9 @@ pub(super) fn stage_selected_with_selection(
                 .downcast_ref::<crate::execution::MissingDependencyCacheSnapshotDirectory>()
                 .is_some() =>
         {
-            anyhow::ensure!(
-                approved_manifest.is_none(),
-                "Selected Cargo cache snapshot is no longer retained"
-            );
+            if approved_manifest.is_some() {
+                return Err(error.context("Selected Cargo cache snapshot is no longer retained"));
+            }
             let Some(snapshot) = recover_retained_user_snapshot(
                 &store,
                 &activity.dependency_requests,
@@ -271,9 +270,9 @@ pub(super) fn stage_selected_with_selection(
                 reference,
             )?
             else {
-                anyhow::bail!(
-                    "Selected Cargo cache snapshot is no longer retained; no fully authorized matching snapshot is available"
-                );
+                return Err(error.context(
+                    "Selected Cargo cache snapshot is no longer retained; no fully authorized matching snapshot is available",
+                ));
             };
             snapshot
         }
