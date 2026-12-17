@@ -62,6 +62,7 @@ fn merged_pr_displays_deployed_status_as_not_recorded() {
     };
     let review_subject = "a".repeat(64);
     let mut lifecycle = crate::ui::task_detail::LifecycleView {
+        task_uid: "task-uid".into(),
         feature_phase: FeaturePhase::Complete,
         task_phase: TaskPhase::PrMerged,
         parent_task_uid: None,

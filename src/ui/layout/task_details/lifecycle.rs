@@ -168,6 +168,7 @@ mod tests {
             FeaturePhase, PullRequestPreparationStatus, SpecReconciliationStatusV1, TaskPhase,
         };
         let lifecycle = crate::ui::task_detail::LifecycleView {
+            task_uid: "task-uid".into(),
             feature_uid: "feature-uid".into(),
             feature_phase: FeaturePhase::Complete,
             task_phase: TaskPhase::PrMerged,

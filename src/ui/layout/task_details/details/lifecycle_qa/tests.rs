@@ -15,6 +15,7 @@ use crate::{
 #[test]
 fn task_details_display_requirement_coverage_and_run_outcome() {
     let lifecycle = LifecycleView {
+        task_uid: "task-uid".into(),
         feature_uid: "feature-uid".into(),
         feature_phase: FeaturePhase::Executing,
         task_phase: TaskPhase::AwaitingSpecReconciliation,
@@ -152,6 +153,7 @@ fn task_details_display_requirement_coverage_and_run_outcome() {
 #[test]
 fn task_details_identify_headless_visual_qa_as_not_applicable_with_signoff() {
     let lifecycle = LifecycleView {
+        task_uid: "task-uid".into(),
         feature_uid: "feature-uid".into(),
         feature_phase: FeaturePhase::Executing,
         task_phase: TaskPhase::AwaitingSpecReconciliation,

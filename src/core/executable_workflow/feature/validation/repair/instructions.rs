@@ -84,6 +84,7 @@ pub(super) fn prepare(
                 "koolade_dependency".into(),
             ],
             force_author_correction: false,
+            trusted_continuation_strategy: false,
         },
     };
     let prompt = crate::harness::prompt_catalog::render(&context).map_err(anyhow::Error::msg)?;

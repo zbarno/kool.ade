@@ -60,6 +60,10 @@ fn missing_sandbox_dependencies_are_environment_blockers() {
 fn strict_report_validation_and_guidance_require_string_arrays() {
     let contract = response_contract();
     for guidance in [
+        "Pending application-owned mandatory final verification, fresh independent review, QA, or publication alone is not an environment prerequisite, machine repair, or human action.",
+        "report complete with blocker_disposition `none` and `remaining: []`",
+        "list the actual focused commands in verification and their observed outcomes in summary",
+        "Do not claim application-owned checks passed unless results were provided.",
         "`verification` and `remaining` must each be JSON arrays of plain strings",
         "do not use objects, maps, or command/result records",
         "Verification entries must be exact runnable commands only",

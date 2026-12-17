@@ -30,6 +30,25 @@ pub(super) fn dispatch(app: &mut KooladeApp, command: TaskDetailCommand) {
                 project.task_chats.drafts.insert(ticket, previous);
             }
         }
+        TaskDetailCommand::SubmitInterruptedGuidance {
+            ticket,
+            draft,
+            binding,
+        } => {
+            let previous = if let crate::app::root::Screen::Connected(project) = &mut app.screen {
+                project.task_chats.drafts.get(&ticket).cloned()
+            } else {
+                None
+            };
+            if app.submit_interrupted_implementation_guidance(&ticket, &draft, &binding) {
+                app.start_implementation(ticket.clone(), true);
+            }
+            if let Some(previous) = previous.filter(|previous| previous != &draft)
+                && let crate::app::root::Screen::Connected(project) = &mut app.screen
+            {
+                project.task_chats.drafts.insert(ticket, previous);
+            }
+        }
 
         TaskDetailCommand::AskQuestion { ticket, draft } => {
             let previous = if let crate::app::root::Screen::Connected(project) = &mut app.screen {

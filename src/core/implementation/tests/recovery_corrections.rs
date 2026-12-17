@@ -156,8 +156,18 @@ fn unknown_docker_verification_outcome_never_dispatches_a_correction() {
 }
 
 #[test]
-fn blocked_report_at_correction_limit_never_publishes() {
-    assert_correction_does_not_publish("blocked", 6, "Automatic correction limit");
+fn blocked_report_pauses_after_strategy_without_publishing() {
+    let s = Sandbox::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let reason = "Machine repair paused after its application-directed strategy left the workspace unchanged.";
+    let error = s.run("blocked", calls.clone()).unwrap_err().to_string();
+
+    assert!(error.contains(reason), "{error}");
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert!(!s.root.join("pr-created").exists());
+    let state = load(&s.planning_store.root, &s.ticket).unwrap();
+    assert!(state.task_repository.join("implemented.txt").exists());
+    assert!(state.detail.contains(reason));
 }
 
 #[test]

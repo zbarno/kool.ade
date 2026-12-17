@@ -34,7 +34,7 @@ pub(super) fn run(
     }
     let mut prior_failure = super::super::interrupted_context::prepare(state);
     let mut feedback = String::new();
-    let mut latest_correction: Option<(&'static str, String, Option<String>)> = None;
+    let mut latest_correction: Option<(&'static str, String)> = None;
     let mut previous_response = String::new();
     let mut known_failure_feedback_in_flight: Option<String> = None;
     let mut delivered_known_failure_feedback: Option<String> = None;
@@ -61,6 +61,12 @@ pub(super) fn run(
     let check_handoff = handoff_workspace
         .as_deref()
         .map(crate::harness::execution_security::ImplementationCheckHandoff::begin);
+    let mut strategy_to_deliver = no_progress::resume_strategy_if_pending(
+        &mut no_progress,
+        runner,
+        dir,
+        &state.task_repository,
+    )?;
     let confirmed_app_owned_gates = dispatch_gates::confirmed_app_owned_gates(dir, state, runner);
     let report = loop {
         runner.remaining()?;
@@ -127,6 +133,7 @@ pub(super) fn run(
                 verification_corrections,
                 machine_repair_assignment,
                 force_author_correction,
+                trusted_continuation_strategy: strategy_to_deliver,
                 latest_decision_uid,
                 latest_direction: validated_direction,
                 confirmed_app_owned_gates: &confirmed_app_owned_gates,
@@ -142,6 +149,9 @@ pub(super) fn run(
         let outcome = match harness.execute(&request) {
             Ok(outcome) => {
                 previous_provider_failure = None;
+                if strategy_to_deliver {
+                    no_progress.mark_strategy_applied()?;
+                }
                 if let Some(feedback_id) = known_failure_feedback_in_flight.take() {
                     super::recovery::confirm_feedback_delivery(dir, Some(feedback_id.as_str()));
                     delivered_known_failure_feedback = Some(feedback_id);
@@ -182,10 +192,8 @@ pub(super) fn run(
                             super::correction_context::expired_dispatch_context_with_strategy(
                                 latest_correction
                                     .as_ref()
-                                    .map(|(phase, text, _)| (*phase, text.as_str())),
-                                latest_correction
-                                    .as_ref()
-                                    .and_then(|(_, _, strategy)| strategy.as_deref()),
+                                    .map(|(phase, text)| (*phase, text.as_str())),
+                                None,
                                 &machine_repair_context,
                                 machine_repair_assignment,
                                 &prior_failure,
@@ -245,7 +253,7 @@ pub(super) fn run(
         machine_repair_assignment = response.machine_repair_assignment;
         machine_repair_context = response.machine_repair_context;
         let blocked_report = response.blocked_report;
-        let repeated_no_progress = no_progress::observe_report(
+        let no_progress_observation = no_progress::observe_report(
             &mut no_progress,
             runner,
             dir,
@@ -294,17 +302,9 @@ pub(super) fn run(
         };
         // The newly saved failure is now the authoritative correction context.
         state.interrupted_correction_context = None;
-        let repeat_strategy = no_progress::continuation_strategy(repeated_no_progress);
-        latest_correction = Some((phase, failure.clone(), repeat_strategy.clone()));
-        if let Some(strategy) = repeat_strategy.as_deref() {
-            feedback.push_str(&format!("\nAttempt {attempt} ({phase}):\n"));
-            no_progress::append_strategy(&mut feedback, Some(strategy));
-            feedback.push_str(&format!(
-                "Latest correction diagnostic (untrusted): {failure}\n"
-            ));
-        } else {
-            feedback.push_str(&format!("\nAttempt {attempt} ({phase}): {failure}\n"));
-        }
+        strategy_to_deliver = no_progress::continuation_strategy(no_progress_observation);
+        latest_correction = Some((phase, failure.clone()));
+        feedback.push_str(&format!("\nAttempt {attempt} ({phase}): {failure}\n"));
         if blocked_report {
             feedback.push_str("AUTOMATIC BLOCKER RECOVERY REQUIRED: treat the blocked report as a checkpoint, preserve its evidence and completed work, and execute every remaining remediation available from this task repository. Diagnose and repair local tooling, scripts, tests, or implementation defects before reporting blocked again. If this checkpoint is unchanged, change strategy and state the exact remaining work for this bounded attempt. Do not weaken acceptance criteria or fabricate evidence.\n");
             runner.update(format!(
@@ -315,6 +315,15 @@ pub(super) fn run(
         state.detail = bounded_feedback.clone();
         save(dir, state)?;
         crate::artifacts::atomic_write(&dir.join(format!("{stamp}-correction.txt")), &failure)?;
+        if let Some(error) = no_progress::pause_after_correction(
+            &mut no_progress,
+            no_progress_observation,
+            &machine_repair_context,
+            &failure,
+            &bounded_feedback,
+        )? {
+            return Err(error);
+        }
         runner.remaining()?;
         let corrections = if verification_failure {
             &mut verification_corrections

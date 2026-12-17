@@ -15,6 +15,7 @@ pub(super) struct DispatchContext<'a> {
     pub verification_corrections: usize,
     pub machine_repair_assignment: bool,
     pub force_author_correction: bool,
+    pub trusted_continuation_strategy: bool,
     pub latest_decision_uid: Option<&'a str>,
     pub latest_direction: Option<&'a crate::core::planning_work::TaskDecisionRecordV1>,
     pub confirmed_app_owned_gates: &'a [crate::harness::AppOwnedFullSuiteGate],

@@ -1,4 +1,5 @@
 use super::*;
+mod interrupted_guidance;
 mod ownership;
 
 impl KooladeApp {
@@ -246,12 +247,48 @@ impl KooladeApp {
             crate::ui::task_chat::board_column(base, &messages, conversation_active)
         };
         let answer_context = match &self.screen {
-            Screen::Connected(project) => failure.as_deref().map(|detail| {
-                crate::core::attention::answer_context(&project.state.repo_root, ticket, detail)
-            }),
+            Screen::Connected(project) => failure
+                .as_deref()
+                .map(|detail| {
+                    crate::core::attention::answer_context(&project.state.repo_root, ticket, detail)
+                })
+                .or_else(|| {
+                    let record = implementation.as_ref()?;
+                    if implementation_active
+                        || auto_build
+                        || record.status
+                            != crate::core::implementation::ImplementationStatus::Implementing
+                    {
+                        return None;
+                    }
+                    use sha2::Digest as _;
+                    let snapshot = crate::core::implementation::serialize_state(record).ok()?;
+                    let snapshot_sha256 = format!("{:x}", sha2::Sha256::digest(&snapshot));
+                    Some(
+                        crate::app::root::implementation_decision::interrupted_context(
+                            &project.state.repo_root,
+                            ticket,
+                            &record.detail,
+                            &snapshot_sha256,
+                        ),
+                    )
+                }),
             Screen::Welcome => None,
         };
+        let interrupted_guidance = match (&self.screen, implementation.as_ref()) {
+            (Screen::Connected(project), Some(record)) => interrupted_guidance::binding(
+                project,
+                ticket,
+                record,
+                lifecycle.as_ref(),
+                implementation_active,
+                conversation_active,
+                auto_build,
+            ),
+            _ => None,
+        };
         Some(crate::ui::task_detail::ViewModel {
+            interrupted_guidance,
             answer_context,
             implementation,
             implementation_active,

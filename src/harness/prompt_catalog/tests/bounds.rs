@@ -199,6 +199,7 @@ fn implementer_and_repair_worker_allow_bounded_request_and_approved_reference_ev
                 immutable_baseline: "approved baseline".into(),
                 allowed_execution_tools: vec![],
                 force_author_correction: false,
+                trusted_continuation_strategy: false,
             },
             PromptRole::RepairWorker => RolePayloadV1::Repair {
                 assigned_blocking_findings: vec!["finding".into()],
@@ -206,6 +207,7 @@ fn implementer_and_repair_worker_allow_bounded_request_and_approved_reference_ev
                 approved_task_baseline: "approved baseline".into(),
                 allowed_execution_tools: vec![],
                 force_author_correction: false,
+                trusted_continuation_strategy: false,
             },
             _ => unreachable!(),
         };

@@ -98,7 +98,6 @@ pub(crate) use runner::{CargoCacheSelection, stage_selected_cargo_cache_for_test
 use runner::{Runner, append_tail};
 pub(crate) use state::read_state_file;
 pub(crate) use state::save;
-#[cfg(test)]
 pub(crate) use state::serialize_state;
 use state_paths::{common, key};
 pub(crate) use state_paths::{key_for_ticket, state_dir, state_dir_for_task};

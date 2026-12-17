@@ -6,6 +6,17 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::PathBuf};
 
+#[derive(Debug)]
+pub(crate) struct MissingDependencyCacheSnapshotDirectory;
+
+impl std::fmt::Display for MissingDependencyCacheSnapshotDirectory {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("dependency cache snapshot directory is missing")
+    }
+}
+
+impl std::error::Error for MissingDependencyCacheSnapshotDirectory {}
+
 mod receipt;
 mod retention;
 #[cfg(unix)]
@@ -150,7 +161,17 @@ impl DependencyCacheSnapshotStore {
     ) -> anyhow::Result<CacheSnapshot> {
         crate::execution::contract::validate_dependency_request_id(dependency_request_id)?;
         expected_ref.validate()?;
+        ensure_real_directory(&self.root)?;
         let directory = self.snapshot_dir(dependency_request_id, expected_ref)?;
+        match fs::symlink_metadata(&directory) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(
+                    anyhow::Error::new(error).context(MissingDependencyCacheSnapshotDirectory)
+                );
+            }
+            Err(error) => return Err(error.into()),
+        }
         ensure_real_directory(&directory)?;
         let header_bytes =
             read_regular_file(&directory.join("manifest.json"), MAX_STORED_HEADER_BYTES)?;
