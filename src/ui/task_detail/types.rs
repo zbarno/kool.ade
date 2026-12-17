@@ -29,6 +29,7 @@ pub struct RuntimeQaScenarioProposal {
     pub approved_execution_target: Option<crate::runtime_qa::QaExecutionTargetV1>,
     pub computer_qa_available: bool,
     pub infrastructure_retry: bool,
+    pub incomplete_report_revision: bool,
     pub synthesis_status: Option<String>,
     pub running: bool,
     pub stale: bool,

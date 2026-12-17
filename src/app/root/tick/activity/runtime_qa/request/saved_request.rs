@@ -56,11 +56,16 @@ pub(super) fn preserve_empty_fixture_request(
         return request.validate();
     }
 
-    if request.test_data_fixture_ref.is_some()
-        || request.relevant_platforms != [crate::runtime_qa::QaPlatform::LinuxDesktop]
+    if !matches!(
+        request.test_data_fixture_ref.as_deref(),
+        None | Some(crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE)
+    ) || request.relevant_platforms != [crate::runtime_qa::QaPlatform::LinuxDesktop]
         || !same_except_synthetic_identity(saved, request)
     {
-        return Err("saved synthetic Desktop QA fixture request no longer matches the reviewed no-fixture target".into());
+        return Err(
+            "saved synthetic Desktop QA fixture request no longer matches the reviewed target"
+                .into(),
+        );
     }
     match intent {
         SavedRequestIntent::Replay => {
@@ -94,7 +99,9 @@ fn same_except_synthetic_identity(saved: &QaRunRequestV1, target: &QaRunRequestV
         .execution_session_id
         .clone_from(&target.execution_session_id);
     comparable.test_data_fixture_ref = None;
-    comparable == *target
+    let mut target = target.clone();
+    target.test_data_fixture_ref = None;
+    comparable == target
 }
 
 #[cfg(test)]

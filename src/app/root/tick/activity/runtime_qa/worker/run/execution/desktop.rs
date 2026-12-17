@@ -60,12 +60,15 @@ pub(crate) fn allows_large_desktop_elf_input(
         && eligibility.workflow_subject_is_none
         && eligibility.runtime_image_profile
             == Some(crate::execution::docker::images::RuntimeProfile::DesktopQa)
-        && matches!(
-            eligibility.request_fixture_ref,
-            None | Some(crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE)
-        )
         && eligibility.surface == crate::project_runtime::AppSurface::LinuxDesktop
-        && eligibility.fixture_ref.is_none()
+        && matches!(
+            (eligibility.request_fixture_ref, eligibility.fixture_ref),
+            (None, None)
+                | (
+                    Some(crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE),
+                    None | Some(crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE)
+                )
+        )
         && eligibility.platforms == [crate::runtime_qa::QaPlatform::LinuxDesktop]
         && eligibility.artifact_paths.len() == 1
         && desktop_artifact_executable(
@@ -106,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn large_input_budget_is_only_available_for_single_fixture_free_desktop_target() {
+    fn large_input_budget_is_available_for_single_desktop_target_with_matching_empty_fixture() {
         use crate::{execution::docker::images::RuntimeProfile, runtime_qa::QaExecutionTargetV1};
         use crate::{project_runtime::AppSurface, runtime_qa::QaPlatform};
 
@@ -154,6 +157,19 @@ mod tests {
                 ..base()
             }
         ));
+        assert!(allows_large_desktop_elf_input(
+            LargeDesktopElfInputEligibility {
+                request_fixture_ref: Some(
+                    crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE,
+                ),
+                fixture_ref: Some(crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE),
+                ..base()
+            }
+        ));
+        assert!(rejected(LargeDesktopElfInputEligibility {
+            fixture_ref: Some(crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE),
+            ..base()
+        }));
         assert!(rejected(LargeDesktopElfInputEligibility {
             request_fixture_ref: Some(
                 crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE,

@@ -38,16 +38,7 @@ pub fn verify_prepared_candidate(
     if current_target != prepared.target {
         return Err("approved runtime target changed after QA request preparation".into());
     }
-    let fixture_matches_target = match request.desktop_git_fixture()? {
-        Some(crate::runtime_qa::desktop_git_fixture::DesktopGitFixture::EmptyOffline) => {
-            current_target.fixture_ref.is_none()
-        }
-        Some(crate::runtime_qa::desktop_git_fixture::DesktopGitFixture::Bundle(_)) => {
-            request.test_data_fixture_ref == current_target.fixture_ref
-        }
-        None => request.test_data_fixture_ref == current_target.fixture_ref,
-    };
-    if !fixture_matches_target {
+    if !fixture_matches_target(request, current_target)? {
         return Err("prepared Runtime QA fixture differs from its approved target".into());
     }
     verify_provenance_for_request(runtime, manifest, current_target)?;
@@ -87,6 +78,23 @@ pub fn verify_prepared_candidate(
         return Err("approved startup recipe changed after QA request preparation".into());
     }
     Ok(())
+}
+
+pub(super) fn fixture_matches_target(
+    request: &crate::runtime_qa::QaRunRequestV1,
+    target: &AppTargetV1,
+) -> Result<bool, String> {
+    Ok(match request.desktop_git_fixture()? {
+        Some(crate::runtime_qa::desktop_git_fixture::DesktopGitFixture::EmptyOffline) => {
+            matches!(
+                target.fixture_ref.as_deref(),
+                None | Some(crate::runtime_qa::desktop_git_fixture::EMPTY_OFFLINE_REFERENCE)
+            )
+        }
+        Some(crate::runtime_qa::desktop_git_fixture::DesktopGitFixture::Bundle(_)) | None => {
+            request.test_data_fixture_ref == target.fixture_ref
+        }
+    })
 }
 
 pub fn verify_provenance_for_request(

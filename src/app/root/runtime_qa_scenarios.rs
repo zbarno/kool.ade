@@ -1,3 +1,4 @@
+mod incomplete_revision;
 mod input;
 mod prepare_fixture;
 #[cfg(test)]
@@ -27,7 +28,16 @@ impl KooladeApp {
                 .map_err(|error| error.to_string())?;
             let state = task.qa_execution.as_ref().ok_or("Missing QA state")?;
             let mut _reportless_run_lock = None;
-            if state.has_blocked_infrastructure_report() {
+            let mut revision_feedback = feedback;
+            if state.has_blocked_incomplete_report() {
+                revision_feedback = incomplete_revision::feedback(
+                    &store,
+                    &task,
+                    &request,
+                    &proposal,
+                    revision_feedback,
+                )?;
+            } else if state.has_blocked_infrastructure_report() {
                 use sha2::Digest as _;
                 let (saved, _, evidence, report) = store.load_current_run(&request.qa_run_id)?;
                 let report_hash = format!(
@@ -94,7 +104,11 @@ impl KooladeApp {
                 );
             }
             crate::app::root::tick::activity::runtime_qa::request_scenario_revision(
-                project, &request, revision, digest, feedback,
+                project,
+                &request,
+                revision,
+                digest,
+                revision_feedback,
             )?;
             Ok(())
         })();

@@ -46,6 +46,24 @@ fn replay_rehydrates_exact_saved_synthetic_identity_after_field_comparison() {
 }
 
 #[test]
+fn replay_accepts_only_the_exact_approved_empty_fixture_on_generated_target() {
+    let (_root, task, saved) = saved_task();
+    let mut target = generated_target(&saved);
+    target.test_data_fixture_ref = saved.test_data_fixture_ref.clone();
+    preserve_empty_fixture_request(&task, &mut target, SavedRequestIntent::Replay).unwrap();
+    assert_eq!(target.qa_run_id, saved.qa_run_id);
+    assert_eq!(target.execution_session_id, saved.execution_session_id);
+    assert_eq!(target.test_data_fixture_ref, saved.test_data_fixture_ref);
+
+    let mut different_fixture = generated_target(&saved);
+    different_fixture.test_data_fixture_ref = Some("git-bundle-v1:other.bundle".into());
+    assert!(
+        preserve_empty_fixture_request(&task, &mut different_fixture, SavedRequestIntent::Replay)
+            .is_err()
+    );
+}
+
+#[test]
 fn new_request_keeps_fixture_with_fresh_ids_and_rejects_mutated_target() {
     let (_root, task, saved) = saved_task();
     let mut target = generated_target(&saved);
