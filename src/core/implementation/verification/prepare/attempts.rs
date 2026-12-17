@@ -272,6 +272,7 @@ pub(super) fn run(
             approved_reference.as_deref(),
             user_context,
             latest_decision_uid,
+            validated_direction,
             delivered_known_failure_feedback.as_deref(),
             response.parsed,
         )?;

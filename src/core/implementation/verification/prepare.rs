@@ -57,6 +57,7 @@ pub(in crate::core::implementation) fn prepare_verified(
             runner,
             user_context,
             latest_decision_uid,
+            validated_direction,
             &head,
             correction_baseline.as_deref(),
         )? {

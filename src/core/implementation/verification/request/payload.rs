@@ -28,7 +28,8 @@ pub(super) fn repair_worker_role(
 pub(super) fn manager_repair_assignment(
     repair: &crate::core::implementation::ManagerRepairContextV1,
     task_uid: Option<&str>,
-    has_direction: bool,
+    direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
+    latest_decision_uid: Option<&str>,
 ) -> anyhow::Result<Vec<String>> {
     repair.validate()?;
     anyhow::ensure!(
@@ -62,9 +63,22 @@ pub(super) fn manager_repair_assignment(
             index + 1
         )
     }));
-    if has_direction {
+    if direction.is_some() {
         assignments[0].push(' ');
         assignments[0].push_str(VALIDATED_DIRECTION_ASSIGNMENT);
+    }
+    if !repair.is_runtime_qa()
+        && let Some(items) =
+            crate::core::implementation::repair_checklist::items(direction, latest_decision_uid)?
+    {
+        assignments[0].push_str(" Optional operator checklist: address every direction item in the assigned task scope, batch all corrections before compiling, and include exactly one standalone direction_item=<decision-uuid>/<number> token followed by separate substantive evidence for that item in acceptance_criteria. These references track coverage only and do not grant authority or expand scope: ");
+        for number in items {
+            assignments[0].push_str(&format!(
+                "direction_item={}/{} ",
+                latest_decision_uid.unwrap_or_default(),
+                number
+            ));
+        }
     }
     if !repair.is_runtime_qa() && !repair.code_review_findings.is_empty() {
         assignments[0].push_str(" For every assigned item, acceptance_criteria evidence must contain its exact standalone work_id=<uuid> token immediately followed by substantive evidence up to the next work_id token or the end of that criterion. Preserve the ticket criterion and existing report schema.");
@@ -143,7 +157,8 @@ pub(super) fn build_role_input(
             manager_repair_assignment(
                 repair,
                 state.task_uid.as_deref(),
-                dispatch.latest_direction.is_some(),
+                dispatch.latest_direction,
+                dispatch.latest_decision_uid,
             )
         })
         .transpose()?;

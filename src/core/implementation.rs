@@ -31,6 +31,7 @@ pub(crate) use publication::{
 pub(crate) use publication::{WorkflowCheckObservation, WorkflowCheckState};
 mod queries;
 mod recovery;
+pub(crate) mod repair_checklist;
 mod repair_context;
 pub(crate) mod report;
 mod repository_cache;
