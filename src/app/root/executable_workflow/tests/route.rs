@@ -1,6 +1,6 @@
 use super::*;
 
-struct Unselected;
+pub(super) struct Unselected;
 impl AiHarness for Unselected {
     fn label(&self) -> String {
         "Unselected".into()
