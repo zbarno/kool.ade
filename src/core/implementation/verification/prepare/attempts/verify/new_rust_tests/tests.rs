@@ -1,52 +1,64 @@
 use super::*;
 
+#[path = "forwarding_tests.rs"]
+mod forwarding_tests;
+
+fn has_test_function(source: &str, name: &str) -> bool {
+    test_source::test_function_evidence(source, name)
+        == test_source::TestFunctionEvidence::Substantive
+}
+
 #[test]
 fn accepts_new_rust_test_declarations_and_rejects_comments_or_plain_functions() {
-    assert!(test_source::has_test_function(
+    assert!(has_test_function(
         "#[test]\nfn regression_case() { assert_eq!(1, 1); }",
         "regression_case"
     ));
-    assert!(test_source::has_test_function(
+    assert!(has_test_function(
+        "#[test]\nfn\ncited() { helper() }\nfn helper() { assert!(true); }",
+        "cited"
+    ));
+    assert!(has_test_function(
         "#[tokio::test]\nasync fn async_regression() { assert!(true); }",
         "async_regression"
     ));
-    assert!(!test_source::has_test_function(
+    assert!(!has_test_function(
         "// #[test] fn fake_test() { assert!(false); }",
         "fake_test"
     ));
-    assert!(!test_source::has_test_function(
+    assert!(!has_test_function(
         "#[test]\n// fn fake_test() { assert!(false); }",
         "fake_test"
     ));
-    assert!(!test_source::has_test_function(
+    assert!(!has_test_function(
         "fn ordinary_function() { assert!(true); }",
         "ordinary_function"
     ));
-    assert!(!test_source::has_test_function(
+    assert!(!has_test_function(
         "#[test]\nfn regression_case_extra() { assert!(true); }",
         "regression_case"
     ));
-    assert!(!test_source::has_test_function(
+    assert!(!has_test_function(
         "#[test]\nfn empty_regression() {}\n#[test]\nfn later_test() { assert!(true); }",
         "empty_regression"
     ));
-    assert!(!test_source::has_test_function(
+    assert!(!has_test_function(
         "let _ = \"#[test] fn phantom() { assert!(true); }\";",
         "phantom"
     ));
-    assert!(!test_source::has_test_function(
+    assert!(!has_test_function(
         "macro_rules! fake { () => { #[test] fn macro_body() { assert!(true); } } }",
         "macro_body"
     ));
-    assert!(test_source::has_test_function(
+    assert!(has_test_function(
         "#[test]\nfn foo() { assert!(true); }\n#[test]\nfn foo_extended() { assert!(true); }",
         "foo"
     ));
-    assert!(!test_source::has_test_function(
+    assert!(!has_test_function(
         "#[test]\n#[ignore]\nfn ignored_test() { assert!(true); }",
         "ignored_test"
     ));
-    assert!(!test_source::has_test_function(
+    assert!(!has_test_function(
         "#[tokio::test(ignore)]\nasync fn ignored_async_test() { assert!(true); }",
         "ignored_async_test"
     ));
@@ -107,7 +119,7 @@ fn git_reviewed_tree_distinguishes_new_tests_from_existing_and_moved_tests() {
     );
     std::fs::write(
         repo.join("src/original.rs"),
-        "#[test]\nfn existing_case() { assert!(true); }\n",
+        "#[test]\nfn existing_case() {}\n#[test]\nfn alias_case() { existing_case(); }\n",
     )
     .unwrap();
     std::fs::write(
@@ -131,22 +143,61 @@ fn git_reviewed_tree_distinguishes_new_tests_from_existing_and_moved_tests() {
     .to_owned();
 
     let runner = runner();
-    assert!(
-        !contains_new_test(
+    assert_eq!(
+        contains_new_test(
             repo,
             &runner,
             &reviewed_head,
             "src/original.rs",
             "existing_case"
         )
-        .unwrap()
+        .unwrap(),
+        test_source::TestFunctionEvidence::Missing
     );
     std::fs::write(
         repo.join("src/original.rs"),
-        "#[test]\nfn existing_case() { assert!(true); }\n#[test]\nfn brand_new_case() { assert!(true); }\n",
+        "#[test]\nfn existing_case() { assert!(true); }\n#[test]\nfn alias_case() { assert!(true); }\n",
     )
     .unwrap();
-    assert!(
+    assert_eq!(
+        contains_new_test(
+            repo,
+            &runner,
+            &reviewed_head,
+            "src/original.rs",
+            "existing_case"
+        )
+        .unwrap(),
+        test_source::TestFunctionEvidence::Missing
+    );
+    assert_eq!(
+        contains_new_test(
+            repo,
+            &runner,
+            &reviewed_head,
+            "src/original.rs",
+            "alias_case"
+        )
+        .unwrap(),
+        test_source::TestFunctionEvidence::Missing
+    );
+    std::fs::write(
+        repo.join("src/original.rs"),
+        "#[test]\nfn existing_case() { assert!(true); }\n#[test]\nfn brand_new_case() { assert!(true); }\n#[test]\nfn alias_case() { existing_case(); }\n",
+    )
+    .unwrap();
+    assert_eq!(
+        contains_new_test(
+            repo,
+            &runner,
+            &reviewed_head,
+            "src/original.rs",
+            "alias_case"
+        )
+        .unwrap(),
+        test_source::TestFunctionEvidence::DirectTestForwarder
+    );
+    assert_eq!(
         contains_new_test(
             repo,
             &runner,
@@ -154,7 +205,8 @@ fn git_reviewed_tree_distinguishes_new_tests_from_existing_and_moved_tests() {
             "src/original.rs",
             "brand_new_case"
         )
-        .unwrap()
+        .unwrap(),
+        test_source::TestFunctionEvidence::Substantive
     );
     std::fs::remove_file(repo.join("src/moved.rs")).unwrap();
     std::fs::write(
@@ -162,25 +214,27 @@ fn git_reviewed_tree_distinguishes_new_tests_from_existing_and_moved_tests() {
         "#[test]\nfn candidate() { assert!(true); }\n#[test]\nfn moved_case() { assert!(true); }\n",
     )
     .unwrap();
-    assert!(
-        !contains_new_test(
+    assert_eq!(
+        contains_new_test(
             repo,
             &runner,
             &reviewed_head,
             "src/renamed.rs",
             "moved_case"
         )
-        .unwrap()
+        .unwrap(),
+        test_source::TestFunctionEvidence::Missing
     );
-    assert!(
-        contains_new_test(repo, &runner, &reviewed_head, "src/renamed.rs", "candidate").unwrap()
+    assert_eq!(
+        contains_new_test(repo, &runner, &reviewed_head, "src/renamed.rs", "candidate").unwrap(),
+        test_source::TestFunctionEvidence::Substantive
     );
     std::fs::write(
         repo.join("src/untracked.rs"),
         "#[test]\nfn untracked_candidate() { assert!(true); }\n",
     )
     .unwrap();
-    assert!(
+    assert_eq!(
         contains_new_test(
             repo,
             &runner,
@@ -188,7 +242,8 @@ fn git_reviewed_tree_distinguishes_new_tests_from_existing_and_moved_tests() {
             "src/untracked.rs",
             "untracked_candidate"
         )
-        .unwrap()
+        .unwrap(),
+        test_source::TestFunctionEvidence::Substantive
     );
 }
 

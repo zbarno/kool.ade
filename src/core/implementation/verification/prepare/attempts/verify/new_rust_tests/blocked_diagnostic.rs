@@ -118,7 +118,7 @@ pub(in crate::core::implementation::verification::prepare::attempts::verify) fn 
                     )
                     && matches!(
                         contains_new_test(repo, runner, reviewed_head, path, test),
-                        Ok(true)
+                        Ok(test_source::TestFunctionEvidence::Substantive)
                     )
             });
             lines.push(if satisfied {
@@ -130,10 +130,13 @@ pub(in crate::core::implementation::verification::prepare::attempts::verify) fn 
         match cited_binding(report, latest_decision_uid.unwrap_or_default(), *number) {
             Some((path, test)) if changed.contains(&path) && used_tests.insert(test.clone()) => {
                 match contains_new_test(repo, runner, reviewed_head, &path, &test) {
-                    Ok(true) => lines.push(format!(
+                    Ok(test_source::TestFunctionEvidence::Substantive) => lines.push(format!(
                         "Item {number}: exact cited binding is supported by changed source."
                     )),
-                    Ok(false) => lines.push(format!(
+                    Ok(test_source::TestFunctionEvidence::DirectTestForwarder) => lines.push(format!(
+                        "Item {number}: cited test only forwards to another test in the same module; add assertions for the changed behavior."
+                    )),
+                    Ok(test_source::TestFunctionEvidence::Missing) => lines.push(format!(
                         "Item {number}: cited changed-path/new-test binding is not supported by changed source."
                     )),
                     Err(_) => lines.push(format!(

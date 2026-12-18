@@ -70,7 +70,7 @@ pub(super) fn contains_test(
             total_source_bytes <= MAX_REVIEWED_SOURCE_BYTES,
             "Reviewed Rust source exceeds the bounded new-test scan limit"
         );
-        if test_source::has_test_function(&source, name) {
+        if test_source::has_test_function_declaration(&source, name) {
             return Ok(true);
         }
     }
