@@ -49,6 +49,7 @@ fn reviewer_correctness_finding_enriches_matching_failed_assertion_once() {
                 pass: false,
                 outcome: None,
                 coverage: vec![CoverageV1 {
+                    checklist_observation: None,
                     requirement: request.requirement_ids[0].clone(),
                     status: CoverageStatus::Fail,
                     evidence: vec![action.index.to_string(), screenshot.id.clone()],

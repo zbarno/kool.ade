@@ -8,8 +8,10 @@ fn reviewer_refresh_retry_requires_the_saved_verified_subject() {
 }
 
 #[test]
-fn qa_reviewer_recovery_never_falls_back_to_author_dispatch() {
+fn consumed_corrective_rereview_rejects_an_altered_candidate_without_author_fallback() {
     assert!(enforce_existing_verification(true, true).is_ok());
     assert!(enforce_existing_verification(false, false).is_ok());
+    // A changed checkout makes the saved verified report stale; the reviewer-only
+    // resume must stop before verification can fall through to implementation work.
     assert!(enforce_existing_verification(true, false).is_err());
 }

@@ -20,6 +20,9 @@ pub(in crate::core::implementation::verification::prepare) struct AcceptedCandid
     #[serde(default)]
     pub(in crate::core::implementation::verification::prepare) qa_correction_author:
         Option<QaCorrectionAuthorV1>,
+    #[serde(default)]
+    pub(in crate::core::implementation::verification::prepare) corrective_author:
+        Option<QaCorrectionAuthorV1>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -78,6 +81,7 @@ impl AcceptedCandidate {
             completed: Vec::new(),
             in_flight: None,
             qa_correction_author: None,
+            corrective_author: None,
         };
         candidate.ensure_bounded()?;
         Ok(candidate)
@@ -89,6 +93,17 @@ impl AcceptedCandidate {
         session_id: String,
     ) {
         self.qa_correction_author = Some(QaCorrectionAuthorV1 {
+            execution_id,
+            session_id,
+        });
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn bind_corrective_author(
+        &mut self,
+        execution_id: String,
+        session_id: String,
+    ) {
+        self.corrective_author = Some(QaCorrectionAuthorV1 {
             execution_id,
             session_id,
         });
@@ -237,12 +252,28 @@ impl AcceptedCandidate {
                 .all(|item| item.output.len() <= MAX_RECEIPT_OUTPUT_BYTES),
             "Verification receipt output exceeds limit"
         );
+        for author in [
+            self.qa_correction_author.as_ref(),
+            self.corrective_author.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            anyhow::ensure!(
+                valid_identity(&author.execution_id) && valid_identity(&author.session_id),
+                "Verification candidate author identity is invalid"
+            );
+        }
         anyhow::ensure!(
             serde_json::to_vec(self)?.len() <= MAX_CANDIDATE_BYTES,
             "Verification recovery candidate exceeds private storage limit"
         );
         Ok(())
     }
+}
+
+fn valid_identity(value: &str) -> bool {
+    uuid::Uuid::parse_str(value).is_ok_and(|id| id.hyphenated().to_string() == value)
 }
 
 #[derive(Debug)]

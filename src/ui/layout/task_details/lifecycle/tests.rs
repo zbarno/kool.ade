@@ -78,6 +78,7 @@ fn merged_pr_displays_deployed_status_as_not_recorded() {
             acceptance_criteria: vec!["The child behavior is observable.".into()],
         }],
         consolidated_repair_approval: None,
+        corrective_plan_adoption: None,
         task_revision: 4,
         code_review: None,
         code_review_attempts: Vec::new(),
@@ -97,6 +98,7 @@ fn merged_pr_displays_deployed_status_as_not_recorded() {
                 pass: false,
                 outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::BlockingFindings),
                 coverage: vec![crate::harness::prompt_catalog::CoverageV1 {
+                    checklist_observation: None,
                     requirement: "AC-1".into(),
                     status: crate::harness::prompt_catalog::CoverageStatus::Fail,
                     evidence: vec!["test:missing-invariant".into()],

@@ -84,6 +84,62 @@ fn code_reviewer_v4_rendered_contract_and_string_object_shapes_are_explicit() {
     assert_string_map_type_error(&wrong_location, &context);
 }
 
+#[test]
+fn trusted_checklist_prompt_states_the_validated_observation_shape_and_bindings() {
+    let mut input = base(
+        PromptRole::CodeReviewer,
+        RolePayloadV1::Review {
+            subject_revision: "frozen".into(),
+            subject_hash: "a".repeat(64),
+            author_run_id: "author".into(),
+            reviewer_run_id: "reviewer".into(),
+            author_session_id: Some("00000000-0000-4000-8000-000000000001".into()),
+            reviewer_session_id: Some("00000000-0000-4000-8000-000000000002".into()),
+            requirements_matrix: vec![],
+            explicit_exclusions: vec![],
+        },
+    );
+    input.evidence_manifest = vec![EvidenceItem {
+        id: "validated-repair-checklist-v1".into(),
+        workspace_uid: input.workspace_uid.clone(),
+        origin: EvidenceOrigin::Application,
+        confidentiality: EvidenceConfidentiality::WorkspacePrivate,
+        source: "application-validated checklist".into(),
+        content: serde_json::json!({
+            "validated_items": [
+                {
+                    "requirement_id": "direction_item=00000000-0000-4000-8000-000000000021/1",
+                    "item_number": 1
+                },
+                {
+                    "requirement_id": "direction_item=00000000-0000-4000-8000-000000000021/2",
+                    "item_number": 2
+                }
+            ]
+        })
+        .to_string(),
+    }];
+
+    let rendered = render(&input).unwrap();
+    for phrase in [
+        "code_review/v4 JSON shape",
+        "checklist_observation (object with exactly file, observation, and command string fields) is an optional field already declared",
+        "even if user-template text says \"Do not add fields\"",
+        "does not add fields to or change the code_review/v4 manifest",
+        "The observation string must follow this literal template with the actual values substituted inside the string",
+        "<direction_item marker>: <new-test name> is present in <file> and verified by <exact command>",
+        "checklist-test-bindings-v1",
+        "In each passing checklist row's evidence, cite checklist-test-bindings-v1",
+        "verified-test-report-N chunk(s) whose contents identify the matched command, changed path, and test function name",
+        "For each passing item separately, include at least one verified-test-report-N cited in that row in verdict-level tested_evidence_ids",
+        "including fail and untested, cite validated-repair-checklist-v1",
+        "Preserve the exact requirement strings and unique nonempty finding IDs",
+        "Do not rerun or invent commands, observations, proof, or evidence references",
+    ] {
+        assert!(rendered.system.contains(phrase), "missing {phrase}");
+    }
+}
+
 fn assert_string_map_type_error(
     value: &serde_json::Value,
     context: &super::schemas::OutputValidationContext<'_>,

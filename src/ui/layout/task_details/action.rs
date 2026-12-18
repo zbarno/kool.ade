@@ -2,6 +2,7 @@
 use super::*;
 mod answer;
 mod choice;
+mod corrective_plan;
 mod failed_guidance;
 pub(super) use choice::card;
 
@@ -136,6 +137,7 @@ pub(super) fn paint(
         answer::paint_consolidated_repair_approval(ui, surface, state);
         ui.add_space(12.0);
     }
+    corrective_plan::paint(ui, surface, state);
     if needs_answer {
         ui.label(RichText::new("Choose one").font(theme::task_heading_font(ui.ctx(), 21.0)));
         ui.add_space(8.0);

@@ -196,6 +196,7 @@ impl RuntimeQaReviewHarness {
                 .requirements
                 .iter()
                 .map(|requirement| CoverageV1 {
+                    checklist_observation: None,
                     requirement: requirement.clone(),
                     status: if self.pass {
                         CoverageStatus::Pass

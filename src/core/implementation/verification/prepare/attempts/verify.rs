@@ -1,7 +1,9 @@
 use super::*;
 mod evidence;
+mod new_rust_tests;
 pub(in crate::core::implementation::verification::prepare) use evidence::validate_batch_work_evidence;
 pub(crate) use evidence::validate_direction_checklist_evidence;
+pub(in crate::core::implementation::verification::prepare) use new_rust_tests::validate_opt_in_checklist;
 
 pub(super) enum ReportCheckResult {
     Passed(Report),
@@ -19,6 +21,8 @@ pub(super) enum ReportCheckResult {
 pub(super) struct VerificationHandoff<'a> {
     pub(super) delivered_known_failure_feedback: Option<&'a str>,
     pub(super) qa_correction_author:
+        Option<&'a anyhow::Result<crate::harness::ReviewExecutionIdentity>>,
+    pub(super) corrective_author:
         Option<&'a anyhow::Result<crate::harness::ReviewExecutionIdentity>>,
     pub(super) force_author_correction: bool,
 }
@@ -41,6 +45,7 @@ pub(super) fn run(
     let VerificationHandoff {
         delivered_known_failure_feedback,
         qa_correction_author,
+        corrective_author,
         force_author_correction,
     } = handoff;
     let mut failure = None;
@@ -100,6 +105,28 @@ pub(super) fn run(
         });
     }
 
+    let opt_in_new_tests = if let Some(repair) = state.manager_repair_context.as_ref() {
+        match new_rust_test_gate::validate_before_checks(
+            &report,
+            repair,
+            latest_direction,
+            latest_decision_uid,
+            &state.task_repository,
+            runner,
+        ) {
+            Ok(citations) => citations,
+            Err(error) => {
+                return Ok(ReportCheckResult::Failed {
+                    detail: format!("{error:#}"),
+                    verification_failure: false,
+                    checklist_evidence_rejection: true,
+                });
+            }
+        }
+    } else {
+        None
+    };
+
     state.status = ImplementationStatus::Verifying;
     save(dir, state)?;
     let task_gates = initial_reconciliation::support::required_task_checks_at_commit(
@@ -142,6 +169,20 @@ pub(super) fn run(
             );
             candidate
                 .bind_qa_correction_author(author.execution_id.clone(), author.session_id.clone());
+        }
+        if let Some(author) = corrective_author {
+            let author = author
+                .as_ref()
+                .map_err(|error| anyhow::anyhow!("{error:#}"))?;
+            anyhow::ensure!(
+                uuid::Uuid::parse_str(&author.execution_id)
+                    .is_ok_and(|id| id.hyphenated().to_string() == author.execution_id)
+                    && uuid::Uuid::parse_str(&author.session_id)
+                        .is_ok_and(|id| id.hyphenated().to_string() == author.session_id),
+                "Corrective implementation author identity is invalid"
+            );
+            candidate
+                .bind_corrective_author(author.execution_id.clone(), author.session_id.clone());
         }
         if let Some(detail) = recovery::known_failure_feedback(
             dir,
@@ -197,6 +238,21 @@ pub(super) fn run(
             Err(error) => return Err(error),
         }
         if failure.is_none() {
+            let verified_tests = match new_rust_test_gate::validate_after_checks(
+                opt_in_new_tests.as_deref(),
+                &evidence,
+            ) {
+                Ok(bindings) => bindings,
+                Err(error) => {
+                    recovery::AcceptedCandidate::clear(dir)?;
+                    return Ok(ReportCheckResult::Failed {
+                        detail: format!("{error:#}"),
+                        verification_failure: false,
+                        checklist_evidence_rejection: true,
+                    });
+                }
+            };
+            new_rust_test_gate::attach_verified_commands(&mut report, verified_tests.as_deref())?;
             report.verification.clone_from(&plan.commands);
         }
     }

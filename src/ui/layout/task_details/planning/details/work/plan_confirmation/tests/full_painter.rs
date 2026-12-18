@@ -31,6 +31,7 @@ fn action(verdict: Option<ReviewVerdictV1>, confirmed: bool) -> Action {
             feature_uid: "feature-uid".into(),
             feature_id: "FEATURE-TEST".into(),
             capability_id: None,
+            review_evidence: None,
             original_goal_ref: "goal".into(),
             original_goal: "Synthetic goal".into(),
             intent: "test".into(),

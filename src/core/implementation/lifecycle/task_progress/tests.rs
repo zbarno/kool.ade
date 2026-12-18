@@ -1,4 +1,4 @@
-use super::repair_begin_event;
+use super::{corrective_candidate_replay_matches, repair_begin_event};
 use crate::core::lifecycle::{
     ConsolidatedRepairAuthorizationV1, GateActor, GateDecision, GateReceipt, TaskEvent, TaskPhase,
     TaskRecord,
@@ -44,6 +44,7 @@ fn commit_boundary_uses_only_the_claimed_lifecycle_review_binding() {
         code_review: Some(receipt.clone()),
         review_history: vec![receipt.clone()],
         repair_attempts: 3,
+        corrective_plan: None,
         consolidated_repair: Some(ConsolidatedRepairAuthorizationV1 {
             task_uid: task_uid.into(),
             approved_plan_sha256: plan,
@@ -61,6 +62,7 @@ fn commit_boundary_uses_only_the_claimed_lifecycle_review_binding() {
             authorized_at_revision: 2,
             consumed: true,
             prior_review_bindings: Vec::new(),
+            corrective_plan: None,
         }),
         qa_correction_authorization: None,
         runtime_qa: None,
@@ -83,4 +85,42 @@ fn commit_boundary_uses_only_the_claimed_lifecycle_review_binding() {
     assert!(matches!(repair_begin_event(&task), TaskEvent::BeginRepair));
     task.consolidated_repair = None;
     assert!(matches!(repair_begin_event(&task), TaskEvent::BeginRepair));
+}
+
+#[test]
+fn corrective_candidate_replay_is_exact_and_requires_consumed_plan_re_review() {
+    let candidate = "a".repeat(64);
+    let exact = corrective_candidate_replay_matches(
+        TaskPhase::ReReview,
+        true,
+        true,
+        true,
+        Some(&candidate),
+        &candidate,
+    );
+    assert!(exact);
+    assert!(!corrective_candidate_replay_matches(
+        TaskPhase::ReReview,
+        true,
+        true,
+        true,
+        Some(&candidate),
+        &"b".repeat(64),
+    ));
+    assert!(!corrective_candidate_replay_matches(
+        TaskPhase::Running,
+        true,
+        true,
+        true,
+        Some(&candidate),
+        &candidate,
+    ));
+    assert!(!corrective_candidate_replay_matches(
+        TaskPhase::ReReview,
+        true,
+        false,
+        true,
+        Some(&candidate),
+        &candidate,
+    ));
 }

@@ -3,10 +3,13 @@ use serde::{Deserialize, Serialize};
 use super::types::{GateReceipt, TaskPhase};
 
 mod consolidated_repair;
+mod corrective_plan;
 mod events;
 mod qa;
 mod qa_correction;
 mod transitions;
+pub use corrective_plan::{CorrectivePlanAnchorV1, CorrectivePlanItemV1, CorrectivePlanV1};
+pub(crate) use corrective_plan::{PriorGrantDecisionScope, prior_grant_decision_matches};
 pub use events::TaskEvent;
 pub use qa::{BoundScenarioObservationsV1, QaExecutionStateV1, QaExecutionStatusV1};
 pub use qa_correction::QaCorrectionAuthorizationV1;
@@ -59,6 +62,9 @@ pub struct TaskRecord {
     /// blocking review and consumed by the normal Manager batch dispatcher.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consolidated_repair: Option<ConsolidatedRepairAuthorizationV1>,
+    /// One explicit terminal recovery plan, adopted after the ordinary ceiling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corrective_plan: Option<CorrectivePlanV1>,
     /// One operator-authorized implementation correction for an exact blocked
     /// production desktop QA report. Its original bindings remain immutable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -100,6 +106,10 @@ pub struct ConsolidatedRepairAuthorizationV1 {
     /// Earlier authorized review subjects remain available for replay checks.
     #[serde(default)]
     pub prior_review_bindings: Vec<ConsolidatedRepairReviewBindingV1>,
+    /// Present only when this grant was created by the distinct terminal
+    /// corrective-plan adoption event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corrective_plan: Option<Box<CorrectivePlanAnchorV1>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -114,6 +124,12 @@ pub struct ConsolidatedRepairReviewBindingV1 {
 impl TaskRecord {
     pub fn repair_budget_exhausted(&self) -> bool {
         self.repair_attempts >= MAX_REPAIR_ATTEMPTS
+    }
+
+    pub fn can_accept_repair_review(&self) -> bool {
+        self.phase == TaskPhase::Repairing
+            && self.review_history.len() < self.max_review_history()
+            && (!self.repair_budget_exhausted() || self.can_begin_consolidated_repair())
     }
 }
 

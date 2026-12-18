@@ -31,6 +31,7 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,
@@ -720,6 +721,7 @@ fn typed_fresh_evidence_review_reenters_from_repairing_without_a_repair_attempt(
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,
@@ -848,6 +850,7 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,
@@ -906,6 +909,7 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
                 authorized_at_revision: task.revision,
                 consumed: false,
                 prior_review_bindings: Vec::new(),
+                corrective_plan: None,
             };
             let mut stale = authorization.clone();
             stale.review_receipt_uid = id();
@@ -1066,6 +1070,7 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
                 authorized_at_revision: task.revision,
                 consumed: false,
                 prior_review_bindings,
+                corrective_plan: None,
             };
             let mut replay = continued_authorization.clone();
             replay.review_subject_sha256 = prior.review_subject_sha256.clone();

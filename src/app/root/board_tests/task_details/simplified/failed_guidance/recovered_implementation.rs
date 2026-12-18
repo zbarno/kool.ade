@@ -106,6 +106,7 @@ fn repairing_review_snapshot_with_distinct_task_uids_offers_guidance_and_fences_
             review_history: vec![review],
             repair_attempts: 1,
             consolidated_repair: None,
+            corrective_plan: None,
             qa_correction_authorization: None,
             runtime_qa: None,
             qa_execution: None,

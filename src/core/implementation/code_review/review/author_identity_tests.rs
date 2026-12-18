@@ -71,6 +71,7 @@ fn qa_correction_task() -> crate::core::lifecycle::TaskRecord {
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        corrective_plan: None,
         qa_correction_authorization: Some(authorization),
         runtime_qa: None,
         qa_execution: None,
@@ -82,6 +83,8 @@ fn qa_correction_task() -> crate::core::lifecycle::TaskRecord {
         pr_work_item_uid: None,
     }
 }
+#[path = "author_identity_tests/approved_resume.rs"]
+mod approved_resume;
 
 fn save_refresh_record(root: &std::path::Path, head: &str) {
     crate::artifacts::atomic_write_bytes(

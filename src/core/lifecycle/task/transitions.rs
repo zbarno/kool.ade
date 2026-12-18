@@ -62,6 +62,15 @@ impl TaskRecord {
             TaskEvent::ImplementationFinished { code_sha256 }
                 if self.phase == TaskPhase::Running && is_sha256(&code_sha256) =>
             {
+                if self
+                    .review_history
+                    .iter()
+                    .any(|review| review.subject_sha256 == code_sha256)
+                {
+                    return Err(
+                        "implementation must differ from every historically reviewed diff".into(),
+                    );
+                }
                 if let Some(authorization) = self.qa_correction_authorization.as_ref()
                     && authorization.reviewed_diff_sha256 == code_sha256
                 {
@@ -167,6 +176,13 @@ impl TaskRecord {
             {
                 self.consolidated_repair = Some(authorization.clone());
             }
+            TaskEvent::CorrectivePlanAdopted {
+                authorization,
+                plan,
+            } if self.can_adopt_corrective_plan(&authorization, &plan) => {
+                self.consolidated_repair = Some(*authorization);
+                self.corrective_plan = Some(*plan);
+            }
             TaskEvent::ConsolidatedRepairDispatchClaimed {
                 review_subject_sha256,
                 reviewed_head_sha,
@@ -178,6 +194,11 @@ impl TaskRecord {
                     .as_ref()
                     .is_some_and(|authorization| {
                         !authorization.consumed
+                            && (authorization.corrective_plan.is_none()
+                                || self.corrective_dispatch_is_valid())
+                            && self.corrective_plan.as_ref().is_none_or(|plan| {
+                                same_unique_ids(&blocking_finding_ids, &plan.blocking_finding_ids)
+                            })
                             && authorization.review_subject_sha256.as_str() == review_subject_sha256
                             && authorization.reviewed_head_sha.as_str() == reviewed_head_sha
                             && !blocking_finding_ids.is_empty()
@@ -187,9 +208,10 @@ impl TaskRecord {
                                 .iter()
                                 .enumerate()
                                 .all(|(i, id)| !blocking_finding_ids[..i].contains(id))
-                            && blocking_finding_ids
-                                .iter()
-                                .all(|id| authorization.blocking_finding_ids.contains(id))
+                            && same_unique_ids(
+                                &blocking_finding_ids,
+                                &authorization.blocking_finding_ids,
+                            )
                     }) =>
             {
                 self.consolidated_repair.as_mut().expect("guarded").consumed = true;
@@ -484,7 +506,11 @@ impl TaskRecord {
                             && receipt.reviewer_session_id != prior_receipt.reviewer_session_id
                     })
             });
-        let post_correction_repair_review = self.qa_correction_authorization.is_some()
+        let corrective_plan_present = self.corrective_plan.is_some();
+        let corrective_review = corrective_plan_present
+            && self.corrective_review_is_fresh(receipt, reviewed_head_sha, review_subject_sha256);
+        let post_correction_repair_review = !corrective_plan_present
+            && self.qa_correction_authorization.is_some()
             && self.review_history.len() > MAX_REVIEW_ATTEMPTS
             && self.repair_attempts as usize >= MAX_REVIEW_ATTEMPTS
             && self
@@ -530,10 +556,15 @@ impl TaskRecord {
                                 && review_subject_sha256 != binding.review_subject_sha256
                         })
                 });
-        self.implementation_sha256.as_deref() == Some(receipt.subject_sha256.as_str())
-            && (self.review_history.len() < MAX_REVIEW_ATTEMPTS
+        let history_gate = if corrective_plan_present {
+            corrective_review
+        } else {
+            self.review_history.len() < MAX_REVIEW_ATTEMPTS
                 || correction_review
-                || post_correction_repair_review)
+                || post_correction_repair_review
+        };
+        self.implementation_sha256.as_deref() == Some(receipt.subject_sha256.as_str())
+            && history_gate
             && super::super::types::is_git_oid(reviewed_head_sha)
             && is_sha256(review_subject_sha256)
             && receipt.subject_uid == self.task_uid
@@ -549,4 +580,13 @@ impl TaskRecord {
             })
             && receipt.validate().is_ok()
     }
+}
+
+fn same_unique_ids(left: &[String], right: &[String]) -> bool {
+    left.len() == right.len()
+        && right
+            .iter()
+            .enumerate()
+            .all(|(index, id)| !right[..index].contains(id))
+        && left.iter().all(|id| right.contains(id))
 }

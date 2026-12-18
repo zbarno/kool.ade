@@ -54,6 +54,7 @@ pub(super) fn exhausted_incomplete_desktop_task() -> (TaskRecord, crate::runtime
         authorized_at_revision: 5,
         consumed: true,
         prior_review_bindings,
+        corrective_plan: None,
     };
     let mut task = TaskRecord {
         schema_version: 1,
@@ -75,6 +76,7 @@ pub(super) fn exhausted_incomplete_desktop_task() -> (TaskRecord, crate::runtime
         review_history: history,
         repair_attempts: 7,
         consolidated_repair: Some(consumed_repair),
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,

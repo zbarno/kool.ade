@@ -64,6 +64,7 @@ pub(super) fn unable_verdict(
         coverage: requirements
             .iter()
             .map(|requirement| CoverageV1 {
+                checklist_observation: None,
                 requirement: requirement.clone(),
                 status: CoverageStatus::Untested,
                 evidence: vec![evidence_ref.to_owned()],

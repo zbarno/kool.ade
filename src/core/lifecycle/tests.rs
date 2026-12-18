@@ -13,6 +13,29 @@ fn id() -> String {
     uuid::Uuid::new_v4().hyphenated().to_string()
 }
 
+fn historical_v4_plan_review_manifest() -> crate::harness::prompt_catalog::PromptManifest {
+    crate::harness::prompt_catalog::PromptManifest {
+        role_version: "plan_reviewer/v4".into(),
+        system_template_sha256:
+            "fcedaaefe16dfc0da744829637fa91547e991926da2bcc2a13e7a1676da2f4a9".into(),
+        policy_template_sha256:
+            "7d883b0198159f09d1f87d2f3ca4e3c09683d06617eb6082aa22e5147b4e871a".into(),
+        user_template_sha256:
+            "b7f6c4d93ac19a59431c846cff28ff0136b79ff89db307424c45085b7794294d".into(),
+        output_schema_version: "ReviewVerdictV1".into(),
+        privilege_profile:
+            "read_only_assigned_repository; isolated_fresh_review_context; source_read_resilience_v1"
+                .into(),
+        confirmed_full_suite_gates: Vec::new(),
+    }
+}
+
+fn use_historical_v4_plan_review(receipt: &mut crate::core::lifecycle::GateReceipt) {
+    let manifest = historical_v4_plan_review_manifest();
+    receipt.prompt_sha256 = Some(manifest.identity_sha256());
+    receipt.prompt_manifest = Some(manifest);
+}
+
 fn review_prompt_manifest(
     role: crate::harness::prompt_catalog::PromptRole,
 ) -> crate::harness::prompt_catalog::PromptManifest {

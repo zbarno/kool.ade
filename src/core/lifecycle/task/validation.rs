@@ -135,6 +135,7 @@ impl TaskRecord {
                 > MAX_REVIEW_ATTEMPTS - 1
                     + usize::from(self.qa_correction_authorization.is_some())
                         * MAX_REPAIR_ATTEMPTS as usize
+                    + usize::from(self.corrective_plan.is_some())
             || self
                 .qa_correction_authorization
                 .as_ref()
@@ -190,8 +191,10 @@ impl TaskRecord {
                             .enumerate()
                             .any(|(i, id)| authorization.blocking_finding_ids[..i].contains(id))
                         || authorization.authorized_at_revision >= self.revision
+                        || authorization.corrective_plan.is_some() != self.corrective_plan.is_some()
                         || !self.valid_saved_consolidated_repair_history(authorization)
                 })
+            || !self.corrective_plan_is_valid()
             || self
                 .spec_reconciliation_blocker
                 .as_deref()

@@ -64,6 +64,17 @@ pub(crate) fn items(
     Ok(Some(numbers))
 }
 
+pub(crate) fn requires_new_rust_tests(
+    direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
+) -> bool {
+    direction.is_some_and(|direction| {
+        direction
+            .text
+            .split_whitespace()
+            .any(|token| token == "require-new-rust-tests")
+    })
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

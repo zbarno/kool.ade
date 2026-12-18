@@ -15,6 +15,7 @@ pub(super) fn recover_persisted_review(
         .ok_or_else(|| "feature identity is missing".to_owned())?;
     let contract = crate::core::workflow::feature_contract(text);
     let store = &project.state.planning_store;
+    let recovery_revision = store.revision().map_err(|error| error.to_string())?;
     let snapshot = crate::core::lifecycle::plan_snapshot::from_feature_with_author(
         store, feature_id, &identity, text, &contract,
     )
@@ -31,10 +32,19 @@ pub(super) fn recover_persisted_review(
     else {
         return Ok(None);
     };
+    if matches!(
+        verdict.outcome,
+        Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable)
+    ) {
+        return Ok(None);
+    }
     if !crate::core::lifecycle::plan_snapshot::has_current_user_confirmation(store, &snapshot)
         .map_err(|error| error.to_string())?
     {
         return Err("saved plan review has no current matching user confirmation".into());
+    }
+    if store.revision().map_err(|error| error.to_string())? != recovery_revision {
+        return Err("planning evidence changed while recovering the saved plan review".into());
     }
     let requirements = snapshot
         .requirements
@@ -69,6 +79,8 @@ pub(super) fn recover_persisted_review(
         verdict,
         review_error: None,
         arbitration: None,
+        persisted_receipt: Some(receipt.clone()),
+        recovery_revision: Some(recovery_revision),
         requirements,
     }))
 }

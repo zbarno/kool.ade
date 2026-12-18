@@ -120,6 +120,7 @@ fn validate_feature_sections(
     let extras = &sections[REQUIRED.len()..];
     let allowed = [
         "Capability ID",
+        "Review Evidence",
         "Plan Comparison",
         "Plan Comparison History",
         "Selected Plan",
@@ -127,7 +128,7 @@ fn validate_feature_sections(
     let mut seen = std::collections::BTreeSet::new();
     for extra in extras {
         anyhow::ensure!(
-            allow_plan_decisions || *extra == "Capability ID",
+            allow_plan_decisions || matches!(*extra, "Capability ID" | "Review Evidence"),
             "plan selection requires the native adoption workflow"
         );
         anyhow::ensure!(
@@ -139,6 +140,8 @@ fn validate_feature_sections(
             "feature has duplicate section {extra:?}"
         );
     }
+    crate::core::lifecycle::plan_snapshot::review_evidence_selector(markdown)
+        .map_err(anyhow::Error::msg)?;
     if seen.contains("Selected Plan") && !seen.contains("Plan Comparison") {
         let selected_plan = h2_content(markdown, "Selected Plan").unwrap_or_default();
         anyhow::ensure!(
@@ -197,6 +200,10 @@ pub(crate) fn fixture(body: &str) -> String {
     }
     text
 }
+
+#[cfg(test)]
+#[path = "specification/review_evidence_tests.rs"]
+mod review_evidence_tests;
 
 #[cfg(test)]
 mod tests {

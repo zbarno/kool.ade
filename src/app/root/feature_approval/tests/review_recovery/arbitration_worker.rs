@@ -130,6 +130,7 @@ fn manager_contest_runs_independent_arbitration_and_persists_effective_receipt()
             .requirements
             .iter()
             .map(|requirement| CoverageV1 {
+                checklist_observation: None,
                 requirement: requirement.stable_id.clone(),
                 status: CoverageStatus::Pass,
                 evidence: vec![format!("plan:{}", snapshot.uid)],

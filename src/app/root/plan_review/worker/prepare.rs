@@ -45,6 +45,7 @@ pub(super) fn prepare(
         &contract,
     )
     .map_err(|error| error.to_string())?;
+    crate::core::lifecycle::plan_snapshot::require_supported_review_evidence_issuance(&snapshot)?;
     if !crate::core::lifecycle::plan_snapshot::is_persisted(
         &project.state.planning_store,
         &snapshot,
@@ -274,6 +275,8 @@ pub(super) fn prepare(
             },
             review_error: None,
             arbitration,
+            persisted_receipt: None,
+            recovery_revision: None,
             requirements: snapshot
                 .requirements
                 .iter()

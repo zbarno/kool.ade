@@ -160,7 +160,12 @@ pub(super) fn validate(
                 return Err("CodeReviewer cannot pass with blocking findings".into());
             }
         }
-        if matches!(role, PromptRole::PlanReviewer | PromptRole::PlanReviewerV2) {
+        if matches!(
+            role,
+            PromptRole::PlanReviewer
+                | PromptRole::PlanReviewerV4Historical
+                | PromptRole::PlanReviewerV2
+        ) {
             match review.outcome {
                 Some(crate::harness::prompt_catalog::ReviewOutcomeV1::Pass)
                     if review.pass && review.findings.is_empty() => {}
@@ -247,6 +252,24 @@ pub(super) fn validate(
             );
         }
         for coverage in &review.coverage {
+            if let Some(observation) = &coverage.checklist_observation
+                && (role != PromptRole::CodeReviewer
+                    || !coverage.requirement.starts_with("direction_item=")
+                    || !context
+                        .required_requirements
+                        .contains(&coverage.requirement)
+                    || !context
+                        .evidence_ids
+                        .contains("validated-repair-checklist-v1")
+                    || observation.file.trim().is_empty()
+                    || observation.file.len() > 1024
+                    || observation.observation.trim().len() < 16
+                    || observation.observation.len() > 1024
+                    || observation.command.trim().is_empty()
+                    || observation.command.len() > 1024)
+            {
+                return Err("checklist observation is invalid or attached outside the current CodeReviewer checklist".into());
+            }
             if matches!(coverage.status, CoverageStatus::Pass) && coverage.evidence.is_empty() {
                 return Err("passed review coverage requires cited evidence".into());
             }

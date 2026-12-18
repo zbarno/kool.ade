@@ -13,6 +13,7 @@ mod load;
 mod queue;
 pub(super) use additional_transition::{
     AdditionalTransition, append_transition_with_additional_checks,
+    append_transition_with_record_changes,
 };
 pub(super) use load::{load_features, load_tasks};
 use queue::queued_record;
@@ -223,6 +224,7 @@ pub(super) fn task_actor(event: &TaskEvent) -> LifecycleActor {
         }
         TaskEvent::SpecReconciliationCorrectionRequested { .. } => LifecycleActor::User,
         TaskEvent::ConsolidatedRepairAuthorized { .. }
+        | TaskEvent::CorrectivePlanAdopted { .. }
         | TaskEvent::AuthorizeQaCorrection { .. } => LifecycleActor::User,
         TaskEvent::Start
         | TaskEvent::ImplementationFinished { .. }

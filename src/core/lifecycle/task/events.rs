@@ -41,6 +41,12 @@ pub enum TaskEvent {
     ConsolidatedRepairAuthorized {
         authorization: super::super::ConsolidatedRepairAuthorizationV1,
     },
+    /// Explicit operator adoption of the sole recovery plan after the bounded
+    /// ordinary and post-QA repair budget is exhausted.
+    CorrectivePlanAdopted {
+        authorization: Box<super::super::ConsolidatedRepairAuthorizationV1>,
+        plan: Box<super::super::CorrectivePlanV1>,
+    },
     ConsolidatedRepairDispatchClaimed {
         review_subject_sha256: String,
         reviewed_head_sha: String,

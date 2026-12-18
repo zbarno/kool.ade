@@ -11,6 +11,7 @@ fn plan_review_details_show_confirmed_snapshot_and_pending_reviewer() {
         uid: "snapshot-uid".into(),
         feature_uid: "feature-uid".into(),
         feature_id: "feature-123".into(),
+        review_evidence: None,
         original_goal_ref: "goal-1".into(),
         original_goal: String::new(),
         capability_id: None,

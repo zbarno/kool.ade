@@ -139,6 +139,7 @@ pub(crate) fn approved_plan(store: &PlanningStore) -> (PlanSnapshotV1, GateRecei
             .requirements
             .iter()
             .map(|item| crate::harness::prompt_catalog::CoverageV1 {
+                checklist_observation: None,
                 requirement: item.stable_id.clone(),
                 status: crate::harness::prompt_catalog::CoverageStatus::Pass,
                 evidence: vec![format!("requirement:{}", item.stable_id)],

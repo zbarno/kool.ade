@@ -434,6 +434,7 @@ fn synchronize_requires_persisted_user_and_independent_plan_approval_before_read
                 review_history: vec![],
                 repair_attempts: 0,
                 consolidated_repair: None,
+                corrective_plan: None,
                 qa_correction_authorization: None,
                 runtime_qa: None,
                 qa_execution: None,

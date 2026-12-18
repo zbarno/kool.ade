@@ -73,6 +73,7 @@ pub struct LifecycleView {
     pub subtasks: Vec<TaskRelationView>,
     pub task_revision: u64,
     pub consolidated_repair_approval: Option<ConsolidatedRepairApprovalBinding>,
+    pub corrective_plan_adoption: Option<CorrectivePlanAdoptionBinding>,
     pub code_review: Option<crate::core::lifecycle::GateReceipt>,
     pub code_review_attempts: Vec<crate::core::lifecycle::GateReceipt>,
     pub current_code_review: Option<CodeReviewInspectionView>,
@@ -104,6 +105,18 @@ pub struct ConsolidatedRepairApprovalBinding {
     pub task_revision: u64,
     pub review_receipt_uid: String,
     pub review_subject_sha256: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CorrectivePlanAdoptionBinding {
+    pub task_uid: String,
+    pub planning_item_uid: String,
+    pub task_revision: u64,
+    pub rejected_head_sha: String,
+    pub rejected_diff_sha256: String,
+    pub rejected_subject_sha256: String,
+    pub rejected_receipt_uid: String,
+    pub blocking_finding_ids: Vec<String>,
 }
 
 #[derive(Clone)]

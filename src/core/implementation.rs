@@ -63,7 +63,7 @@ pub use board_states::{
 };
 pub(crate) use code_review::{
     CodeReviewArbitrationContext, ManagerCodeReviewFindings, finding_fingerprint,
-    manager_findings_for_task, receipt_binding,
+    manager_findings_for_interrupted_repair, manager_findings_for_task, receipt_binding,
 };
 pub use controller::Controller;
 pub(crate) use controller::ProjectStartRequest;

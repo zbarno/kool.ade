@@ -1,6 +1,9 @@
 use super::*;
 use std::{path::Path, process::Command};
 
+#[path = "tests/unsupported_review_evidence.rs"]
+mod unsupported_review_evidence;
+
 fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")
         .args(args)

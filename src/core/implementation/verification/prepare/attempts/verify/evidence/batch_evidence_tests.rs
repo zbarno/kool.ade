@@ -161,6 +161,72 @@ fn manager_repair_without_review_findings_still_requires_checklist_markers() {
 }
 
 #[test]
+fn single_checklist_repair_requires_separate_work_id_evidence() {
+    let mut repair = repair();
+    repair.code_review_findings.clear();
+    let uid = "00000000-0000-4000-8000-000000000011";
+    let checklist = (1..=6)
+        .map(|number| format!("item-{number}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let direction = crate::core::implementation::repair_checklist::tests::direction(&format!(
+        "repair-checklist {checklist} require-new-rust-tests"
+    ));
+    let direction_rows = (1..=6)
+        .map(|number| {
+            format!(
+                "direction_item={uid}/{number} Implemented and verified this requested correction."
+            )
+        })
+        .collect::<Vec<_>>();
+    let no_work_id = report_entries(
+        &direction_rows
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+    );
+    assert!(
+        validate_batch_work_evidence(&no_work_id, &repair, Some(&direction), Some(uid)).is_err()
+    );
+
+    let mut valid_rows = vec![format!(
+        "work_id={FIRST} Fixed the assigned finding with focused regression evidence."
+    )];
+    valid_rows.extend(direction_rows.iter().cloned());
+    let valid = report_entries(&valid_rows.iter().map(String::as_str).collect::<Vec<_>>());
+    validate_batch_work_evidence(&valid, &repair, Some(&direction), Some(uid)).unwrap();
+
+    let mut shared_rows = vec![format!(
+        "work_id={FIRST} Fixed the assigned finding with focused regression evidence. direction_item={uid}/1 Implemented the first correction."
+    )];
+    shared_rows.extend(direction_rows.iter().skip(1).cloned());
+    let shared = report_entries(&shared_rows.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(validate_batch_work_evidence(&shared, &repair, Some(&direction), Some(uid)).is_err());
+
+    let mut wrong_rows = vec![format!(
+        "work_id={SECOND} Fixed a finding with focused regression evidence."
+    )];
+    wrong_rows.extend(direction_rows.iter().cloned());
+    let wrong = report_entries(&wrong_rows.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(validate_batch_work_evidence(&wrong, &repair, Some(&direction), Some(uid)).is_err());
+
+    let mut duplicate_rows = vec![
+        format!("work_id={FIRST} Fixed the assigned finding with focused regression evidence."),
+        format!("work_id={FIRST} Repeated the assigned finding with focused regression evidence."),
+    ];
+    duplicate_rows.extend(direction_rows);
+    let duplicate = report_entries(
+        &duplicate_rows
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+    );
+    assert!(
+        validate_batch_work_evidence(&duplicate, &repair, Some(&direction), Some(uid)).is_err()
+    );
+}
+
+#[test]
 fn forced_author_correction_requires_exact_current_direction_checklist_without_manager() {
     let uid = "00000000-0000-4000-8000-000000000011";
     let direction = crate::core::implementation::repair_checklist::tests::direction(

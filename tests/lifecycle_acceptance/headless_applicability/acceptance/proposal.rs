@@ -69,6 +69,7 @@ pub(super) fn applicability_proposal(
                 requirement: "VISUAL_QA_APPLICABILITY".into(),
                 status: koolade::harness::prompt_catalog::CoverageStatus::Pass,
                 evidence: vec![target_evidence_id],
+                checklist_observation: None,
             }],
             findings: Vec::new(),
             untested: Vec::new(),

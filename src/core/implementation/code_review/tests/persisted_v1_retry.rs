@@ -107,6 +107,7 @@ fn failed_v1_receipt_for_unchanged_subject_is_not_overwritten_or_re_reviewed() {
         serde_json::from_value(serde_json::json!({
             "schema_version": 1,
             "task_uid": task_uid,
+            "planning_item_uid": task_uid,
             "feature_uid": prior_receipt.feature_uid,
             "phase": "repairing",
             "revision": 2,
@@ -134,8 +135,13 @@ fn failed_v1_receipt_for_unchanged_subject_is_not_overwritten_or_re_reviewed() {
             "pr_work_item_uid": null
         }))
         .unwrap();
+    let planning_store = crate::artifacts::planning_store::PlanningStore::new(
+        uuid::Uuid::from_u128(1),
+        root.path().join("planning-store"),
+        crate::artifacts::planning_store::StoreMode::ManagedLocal,
+    );
     let error = review_verified(
-        None,
+        Some(&planning_store),
         &dir,
         &state,
         Some(&lifecycle_task),

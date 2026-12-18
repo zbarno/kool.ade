@@ -13,6 +13,8 @@ Man.ager authors a planning workflow for a TaskIntent. After the operator adopts
 | Visualization | Task Details displays the definition in planned mode. A pure reducer applies a selected prefix of validated events for live and replay views. Replay has no dispatch capability. |
 | Metrics | The harness merges provider updates into ModelCallUsage. Correlate each call with its node attempt. Preserve missing fields. DockerResourceUsageV1 records independent container measurements. |
 
+Plan snapshots preserve optional review-evidence selectors for historical receipt validation and recovery. A runtime that cannot collect a selected evidence type must stop before a new independent review or arbitration receipt and direct the operator to a compatible runtime. Existing authorized receipts remain readable and resumable.
+
 ## Running a generated workflow
 
 On Linux, use a ready coding-tool route and the approved rootless Docker runtime. Start the app with the [Feature or Bug pilot](#feature-planning-pilot) selected, then choose the source and destination branches in **New Task**. To start from a tracked GitHub issue, expand **GitHub issue (optional)**, enter the issue number or URL, and select **Fetch issue**. Verify the issue and Git assignment before submitting. Issue content supplies task evidence. The approved Git intent controls the source commit and destination.

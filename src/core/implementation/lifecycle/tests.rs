@@ -60,7 +60,7 @@ fn qa_correction_holds_for_review_even_when_publication_is_configured() {
 }
 
 #[test]
-fn lifecycle_persistence_wrapper_skips_expiry_and_persists_changes_requested() {
+fn lifecycle_review_wrapper_persists_only_fresh_validated_verdicts() {
     let expiry = anyhow::Error::new(crate::error::AppError::ProviderCapabilityEvidenceExpired {
         binding: Box::new(crate::harness::CapabilityRefreshBindingV1 {
             provider_id: "pi".into(),
@@ -77,7 +77,7 @@ fn lifecycle_persistence_wrapper_skips_expiry_and_persists_changes_requested() {
         }),
     });
     let expiry_persisted = std::cell::Cell::new(false);
-    let result = persist_lifecycle_review_result(Err(expiry), || {
+    let result = persist_lifecycle_review_result(Err(expiry), |_| {
         expiry_persisted.set(true);
         Ok(())
     })
@@ -85,12 +85,25 @@ fn lifecycle_persistence_wrapper_skips_expiry_and_persists_changes_requested() {
     assert!(matches!(result, LifecycleReviewResult::Expired(_)));
     assert!(!expiry_persisted.get());
 
+    let negative_outcome = |message: &str| super::super::code_review::VerifiedReviewOutcome {
+        proof: super::super::code_review::VerifiedReviewProof {
+            lifecycle_binding: None,
+            receipt_sha256: "a".repeat(64),
+            task_uid: "task".into(),
+            subject_hash: "b".repeat(64),
+            head_sha: "head".into(),
+            diff_hash: "c".repeat(64),
+            author_run_id: "author-run".into(),
+            author_session_id: "author-session".into(),
+        },
+        verdict: Err(anyhow::anyhow!(message.to_owned())),
+    };
     let changes_requested_persisted = std::cell::Cell::new(false);
     let result = persist_lifecycle_review_result(
-        Err(anyhow::anyhow!(
-            "Independent code review found blocking issues; Manager resolution is required"
+        Ok(negative_outcome(
+            "Independent code review found blocking issues; Manager resolution is required",
         )),
-        || {
+        |_| {
             changes_requested_persisted.set(true);
             Ok(())
         },
@@ -98,6 +111,39 @@ fn lifecycle_persistence_wrapper_skips_expiry_and_persists_changes_requested() {
     .unwrap();
     assert!(matches!(result, LifecycleReviewResult::Verdict(Err(_))));
     assert!(changes_requested_persisted.get());
+
+    let review_unable_persisted = std::cell::Cell::new(false);
+    let result = persist_lifecycle_review_result(
+        Ok(negative_outcome(
+            "Independent CodeReviewer reported review unable",
+        )),
+        |_| {
+            review_unable_persisted.set(true);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(matches!(result, LifecycleReviewResult::Verdict(Err(_))));
+    assert!(review_unable_persisted.get());
+
+    let stale_review_dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        stale_review_dir.path().join("code-review-v1.json"),
+        br#"{"verdict":"approved","subject":"same-head-stale-cache"}"#,
+    )
+    .unwrap();
+    let validation_error_persisted = std::cell::Cell::new(false);
+    let result = persist_lifecycle_review_result(
+        Err(anyhow::anyhow!("synthetic invalid reviewer response")),
+        |_| {
+            validation_error_persisted.set(true);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(matches!(result, LifecycleReviewResult::Verdict(Err(_))));
+    assert!(!validation_error_persisted.get());
+    assert!(stale_review_dir.path().join("code-review-v1.json").exists());
 }
 
 /// Production boundary: destination-head invalidation hashes the integrated Git diff,

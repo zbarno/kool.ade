@@ -153,6 +153,7 @@ pub(crate) fn record_test_plan_review(
         .enumerate()
         .map(
             |(index, requirement)| crate::harness::prompt_catalog::CoverageV1 {
+                checklist_observation: None,
                 requirement: requirement.stable_id.clone(),
                 status: if !approved && index == 0 {
                     crate::harness::prompt_catalog::CoverageStatus::Fail

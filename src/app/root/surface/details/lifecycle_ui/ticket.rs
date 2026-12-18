@@ -165,6 +165,26 @@ pub fn for_ticket(
                     })
             })
             .flatten(),
+            corrective_plan_adoption: (task.can_offer_corrective_plan())
+                .then(|| {
+                    super::super::super::super::implementation_decision::validated_blocking_scope(
+                        project, &task,
+                    )
+                    .ok()
+                    .map(|(summary, review, blocking_finding_ids)| {
+                        crate::ui::task_detail::CorrectivePlanAdoptionBinding {
+                            task_uid: task.task_uid.clone(),
+                            planning_item_uid: planning_item_uid.to_owned(),
+                            task_revision: task.revision,
+                            rejected_head_sha: summary.head_sha,
+                            rejected_diff_sha256: summary.diff_hash,
+                            rejected_subject_sha256: summary.subject_hash,
+                            rejected_receipt_uid: review.receipt_uid,
+                            blocking_finding_ids,
+                        }
+                    })
+                })
+                .flatten(),
             code_review: task.code_review,
             code_review_attempts: task.review_history,
             current_code_review,

@@ -1,10 +1,13 @@
 use super::*;
 
-#[test]
-fn review_unable_attempts_are_persisted_revision_checked_and_bounded() {
+fn assert_review_unable_attempts_are_persisted_revision_checked_and_bounded(historical_v4: bool) {
     use crate::artifacts::planning_store::{PlanningStore, StoreError, StoreMode};
     use crate::core::lifecycle::GateDecision;
-    let root = std::env::temp_dir().join(format!("plan-review-retry-{}", uuid::Uuid::new_v4()));
+    let profile = if historical_v4 { "v4" } else { "v3" };
+    let root = std::env::temp_dir().join(format!(
+        "plan-review-retry-{profile}-{}",
+        uuid::Uuid::new_v4()
+    ));
     crate::artifacts::product_bootstrap::bootstrap_product(&root, "Plan Review Retry Fixture")
         .unwrap();
     let mut store = PlanningStore::new(uuid::Uuid::new_v4(), &root, StoreMode::ManagedLocal);
@@ -20,7 +23,10 @@ fn review_unable_attempts_are_persisted_revision_checked_and_bounded() {
     let mut persisted_verdict = None;
     let mut receipt_ids = Vec::new();
     for attempt in 0..3 {
-        let receipt = plan_receipt(&snapshot, GateDecision::ChangesRequested);
+        let mut receipt = plan_receipt(&snapshot, GateDecision::ChangesRequested);
+        if historical_v4 {
+            super::use_historical_v4_plan_review(&mut receipt);
+        }
         let verdict = crate::harness::prompt_catalog::ReviewVerdictV1 {
             subject_hash: snapshot.content_hash.clone(),
             examined_files: Vec::new(),
@@ -32,6 +38,7 @@ fn review_unable_attempts_are_persisted_revision_checked_and_bounded() {
                 .requirements
                 .iter()
                 .map(|requirement| crate::harness::prompt_catalog::CoverageV1 {
+                    checklist_observation: None,
                     requirement: requirement.stable_id.clone(),
                     status: crate::harness::prompt_catalog::CoverageStatus::Untested,
                     evidence: vec![format!("plan:{}", snapshot.uid)],
@@ -76,7 +83,10 @@ fn review_unable_attempts_are_persisted_revision_checked_and_bounded() {
         );
     }
 
-    let receipt = plan_receipt(&snapshot, GateDecision::ChangesRequested);
+    let mut receipt = plan_receipt(&snapshot, GateDecision::ChangesRequested);
+    if historical_v4 {
+        super::use_historical_v4_plan_review(&mut receipt);
+    }
     let verdict = crate::harness::prompt_catalog::ReviewVerdictV1 {
         subject_hash: snapshot.content_hash.clone(),
         examined_files: Vec::new(),
@@ -88,6 +98,7 @@ fn review_unable_attempts_are_persisted_revision_checked_and_bounded() {
             .requirements
             .iter()
             .map(|requirement| crate::harness::prompt_catalog::CoverageV1 {
+                checklist_observation: None,
                 requirement: requirement.stable_id.clone(),
                 status: crate::harness::prompt_catalog::CoverageStatus::Untested,
                 evidence: vec![format!("plan:{}", snapshot.uid)],
@@ -106,4 +117,14 @@ fn review_unable_attempts_are_persisted_revision_checked_and_bounded() {
         Err(StoreError::MalformedState(message)) if message.contains("attempts are exhausted")
     ));
     let _ = std::fs::remove_dir_all(root);
+}
+
+// Production boundary: persisted plan-review attempts, record revision checks,
+// and the retry limit across store reopen. Direct validator tests cannot prove
+// this storage lifecycle. Uses local temporary stores only, with no external
+// services; setup cost is moderate because each profile gets its own store.
+#[test]
+fn review_unable_attempts_are_persisted_revision_checked_and_bounded() {
+    assert_review_unable_attempts_are_persisted_revision_checked_and_bounded(false);
+    assert_review_unable_attempts_are_persisted_revision_checked_and_bounded(true);
 }

@@ -536,6 +536,15 @@ impl Surface for KooladeApp {
         self.dispatch_ui_command(command);
     }
 
+    fn adopt_corrective_plan(
+        &mut self,
+        ticket: &str,
+        binding: &crate::ui::task_detail::CorrectivePlanAdoptionBinding,
+        instructions: &[String],
+    ) -> bool {
+        KooladeApp::adopt_corrective_plan(self, ticket, binding, instructions)
+    }
+
     fn implementation_active(&self, ticket: &str) -> bool {
         matches!(&self.screen, Screen::Connected(p) if p.active_implementations.contains_key(ticket))
     }

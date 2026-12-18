@@ -7,6 +7,7 @@ fn snapshot() -> PlanSnapshotV1 {
         feature_uid: "feature-1".into(),
         feature_id: "FEATURE-TEST".into(),
         capability_id: None,
+        review_evidence: None,
         original_goal_ref: "goal".into(),
         original_goal: "goal".into(),
         intent: "intent".into(),

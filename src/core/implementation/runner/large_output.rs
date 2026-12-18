@@ -9,6 +9,9 @@ use std::{
     time::Duration,
 };
 
+#[cfg(test)]
+mod tests;
+
 const STDERR_TAIL_BYTES: usize = 32 * 1024;
 
 pub(super) fn git_to_file(
@@ -17,7 +20,7 @@ pub(super) fn git_to_file(
     args: &[&str],
     output: &Path,
 ) -> anyhow::Result<()> {
-    git_to_file_with_limit(runner, cwd, args, output, None)
+    git_to_file_with_limit(runner, cwd, args, output, None, None).map(|_| ())
 }
 
 pub(super) fn git_to_file_bounded(
@@ -27,7 +30,17 @@ pub(super) fn git_to_file_bounded(
     output: &Path,
     max_bytes: u64,
 ) -> anyhow::Result<()> {
-    git_to_file_with_limit(runner, cwd, args, output, Some(max_bytes))
+    git_to_file_with_limit(runner, cwd, args, output, Some(max_bytes), None).map(|_| ())
+}
+
+pub(super) fn git_to_file_allow_no_match(
+    runner: &Runner,
+    cwd: &Path,
+    args: &[&str],
+    output: &Path,
+    max_bytes: u64,
+) -> anyhow::Result<i32> {
+    git_to_file_with_limit(runner, cwd, args, output, Some(max_bytes), Some(1))
 }
 
 fn git_to_file_with_limit(
@@ -36,7 +49,8 @@ fn git_to_file_with_limit(
     args: &[&str],
     output: &Path,
     max_bytes: Option<u64>,
-) -> anyhow::Result<()> {
+    allowed_nonzero_code: Option<i32>,
+) -> anyhow::Result<i32> {
     let parent = output
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Git output file has no parent"))?;
@@ -127,8 +141,10 @@ fn git_to_file_with_limit(
                     .join()
                     .map_err(|_| anyhow::anyhow!("Git error capture thread panicked"))??;
                 stdout_capture??;
-                if status.success() {
-                    return Ok(());
+                if let Some(code) = status.code()
+                    && (code == 0 || allowed_nonzero_code == Some(code))
+                {
+                    return Ok(code);
                 }
                 anyhow::bail!(
                     "git {} failed: {}",
@@ -210,93 +226,4 @@ fn capture_stderr_tail(mut stderr: impl Read) -> anyhow::Result<Vec<u8>> {
 fn stop_child(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::PathBuf;
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc,
-    };
-
-    static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
-
-    struct TemporaryDirectory(PathBuf);
-
-    impl TemporaryDirectory {
-        fn create() -> Self {
-            let directory = std::env::temp_dir().join(format!(
-                "koolade-large-output-test-{}-{}",
-                std::process::id(),
-                NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::create_dir(&directory).unwrap();
-            Self(directory)
-        }
-    }
-
-    impl Drop for TemporaryDirectory {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn runner() -> Runner {
-        let (progress, _) = mpsc::channel();
-        Runner {
-            gh: "gh".into(),
-            runtime_config_source: None,
-            deadline: std::time::Instant::now() + Duration::from_secs(10),
-            cancel: Arc::new(AtomicBool::new(false)),
-            progress,
-
-            authorization_verifier: None,
-        }
-    }
-
-    #[test]
-    fn bounded_git_output_never_writes_past_its_limit() {
-        let directory = TemporaryDirectory::create();
-        let output = directory.0.join("stdout");
-        let error = runner()
-            .git_to_file_bounded(
-                Path::new(env!("CARGO_MANIFEST_DIR")),
-                &["version"],
-                &output,
-                4,
-            )
-            .unwrap_err();
-        assert!(error.to_string().contains("capture limit"));
-        assert!(fs::metadata(output).unwrap().len() <= 4);
-    }
-
-    #[test]
-    fn bounded_git_output_keeps_complete_output_at_the_limit() {
-        let directory = TemporaryDirectory::create();
-        let output = directory.0.join("stdout");
-        runner()
-            .git_to_file_bounded(
-                Path::new(env!("CARGO_MANIFEST_DIR")),
-                &["rev-parse", "--is-inside-work-tree"],
-                &output,
-                5,
-            )
-            .unwrap();
-        assert_eq!(fs::read(output).unwrap(), b"true\n");
-    }
-
-    #[test]
-    fn joining_before_receiving_preserves_the_capture_error() {
-        let (sender, receiver) = mpsc::channel();
-        let worker = thread::spawn(move || {
-            sender
-                .send(Err(anyhow::anyhow!("capture limit exceeded")))
-                .unwrap();
-        });
-        let error = join_stdout_result(worker, &receiver).unwrap_err();
-        assert!(error.to_string().contains("capture limit exceeded"));
-    }
 }

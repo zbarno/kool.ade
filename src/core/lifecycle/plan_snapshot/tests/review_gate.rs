@@ -68,6 +68,7 @@ fn task_gate_requires_a_current_independent_approved_plan_review() {
             .enumerate()
             .map(
                 |(index, requirement)| crate::harness::prompt_catalog::CoverageV1 {
+                    checklist_observation: None,
                     requirement: requirement.stable_id.clone(),
                     status: if index == 0 {
                         crate::harness::prompt_catalog::CoverageStatus::Fail
@@ -216,65 +217,48 @@ fn task_gate_requires_a_current_independent_approved_plan_review() {
         "the durable arbitration verdict becomes the effective exact-snapshot decision"
     );
 
-    let next_root =
-        std::env::temp_dir().join(format!("plan-review-approved-{}", uuid::Uuid::new_v4()));
-    crate::artifacts::product_bootstrap::bootstrap_product(
-        &next_root,
-        "Approved Plan Review Fixture",
-    )
-    .unwrap();
-    let approved_store =
-        PlanningStore::new(uuid::Uuid::new_v4(), &next_root, StoreMode::ManagedLocal);
-    persist_snapshot(&approved_store, &snapshot);
-    persist_user_confirmation(&approved_store, &snapshot);
-    // Pin the exact manifest and receipt digest written before the v3 prompt.
-    let mut approved = plan_receipt(&snapshot, GateDecision::Approved);
-    approved.prompt_manifest = Some(crate::harness::prompt_catalog::PromptManifest {
-        role_version: "plan_reviewer/v2".into(),
-        system_template_sha256: "d72dfc0ee5938bb7725b8aa0e0ac56bcd9eee2533563f022f6a0023290a222c4"
-            .into(),
-        policy_template_sha256: "7d883b0198159f09d1f87d2f3ca4e3c09683d06617eb6082aa22e5147b4e871a"
-            .into(),
-        user_template_sha256: "528596028f461c30c4f0d8f985f03e03ae62944a55669824bb6b02c36da2b40b"
-            .into(),
-        output_schema_version: "ReviewVerdictV1".into(),
-        privilege_profile: "read_only; isolated_fresh_review_context".into(),
-        confirmed_full_suite_gates: Vec::new(),
-    });
-    approved.prompt_sha256 =
-        Some("55f5e15050afccb8ca5caf514ef70e2b177bac976503f8e1a26b3ff2fda26a92".into());
-    let passing_verdict = crate::harness::prompt_catalog::ReviewVerdictV1 {
-        subject_hash: snapshot.content_hash.clone(),
-        examined_files: Vec::new(),
-        tested_evidence_ids: Vec::new(),
-        unexamined_areas: Vec::new(),
-        pass: true,
-        outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::Pass),
-        coverage: snapshot
-            .requirements
-            .iter()
-            .map(|requirement| crate::harness::prompt_catalog::CoverageV1 {
-                requirement: requirement.stable_id.clone(),
-                status: crate::harness::prompt_catalog::CoverageStatus::Pass,
-                evidence: vec![format!("plan:{}", snapshot.uid)],
-            })
-            .collect(),
-        findings: Vec::new(),
-        untested: Vec::new(),
-    };
-    persist_review(&approved_store, &snapshot, &approved, &passing_verdict);
-    let reopened = PlanningStore::new(
-        approved_store.project_id,
-        &next_root,
-        StoreMode::ManagedLocal,
+    // The production boundary here is persisted historical review receipts: each manifest/hash
+    // pair is written to an independent temporary store and read back after reopening.
+    let v2_approved = super::historical_approval::persist_approved_review_proof(
+        &snapshot,
+        super::historical_approval::HistoricalPlanReview::V2,
     );
-    assert!(has_approved_review(&reopened, &snapshot).unwrap());
     assert_eq!(
-        plan_review_receipt(&reopened, &snapshot).unwrap(),
-        Some(approved)
+        v2_approved.prompt_sha256.as_deref(),
+        Some("55f5e15050afccb8ca5caf514ef70e2b177bac976503f8e1a26b3ff2fda26a92")
+    );
+    assert_eq!(
+        v2_approved
+            .prompt_manifest
+            .as_ref()
+            .unwrap()
+            .role_version
+            .as_str(),
+        "plan_reviewer/v2"
+    );
+
+    let v4_approved = super::historical_approval::persist_approved_review_proof(
+        &snapshot,
+        super::historical_approval::HistoricalPlanReview::V4,
+    );
+    assert_eq!(
+        v4_approved
+            .prompt_manifest
+            .as_ref()
+            .unwrap()
+            .role_version
+            .as_str(),
+        "plan_reviewer/v4"
+    );
+    assert_eq!(
+        v4_approved
+            .prompt_manifest
+            .as_ref()
+            .unwrap()
+            .privilege_profile,
+        "read_only_assigned_repository; isolated_fresh_review_context; source_read_resilience_v1"
     );
     let _ = std::fs::remove_dir_all(root);
-    let _ = std::fs::remove_dir_all(next_root);
 }
 
 fn passing_verdict_for(
@@ -291,6 +275,7 @@ fn passing_verdict_for(
             .requirements
             .iter()
             .map(|requirement| crate::harness::prompt_catalog::CoverageV1 {
+                checklist_observation: None,
                 requirement: requirement.stable_id.clone(),
                 status: crate::harness::prompt_catalog::CoverageStatus::Pass,
                 evidence: vec![format!("plan:{}", snapshot.uid)],

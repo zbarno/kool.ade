@@ -144,6 +144,7 @@ fn run_visual_review_with_test_evidence(
                 pass: true,
                 outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::Pass),
                 coverage: vec![CoverageV1 {
+                    checklist_observation: None,
                     requirement: request.requirement_ids[0].clone(),
                     status: CoverageStatus::Pass,
                     evidence: evidence_refs,
@@ -244,6 +245,7 @@ fn rejected_review_does_not_persist_visual_assertions_from_partial_apply() {
             pass: true,
             outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::Pass),
             coverage: vec![CoverageV1 {
+                checklist_observation: None,
                 requirement: request.requirement_ids[0].clone(),
                 status: CoverageStatus::Pass,
                 evidence: vec![

@@ -1,10 +1,16 @@
 //! Validate a CodeReviewer response against the full reviewed change and application evidence.
+
+#[path = "verdict/checklist.rs"]
+mod checklist;
+pub(super) use checklist::{ChecklistValidationContext, validate_checklist_coverage};
+
 pub(super) fn check(
     response: &str,
     subject_hash: &str,
     evidence_ids: &std::collections::HashSet<String>,
     requirements: &[String],
     paths: &[String],
+    checklist_context: ChecklistValidationContext<'_>,
 ) -> anyhow::Result<crate::harness::prompt_catalog::ReviewVerdictV1> {
     let context = crate::harness::prompt_catalog::OutputValidationContext {
         expected_subject_hash: Some(subject_hash),
@@ -47,5 +53,10 @@ pub(super) fn check(
                 .any(|id| id.starts_with("verified-test-report-"))),
         "Independent code review did not cite the application-validated test receipt for each acceptance check"
     );
+    checklist::validate_checklist_coverage(&verdict, evidence_ids, checklist_context)?;
     Ok(verdict)
 }
+
+#[cfg(test)]
+#[path = "verdict/tests.rs"]
+mod tests;

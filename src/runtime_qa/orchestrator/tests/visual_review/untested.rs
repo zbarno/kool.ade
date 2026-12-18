@@ -85,6 +85,7 @@ fn exact_untested_requirement_with_observed_evidence_stays_incomplete() {
             pass: false,
             outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable),
             coverage: vec![CoverageV1 {
+                checklist_observation: None,
                 requirement: request.requirement_ids[0].clone(),
                 status: CoverageStatus::Untested,
                 evidence: vec![evidence.actions[0].index.to_string(), screenshot_id],

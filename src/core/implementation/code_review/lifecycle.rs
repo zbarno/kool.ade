@@ -11,7 +11,9 @@ use crate::{
     },
 };
 use sha2::Digest as _;
-use std::{fs, path::Path, time::SystemTime};
+use std::{fs, path::Path};
+mod gate_receipt;
+use gate_receipt::gate_receipt;
 
 pub(super) fn record_lifecycle_review(
     planning_store: &PlanningStore,
@@ -56,6 +58,12 @@ pub(super) fn record_lifecycle_review(
     let mut task = store
         .task_for_planning_item(planning_uid)?
         .ok_or_else(|| anyhow::anyhow!("planning task has no lifecycle task record"))?;
+    if retry_proof.is_none() && task.phase == TaskPhase::Repairing {
+        anyhow::ensure!(
+            !task.repair_budget_exhausted() || task.can_accept_repair_review(),
+            "CodeReviewer result cannot replace the receipt for an exhausted repair task"
+        );
+    }
     if let Some(proof) = retry_proof {
         let prior = task.code_review.as_ref().ok_or_else(|| {
             anyhow::anyhow!("evidence retry proof has no persisted prior review gate")
@@ -232,59 +240,6 @@ pub(super) fn record_lifecycle_review(
     Ok(())
 }
 
-fn gate_receipt(
-    receipt: &CodeReviewReceiptV1,
-    lifecycle_task_uid: &str,
-    retry_proof: Option<&ReviewUnableRetryProof>,
-) -> anyhow::Result<GateReceipt> {
-    super::validate_receipt(receipt)?;
-    let manifest_hash = receipt.prompt.identity_sha256();
-    anyhow::ensure!(
-        !receipt.evidence_ids.is_empty(),
-        "validated CodeReviewer receipt has no evidence references"
-    );
-    let mut evidence_refs = receipt.evidence_ids.clone();
-    if retry_proof.is_some() {
-        evidence_refs.push(format!(
-            "verification-sha256:{}",
-            receipt.review_evidence_sha256
-        ));
-    }
-    Ok(GateReceipt {
-        receipt_uid: uuid::Uuid::new_v5(
-            &uuid::Uuid::parse_str(lifecycle_task_uid)?,
-            format!(
-                "code-review-receipt:v1:{}:{}",
-                receipt.subject_hash, receipt.reviewer_run_id
-            )
-            .as_bytes(),
-        )
-        .hyphenated()
-        .to_string(),
-        subject_uid: lifecycle_task_uid.to_owned(),
-        subject_sha256: receipt.diff_hash.clone(),
-        actor: GateActor::IndependentReviewer,
-        decision: if is_approved_verdict(&receipt.verdict) {
-            GateDecision::Approved
-        } else {
-            GateDecision::ChangesRequested
-        },
-        recorded_at_unix_ms: SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_err(anyhow::Error::new)?
-            .as_millis()
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("system clock timestamp overflow"))?,
-        evidence_refs,
-        prompt_sha256: Some(manifest_hash),
-        prompt_manifest: Some(receipt.prompt.clone()),
-        reviewer_run_id: Some(receipt.reviewer_run_id.clone()),
-        author_run_id: Some(receipt.author_run_id.clone()),
-        reviewer_session_id: Some(receipt.reviewer_session_id.clone()),
-        author_session_id: Some(receipt.author_session_id.clone()),
-    })
-}
-
 fn apply(
     store: &LifecycleStore<'_>,
     task: crate::core::lifecycle::TaskRecord,
@@ -303,39 +258,4 @@ fn apply(
     store
         .apply_task_event(&task.task_uid, task.revision, event_uid, event)
         .map_err(anyhow::Error::new)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reviewer_receipt_projects_to_exact_lifecycle_task_and_run_identity() {
-        let source = super::super::tests::receipt();
-        let lifecycle_uid = "00000000-0000-4000-8000-000000000009";
-        let gate = gate_receipt(&source, lifecycle_uid, None).unwrap();
-
-        assert_eq!(gate.subject_uid, lifecycle_uid);
-        assert_eq!(gate.subject_sha256, source.diff_hash);
-        assert_eq!(gate.actor, GateActor::IndependentReviewer);
-        assert_eq!(gate.decision, GateDecision::Approved);
-        assert_eq!(
-            gate.reviewer_run_id.as_deref(),
-            Some(source.reviewer_run_id.as_str())
-        );
-        assert_eq!(
-            gate.reviewer_session_id.as_deref(),
-            Some(source.reviewer_session_id.as_str())
-        );
-        assert_eq!(
-            gate.prompt_role(),
-            Some(crate::harness::prompt_catalog::PromptRole::CodeReviewer)
-        );
-        assert_eq!(
-            &gate.evidence_refs[..source.evidence_ids.len()],
-            source.evidence_ids
-        );
-        assert_eq!(gate.evidence_refs.len(), source.evidence_ids.len());
-        gate.validate().unwrap();
-    }
 }

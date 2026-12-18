@@ -46,6 +46,7 @@ fn missing_persisted_pr_state_does_not_fall_back_to_the_task_phase() {
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,

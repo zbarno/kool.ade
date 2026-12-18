@@ -56,6 +56,9 @@ pub(super) fn dispatch(app: &mut KooladeApp, command: TaskDetailCommand) {
         } => {
             app.submit_consolidated_repair_approval(&ticket, &draft, &binding);
         }
+        TaskDetailCommand::AdoptCorrectivePlan { ticket, binding, instructions } => {
+            app.adopt_corrective_plan(&ticket, &binding, &instructions);
+        }
 
         TaskDetailCommand::AskQuestion { ticket, draft } => {
             let previous = if let crate::app::root::Screen::Connected(project) = &mut app.screen {

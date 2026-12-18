@@ -54,6 +54,7 @@ fn run_reviewer(
                 pass: true,
                 outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::Pass),
                 coverage: vec![CoverageV1 {
+                    checklist_observation: None,
                     requirement: request.requirement_ids[0].clone(),
                     status: CoverageStatus::Pass,
                     evidence: vec![
@@ -128,6 +129,7 @@ fn independent_reviewer_rejection_prevents_driver_candidate_pass() {
                 pass: false,
                 outcome: None,
                 coverage: vec![CoverageV1 {
+                    checklist_observation: None,
                     requirement: request.requirement_ids[0].clone(),
                     status: CoverageStatus::Fail,
                     evidence: vec![evidence.actions[0].index.to_string()],

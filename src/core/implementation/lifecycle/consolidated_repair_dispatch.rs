@@ -1,44 +1,15 @@
 use super::*;
+mod direction;
+mod recovery;
+use direction::{
+    authorization_matches_current_direction, claimed_batch_work_status, planning_identity_matches,
+};
+pub(super) use recovery::saved_candidate_authorized;
+use recovery::{recovered_review_state_matches, rejected_review_matches};
 
 #[cfg(test)]
 #[path = "consolidated_repair_dispatch_tests.rs"]
 mod tests;
-
-fn claimed_batch_work_status(status: crate::core::planning_work::WorkStatus) -> bool {
-    matches!(
-        status,
-        crate::core::planning_work::WorkStatus::InProgress
-            | crate::core::planning_work::WorkStatus::NeedsAttention
-    )
-}
-
-pub(super) fn planning_identity_matches(
-    planning_item_uid: &str,
-    context_task_uid: &str,
-    state_task_uid: Option<&str>,
-) -> bool {
-    context_task_uid == planning_item_uid && state_task_uid == Some(planning_item_uid)
-}
-
-fn authorization_matches_current_direction(
-    authorization_uid: &str,
-    policy_latest_uid: Option<&str>,
-    validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
-    stored_latest_direction: &crate::core::planning_work::TaskDecisionRecordV1,
-) -> bool {
-    let Some(validated_direction) = validated_direction else {
-        return false;
-    };
-    policy_latest_uid == Some(authorization_uid)
-        && validated_direction.decision_uid == authorization_uid
-        && validated_direction.status == crate::core::planning_work::TaskDecisionStatusV1::Active
-        && validated_direction.validate().is_ok()
-        && stored_latest_direction.validate().is_ok()
-        && stored_latest_direction.status
-            == crate::core::planning_work::TaskDecisionStatusV1::Active
-        && stored_latest_direction.decision_uid == authorization_uid
-        && validated_direction == stored_latest_direction
-}
 
 pub(super) fn authorized(
     planning_store: &PlanningStore,
@@ -46,6 +17,24 @@ pub(super) fn authorized(
     state: &Implementation,
     policy_latest_uid: Option<&str>,
     validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
+) -> anyhow::Result<bool> {
+    authorized_inner(
+        planning_store,
+        task,
+        state,
+        policy_latest_uid,
+        validated_direction,
+        false,
+    )
+}
+
+fn authorized_inner(
+    planning_store: &PlanningStore,
+    task: &crate::core::lifecycle::TaskRecord,
+    state: &Implementation,
+    policy_latest_uid: Option<&str>,
+    validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
+    saved_candidate: bool,
 ) -> anyhow::Result<bool> {
     let Some(authorization) = task.consolidated_repair.as_ref() else {
         return Ok(false);
@@ -59,25 +48,40 @@ pub(super) fn authorized(
     let Some(verified_head) = state.verified_head.as_deref() else {
         return Ok(false);
     };
+    let reviewed_head = if saved_candidate {
+        authorization.reviewed_head_sha.as_str()
+    } else {
+        verified_head
+    };
+    let historical_rejection = task
+        .review_history
+        .iter()
+        .find(|review| rejected_review_matches(review, authorization));
+    let active_review = !saved_candidate
+        && task.phase == crate::core::lifecycle::TaskPhase::Repairing
+        && task.can_dispatch_consolidated_repair(
+            &authorization.review_subject_sha256,
+            &authorization.reviewed_head_sha,
+            true,
+        );
+    let recovered_review = saved_candidate && recovered_review_state_matches(task, authorization);
     if !authorization.consumed
-        || task.phase != crate::core::lifecycle::TaskPhase::Repairing
+        || !(active_review || recovered_review)
         || task.repair_attempts < 3
+        || (saved_candidate && verified_head == authorization.reviewed_head_sha)
         || authorization.task_uid != task.task_uid
         || authorization.approved_plan_sha256 != task.approved_plan_sha256
         || authorization.authorized_at_revision == 0
         || authorization.review_diff_sha256
             != task.implementation_sha256.clone().unwrap_or_default()
-        || authorization.review_subject_sha256
-            != task
-                .reviewed_code_subject_sha256
-                .clone()
-                .unwrap_or_default()
-        || authorization.reviewed_head_sha != verified_head
-        || !task.can_dispatch_consolidated_repair(
-            &authorization.review_subject_sha256,
-            &authorization.reviewed_head_sha,
-            true,
-        )
+        || (active_review
+            && (authorization.review_subject_sha256
+                != task
+                    .reviewed_code_subject_sha256
+                    .clone()
+                    .unwrap_or_default()
+                || authorization.reviewed_head_sha != verified_head))
+        || authorization.reviewed_head_sha != reviewed_head
         || context.validate().is_err()
         || context.is_runtime_qa()
         || !planning_identity_matches(
@@ -90,39 +94,35 @@ pub(super) fn authorized(
     {
         return Ok(false);
     }
-    let Some(review) = task.code_review.as_ref().filter(|review| {
-        review.receipt_uid == authorization.review_receipt_uid
-            && review.subject_sha256 == authorization.review_diff_sha256
-            && review.actor == crate::core::lifecycle::GateActor::IndependentReviewer
-            && review.decision == crate::core::lifecycle::GateDecision::ChangesRequested
-            && task.reviewed_code_head_sha.as_deref() == Some(verified_head)
-    }) else {
+    let review = if active_review {
+        task.code_review.as_ref().filter(|review| {
+            review.receipt_uid == authorization.review_receipt_uid
+                && review.subject_sha256 == authorization.review_diff_sha256
+                && review.actor == crate::core::lifecycle::GateActor::IndependentReviewer
+                && review.decision == crate::core::lifecycle::GateDecision::ChangesRequested
+                && task.reviewed_code_head_sha.as_deref() == Some(verified_head)
+        })
+    } else {
+        historical_rejection
+    };
+    let Some(review) = review else {
         return Ok(false);
     };
 
     let planning_work = crate::core::planning_work::load(planning_store)?;
-    let mut roots = planning_work.iter().filter(|work| {
-        work.parent_uid.is_none()
-            && work.kind.starts_task_intent()
-            && work.task_intent_uid.as_deref() == Some(work.uid.as_str())
-            && work
-                .task_decisions
-                .iter()
-                .any(|decision| decision.decision_uid == authorization.direction_decision_uid)
-    });
-    let Some(root) = roots.next() else {
+    let Some((root, direction)) = direction::unique_owner_for_decision(
+        &planning_work,
+        &task.task_uid,
+        &task.feature_uid,
+        &authorization.direction_decision_uid,
+    ) else {
         return Ok(false);
     };
-    if roots.next().is_some() {
+    if !direction::workflow_task_intent_matches(planning_store, task, &root.uid)?
+        || !direction::corrective_prior_decision_matches(&planning_work, task, root, authorization)
+    {
         return Ok(false);
     }
-    let Some(direction) = root
-        .task_decisions
-        .iter()
-        .find(|decision| decision.decision_uid == authorization.direction_decision_uid)
-    else {
-        return Ok(false);
-    };
     let Some(task_spec_sha256) = task.task_spec_sha256.as_deref() else {
         return Ok(false);
     };
@@ -138,6 +138,25 @@ pub(super) fn authorized(
     else {
         return Ok(false);
     };
+    let active_directions = root
+        .task_decisions
+        .iter()
+        .filter(|candidate| {
+            candidate.task_uid == task.task_uid
+                && candidate.status == crate::core::planning_work::TaskDecisionStatusV1::Active
+        })
+        .collect::<Vec<_>>();
+    if active_directions
+        .iter()
+        .enumerate()
+        .any(|(index, candidate)| {
+            active_directions[..index]
+                .iter()
+                .any(|prior| prior.created_revision == candidate.created_revision)
+        })
+    {
+        return Ok(false);
+    }
     if direction.validate().is_err()
         || !authorization_matches_current_direction(
             &authorization.direction_decision_uid,
@@ -161,13 +180,50 @@ pub(super) fn authorized(
     {
         return Ok(false);
     }
+    if let Some(anchor) = authorization.corrective_plan.as_ref() {
+        let Some(plan) = task.corrective_plan.as_ref() else {
+            return Ok(false);
+        };
+        let items = crate::core::lifecycle::CorrectivePlanItemV1::parse_direction(
+            &direction.decision_uid,
+            &direction.text,
+        );
+        if items.as_ref().ok() != Some(&plan.items)
+            || plan.decision_uid != direction.decision_uid
+            || plan.source_message_id != direction.source_message_id
+            || plan.source_context_sha256 != direction.source_context_sha256
+            || plan.direction_sha256 != direction.authorization_receipt.subject_sha256
+            || anchor.task_spec_sha256 != plan.task_spec_sha256
+        {
+            return Ok(false);
+        }
+    } else if task.corrective_plan.is_some() {
+        return Ok(false);
+    }
 
-    let Some(summary) = crate::core::implementation::manager_findings_for_task(
-        &planning_store.root,
-        &state.ticket,
-        planning_item_uid,
-    )?
-    else {
+    let summary = if saved_candidate && authorization.corrective_plan.is_some() {
+        historical_rejection
+            .map(|review| {
+                crate::core::implementation::manager_findings_for_interrupted_repair(
+                    &planning_store.root,
+                    &state.ticket,
+                    planning_item_uid,
+                    review,
+                    &authorization.reviewed_head_sha,
+                    &authorization.review_subject_sha256,
+                    &authorization.review_diff_sha256,
+                )
+            })
+            .transpose()?
+            .flatten()
+    } else {
+        crate::core::implementation::manager_findings_for_task(
+            &planning_store.root,
+            &state.ticket,
+            planning_item_uid,
+        )?
+    };
+    let Some(summary) = summary else {
         return Ok(false);
     };
     let receipt_binding = crate::core::implementation::receipt_binding(&summary);
@@ -192,6 +248,11 @@ pub(super) fn authorized(
     let assignment_work_ids = assignments
         .iter()
         .map(|(work_id, _, _, _)| *work_id)
+        .collect::<std::collections::HashSet<_>>();
+    let authorized_blockers = authorization
+        .blocking_finding_ids
+        .iter()
+        .map(String::as_str)
         .collect::<std::collections::HashSet<_>>();
     let current_work = planning_work
         .iter()
@@ -222,6 +283,8 @@ pub(super) fn authorized(
                 .unwrap_or_default()
         || assignment_ids.len() != assignments.len()
         || assignment_work_ids.len() != assignments.len()
+        || authorized_blockers.len() != authorization.blocking_finding_ids.len()
+        || authorized_blockers != assignment_ids
         || current_work.len() != assignments.len()
     {
         return Ok(false);

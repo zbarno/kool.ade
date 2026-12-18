@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(test)]
 mod git_trace;
+mod grep;
 mod large_output;
 mod nul_records;
 #[cfg(test)]

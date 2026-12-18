@@ -105,6 +105,7 @@ fn headless_service_pass_uses_action_evidence_without_screenshots() {
             pass: true,
             outcome: Some(ReviewOutcomeV1::Pass),
             coverage: vec![CoverageV1 {
+                checklist_observation: None,
                 requirement: request.requirement_ids[0].clone(),
                 status: CoverageStatus::Pass,
                 evidence: vec![

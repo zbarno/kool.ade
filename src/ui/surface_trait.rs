@@ -598,4 +598,19 @@ pub trait Surface {
     // ------- services -------
     fn toasts(&mut self) -> &mut ToastQueue;
     fn dispatch(&mut self, command: ApplicationCommand);
+    fn adopt_corrective_plan(
+        &mut self,
+        ticket: &str,
+        binding: &task_detail::CorrectivePlanAdoptionBinding,
+        instructions: &[String],
+    ) -> bool {
+        self.dispatch(ApplicationCommand::TaskDetail(
+            task_detail::Command::AdoptCorrectivePlan {
+                ticket: ticket.to_owned(),
+                binding: binding.clone(),
+                instructions: instructions.to_vec(),
+            },
+        ));
+        false
+    }
 }

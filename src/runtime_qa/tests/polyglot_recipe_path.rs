@@ -225,6 +225,7 @@ fn approved_python_recipe_receipts_select_web_qa_and_persist_hash_bound_evidence
                 pass: true,
                 outcome: None,
                 coverage: vec![CoverageV1 {
+                    checklist_observation: None,
                     requirement: request.requirement_ids[0].clone(),
                     status: CoverageStatus::Pass,
                     evidence: vec![

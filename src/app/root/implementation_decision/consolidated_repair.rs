@@ -15,7 +15,7 @@ fn rendered_binding_matches_task(
         })
 }
 
-fn current_blocking_scope(
+pub(crate) fn current_blocking_scope(
     project: &crate::app::session::Project,
     task: &crate::core::lifecycle::TaskRecord,
 ) -> anyhow::Result<(
@@ -73,7 +73,7 @@ fn current_blocking_scope(
                 .last()
                 .is_some_and(|last| last.receipt_uid == review.receipt_uid)
             && !blocking_ids.is_empty(),
-        "The latest task review is stale, nonblocking, or no longer eligible for one consolidated repair."
+        "The latest task review is stale or no longer has validated Manager blockers."
     );
     Ok((summary, review.clone(), blocking_ids))
 }
@@ -172,6 +172,7 @@ pub(super) fn authorize(
         authorized_at_revision: task.revision,
         consumed: false,
         prior_review_bindings,
+        corrective_plan: None,
     };
     crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store).apply_task_event(
         &task.task_uid,
@@ -231,6 +232,7 @@ mod tests {
             review_history: Vec::new(),
             repair_attempts: 3,
             consolidated_repair: None,
+            corrective_plan: None,
             qa_correction_authorization: None,
             runtime_qa: None,
             qa_execution: None,

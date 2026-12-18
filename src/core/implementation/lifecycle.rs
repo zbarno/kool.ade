@@ -15,7 +15,9 @@ use pull_request::prepare_and_publish;
 #[cfg(test)]
 use pull_request::reopen_if_publication_head_changed;
 use review_result::{LifecycleReviewResult, persist_lifecycle_review_result};
-pub(in crate::core::implementation) use task_progress::record_implementation_finished;
+pub(in crate::core::implementation) use task_progress::{
+    record_implementation_finished, resume_saved_corrective_candidate,
+};
 
 #[cfg(test)]
 #[path = "lifecycle/tests.rs"]

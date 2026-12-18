@@ -1,4 +1,7 @@
-use super::{acceptance_criteria_refs, requirement_rationale, stable_requirement_id};
+use super::{
+    acceptance_criteria_refs, requirement_rationale, review_evidence_selector,
+    stable_requirement_id,
+};
 
 #[test]
 fn empty_req_prefix_falls_back_to_deterministic_generated_identity() {
@@ -17,5 +20,20 @@ fn requirement_context_captures_rationale_and_acceptance_links() {
     assert_eq!(
         requirement_rationale("REQ-2: Keep the existing control."),
         "Not specified in the source specification."
+    );
+}
+
+#[test]
+fn review_evidence_selector_ignores_fenced_heading_decoys() {
+    use crate::core::lifecycle::plan_snapshot::ReviewEvidenceSelectorV1::SealedWorkspaceByteIntegrityV1;
+
+    let decoy = "```markdown\n## Review Evidence\nsealed-workspace-byte-integrity-v1\n```\n\n## Example\n\nExample text.\n";
+    let shadowed = format!("{decoy}\n## Review Evidence\n\nunsupported-selector\n");
+    assert!(review_evidence_selector(&shadowed).is_err());
+
+    let selected = format!("{decoy}\n## Review Evidence\n\nsealed-workspace-byte-integrity-v1\n");
+    assert_eq!(
+        review_evidence_selector(&selected).unwrap(),
+        Some(SealedWorkspaceByteIntegrityV1)
     );
 }
