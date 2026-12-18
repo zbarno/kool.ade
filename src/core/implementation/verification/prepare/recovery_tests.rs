@@ -37,6 +37,31 @@ fn accepted_candidate_resumes_only_when_its_binding_matches() {
 }
 
 #[test]
+fn accepted_qa_candidate_preserves_the_original_implementation_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let binding = "d".repeat(64);
+    let mut candidate = AcceptedCandidate::new(
+        binding.clone(),
+        "revision-qa".into(),
+        report(),
+        vec!["cargo +1.98.1 fmt --all --check".into()],
+    )
+    .unwrap();
+    candidate.bind_qa_correction_author(
+        "00000000-0000-4000-8000-000000000001".into(),
+        "00000000-0000-4000-8000-000000000002".into(),
+    );
+    candidate.save(dir.path()).unwrap();
+
+    let resumed = AcceptedCandidate::load(dir.path(), &binding, "revision-qa")
+        .unwrap()
+        .unwrap();
+    let author = resumed.qa_correction_author.unwrap();
+    assert_eq!(author.execution_id, "00000000-0000-4000-8000-000000000001");
+    assert_eq!(author.session_id, "00000000-0000-4000-8000-000000000002");
+}
+
+#[test]
 fn stale_task_or_approval_binding_discards_the_candidate() {
     let dir = tempfile::tempdir().unwrap();
     let candidate = AcceptedCandidate::new(

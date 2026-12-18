@@ -32,6 +32,34 @@ fn exhausted_repair_rejects_invalid_authorization_before_author_dispatch_but_kee
 }
 
 #[test]
+fn exhausted_running_task_allows_only_its_validated_qa_correction_author_dispatch() {
+    assert!(author_correction_budget_blocked(true, false, false));
+    assert!(!author_correction_budget_blocked(true, true, false));
+    assert!(!author_correction_budget_blocked(true, false, true));
+    assert!(!author_correction_budget_blocked(false, false, false));
+}
+
+#[test]
+fn validated_qa_correction_selects_author_dispatch_before_review_retry() {
+    let author_correction = author_correction_selected(false, false, true);
+    assert!(author_correction);
+    assert!(!review_retry_allowed(author_correction, false));
+    assert!(!review_retry_allowed(false, true));
+}
+
+#[test]
+fn qa_correction_holds_for_review_even_when_publication_is_configured() {
+    assert_eq!(
+        correction_publication_mode(true, PublicationMode::CreatePullRequest),
+        PublicationMode::HoldForReview
+    );
+    assert_eq!(
+        correction_publication_mode(false, PublicationMode::CreatePullRequest),
+        PublicationMode::CreatePullRequest
+    );
+}
+
+#[test]
 fn lifecycle_persistence_wrapper_skips_expiry_and_persists_changes_requested() {
     let expiry = anyhow::Error::new(crate::error::AppError::ProviderCapabilityEvidenceExpired {
         binding: Box::new(crate::harness::CapabilityRefreshBindingV1 {

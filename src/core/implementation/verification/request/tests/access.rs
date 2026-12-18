@@ -4,15 +4,28 @@ use super::*;
 fn first_manager_assigned_repair_uses_the_authorized_repair_role() {
     use crate::harness::prompt_catalog::PromptRole;
 
-    assert_eq!(repair_worker_role(true, 0, 1), PromptRole::RepairWorker);
-    assert_eq!(repair_worker_role(false, 0, 1), PromptRole::Implementer);
-    assert_eq!(repair_worker_role(false, 1, 1), PromptRole::RepairWorker);
+    assert_eq!(
+        repair_worker_role(true, 0, 1, false),
+        PromptRole::RepairWorker
+    );
+    assert_eq!(
+        repair_worker_role(false, 0, 1, false),
+        PromptRole::Implementer
+    );
+    assert_eq!(
+        repair_worker_role(false, 1, 1, false),
+        PromptRole::RepairWorker
+    );
+    assert_eq!(
+        repair_worker_role(false, 0, 1, true),
+        PromptRole::RepairWorker
+    );
 
     let context = context();
     let access = access_for_role(
         &context,
         Some("00000000-0000-4000-8000-000000000002"),
-        repair_worker_role(true, 0, 1),
+        repair_worker_role(true, 0, 1, false),
     )
     .unwrap();
     assert_eq!(access.caller.role_id, "repair/v1");

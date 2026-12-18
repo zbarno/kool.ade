@@ -228,6 +228,7 @@ pub(super) fn prepare_integration(
                 policy.computer_use,
                 false,
                 false,
+                false,
             );
             let unresolved = unresolved_paths(runner, &integration.task_repository)?;
             if !unresolved.is_empty() {

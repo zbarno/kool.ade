@@ -49,6 +49,11 @@ pub enum TaskEvent {
     /// Manager consumes the one authorization only after current batch checks.
     BeginConsolidatedRepair,
     RuntimeQaRequested(crate::runtime_qa::QaRunRequestV1),
+    /// Explicitly consume the one correction authorization for the exact
+    /// blocked production desktop report and approved implementation review.
+    AuthorizeQaCorrection {
+        authorization: super::QaCorrectionAuthorizationV1,
+    },
     RuntimeQaScenarioRevisionRequested {
         request: Box<crate::runtime_qa::QaRunRequestV1>,
         previous_proposal_sha256: String,

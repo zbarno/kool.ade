@@ -91,6 +91,16 @@ pub enum ApplicationCommand {
         expected_task_revision: u64,
         proposal_sha256: String,
     },
+    AuthorizeQaCorrection {
+        ticket: String,
+        expected_task_revision: u64,
+        qa_run_id: String,
+        proposal_sha256: String,
+        guidance: String,
+    },
+    ResumeAuthorizedQaCorrection {
+        ticket: String,
+    },
     ReviewRuntimeQaApplicability {
         ticket: String,
     },

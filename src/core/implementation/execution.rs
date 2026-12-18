@@ -228,10 +228,19 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
         attempt.started()?;
     }
     drop(migration_gate);
+    let mut qa_author_dispatch_validated = false;
     let result = runner
         .check_storage(&dir)
         .and_then(|_| runner.check_storage(&state.task_repository))
         .and_then(|_| {
+            let saved_repository_cache = state
+                .repository_cache
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("Saved repository cache path is missing"))?;
+            anyhow::ensure!(
+                saved_repository_cache.canonicalize()? == lifecycle_repository.canonicalize()?,
+                "Lifecycle repository argument does not match the saved repository cache"
+            );
             lifecycle::execute(
                 lifecycle::LifecycleExecutionContext {
                     planning_store,
@@ -242,6 +251,7 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
                 &mut state,
                 harness,
                 &runner,
+                &mut qa_author_dispatch_validated,
                 ExecutionPolicy {
                     activity_root: Some(code_root),
                     user_context,
@@ -286,6 +296,29 @@ pub(crate) fn run_with_code_root_and_task_repo_options(
             // the current claimant.
             return Err(error);
         }
+        // The execution runner may already be cancelled or past its deadline.
+        // Use a short-lived runner for read-only workspace capture, retaining
+        // the authorization verifier after the lease-loss check above.
+        let workspace_capture_runner = Runner {
+            gh: runner.gh.clone(),
+            runtime_config_source: runner.runtime_config_source.clone(),
+            deadline: Instant::now() + Duration::from_secs(30),
+            cancel: Arc::new(AtomicBool::new(false)),
+            progress: runner.progress.clone(),
+            authorization_verifier: runner.authorization_verifier.clone(),
+        };
+        let error = match lifecycle::record_failed_qa_correction_workspace(
+            planning_store,
+            &dir,
+            &state,
+            &workspace_capture_runner,
+            qa_author_dispatch_validated,
+        ) {
+            Ok(()) => error,
+            Err(snapshot_error) => anyhow::anyhow!(
+                "{error:#}\nCould not bind the interrupted QA correction workspace: {snapshot_error:#}; dirty correction work will be rejected on resume"
+            ),
+        };
         if publication_mode == PublicationMode::CreatePullRequest
             && publication::preserve_done_after_failure(
                 planning_store,

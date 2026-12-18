@@ -1,4 +1,7 @@
 use crate::ui::{Surface, task_detail};
+#[cfg(test)]
+#[path = "runtime_qa_scenarios/tests.rs"]
+mod tests;
 
 pub(super) fn paint(
     ui: &mut egui::Ui,
@@ -6,6 +9,17 @@ pub(super) fn paint(
     ticket: &str,
     view: &task_detail::ViewModel,
 ) {
+    if view.qa_correction_resume_available {
+        ui.group(|ui| {
+            ui.label(crate::ui::theme::section_heading("Authorized QA correction"));
+            ui.label("The correction is authorized and awaiting implementation resume. Its saved direction and reviewed task state will be checked again before dispatch.");
+            if ui.button("Resume authorized correction").clicked() {
+                surface.dispatch(crate::ui::ApplicationCommand::ResumeAuthorizedQaCorrection {
+                    ticket: ticket.to_owned(),
+                });
+            }
+        });
+    }
     let Some(proposal) = view.runtime_qa_scenario_proposal.as_ref() else {
         return;
     };
@@ -113,6 +127,9 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
             ui.colored_label(crate::ui::theme::WARNING, "This proposal belongs to an earlier task revision and cannot be approved. Create a fresh Runtime QA request before continuing.");
             return;
         }
+        if proposal.qa_correction_available {
+            paint_qa_correction(ui, surface, ticket, proposal);
+        }
         for (index, scenario) in proposal.scenarios.iter().enumerate() {
             ui.collapsing(format!("Scenario {} · {}", index + 1, scenario.id), |ui| {
                 ui.label(format!("Requirements: {}", scenario.requirement_ids.join(", ")));
@@ -175,43 +192,51 @@ pub(in crate::ui::layout::task_details) fn paint_proposal(
     });
 }
 
+fn paint_qa_correction(
+    ui: &mut egui::Ui,
+    surface: &mut dyn Surface,
+    ticket: &str,
+    proposal: &task_detail::RuntimeQaScenarioProposal,
+) {
+    ui.separator();
+    ui.label(crate::ui::theme::section_heading(
+        "Correct the blocked implementation",
+    ));
+    ui.label("Enter the repair direction for the untested or incomplete acceptance evidence. This records your direction as an active task decision and authorizes one revision-bound implementation correction. It does not launch Runtime QA automatically.");
+    let id = ui.make_persistent_id((
+        ticket,
+        &proposal.qa_run_id,
+        proposal.task_revision,
+        "qa-correction-guidance",
+    ));
+    let mut guidance = ui
+        .data(|data| data.get_temp::<String>(id))
+        .unwrap_or_default();
+    ui.text_edit_multiline(&mut guidance);
+    let valid = !guidance.trim().is_empty()
+        && guidance.len() <= crate::core::planning_work::MAX_TASK_DECISION_BYTES;
+    if ui
+        .add_enabled(
+            valid,
+            egui::Button::new("Approve correction and resume implementation"),
+        )
+        .clicked()
+        && let Some(proposal_sha256) = proposal.proposal_sha256.clone()
+    {
+        surface.dispatch(crate::ui::ApplicationCommand::AuthorizeQaCorrection {
+            ticket: ticket.to_owned(),
+            expected_task_revision: proposal.task_revision,
+            qa_run_id: proposal.qa_run_id.clone(),
+            proposal_sha256,
+            guidance: guidance.trim().to_owned(),
+        });
+    }
+    ui.data_mut(|data| data.insert_temp(id, guidance));
+}
+
 fn paint_running_status(ui: &mut egui::Ui) {
     ui.group(|ui| {
         ui.label(crate::ui::theme::section_heading("Runtime QA scenarios"));
         ui.label("Runtime QA is in progress for this approved proposal. Scenario actions are unavailable until this run finishes.");
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::paint_running_status;
-
-    #[test]
-    fn running_proposal_shows_progress_without_action_controls() {
-        let mut output = egui::Context::default().run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(640.0, 480.0),
-                )),
-                ..Default::default()
-            },
-            paint_running_status,
-        );
-        let text = output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(text.contains("Runtime QA is in progress for this approved proposal"));
-        assert!(text.contains("Scenario actions are unavailable until this run finishes."));
-        assert!(!text.contains("Task Details actions are unavailable"));
-        assert!(!text.contains("Approve these exact scenarios"));
-        assert!(!text.contains("fresh Runtime QA request"));
-        output.textures_delta.clear();
-    }
 }

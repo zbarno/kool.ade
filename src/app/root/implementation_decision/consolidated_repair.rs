@@ -231,6 +231,7 @@ mod tests {
             review_history: Vec::new(),
             repair_attempts: 3,
             consolidated_repair: None,
+            qa_correction_authorization: None,
             runtime_qa: None,
             qa_execution: None,
             spec_reconciliation: None,

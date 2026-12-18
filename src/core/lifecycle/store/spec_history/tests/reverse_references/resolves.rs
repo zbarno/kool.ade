@@ -143,6 +143,7 @@ fn reverse_lookup_resolves_decision_task_review_qa_and_pr_state_references() {
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        qa_correction_authorization: None,
         runtime_qa: Some(qa_receipt.clone()),
         qa_execution: Some(QaExecutionStateV1 {
             schema_version: 1,

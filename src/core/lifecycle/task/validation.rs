@@ -96,7 +96,8 @@ impl TaskRecord {
                 .chain(self.runtime_qa.iter())
                 .chain(self.spec_reconciliation.iter())
                 .any(|receipt| receipt.validate().is_err())
-            || self.review_history.len() > MAX_REVIEW_ATTEMPTS
+            || self.review_history.len()
+                > MAX_REVIEW_ATTEMPTS + usize::from(self.qa_correction_authorization.is_some())
             || self.review_history.iter().any(|receipt| {
                 receipt.validate().is_err()
                     || receipt.actor != GateActor::IndependentReviewer
@@ -129,6 +130,29 @@ impl TaskRecord {
                 })
             })
             || (self.repair_attempts as usize) > MAX_REVIEW_ATTEMPTS - 1
+            || self
+                .qa_correction_authorization
+                .as_ref()
+                .is_some_and(|authorization| {
+                    !authorization.well_formed()
+                        || authorization.task_uid != self.task_uid
+                        || authorization.approved_plan_sha256 != self.approved_plan_sha256
+                        || authorization.authorized_at_revision >= self.revision
+                        || self.review_history.len() < MAX_REVIEW_ATTEMPTS
+                        || !self.review_history.iter().any(|receipt| {
+                            receipt.receipt_uid == authorization.review_receipt_uid
+                                && receipt.decision == GateDecision::Approved
+                                && receipt.subject_sha256 == authorization.reviewed_diff_sha256
+                                && receipt.recorded_at_unix_ms
+                                    < authorization.operator_created_at_unix_ms
+                        })
+                        || self.consolidated_repair.as_ref().is_some_and(|prior| {
+                            prior.consumed
+                                && (authorization.operator_decision_uid
+                                    == prior.direction_decision_uid
+                                    || authorization.operator_message_id == prior.source_message_id)
+                        })
+                })
             || (self.repair_attempts > MAX_REPAIR_ATTEMPTS && self.consolidated_repair.is_none())
             || self
                 .consolidated_repair

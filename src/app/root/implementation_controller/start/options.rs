@@ -3,6 +3,7 @@ pub(super) struct StartOptions {
     pub(super) capabilities: crate::harness::runtime_capabilities::RuntimeCapabilities,
     pub(super) lifecycle_pr_publication: bool,
     pub(super) lifecycle_gate_refresh: bool,
+    pub(super) qa_correction: bool,
 }
 
 impl StartOptions {
@@ -15,6 +16,7 @@ impl StartOptions {
             capabilities,
             lifecycle_pr_publication: false,
             lifecycle_gate_refresh: false,
+            qa_correction: false,
         }
     }
 }

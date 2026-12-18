@@ -3,6 +3,8 @@ use sha2::Digest as _;
 
 #[path = "task/not_applicable.rs"]
 mod not_applicable;
+#[path = "task/qa_correction.rs"]
+mod qa_correction;
 
 #[test]
 fn stale_or_same_context_review_cannot_advance_task_to_done() {
@@ -29,6 +31,7 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,
@@ -45,11 +48,21 @@ fn stale_or_same_context_review_cannot_advance_task_to_done() {
             .unwrap()
             .contains_key("consolidated_repair")
     );
+    assert!(
+        !missing_requirements
+            .as_object()
+            .unwrap()
+            .contains_key("qa_correction_authorization")
+    );
     let mut legacy_record = missing_requirements.clone();
     legacy_record
         .as_object_mut()
         .unwrap()
         .remove("consolidated_repair");
+    legacy_record
+        .as_object_mut()
+        .unwrap()
+        .remove("qa_correction_authorization");
     let restored: TaskRecord = serde_json::from_value(legacy_record).unwrap();
     assert!(restored.consolidated_repair.is_none());
     missing_requirements
@@ -707,6 +720,7 @@ fn typed_fresh_evidence_review_reenters_from_repairing_without_a_repair_attempt(
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,
@@ -834,6 +848,7 @@ fn repair_cycles_and_review_history_are_bounded_and_replay_safe() {
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

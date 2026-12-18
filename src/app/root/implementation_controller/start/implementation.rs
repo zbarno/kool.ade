@@ -3,6 +3,24 @@ use super::*;
 mod capability_refresh;
 mod queue_state;
 
+fn explicit_publish_for_start(
+    qa_correction: bool,
+    lifecycle_pr_publication: bool,
+    manual: bool,
+    status: Option<crate::core::implementation::ImplementationStatus>,
+) -> bool {
+    !qa_correction
+        && (lifecycle_pr_publication
+            || (manual
+                && status.is_some_and(|status| {
+                    matches!(
+                        status,
+                        crate::core::implementation::ImplementationStatus::ReadyToPublish
+                            | crate::core::implementation::ImplementationStatus::AwaitingApproval
+                    )
+                })))
+}
+
 impl KooladeApp {
     pub(super) fn start_implementation_with_claim_mode(
         &mut self,
@@ -14,7 +32,20 @@ impl KooladeApp {
             capabilities,
             lifecycle_pr_publication,
             lifecycle_gate_refresh,
+            qa_correction,
         } = options;
+        if qa_correction {
+            let validation = match &self.screen {
+                Screen::Connected(project) => {
+                    crate::app::root::qa_correction::validate_dispatch_state(project, &ticket)
+                }
+                Screen::Welcome => Err("Connect a project before resuming a QA correction.".into()),
+            };
+            if let Err(error) = validation {
+                self.toasts.warning(error);
+                return;
+            }
+        }
         if self.preflight_task_start(&ticket, manual, &capabilities) {
             return;
         }
@@ -142,15 +173,14 @@ impl KooladeApp {
                 p.queue.last_error = reason;
                 return;
             }
-            let explicit_publish = lifecycle_pr_publication
-                || (manual
-                    && p.implementation_states.get(&ticket).is_some_and(|state| {
-                        matches!(
-                            state.status,
-                            ImplementationStatus::ReadyToPublish
-                                | ImplementationStatus::AwaitingApproval
-                        )
-                    }));
+            let explicit_publish = explicit_publish_for_start(
+                qa_correction,
+                lifecycle_pr_publication,
+                manual,
+                p.implementation_states
+                    .get(&ticket)
+                    .map(|state| state.status),
+            );
             let requested_changes = p
                 .implementation_states
                 .get(&ticket)
@@ -165,7 +195,7 @@ impl KooladeApp {
             let approved_intent_mode = task_metadata
                 .and_then(|metadata| metadata.git_intent.as_ref())
                 .map(|intent| intent.publication_mode);
-            let (publication_mode, require_independent_checks) =
+            let (mut publication_mode, require_independent_checks) =
                 self_improvement::publication_policy(self_improvement::PublicationPolicyOptions {
                     is_self_improvement: self_improvement_task,
                     explicit_publish,
@@ -176,6 +206,9 @@ impl KooladeApp {
                     lifecycle_gate_refresh,
                     approved_intent_mode,
                 });
+            if qa_correction {
+                publication_mode = crate::core::implementation::PublicationMode::HoldForReview;
+            }
             let user_context = p
                 .task_documents
                 .iter()
@@ -362,5 +395,39 @@ impl KooladeApp {
                 ),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::explicit_publish_for_start;
+    use crate::core::implementation::ImplementationStatus as Status;
+
+    #[test]
+    fn qa_correction_resume_never_inherits_manual_publication_intent() {
+        assert!(explicit_publish_for_start(
+            false,
+            false,
+            true,
+            Some(Status::AwaitingApproval)
+        ));
+        assert!(!explicit_publish_for_start(
+            true,
+            false,
+            true,
+            Some(Status::AwaitingApproval)
+        ));
+        assert!(!explicit_publish_for_start(
+            true,
+            true,
+            true,
+            Some(Status::AwaitingApproval)
+        ));
+        assert!(!explicit_publish_for_start(
+            true,
+            false,
+            false,
+            Some(Status::ReadyToPublish)
+        ));
     }
 }

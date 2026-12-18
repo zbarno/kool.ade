@@ -62,6 +62,7 @@ fn commit_boundary_uses_only_the_claimed_lifecycle_review_binding() {
             consumed: true,
             prior_review_bindings: Vec::new(),
         }),
+        qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

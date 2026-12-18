@@ -30,6 +30,7 @@ pub struct RuntimeQaScenarioProposal {
     pub computer_qa_available: bool,
     pub infrastructure_retry: bool,
     pub incomplete_report_revision: bool,
+    pub qa_correction_available: bool,
     pub synthesis_status: Option<String>,
     pub running: bool,
     pub stale: bool,

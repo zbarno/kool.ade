@@ -1,4 +1,5 @@
 use crate::{app::session::Project, ui::task_detail::RuntimeQaScenarioProposal};
+mod correction_eligibility;
 
 #[derive(Default)]
 pub(in crate::app::root::surface) struct RetryEligibility {
@@ -56,6 +57,9 @@ pub(super) fn for_ticket(project: &Project, ticket: &str) -> Option<RuntimeQaSce
         },
         false,
     )?;
+    proposal.qa_correction_available = correction_eligibility::implementation_correction_available(
+        project, ticket, &task, request, execution, &proposal,
+    );
     proposal.prepare_empty_desktop_fixture = execution.status
         == crate::core::lifecycle::QaExecutionStatusV1::Pending
         && execution.dispatch_task_revision.is_none()
@@ -175,6 +179,7 @@ pub(in crate::app::root::surface) fn for_request(
         operator_observations,
         infrastructure_retry: retry.infrastructure,
         incomplete_report_revision: retry.incomplete_report,
+        qa_correction_available: false,
         synthesis_status:
             crate::app::root::tick::activity::runtime_qa::scenario_status::for_request(
                 project, request,
