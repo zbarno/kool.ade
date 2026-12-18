@@ -38,6 +38,7 @@ pub(super) fn key() -> CargoArtifactKeyV1 {
         source_sha256: "source-a".into(),
         cargo_inputs_sha256: "inputs-a".into(),
         staged_git_identity: None,
+        nextest_dependency_source_sha256: None,
     }
 }
 

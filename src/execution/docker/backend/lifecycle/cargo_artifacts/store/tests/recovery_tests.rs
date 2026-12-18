@@ -55,6 +55,49 @@ fn doc_lookup_keeps_same_command_dependency_reuse_without_nextest() {
 }
 
 #[test]
+fn nextest_last_resort_reuses_only_the_focused_verification_producer() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let mut request =
+        verification_key("cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast");
+    request.nextest_dependency_source_sha256 = Some("without-generated-targets".into());
+    let mut producer = request.clone();
+    producer.command = vec!["cargo test --locked --offline --lib example_test".into()];
+    producer.source_sha256 = "without-generated-targets".into();
+    producer.nextest_dependency_source_sha256 = None;
+    let archive = small_archive(b"focused verification dependencies");
+    store.put_pair(&producer, &archive).unwrap();
+    let (reused, exact_source) = store.get_reusable(&request).unwrap().unwrap();
+    assert_eq!(reused, archive);
+    assert!(!exact_source);
+
+    let mut unrelated = request.clone();
+    unrelated.nextest_dependency_source_sha256 = Some("changed-workspace-source".into());
+    assert!(store.get_reusable(&unrelated).unwrap().is_none());
+    let mut other_toolchain = request.clone();
+    other_toolchain.command[0] =
+        "cargo +1.99.0 nextest run --locked --all-targets --no-fail-fast".into();
+    assert!(other_toolchain.focused_test_nextest_producer().is_none());
+    let mut other_mode = request.clone();
+    other_mode.mode = crate::execution::contract::ExecutionModeV1::Implementation;
+    assert!(other_mode.focused_test_nextest_producer().is_none());
+    let mut other_features = request.clone();
+    other_features.command[0].push_str(" --features extra");
+    assert!(other_features.focused_test_nextest_producer().is_none());
+    let mut wrapped = request.clone();
+    wrapped.command[0] = format!("/bin/sh -c '{}'", wrapped.command[0]);
+    assert!(wrapped.focused_test_nextest_producer().is_none());
+    let mut wrong_policy = request.clone();
+    wrong_policy.policy = crate::execution::policy::ExecutionPolicyV1::for_scoped_workspace_write(
+        crate::execution::contract::ExecutionModeV1::Verification,
+        crate::execution::contract::ResourceBudgetV1::default(),
+        "task-clone".into(),
+    )
+    .unwrap();
+    assert!(wrong_policy.focused_test_nextest_producer().is_none());
+}
+
+#[test]
 fn doc_lookup_rejects_nextest_variants_and_other_producer_commands() {
     let temp = tempfile::tempdir().unwrap();
     let store = CargoArtifactStore::at(temp.path().join("cache"));

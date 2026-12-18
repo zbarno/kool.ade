@@ -103,6 +103,14 @@ pub(super) fn nextest_report_eligible(
     false
 }
 
+pub(super) fn retain_nextest_report_after_timeout(
+    request: &ExecutionRequestV1,
+    app_owned_task_clone: bool,
+    timed_out: bool,
+) -> bool {
+    timed_out && nextest_report_eligible(request, app_owned_task_clone)
+}
+
 #[cfg(all(test, target_os = "linux"))]
 #[path = "sync/nextest_tests.rs"]
 mod nextest_tests;

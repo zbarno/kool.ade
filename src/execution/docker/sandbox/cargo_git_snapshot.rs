@@ -9,6 +9,8 @@ mod git_process;
 #[cfg(any(target_os = "linux", all(test, unix)))]
 mod head;
 #[cfg(any(target_os = "linux", all(test, unix)))]
+mod index_normalization;
+#[cfg(any(target_os = "linux", all(test, unix)))]
 mod inspection;
 mod snapshot_fs;
 #[cfg(any(target_os = "linux", all(test, unix)))]
@@ -133,6 +135,12 @@ impl CargoGitSnapshot {
         if bytes.len() > 64 * 1024 * 1024 {
             return Err(denied("Task clone Git index is unsafe or too large"));
         }
+        let valid_sha1_head = head.len() == 40 && head.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let staged_index = if self.inspection || !valid_sha1_head {
+            bytes.clone()
+        } else {
+            index_normalization::normalize_v2(&bytes).unwrap_or_else(|| bytes.clone())
+        };
         #[cfg(unix)]
         let current_index = workspace.open_git_file_pinned(&["index"])?;
         #[cfg(unix)]
@@ -154,7 +162,7 @@ impl CargoGitSnapshot {
         }
         workspace.revalidate()?;
         let head_bytes = format!("{head}\n").into_bytes();
-        snapshot_fs::write_snapshot_file(git, "index", &bytes)?;
+        snapshot_fs::write_snapshot_file(git, "index", &staged_index)?;
         let staged_head = match (&self.inspection, &resolved_head.branch) {
             (true, Some(branch)) => format!("ref: refs/heads/{branch}\n").into_bytes(),
             _ => head_bytes.clone(),
@@ -203,7 +211,7 @@ impl CargoGitSnapshot {
         identity.update(b"koolade-cargo-git-snapshot-v1\0");
         for (name, staged) in [
             ("HEAD", staged_head.as_slice()),
-            ("index", bytes.as_slice()),
+            ("index", staged_index.as_slice()),
             ("packed-refs", b"".as_slice()),
         ] {
             identity.update((name.len() as u64).to_be_bytes());

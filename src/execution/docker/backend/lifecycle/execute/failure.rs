@@ -34,6 +34,11 @@ pub(super) async fn finalize_failure(
         }
     }
     let stage_out_expected = super::sync::workspace_stage_out_enabled(&request);
+    let retain_nextest_report = super::sync::retain_nextest_report_after_timeout(
+        &request,
+        backend.resolver.is_app_owned_task_clone(),
+        timed_out,
+    );
     let stage_out_started = Instant::now();
     let cleanup = super::termination::terminate_and_sync(
         backend,
@@ -41,6 +46,7 @@ pub(super) async fn finalize_failure(
         &workspace,
         snapshot.as_ref(),
         &request,
+        retain_nextest_report,
     )
     .await;
     if stage_out_expected {

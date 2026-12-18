@@ -1,5 +1,7 @@
 use super::*;
 
+mod nextest;
+
 #[test]
 fn staged_git_identity_changes_exact_and_dependency_cache_keys() {
     let legacy = super::key();

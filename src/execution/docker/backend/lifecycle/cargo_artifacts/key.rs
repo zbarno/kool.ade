@@ -18,6 +18,8 @@ pub(super) struct CargoArtifactKeyV1 {
     pub cargo_inputs_sha256: String,
     #[serde(default)]
     pub staged_git_identity: Option<String>,
+    #[serde(skip)]
+    pub(super) nextest_dependency_source_sha256: Option<String>,
 }
 
 impl CargoArtifactKeyV1 {
@@ -48,8 +50,10 @@ impl CargoArtifactKeyV1 {
         if snapshot.cache_provenance_missing() {
             return None;
         }
-        let (source_sha256, cargo_inputs_sha256) =
-            workspace_fingerprints(&snapshot.record_entries());
+        let entries = snapshot.record_entries();
+        let (source_sha256, cargo_inputs_sha256) = workspace_fingerprints(&entries);
+        let nextest_dependency_source_sha256 = nextest_dependency_source_sha256(request, &entries)
+            .then(|| workspace_fingerprints(&without_generated_targets(&entries)).0);
         Some(Self {
             project_id: request.project_id.clone(),
             task_id: request.task_id.clone(),
@@ -70,6 +74,7 @@ impl CargoArtifactKeyV1 {
             source_sha256,
             cargo_inputs_sha256,
             staged_git_identity: snapshot.staged_git_identity().map(str::to_owned),
+            nextest_dependency_source_sha256,
         })
     }
 
@@ -107,6 +112,130 @@ impl CargoArtifactKeyV1 {
         )];
         Some(producer)
     }
+
+    pub(super) fn focused_test_nextest_producer(&self) -> Option<Self> {
+        let source = self.nextest_dependency_source_sha256.as_ref()?;
+        if !is_exact_nextest(&self.command)
+            || self.mode != crate::execution::contract::ExecutionModeV1::Verification
+            || self.policy.approved_recipe_command().is_some()
+            || self.policy.workspace_write_scope().is_some()
+        {
+            return None;
+        }
+        let mut producer = self.clone();
+        producer.command = vec!["cargo test --locked --offline --lib focused_test".into()];
+        producer.source_sha256 = source.clone();
+        producer.nextest_dependency_source_sha256 = None;
+        Some(producer)
+    }
+}
+
+fn is_exact_nextest(command: &[String]) -> bool {
+    command.len() == 1
+        && command[0] == "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast"
+}
+
+fn nextest_dependency_source_sha256(
+    request: &crate::execution::contract::ExecutionRequestV1,
+    entries: &[crate::persistence::execution_records::ExecutionWorkspaceEntryV1],
+) -> bool {
+    use crate::execution::contract::ExecutionModeV1;
+    if request.mode != ExecutionModeV1::Verification
+        || request.working_directory_relative != "."
+        || request.stdin.as_deref()
+            != Some("cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast")
+        || has_nonempty_target_tree(entries)
+        || entries.iter().any(|entry| {
+            matches!(
+                entry.relative_path.rsplit('/').next(),
+                Some("rust-toolchain" | "rust-toolchain.toml")
+            )
+        })
+    {
+        return false;
+    }
+    let Ok(lock) = crate::execution::docker::images::ImageLock::bundled() else {
+        return false;
+    };
+    lock.profiles.get("rust").is_some_and(|variants| {
+        variants.iter().any(|variant| {
+            variant.digest == request.image_digest
+                && variant
+                    .tool_versions
+                    .get("rustc")
+                    .is_some_and(|version| version == "1.98.1")
+                && variant
+                    .tool_versions
+                    .get("cargo")
+                    .is_some_and(|version| version == "1.98.1")
+        })
+    })
+}
+
+pub(super) fn without_generated_targets(
+    entries: &[crate::persistence::execution_records::ExecutionWorkspaceEntryV1],
+) -> Vec<crate::persistence::execution_records::ExecutionWorkspaceEntryV1> {
+    if has_nonempty_target_tree(entries) {
+        return entries.to_vec();
+    }
+    use crate::persistence::execution_records::ExecutionWorkspaceEntryKindV1 as Kind;
+    let has_report = entries
+        .iter()
+        .any(|e| e.relative_path == "target/nextest/default/nextest.xml");
+    entries
+        .iter()
+        .filter(|entry| {
+            let generated_directory = matches!(
+                entry.relative_path.as_str(),
+                "target/debug" | "target/debug/examples"
+            ) || (!has_report
+                && matches!(
+                    entry.relative_path.as_str(),
+                    "target" | "target/nextest" | "target/nextest/default"
+                ));
+            !(entry.kind == Kind::Directory && generated_directory)
+        })
+        .cloned()
+        .collect()
+}
+
+pub(super) fn has_nonempty_target_tree(
+    entries: &[crate::persistence::execution_records::ExecutionWorkspaceEntryV1],
+) -> bool {
+    use crate::persistence::execution_records::ExecutionWorkspaceEntryKindV1 as Kind;
+    let target_entries = entries.iter().filter(|entry| {
+        entry.relative_path == "target" || entry.relative_path.starts_with("target/")
+    });
+    let target_entries = target_entries.collect::<Vec<_>>();
+    if target_entries.is_empty() {
+        return false;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for entry in target_entries {
+        let expected_kind = match entry.relative_path.as_str() {
+            "target"
+            | "target/nextest"
+            | "target/nextest/default"
+            | "target/debug"
+            | "target/debug/examples" => Kind::Directory,
+            "target/nextest/default/nextest.xml" => Kind::File,
+            _ => return true,
+        };
+        if entry.kind != expected_kind || !seen.insert(entry.relative_path.as_str()) {
+            return true;
+        }
+    }
+    entries
+        .iter()
+        .filter(|entry| {
+            entry.relative_path == "target" || entry.relative_path.starts_with("target/")
+        })
+        .any(|entry| {
+            entry
+                .relative_path
+                .rsplit_once('/')
+                .is_some_and(|(parent, _)| !seen.contains(parent))
+        })
 }
 
 fn canonical_numeric_toolchain(toolchain: &str) -> bool {
