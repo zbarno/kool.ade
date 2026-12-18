@@ -13,6 +13,8 @@ pub(crate) struct HandoffState {
     failures: Vec<failure_tracker::FailedTest>,
     #[cfg(any(unix, test))]
     diagnostic_strategy: Option<[u8; 32]>,
+    #[cfg(any(unix, test))]
+    compiler_failure: Option<failure_tracker::CompilerFailure>,
 }
 
 pub(crate) type Handoff = Arc<Mutex<HandoffState>>;

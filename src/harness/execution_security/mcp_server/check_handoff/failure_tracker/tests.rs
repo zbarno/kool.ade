@@ -197,3 +197,6 @@ fn malformed_or_unrelated_records_do_not_count_and_successful_runs_are_not_failu
     );
     assert!(check_before_command(&buffer, A, None).is_none());
 }
+
+#[path = "tests/compiler.rs"]
+mod compiler;

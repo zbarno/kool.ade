@@ -1,5 +1,16 @@
 use crate::core::implementation::Report;
 
+#[derive(Debug)]
+pub(crate) struct ChecklistMarkerRejection(pub(crate) String);
+
+impl std::fmt::Display for ChecklistMarkerRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ChecklistMarkerRejection {}
+
 pub(in crate::core::implementation::verification::prepare) fn validate_batch_work_evidence(
     report: &Report,
     repair: &crate::core::implementation::ManagerRepairContextV1,
@@ -88,6 +99,17 @@ pub(crate) fn validate_direction_checklist_evidence(
     );
     let mut missing = Vec::new();
     let mut duplicate = Vec::new();
+    let stacked_markers = report.acceptance_criteria.iter().any(|criterion| {
+        criterion
+            .evidence
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|pair| {
+                (pair[0].starts_with("direction_item=") || pair[0].starts_with("work_id="))
+                    && (pair[1].starts_with("direction_item=") || pair[1].starts_with("work_id="))
+            })
+    });
     for number in items {
         let token = format!("direction_item={decision_uid}/{number}");
         let mut count = 0usize;
@@ -117,171 +139,20 @@ pub(crate) fn validate_direction_checklist_evidence(
             duplicate.push(number.to_string());
         }
     }
-    anyhow::ensure!(
-        missing.is_empty() && duplicate.is_empty(),
-        "Checklist evidence needs one standalone direction_item=<decision-uuid>/<number> token at the start of each item's evidence, followed by separate substantive acceptance_criteria evidence for each required item; missing or empty items: [{}]; duplicate items: [{}]. Recheck each missing item against the actual production behavior, implement any missing in-scope behavior, then report the specific file and test result or concrete observation. Do not only reformat this report.",
+    if !missing.is_empty() || !duplicate.is_empty() {
+        return Err(ChecklistMarkerRejection(format!(
+        "Checklist evidence needs one standalone direction_item=<decision-uuid>/<number> token at the start of each item's evidence, followed by separate substantive acceptance_criteria evidence for each required item; missing or empty items: [{}]; duplicate items: [{}].{} Recheck each missing item against the actual production boundary and requested behavior, implement any missing in-scope behavior, and report the specific file and test result or concrete observation for each item. Do not only reformat this report. In acceptance_criteria, make separate entries for each work_id and direction_item, repeating the criterion string when needed; each entry's evidence begins with exactly one marker, followed immediately by substantive item-specific evidence. Do not stack markers. Do not rely on generic existing-suite pass claims, or rerun unchanged successful focused checks solely to fix marker formatting.",
         missing.join(", "),
-        duplicate.join(", ")
-    );
+        duplicate.join(", "),
+        if stacked_markers {
+            " Adjacent stacked markers were detected; split them into separate acceptance_criteria entries."
+        } else {
+            ""
+        }
+        )).into());
+    }
     Ok(())
 }
 
 #[cfg(test)]
-mod batch_evidence_tests {
-    use super::*;
-
-    fn repair() -> crate::core::implementation::ManagerRepairContextV1 {
-        crate::core::implementation::ManagerRepairContextV1 {
-            work_id: "00000000-0000-4000-8000-000000000001".into(),
-            task_uid: "00000000-0000-4000-8000-000000000010".into(),
-            finding_id: "finding-one".into(),
-            finding_fingerprint: None,
-            reviewed_subject_hash: "a".repeat(64),
-            reviewed_head_sha: "b".repeat(40),
-            evidence_ref: format!("code-review-finding:{}", "c".repeat(24)),
-            manager_reason: "A sufficiently detailed reason".into(),
-            finding_record: "finding record".into(),
-            reviewed_receipt_binding: Some("d".repeat(64)),
-            code_review_findings: vec![
-                crate::core::implementation::ManagerCodeReviewRepairFindingV1 {
-                    work_id: "00000000-0000-4000-8000-000000000002".into(),
-                    finding_id: "finding-two".into(),
-                    finding_fingerprint: "e".repeat(64),
-                    evidence_ref: format!("code-review-finding:{}", "f".repeat(24)),
-                    manager_reason: "Another sufficiently detailed reason".into(),
-                    finding_record: "another finding record".into(),
-                },
-            ],
-        }
-    }
-
-    fn report(evidence: &str) -> Report {
-        Report {
-            status: crate::core::implementation::report::ReportStatus::Complete,
-            blocker_disposition: crate::core::implementation::report::BlockerDisposition::None,
-            summary: "Repair is complete".into(),
-            acceptance_criteria: vec![crate::core::implementation::report::Criterion {
-                criterion: "Ticket criterion remains unchanged".into(),
-                evidence: evidence.into(),
-            }],
-            verification: vec!["cargo test".into()],
-            remaining: Vec::new(),
-            human_choices: Vec::new(),
-        }
-    }
-
-    const FIRST: &str = "00000000-0000-4000-8000-000000000001";
-    const SECOND: &str = "00000000-0000-4000-8000-000000000002";
-
-    #[test]
-    fn rejects_partial_batch_evidence_and_accepts_all_work_ids() {
-        let repair = repair();
-        assert!(validate_batch_work_evidence(
-            &report(&format!("work_id={FIRST} Fixed the first assigned finding with a focused regression check.")),
-            &repair, None, None
-        )
-        .unwrap_err()
-        .to_string()
-        .contains(SECOND));
-        validate_batch_work_evidence(
-            &report(&format!("work_id={FIRST} Fixed first assigned finding with focused regression evidence. work_id={SECOND} Fixed second assigned finding with focused regression evidence.")),
-            &repair, None, None,
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn rejects_duplicate_ids_and_substring_only_ids() {
-        let repair = repair();
-        let duplicate = format!(
-            "work_id={FIRST} First finding evidence is substantive. work_id={FIRST} Duplicate first finding evidence. work_id={SECOND} Second finding evidence is substantive."
-        );
-        assert!(validate_batch_work_evidence(&report(&duplicate), &repair, None, None).is_err());
-        let substring = format!(
-            "prefixwork_id={FIRST} First finding evidence is substantive. work_id={SECOND} Second finding evidence is substantive."
-        );
-        assert!(validate_batch_work_evidence(&report(&substring), &repair, None, None).is_err());
-    }
-
-    #[test]
-    fn each_work_id_requires_its_own_following_proof_segment() {
-        let repair = repair();
-        let evidence = format!(
-            "work_id={FIRST} Fixed both assigned findings with a focused regression check. work_id={SECOND}"
-        );
-        assert!(
-            validate_batch_work_evidence(&report(&evidence), &repair, None, None)
-                .unwrap_err()
-                .to_string()
-                .contains(SECOND)
-        );
-    }
-
-    #[test]
-    fn validates_each_current_direction_item_and_rejects_fake_or_empty_markers() {
-        let repair = repair();
-        let uid = "00000000-0000-4000-8000-000000000011";
-        let direction = crate::core::implementation::repair_checklist::tests::direction(
-            "repair-checklist item-1 item-2",
-        );
-        let valid = format!(
-            "work_id={FIRST} First finding has substantive regression evidence. direction_item={uid}/1 The first direction correction is implemented and verified. work_id={SECOND} Second finding has substantive regression evidence. direction_item={uid}/2 The second direction correction is implemented and verified."
-        );
-        validate_batch_work_evidence(&report(&valid), &repair, Some(&direction), Some(uid))
-            .unwrap();
-
-        let omitted = format!(
-            "work_id={FIRST} First finding has substantive regression evidence. direction_item={uid}/1 The first direction correction is implemented and verified. work_id={SECOND} Second finding has substantive regression evidence."
-        );
-        assert!(
-            validate_batch_work_evidence(&report(&omitted), &repair, Some(&direction), Some(uid))
-                .is_err()
-        );
-        let fake = format!(
-            "work_id={FIRST} First finding has substantive regression evidence. direction_item={uid}/1 The first direction correction is implemented and verified. work_id={SECOND} Second finding has substantive regression evidence. direction_item=00000000-0000-4000-8000-000000000099/2 The second direction correction is implemented and verified."
-        );
-        assert!(
-            validate_batch_work_evidence(&report(&fake), &repair, Some(&direction), Some(uid))
-                .unwrap_err()
-                .to_string()
-                .contains("misleading")
-        );
-        let empty = format!(
-            "work_id={FIRST} First finding has substantive regression evidence. direction_item={uid}/1 work_id={SECOND} Second finding has substantive regression evidence. direction_item={uid}/2 The second direction correction is implemented and verified."
-        );
-        assert!(
-            validate_batch_work_evidence(&report(&empty), &repair, Some(&direction), Some(uid))
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn forced_author_correction_requires_exact_current_direction_checklist_without_manager() {
-        let uid = "00000000-0000-4000-8000-000000000011";
-        let direction = crate::core::implementation::repair_checklist::tests::direction(
-            "repair-checklist item-1 item-2",
-        );
-        let valid = report(&format!(
-            "direction_item={uid}/1 First correction completed with concrete evidence. direction_item={uid}/2 Second correction completed with concrete evidence."
-        ));
-        validate_direction_checklist_evidence(&valid, Some(&direction), Some(uid)).unwrap();
-
-        let partial = report(&format!(
-            "direction_item={uid}/1 First correction completed with concrete evidence."
-        ));
-        let error = validate_direction_checklist_evidence(&partial, Some(&direction), Some(uid))
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("at the start of each item's evidence"));
-        assert!(error.contains("implement any missing in-scope behavior"));
-        assert!(error.contains("Do not only reformat this report"));
-        assert!(
-            validate_direction_checklist_evidence(
-                &valid,
-                Some(&direction),
-                Some("00000000-0000-4000-8000-000000000099")
-            )
-            .is_err()
-        );
-    }
-}
+mod batch_evidence_tests;
