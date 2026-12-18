@@ -2,11 +2,12 @@
 use super::native::evidence::{self, Evidence};
 use super::*;
 use crate::core::{
-    executable_workflow::{PlanningBinding, PlanningStage, PlanningTemplate, ReviewedPlan},
+    executable_workflow::{PlanningBinding, PlanningTemplate, ReviewedPlan},
     lifecycle::PlanSnapshotV1,
     planning_work::Work,
 };
 mod journal;
+mod selection;
 pub(super) use journal::exact_operator_receipt;
 
 fn reviewed<'a>(
@@ -62,33 +63,11 @@ pub(super) fn current_selection(
     snapshot: &PlanSnapshotV1,
 ) -> anyhow::Result<bool> {
     Ok(binding.template == PlanningTemplate::Feature
-        && matches!(
-            binding.stage,
-            PlanningStage::PlanApproved
-                | PlanningStage::ImplementationPlanned
-                | PlanningStage::WorkspacePrepared
-                | PlanningStage::Decomposing
-                | PlanningStage::TasksGenerated
-                | PlanningStage::ImplementingTasks
-                | PlanningStage::WorkIntegrated
-                | PlanningStage::WorkValidated
-                | PlanningStage::WorkReviewed
-                | PlanningStage::RuntimeQaRecipeAttention { .. }
-                | PlanningStage::AwaitingPublication { .. }
-                | PlanningStage::PublicationPending { .. }
-                | PlanningStage::PullRequestOpened { .. }
-                | PlanningStage::SpecificationReconciled
-                | PlanningStage::AwaitingChildCompletion { .. }
-                | PlanningStage::SpecificationFindings { .. }
-                | PlanningStage::RuntimeQaReported { .. }
-                | PlanningStage::RuntimeQaArtifactsReady
-                | PlanningStage::AwaitingRuntimeQa
-                | PlanningStage::ReviewFindings
-                | PlanningStage::AwaitingRepairRoute { .. }
-                | PlanningStage::ValidationRepairPending
-                | PlanningStage::ValidationFailed
+        && selection::matches_current_stage(
+            &binding.stage,
+            root.feature_uid.as_deref(),
+            &snapshot.feature_uid,
         )
-        && root.feature_uid.as_ref() == Some(&snapshot.feature_uid)
         && root.task_intent_archived_at_ms.is_none()
         && !crate::persistence::cancelled_work::load(store)?
             .contains(&crate::persistence::cancelled_work::planning_id(&root.uid))

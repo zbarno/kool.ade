@@ -2,6 +2,7 @@ mod generation;
 mod planning_link;
 mod remediation_replay;
 mod repair_author;
+mod route_resume;
 use super::*;
 
 pub(super) fn confirm_reviewed_plan(
@@ -189,6 +190,9 @@ pub(super) fn confirm_reviewed_plan(
             .phase_run(key.task_intent, SourceFile::Implementation);
     let omit_qa_once = case == Case::Hold;
     let expected_calls = if omit_qa_once { 2 } else { 1 };
+    if case == Case::Hold {
+        route_resume::check(app, assignment, implementation, execution);
+    }
     app.task_harness = Some(if omit_qa_once {
         Box::new(repair_author::OmitQaOnce {
             calls: authored.clone(),
