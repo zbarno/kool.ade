@@ -5,8 +5,13 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+mod pre_command_failure;
 mod private_chunks;
 mod sensitive;
+pub use pre_command_failure::PreCommandFailureProofV1;
+pub(crate) use pre_command_failure::{
+    canonical_request_sha256, from_worker_evidence, valid_sha256,
+};
 pub(crate) use private_chunks::{
     WorkerInboundFrameV1, read_worker_frame, write_private_file_chunk_frame,
 };
@@ -49,6 +54,7 @@ pub enum EnvelopeKindV1 {
     Start,
     Exec,
     Subscribe,
+    InspectPreCommandFailure,
     Event,
     Cancel,
     CollectArtifacts,

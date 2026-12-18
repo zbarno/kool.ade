@@ -222,6 +222,21 @@ impl ExecutionView {
                 remote_execution,
                 state,
             } => self.observe_child_recovery(node, *task, *attempt, *remote_execution, *state)?,
+            ChildRemoteRecoveryResolved {
+                node,
+                task,
+                attempt,
+                remote_execution,
+                state,
+                proof_digest,
+            } => self.resolve_child_recovery(
+                node,
+                *task,
+                *attempt,
+                *remote_execution,
+                *state,
+                proof_digest,
+            )?,
             TaskGroupExpanded { node, digest } => self.expand_group(graph, node, digest)?,
             TaskGraphProduced { node, digest: sha } | WorkspacePrepared { node, digest: sha } => {
                 let (capability, output) = if matches!(transition, TaskGraphProduced { .. }) {

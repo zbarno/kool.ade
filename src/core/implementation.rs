@@ -271,6 +271,7 @@ pub enum Event {
     Progress(Box<LiveProgress>),
     Done(Box<Result<Implementation, Failure>>),
     ClaimBlocked(Box<crate::core::task_claim::ClaimError>),
+    RemoteSettled,
     ClaimWarning(String),
 }
 

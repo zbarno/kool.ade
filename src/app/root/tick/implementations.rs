@@ -5,6 +5,7 @@ impl KooladeApp {
         if let Screen::Connected(project) = &mut self.screen {
             let mut finished = Vec::new();
             let mut claim_errors = std::collections::BTreeMap::new();
+            let mut remote_settled = std::collections::BTreeSet::new();
             let mut checklist_dirty = Vec::new();
             let mut verified_checkpoint = false;
             for (ticket, ctrl) in &project.active_implementations {
@@ -67,6 +68,18 @@ impl KooladeApp {
                             );
                             claim_errors.insert(ticket.clone(), error);
                             finished.push((ticket.clone(), Err(failure)));
+                            break;
+                        }
+                        Some(crate::core::implementation::Event::RemoteSettled) => {
+                            remote_settled.insert(ticket.clone());
+                            finished.push((
+                                ticket.clone(),
+                                Err(crate::core::implementation::Failure::new(
+                                    crate::core::implementation::FailureKind::Other,
+                                    crate::core::implementation::RecoveryDisposition::ExplicitResume,
+                                    "Authenticated pre-command failure was settled. Resume implementation to start a fresh reviewed attempt.",
+                                )),
+                            ));
                             break;
                         }
                         Some(crate::core::implementation::Event::ClaimWarning(warning)) => {
@@ -211,7 +224,11 @@ impl KooladeApp {
                         }
                     }
                     Err(error) => {
-                        if fresh_blocking_repair_review {
+                        if remote_settled.remove(&ticket) {
+                            project.queue.blocked.insert(ticket.clone(), error.clone());
+                            project.queue.last_error = error.message.clone();
+                            "Authenticated pre-command failure was settled. Resume implementation to start a fresh reviewed attempt.".into()
+                        } else if fresh_blocking_repair_review {
                             project.queue.blocked.remove(&ticket);
                             project.queue.recovery_attempts.remove(&ticket);
                             "Fresh independent review found blocking findings. The current repair batch was reconciled and requires Manager attention.".into()

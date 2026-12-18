@@ -10,6 +10,7 @@ pub(super) enum Case {
     Repair,
     LiveRepair,
     LiveRepairPaused,
+    CancelSettlement,
 }
 
 impl Case {

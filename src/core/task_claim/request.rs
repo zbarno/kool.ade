@@ -1,4 +1,4 @@
-use super::{ClaimError, ClaimLease, ClaimRequest};
+use super::{ClaimError, ClaimLease, ClaimRequest, RemoteFailureSettlement};
 
 impl ClaimRequest {
     pub(crate) fn task_uid(&self) -> &str {
@@ -26,7 +26,21 @@ impl ClaimRequest {
         }
     }
 
-    pub(crate) fn acquire(self) -> Result<ClaimLease, ClaimError> {
+    pub(crate) fn acquire(&self) -> Result<ClaimLease, ClaimError> {
         ClaimLease::acquire(&self.state_root, self.project_uid, &self.task_uid)
+    }
+
+    pub(crate) fn reconcile_remote_failure(
+        &self,
+        settlement: RemoteFailureSettlement<'_>,
+        record_resolution: impl FnMut() -> anyhow::Result<()>,
+    ) -> Result<(), ClaimError> {
+        super::claim_lease::reconcile::remote_failure(
+            &self.state_root,
+            self.project_uid,
+            &self.task_uid,
+            settlement,
+            record_resolution,
+        )
     }
 }

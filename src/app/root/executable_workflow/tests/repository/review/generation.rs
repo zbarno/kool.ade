@@ -1,5 +1,6 @@
 mod child_completion;
 mod dependencies;
+mod recovery;
 mod runtime_qa;
 mod validation_replay;
 use super::*;
@@ -191,6 +192,22 @@ pub(super) fn verify_batch(
         );
         fence.verify(&generation).unwrap();
     }
+    recovery::settle_real_child(
+        &store,
+        key,
+        execution,
+        &code,
+        meta,
+        &child_text,
+        case == Case::CancelSettlement,
+    );
+    if case == Case::CancelSettlement {
+        assert!(
+            claim(&child_text).is_err(),
+            "durable cancellation retains the fence"
+        );
+        return;
+    }
     assert!(claim(&child_text).unwrap().is_some());
     let state = crate::core::implementation::run_generated_child(&store, &code, &ticket.path)
         .expect("execute and independently review the generated child");
@@ -219,8 +236,13 @@ pub(super) fn verify_batch(
     assert_eq!((node, task, attempt), (end_node, end_task, end_attempt));
     let history =
         crate::core::executable_workflow::usage::children::load(&store, key, execution).unwrap();
-    assert_eq!(history.attempts.len(), 1);
-    let child = &history.attempts[0];
+    assert_eq!(history.attempts.len(), 2);
+    assert_eq!(history.attempts[0].metrics.total_tokens, None);
+    assert_eq!(
+        history.attempts[0].metrics.estimated_cost_usd_micros, None,
+        "the disconnected attempt has no credited implementation usage"
+    );
+    let child = &history.attempts[1];
     assert_eq!(
         (&child.group, &child.task, &child.attempt),
         (node, task, attempt)
@@ -249,7 +271,14 @@ pub(super) fn verify_batch(
         }
         Default::default()
     } else {
-        dependencies::run_dependents(&store, &code, &documents, &state.task_repository)
+        dependencies::run_dependents(
+            &store,
+            &code,
+            &documents,
+            &state.task_repository,
+            key,
+            execution,
+        )
     };
     until(app, |s| *s == PlanningStage::WorkIntegrated);
     let events = journal.read().unwrap();

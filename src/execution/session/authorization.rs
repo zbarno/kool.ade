@@ -11,6 +11,7 @@ pub trait AuthorizationGenerationVerifier: Send + Sync + std::fmt::Debug {
         &self,
         _attempt_id: &str,
         _worker_id: &str,
+        _worker_host_key_fingerprint: &str,
     ) -> Result<String, ExecutionError> {
         Ok(self.generation())
     }
@@ -18,6 +19,9 @@ pub trait AuthorizationGenerationVerifier: Send + Sync + std::fmt::Debug {
     fn mark_remote_attempt_started(
         &self,
         _dispatch: &crate::execution::backend::ExecutionHandleV1,
+        _request: &crate::execution::contract::ExecutionRequestV1,
+        _workspace: &crate::execution::contract::WorkspaceRef,
+        _authorization_generation: &str,
     ) -> Result<(), ExecutionError> {
         Ok(())
     }

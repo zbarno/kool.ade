@@ -62,6 +62,20 @@ pub(crate) fn planning_work_is_cancelled(
 pub fn task_id(doc: &crate::artifacts::task_docs::TaskDocument) -> String {
     doc.identity
         .as_ref()
-        .map(|identity| format!("task:{}", identity.uid))
+        .map(|identity| task_id_for_uid(&identity.uid))
         .unwrap_or_else(|| format!("task-path:{}", doc.path))
+}
+
+pub fn task_id_for_uid(uid: &str) -> String {
+    format!("task:{uid}")
+}
+
+pub(crate) fn workflow_child_is_cancelled(
+    ids: &BTreeSet<String>,
+    planning_uid: &str,
+    task_uid: &str,
+) -> bool {
+    ids.contains(&planning_id(planning_uid))
+        || ids.contains(&task_id_for_uid(planning_uid))
+        || ids.contains(&task_id_for_uid(task_uid))
 }

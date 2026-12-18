@@ -98,6 +98,7 @@ pub(in crate::execution::remote) fn matches_response(request: &Kind, response: &
                     | Kind::ReadWorkspaceResultChunk
                     | Kind::Start
                     | Kind::Exec
+                    | Kind::InspectPreCommandFailure
                     | Kind::Cancel
                     | Kind::CollectArtifacts
                     | Kind::ReleaseWorkspace
@@ -220,6 +221,10 @@ mod tests {
         assert!(matches_response(&Kind::Probe, &Kind::ProbeResult));
         assert!(matches_response(&Kind::Subscribe, &Kind::Event));
         assert!(matches_response(&Kind::Start, &Kind::Acknowledge));
+        assert!(matches_response(
+            &Kind::InspectPreCommandFailure,
+            &Kind::Acknowledge
+        ));
         assert!(!matches_response(&Kind::Probe, &Kind::Acknowledge));
         assert!(!matches_response(&Kind::Heartbeat, &Kind::Event));
     }

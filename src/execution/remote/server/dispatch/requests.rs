@@ -104,6 +104,14 @@ pub(super) struct EventsRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct PreCommandFailureRequest {
+    pub(super) handle: ExecutionHandleV1,
+    pub(super) workspace: WorkspaceRef,
+    pub(super) authorization_generation: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ReleaseWorkspaceRequest {
     pub(super) lease: WorkspaceLeaseV1,
 }

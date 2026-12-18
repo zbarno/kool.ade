@@ -33,6 +33,16 @@ fn feature_graph_publishes_its_approved_pull_request() {
     feature_from_planning_to_publication(Case::Publish);
 }
 
+/// Production boundary: native generated assignment, remote recovery claim marker and durable
+/// journal. Unit tests cannot prove those authorities agree after replay. Uses disposable Git,
+/// application state and locked rootless Docker (about two minutes warm); no live provider/network.
+/// The separate assignment keeps this irreversible transition isolated.
+#[test]
+#[ignore = "requires Linux rootless Docker and KOOLADE_TEST_APPROVE_LOCKED_IMAGES=1"]
+fn feature_graph_rejects_settlement_after_durable_cancellation() {
+    feature_from_planning_to_publication(Case::CancelSettlement);
+}
+
 /// A lost create response must surface an unknown result and eventually recover
 /// the same PR after restart. Only a native scheduler using durable task state
 /// can demonstrate this boundary. Uses the same local Git, scripted provider

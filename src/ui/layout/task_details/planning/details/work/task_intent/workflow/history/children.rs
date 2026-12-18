@@ -82,6 +82,9 @@ fn draw<'a>(
                                 Some(ChildState::RemoteRecovery { .. }) => {
                                     format!("Recovery needed · {}", member.title)
                                 }
+                                Some(ChildState::RetryReady { .. }) => {
+                                    format!("Retry ready · {}", member.title)
+                                }
                                 None => member.title.clone(),
                             })
                             .truncate()
@@ -110,6 +113,10 @@ fn draw<'a>(
             } else {
                 ui.label("The original worker outcome is unknown.");
             }
+            ui.monospace(execution.to_string());
+        }
+        if let Some(ChildState::RetryReady { execution, .. }) = state(&uid) {
+            ui.label("The previous worker failure was reconciled; this task can be retried through the reviewed workflow.");
             ui.monospace(execution.to_string());
         }
         for dep in &child.dependencies {

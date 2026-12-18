@@ -9,6 +9,11 @@ pub enum ChildState {
         execution: Uuid,
         observed: Option<crate::execution::contract::ExecutionLifecycleV1>,
     },
+    RetryReady {
+        execution: Uuid,
+        observed: crate::execution::contract::ExecutionLifecycleV1,
+        proof_digest: String,
+    },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -88,6 +93,7 @@ impl ExecutionView {
         if child.attempt != attempt
             || execution.is_nil()
             || matches!(child.state, ChildState::Verified(_))
+            || matches!(child.state, ChildState::RetryReady { .. })
             || matches!(child.state, ChildState::RemoteRecovery { execution: prior, .. } if prior != execution)
         {
             return Err("remote recovery does not identify the unresolved child attempt".into());
@@ -108,6 +114,48 @@ impl ExecutionView {
             execution,
             observed,
         };
+        Ok(())
+    }
+
+    pub(super) fn resolve_child_recovery(
+        &mut self,
+        node: &str,
+        task: Uuid,
+        attempt: Uuid,
+        execution: Uuid,
+        state: crate::execution::contract::ExecutionLifecycleV1,
+        proof_digest: &str,
+    ) -> Result<(), String> {
+        let child = self
+            .child_attempts
+            .get_mut(&(node.to_owned(), task))
+            .ok_or("unknown child for remote recovery resolution")?;
+        if child.attempt != attempt
+            || execution.is_nil()
+            || self.control != RunControl::Running
+            || state != crate::execution::contract::ExecutionLifecycleV1::Failed
+            || !crate::execution::remote::protocol::valid_sha256(proof_digest)
+        {
+            return Err("remote recovery resolution does not match a failed attempt".into());
+        }
+        match &child.state {
+            ChildState::RemoteRecovery {
+                execution: prior,
+                observed: Some(observed),
+            } if *prior == execution && *observed == state => {
+                child.state = ChildState::RetryReady {
+                    execution,
+                    observed: state,
+                    proof_digest: proof_digest.to_owned(),
+                };
+            }
+            ChildState::RetryReady {
+                execution: prior,
+                observed,
+                proof_digest: prior_digest,
+            } if *prior == execution && *observed == state && prior_digest == proof_digest => {}
+            _ => return Err("remote recovery resolution lacks matching terminal evidence".into()),
+        }
         Ok(())
     }
 
