@@ -15,8 +15,7 @@ impl TaskRecord {
         reviewed_head_sha: String,
         review_subject_sha256: String,
     ) -> Result<(), String> {
-        if self.review_history.len()
-            >= MAX_REVIEW_ATTEMPTS + usize::from(self.qa_correction_authorization.is_some())
+        if self.review_history.len() >= self.max_review_history()
             || self
                 .review_history
                 .iter()
@@ -163,7 +162,7 @@ impl TaskRecord {
             }
             TaskEvent::ConsolidatedRepairAuthorized { authorization }
                 if self.phase == TaskPhase::Repairing
-                    && self.review_history.len() < MAX_REVIEW_ATTEMPTS
+                    && self.review_history.len() < self.max_review_history()
                     && self.can_authorize_consolidated_repair(&authorization) =>
             {
                 self.consolidated_repair = Some(authorization.clone());
@@ -485,8 +484,45 @@ impl TaskRecord {
                             && receipt.reviewer_session_id != prior_receipt.reviewer_session_id
                     })
             });
+        let post_correction_repair_review = self.qa_correction_authorization.is_some()
+            && self.review_history.len() == MAX_REVIEW_ATTEMPTS + 1
+            && self.repair_attempts as usize == MAX_REVIEW_ATTEMPTS
+            && self
+                .consolidated_repair
+                .as_ref()
+                .is_some_and(|authorization| {
+                    let prior = self
+                        .review_history
+                        .iter()
+                        .find(|review| review.receipt_uid == authorization.review_receipt_uid);
+                    authorization.consumed
+                        && self.review_history.last().is_some_and(|prior| {
+                            prior.decision == GateDecision::ChangesRequested
+                                && prior.receipt_uid == authorization.review_receipt_uid
+                        })
+                        && prior.is_some_and(|prior| {
+                            receipt.reviewer_run_id.as_deref() != prior.reviewer_run_id.as_deref()
+                                && receipt.reviewer_session_id.as_deref()
+                                    != prior.reviewer_session_id.as_deref()
+                        })
+                        && receipt.subject_sha256 != authorization.review_diff_sha256
+                        && reviewed_head_sha != authorization.reviewed_head_sha
+                        && review_subject_sha256 != authorization.review_subject_sha256
+                        && self.qa_correction_authorization.as_ref().is_some_and(|qa| {
+                            receipt.subject_sha256 != qa.reviewed_diff_sha256
+                                && reviewed_head_sha != qa.reviewed_head_sha
+                                && review_subject_sha256 != qa.review_subject_sha256
+                        })
+                        && authorization.prior_review_bindings.iter().all(|binding| {
+                            receipt.subject_sha256 != binding.review_diff_sha256
+                                && reviewed_head_sha != binding.reviewed_head_sha
+                                && review_subject_sha256 != binding.review_subject_sha256
+                        })
+                });
         self.implementation_sha256.as_deref() == Some(receipt.subject_sha256.as_str())
-            && (self.review_history.len() < MAX_REVIEW_ATTEMPTS || correction_review)
+            && (self.review_history.len() < MAX_REVIEW_ATTEMPTS
+                || correction_review
+                || post_correction_repair_review)
             && super::super::types::is_git_oid(reviewed_head_sha)
             && is_sha256(review_subject_sha256)
             && receipt.subject_uid == self.task_uid

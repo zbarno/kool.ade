@@ -17,7 +17,7 @@ pub(super) fn stage(
 ) -> Option<QaCorrectionStage> {
     stage_for(
         task.phase,
-        task.qa_correction_authorization.is_some(),
+        task.has_active_qa_correction(),
         _implementation_status,
     )
 }

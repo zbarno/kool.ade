@@ -96,8 +96,9 @@ impl TaskRecord {
                 .chain(self.runtime_qa.iter())
                 .chain(self.spec_reconciliation.iter())
                 .any(|receipt| receipt.validate().is_err())
-            || self.review_history.len()
-                > MAX_REVIEW_ATTEMPTS + usize::from(self.qa_correction_authorization.is_some())
+            || self.review_history.len() > self.max_review_history()
+            || (self.review_history.len() == MAX_REVIEW_ATTEMPTS + 2
+                && !self.qa_repair_was_authorized_after_correction())
             || self.review_history.iter().any(|receipt| {
                 receipt.validate().is_err()
                     || receipt.actor != GateActor::IndependentReviewer
@@ -129,7 +130,8 @@ impl TaskRecord {
                         != (receipt.decision == GateDecision::NotApplicable)
                 })
             })
-            || (self.repair_attempts as usize) > MAX_REVIEW_ATTEMPTS - 1
+            || (self.repair_attempts as usize)
+                > MAX_REVIEW_ATTEMPTS - 1 + usize::from(self.qa_correction_authorization.is_some())
             || self
                 .qa_correction_authorization
                 .as_ref()
