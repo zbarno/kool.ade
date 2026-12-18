@@ -97,7 +97,8 @@ impl TaskRecord {
                 .chain(self.spec_reconciliation.iter())
                 .any(|receipt| receipt.validate().is_err())
             || self.review_history.len() > self.max_review_history()
-            || (self.review_history.len() == MAX_REVIEW_ATTEMPTS + 2
+            || (self.qa_correction_authorization.is_some()
+                && self.review_history.len() > MAX_REVIEW_ATTEMPTS + 1
                 && !self.qa_repair_was_authorized_after_correction())
             || self.review_history.iter().any(|receipt| {
                 receipt.validate().is_err()
@@ -131,7 +132,9 @@ impl TaskRecord {
                 })
             })
             || (self.repair_attempts as usize)
-                > MAX_REVIEW_ATTEMPTS - 1 + usize::from(self.qa_correction_authorization.is_some())
+                > MAX_REVIEW_ATTEMPTS - 1
+                    + usize::from(self.qa_correction_authorization.is_some())
+                        * MAX_REPAIR_ATTEMPTS as usize
             || self
                 .qa_correction_authorization
                 .as_ref()
