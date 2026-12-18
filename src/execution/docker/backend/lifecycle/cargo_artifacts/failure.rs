@@ -68,6 +68,30 @@ pub(super) fn failed_command_can_publish_dependencies(
         || (is_locked_offline_workspace_check_script(script) && compiler_error)
 }
 
+pub(super) fn compiled_only_root_package(
+    events: &[crate::execution::contract::ExecutionEventV1],
+    root_package_name: &str,
+) -> bool {
+    use crate::execution::contract::ExecutionEventKindV1 as Event;
+    let stderr = events
+        .iter()
+        .filter_map(|event| match &event.event {
+            Event::Stderr { chunk } => Some(chunk.as_str()),
+            _ => None,
+        })
+        .collect::<String>();
+    let mut compiling = stderr.lines().filter_map(|line| {
+        line.strip_prefix("   Compiling ")
+            .or_else(|| line.strip_prefix("Compiling "))
+            .and_then(|line| line.split_once(" v"))
+            .map(|(name, _)| name)
+    });
+    let Some(first) = compiling.next() else {
+        return false;
+    };
+    first == root_package_name && compiling.all(|name| name == root_package_name)
+}
+
 pub(super) fn failed_nextest_can_publish_dependencies(
     request: &crate::execution::contract::ExecutionRequestV1,
     events: &[crate::execution::contract::ExecutionEventV1],

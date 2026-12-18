@@ -250,6 +250,33 @@ fn eligible_compiler_failures_publish_for_exact_check_and_focused_lib_test() {
 }
 
 #[test]
+fn root_only_compilation_is_required_to_reuse_existing_dependencies() {
+    assert!(compiled_only_root_package(
+        &events("Compiling fixture-root v0.1.0\n", ""),
+        "fixture-root"
+    ));
+    assert!(!compiled_only_root_package(
+        &events(
+            "Compiling fixture-root v0.1.0\nCompiling dependency v1.0.0\n",
+            ""
+        ),
+        "fixture-root"
+    ));
+    assert!(!compiled_only_root_package(
+        &events("Compiling fixture-root v0.1.0\n", ""),
+        "fixture-root-other"
+    ));
+    assert!(!compiled_only_root_package(
+        &events("", "Compiling fixture-root v0.1.0\n"),
+        "fixture-root"
+    ));
+    assert!(!compiled_only_root_package(
+        &events("", "Checking fixture-root v0.1.0\n"),
+        "fixture-root"
+    ));
+}
+
+#[test]
 fn compiler_failure_evidence_must_be_stderr_and_match_root_manifest_and_target() {
     let snapshot = snapshot();
     let check = request("cargo check --locked --offline --tests");
