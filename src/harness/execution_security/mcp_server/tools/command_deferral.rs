@@ -8,6 +8,15 @@ pub(super) fn defer(
     confirmed_app_owned_gates: &[AppOwnedFullSuiteGate],
     diagnostic: Option<&Value>,
 ) -> Option<String> {
+    if access == BoundaryAccess::Implementation
+        && !valid_diagnostic(diagnostic)
+        && let Some(base) = command.strip_suffix(" -- --exact")
+        && is_unbounded_exact_library_test_base(base)
+    {
+        return Some(format!(
+            "Not executed by Kool.ad/e: this exact-filter libtest command bypasses the bounded Rust build configuration and can create an unbounded workspace target, causing a no-space stage-out failure. Rust test filters normally match substrings; `--exact` requires the full test name. Run this canonical focused test as a standalone command to verify the named test ran:\n`{base}`\nTo intentionally run exact-name diagnosis, retry with `full_suite_diagnostic` containing `kind`, `reference`, and `question`."
+        ));
+    }
     let gate = AppOwnedFullSuiteGate::from_command(command.trim())?;
     if access != BoundaryAccess::Implementation
         || !confirmed_app_owned_gates.contains(&gate)
@@ -16,6 +25,11 @@ pub(super) fn defer(
         return None;
     }
     Some("Deferred by Kool.ad/e: this canonical full Rust suite command was not executed during the implementation worker session because the application runs it during final verification. This is not a test result and does not establish success or failure. Run a focused test for the changed behavior instead. To run the full suite for a specific failure diagnosis or exact task requirement, retry with `full_suite_diagnostic` containing `kind` (`failure_diagnosis` or `task_requirement`), `reference`, and `question`.".into())
+}
+
+fn is_unbounded_exact_library_test_base(base: &str) -> bool {
+    crate::execution::docker::sandbox::is_report_offline_rust_command(base)
+        && base.split_ascii_whitespace().any(|token| token == "--lib")
 }
 
 fn valid_diagnostic(value: Option<&Value>) -> bool {
@@ -109,5 +123,64 @@ mod tests {
                 .is_some()
             );
         }
+    }
+
+    #[test]
+    fn defers_only_canonical_exact_library_tests_on_implementation_route() {
+        let cases = [
+            (
+                "cargo +1.98.1 test --locked --offline --lib parser::accepts_token -- --exact",
+                "cargo +1.98.1 test --locked --offline --lib parser::accepts_token",
+            ),
+            (
+                "cargo test --locked --offline --lib parser::accepts_token -- --exact",
+                "cargo test --locked --offline --lib parser::accepts_token",
+            ),
+        ];
+        for (command, canonical) in cases {
+            let deferred = defer(BoundaryAccess::Implementation, command, &[], None).unwrap();
+            assert!(deferred.contains("Not executed"));
+            assert!(deferred.contains("filters normally match substrings"));
+            assert!(deferred.contains(&format!("`{canonical}`")));
+            assert!(deferred.contains("named test ran"));
+        }
+
+        assert!(defer(BoundaryAccess::ReadOnly, cases[0].0, &[], None).is_none());
+        assert!(defer(BoundaryAccess::InvestigationBroker, cases[0].0, &[], None).is_none());
+        for variant in [
+            "cargo +1.98.1 test --locked --offline --lib parser::accepts_token -- --exact\n",
+            "cargo +1.98.1 test --locked --offline --lib parser::accepts_token -- --exact\r",
+            "cargo +1.98.1 test --locked --offline --lib parser::accepts_token",
+            "cargo +1.98.1 test --locked --offline --lib parser::accepts_token -- --exact --nocapture",
+            "cargo +1.98.1 test --locked --offline --lib parser::accepts-token -- --exact",
+            "cargo +1.98.1 test --locked --offline --tests parser::accepts_token -- --exact",
+            "cargo +1.98.1 test --locked --offline --lib parser::accepts_token -- --exact; true",
+        ] {
+            assert!(
+                defer(BoundaryAccess::Implementation, variant, &[], None).is_none(),
+                "unexpectedly deferred {variant}"
+            );
+        }
+    }
+
+    #[test]
+    fn valid_full_suite_diagnostic_allows_intentional_exact_test() {
+        let command = "cargo test --locked --offline --lib parser::accepts_token -- --exact";
+        let diagnostic = json!({
+            "kind": "failure_diagnosis",
+            "reference": "focused test reports a regression",
+            "question": "Does the exact test name reproduce it?"
+        });
+        assert!(
+            defer(
+                BoundaryAccess::Implementation,
+                command,
+                &[],
+                Some(&diagnostic)
+            )
+            .is_none()
+        );
+        let invalid = json!({"kind":"failure_diagnosis", "reference":"test"});
+        assert!(defer(BoundaryAccess::Implementation, command, &[], Some(&invalid)).is_some());
     }
 }
