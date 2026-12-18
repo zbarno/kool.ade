@@ -88,6 +88,12 @@ pub(super) fn load_from_work(
     if !valid || !prior_grant_matches(work, task, root, authorization)? {
         return Err(invalid_direction());
     }
+    crate::core::implementation::repair_checklist::preflight_source_change_markers(&direction.text)
+        .map_err(|error| {
+            StoreError::MalformedState(format!(
+                "durable repair source-change direction is invalid: {error:#}"
+            ))
+        })?;
     Ok(direction)
 }
 

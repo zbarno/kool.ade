@@ -4,7 +4,7 @@ use sha2::Digest as _;
 #[path = "task/not_applicable.rs"]
 mod not_applicable;
 #[path = "task/qa_correction.rs"]
-mod qa_correction;
+pub(crate) mod qa_correction;
 
 #[test]
 fn stale_or_same_context_review_cannot_advance_task_to_done() {

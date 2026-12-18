@@ -20,6 +20,23 @@ pub(in crate::core::implementation) use task_progress::{
 };
 
 #[cfg(test)]
+pub(crate) fn consolidated_repair_dispatch_authorized_for_test(
+    planning_store: &PlanningStore,
+    task: &crate::core::lifecycle::TaskRecord,
+    state: &Implementation,
+    policy_latest_uid: Option<&str>,
+    validated_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
+) -> anyhow::Result<bool> {
+    consolidated_repair_dispatch_authorized(
+        planning_store,
+        task,
+        state,
+        policy_latest_uid,
+        validated_direction,
+    )
+}
+
+#[cfg(test)]
 #[path = "lifecycle/tests.rs"]
 mod tests;
 

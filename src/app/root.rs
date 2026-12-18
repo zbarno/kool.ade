@@ -38,6 +38,10 @@ mod desktop_app;
 mod dialogs;
 mod implementation_controller;
 mod implementation_decision;
+#[cfg(test)]
+pub(crate) use implementation_decision::{
+    adopt_failed_checklist_for_test, current_blocking_scope_for_test,
+};
 mod onboarding;
 mod opportunity_actions;
 mod ownership_resolution;

@@ -27,9 +27,13 @@ pub(super) fn apply_task_event(
     event_uid: &str,
     proposal: TaskEvent,
 ) -> Result<TaskRecord, StoreError> {
-    if matches!(&proposal, TaskEvent::CorrectivePlanAdopted { .. }) {
+    if matches!(
+        &proposal,
+        TaskEvent::CorrectivePlanAdopted { .. }
+            | TaskEvent::FailedChecklistRemediationProposed { .. }
+    ) {
         return Err(StoreError::MalformedState(
-            "corrective plan adoption requires the atomic decision and lifecycle path".into(),
+            "corrective plan proposals require a dedicated atomic transaction".into(),
         ));
     }
     if matches!(
@@ -75,6 +79,26 @@ pub(super) fn apply_task_event(
             })
             .transpose()?,
         _ => None,
+    };
+    let dispatch_checks = match &proposal {
+        TaskEvent::ConsolidatedRepairDispatchClaimed { .. } => {
+            let authorization = snapshot
+                .record
+                .consolidated_repair
+                .as_ref()
+                .ok_or_else(|| StoreError::MalformedState("repair grant is missing".into()))?;
+            let work = crate::core::planning_work::load(store).map_err(|_| {
+                StoreError::MalformedState("planning work could not be revalidated".into())
+            })?;
+            super::corrective_plan_adoption::failed_checklist::revalidate_dispatch(
+                store,
+                &snapshot.record,
+                authorization,
+                &proposal,
+                &work,
+            )?
+        }
+        _ => Vec::new(),
     };
     if matches!(
         &proposal,
@@ -217,7 +241,11 @@ pub(super) fn apply_task_event(
             event,
             additional,
         )?;
-    } else if let Some(owner_check) = corrective_owner_check {
+    } else if corrective_owner_check.is_some() || !dispatch_checks.is_empty() {
+        let mut checks = dispatch_checks;
+        if let Some(owner_check) = corrective_owner_check {
+            checks.push(owner_check);
+        }
         append_transition_with_additional_checks(
             store,
             &path,
@@ -227,7 +255,7 @@ pub(super) fn apply_task_event(
             event,
             AdditionalTransition {
                 changes: Vec::new(),
-                checks: vec![owner_check],
+                checks,
             },
         )?;
     } else {

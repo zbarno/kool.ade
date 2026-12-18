@@ -1,9 +1,18 @@
 use crate::app::session::Project;
 
 mod code_review;
+mod failed_checklist;
 mod runtime_qa_evidence;
 mod task_relations;
 mod ticket;
+
+pub(in crate::app::root) fn invalidate_failed_checklist_preview(
+    project: &Project,
+    ticket: &str,
+    task_uid: &str,
+) {
+    failed_checklist::invalidate_task(project, ticket, task_uid);
+}
 
 pub(super) use ticket::for_ticket;
 pub(in crate::app::root::surface) fn board_phases(

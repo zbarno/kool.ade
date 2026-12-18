@@ -319,5 +319,20 @@ fn authorized_inner(
             return Ok(false);
         }
     }
+    if task
+        .corrective_plan
+        .as_ref()
+        .is_some_and(|plan| plan.failed_checklist.is_some())
+        && crate::core::lifecycle::validate_consumed_retry_context(
+            planning_store,
+            task,
+            context,
+            &summary,
+            &planning_work,
+        )
+        .is_err()
+    {
+        return Ok(false);
+    }
     Ok(true)
 }

@@ -225,6 +225,7 @@ pub(super) fn task_actor(event: &TaskEvent) -> LifecycleActor {
         TaskEvent::SpecReconciliationCorrectionRequested { .. } => LifecycleActor::User,
         TaskEvent::ConsolidatedRepairAuthorized { .. }
         | TaskEvent::CorrectivePlanAdopted { .. }
+        | TaskEvent::FailedChecklistRemediationProposed { .. }
         | TaskEvent::AuthorizeQaCorrection { .. } => LifecycleActor::User,
         TaskEvent::Start
         | TaskEvent::ImplementationFinished { .. }

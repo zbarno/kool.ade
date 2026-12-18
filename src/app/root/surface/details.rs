@@ -14,3 +14,11 @@ pub(super) mod specification_status;
 mod target_choices;
 mod task_detail;
 mod telemetry;
+
+pub(in crate::app::root) fn invalidate_failed_checklist_preview(
+    project: &crate::app::session::Project,
+    ticket: &str,
+    task_uid: &str,
+) {
+    lifecycle_ui::invalidate_failed_checklist_preview(project, ticket, task_uid);
+}

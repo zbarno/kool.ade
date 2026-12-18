@@ -9,7 +9,7 @@ pub(in crate::core::implementation::code_review) struct NewTestBinding {
     pub(in crate::core::implementation::code_review) command: String,
 }
 
-pub(super) fn report_bindings(
+pub(in crate::core::implementation::code_review) fn report_bindings(
     report: &str,
     checklist: &evidence::ValidatedRepairChecklist,
 ) -> anyhow::Result<Vec<NewTestBinding>> {

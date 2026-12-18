@@ -205,6 +205,24 @@ fn accepts_legacy_owner_without_feature_field() {
 }
 
 #[test]
+fn rejects_durable_source_change_markers_before_ordinary_repair_authorization() {
+    use sha2::Digest as _;
+
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    let (task, mut authorization, mut root) = fixture_records();
+    let text = "repair-checklist item-1 require-source-change=src/main.rs item-2 recover";
+    let direction = &mut root.task_decisions[0];
+    direction.text = text.into();
+    let digest = format!("{:x}", sha2::Sha256::digest(text.as_bytes()));
+    direction.authorization_receipt.subject_sha256 = digest.clone();
+    authorization.direction_sha256 = digest;
+    crate::core::planning_work::save(&store, &[root]).unwrap();
+
+    assert!(validate_direction(&store, &task, &authorization).is_err());
+}
+
+#[test]
 fn rejects_stale_task_binding_and_missing_owner_root() {
     let fixture = Fixture::new();
     let store = fixture.store();

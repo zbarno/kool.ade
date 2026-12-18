@@ -5,6 +5,10 @@ use crate::core::lifecycle::types::{is_git_oid, is_sha256, is_uuid};
 mod adoption;
 mod dispatch;
 mod eligibility;
+mod escalation;
+mod failed_checklist;
+#[cfg(test)]
+mod hash;
 mod items;
 mod validation;
 
@@ -46,6 +50,50 @@ pub struct CorrectivePlanV1 {
     pub prior_review_bindings: Vec<super::super::ConsolidatedRepairReviewBindingV1>,
     pub prior_grant: super::super::ConsolidatedRepairAuthorizationV1,
     pub items: Vec<CorrectivePlanItemV1>,
+    /// One bounded record of checklist-specific recovery after the final
+    /// changed-head review rejects the adopted plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_checklist: Option<Box<FailedChecklistRemediationV1>>,
+}
+
+/// Evidence that a new changed-head repair explicitly retested each failed
+/// item from the exact prior corrective checklist.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FailedChecklistRemediationV1 {
+    pub prior_plan: Box<CorrectivePlanV1>,
+    pub prior_decision_uid: String,
+    pub rejected_receipt_uid: String,
+    pub rejected_head_sha: String,
+    pub rejected_diff_sha256: String,
+    pub rejected_subject_sha256: String,
+    pub blocking_finding_ids: Vec<String>,
+    /// Digest of the durable typed review receipt; the transaction verifies it.
+    pub review_receipt_sha256: String,
+    /// New operator direction; its checklist markers identify revised items.
+    pub revised_decision_uid: String,
+    pub revised_direction_text: String,
+    /// Ordered immutable identity mapping for every revised checklist marker.
+    pub prior_item_uids: Vec<String>,
+    /// Exact set of prior checklist item indexes independently found to fail.
+    pub failed_item_indexes: Vec<u8>,
+    pub bindings: Vec<FailedChecklistFindingBindingV1>,
+}
+
+/// One exact failed prior checklist item / blocking finding association.
+/// Finding IDs may repeat across different prior item indexes.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FailedChecklistFindingBindingV1 {
+    pub finding_id: String,
+    pub prior_item_index: u8,
+    pub prior_item_uid: String,
+}
+
+/// Transaction-validated evidence required to adopt a failed-checklist repair.
+pub(in crate::core::lifecycle) struct FailedChecklistAdoptionEvidence<'a> {
+    pub validated_failed_pairs: &'a [FailedChecklistFindingBindingV1],
+    pub review_receipt_sha256: &'a str,
 }
 
 impl CorrectivePlanV1 {
@@ -75,6 +123,10 @@ impl CorrectivePlanV1 {
                     .iter()
                     .all(|prior| prior.item_uid != item.item_uid)
             })
+            && self
+                .failed_checklist
+                .as_ref()
+                .is_none_or(|failed| failed.well_formed())
     }
 }
 
@@ -86,6 +138,18 @@ impl CorrectivePlanAnchorV1 {
             && is_sha256(&self.review_history_sha256)
             && self.review_history_revision > 0
             && is_sha256(&self.plan_items_sha256)
+    }
+}
+
+/// Hash checklist items and, for a failed-checklist recovery, its exact
+/// provenance so altered item-to-finding mappings invalidate the anchor.
+pub fn plan_items_sha256(
+    items: &[CorrectivePlanItemV1],
+    failed_checklist: Option<&FailedChecklistRemediationV1>,
+) -> Option<String> {
+    match failed_checklist {
+        Some(failed) => digest(&(items, failed)),
+        None => digest(items),
     }
 }
 

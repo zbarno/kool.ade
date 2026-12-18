@@ -1,9 +1,19 @@
+use std::collections::BTreeMap;
+
+pub(crate) struct Checklist {
+    pub(crate) items: Vec<u8>,
+    pub(crate) required_sources: BTreeMap<u8, String>,
+    pub(crate) required_tests: BTreeMap<u8, String>,
+}
+
 /// Optional syntax is standalone `repair-checklist` plus contiguous `item-1`..`item-N`
 /// tokens (2 <= N <= 12), read only from the latest validated direction's text.
-pub(crate) fn items(
+/// Source-change markers are validated here so authorization and request
+/// construction apply the same syntax rules.
+pub(crate) fn parse(
     direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
     latest_decision_uid: Option<&str>,
-) -> anyhow::Result<Option<Vec<u8>>> {
+) -> anyhow::Result<Option<Checklist>> {
     let Some(direction) = direction else {
         return Ok(None);
     };
@@ -16,13 +26,40 @@ pub(crate) fn items(
         Some(direction.decision_uid.as_str()) == latest_decision_uid,
         "Checklist direction is not the latest validated decision"
     );
-    let tokens = direction.text.split_whitespace().collect::<Vec<_>>();
+    parse_text(&direction.text)
+}
+
+/// Validates opt-in source-change syntax before its raw direction is persisted
+/// or used to authorize a repair. Historical directions without these markers
+/// remain readable.
+pub(crate) fn preflight_source_change_markers(text: &str) -> anyhow::Result<()> {
+    if !has_item_level_markers(text) {
+        return Ok(());
+    }
+    parse_text(text).map(|_| ())
+}
+
+pub(crate) fn has_item_level_markers(text: &str) -> bool {
+    text.split_whitespace()
+        .any(|token| token.starts_with("require-source-change") || is_singular_test_marker(token))
+}
+
+fn is_singular_test_marker(token: &str) -> bool {
+    token.starts_with("require-new-rust-test") && !token.starts_with("require-new-rust-tests")
+}
+
+fn parse_text(text: &str) -> anyhow::Result<Option<Checklist>> {
+    let tokens = text.split_whitespace().collect::<Vec<_>>();
     let triggers = tokens
         .iter()
         .enumerate()
         .filter_map(|(index, token)| (*token == "repair-checklist").then_some(index))
         .collect::<Vec<_>>();
     if triggers.is_empty() {
+        anyhow::ensure!(
+            !has_item_level_markers(text),
+            "Item-level repair markers require a repair-checklist"
+        );
         return Ok(None);
     }
     anyhow::ensure!(
@@ -30,8 +67,14 @@ pub(crate) fn items(
         "Use repair-checklist exactly once in the latest direction"
     );
     let trigger = triggers[0];
+    anyhow::ensure!(
+        !tokens[..trigger].iter().any(|token| {
+            token.starts_with("require-source-change") || is_singular_test_marker(token)
+        }),
+        "Item-level repair markers must follow the repair-checklist"
+    );
     let mut numbers = Vec::new();
-    for (index, token) in tokens.into_iter().enumerate() {
+    for (index, token) in tokens.iter().enumerate() {
         if token.starts_with("item-") {
             anyhow::ensure!(
                 index > trigger,
@@ -52,6 +95,7 @@ pub(crate) fn items(
             numbers.push(number);
         }
     }
+    let ordered_numbers = numbers.clone();
     numbers.sort_unstable();
     anyhow::ensure!(
         (2..=12).contains(&numbers.len())
@@ -61,7 +105,155 @@ pub(crate) fn items(
                 .all(|(i, n)| *n as usize == i + 1),
         "repair-checklist requires unique contiguous standalone tokens item-1 through item-N, with N from 2 to 12"
     );
-    Ok(Some(numbers))
+    let has_item_markers = has_item_level_markers(text);
+    if has_item_markers {
+        anyhow::ensure!(
+            tokens.contains(&"require-new-rust-tests"),
+            "Item-level repair markers require the exact require-new-rust-tests marker"
+        );
+        anyhow::ensure!(
+            ordered_numbers == numbers,
+            "Source-change markers require checklist items in canonical order"
+        );
+    }
+    let mut active_item = None;
+    let mut required_sources = BTreeMap::new();
+    let mut required_tests = BTreeMap::new();
+    let mut distinct_tests = std::collections::BTreeSet::new();
+    for token in tokens.iter().skip(trigger + 1) {
+        if let Some(number) = numbers
+            .iter()
+            .copied()
+            .find(|number| *token == format!("item-{number}"))
+        {
+            active_item = Some(number);
+            continue;
+        }
+        if token.starts_with("require-source-change") {
+            let Some(path) = token.strip_prefix("require-source-change=") else {
+                anyhow::bail!(
+                    "Invalid source-change marker; use require-source-change=src/path.rs"
+                );
+            };
+            let Some(number) = active_item else {
+                anyhow::bail!("Source-change marker must follow its checklist item marker");
+            };
+            anyhow::ensure!(
+                safe_required_source_path(path),
+                "Invalid required production source path"
+            );
+            anyhow::ensure!(
+                required_sources.insert(number, path.to_owned()).is_none(),
+                "Checklist item has duplicate source-change markers"
+            );
+            continue;
+        }
+        if is_singular_test_marker(token) {
+            let Some(test) = token.strip_prefix("require-new-rust-test=") else {
+                anyhow::bail!("Invalid test marker; use require-new-rust-test=rust_identifier");
+            };
+            let Some(number) = active_item else {
+                anyhow::bail!("Test marker must follow its checklist item marker");
+            };
+            anyhow::ensure!(
+                rust_identifier(test),
+                "Invalid required Rust test identifier"
+            );
+            anyhow::ensure!(
+                required_tests.insert(number, test.to_owned()).is_none(),
+                "Checklist item has duplicate required test markers"
+            );
+            anyhow::ensure!(
+                distinct_tests.insert(test.to_owned()),
+                "Required Rust test names must be distinct across checklist items"
+            );
+        }
+    }
+    Ok(Some(Checklist {
+        items: numbers,
+        required_sources,
+        required_tests,
+    }))
+}
+
+pub(crate) fn items(
+    direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
+    latest_decision_uid: Option<&str>,
+) -> anyhow::Result<Option<Vec<u8>>> {
+    Ok(parse(direction, latest_decision_uid)?.map(|checklist| checklist.items))
+}
+
+pub(crate) fn safe_required_source_path(path: &str) -> bool {
+    if path.len() > 192
+        || !path.starts_with("src/")
+        || !path.ends_with(".rs")
+        || path.contains('\\')
+        || !path
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'/' | b'.'))
+    {
+        return false;
+    }
+    path.split('/').all(|component| {
+        if component.is_empty() || component == "." || component == ".." {
+            return false;
+        }
+        let lower = component.to_ascii_lowercase();
+        let stem = lower.strip_suffix(".rs").unwrap_or(&lower);
+        !component.starts_with('.')
+            && !component.contains("..")
+            && !matches!(stem, "test" | "tests" | "fixture" | "fixtures")
+            && ![
+                "test_",
+                "tests_",
+                "fixture_",
+                "fixtures_",
+                "test-",
+                "tests-",
+                "fixture-",
+                "fixtures-",
+            ]
+            .iter()
+            .any(|prefix| stem.starts_with(prefix))
+            && [
+                "_test",
+                "_tests",
+                "_test_support",
+                "_tests_support",
+                "-test",
+                "-tests",
+                "-test-support",
+                "-tests-support",
+                "_fixture",
+                "_fixtures",
+                "-fixture",
+                "-fixtures",
+            ]
+            .iter()
+            .all(|suffix| !stem.ends_with(suffix))
+    })
+}
+
+pub(crate) fn rust_identifier(name: &str) -> bool {
+    if name == "_" || name.len() > 256 {
+        return false;
+    }
+    let mut characters = name.chars();
+    characters
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
+}
+
+pub(crate) fn test_leaf(name: &str) -> Option<&str> {
+    let mut parts = name.split("::");
+    let first = parts.next()?;
+    let last = name.rsplit("::").next()?;
+    (parts.all(rust_identifier) && rust_identifier(first) && rust_identifier(last)).then_some(last)
+}
+
+pub(crate) fn required_test_name_matches(required: &str, reported: &str) -> bool {
+    test_leaf(reported) == Some(required)
 }
 
 pub(crate) fn requires_new_rust_tests(
@@ -76,86 +268,5 @@ pub(crate) fn requires_new_rust_tests(
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    pub(crate) fn direction(text: &str) -> crate::core::planning_work::TaskDecisionRecordV1 {
-        use crate::core::planning_work::TaskDecisionRecordV1;
-        use sha2::Digest as _;
-        let task = "00000000-0000-4000-8000-000000000010";
-        let mut value: TaskDecisionRecordV1 = serde_json::from_value(serde_json::json!({
-            "schemaVersion": 1, "decisionUid": "00000000-0000-4000-8000-000000000011", "taskUid": task,
-            "taskIntentUid": "00000000-0000-4000-8000-000000000012", "taskIntentCycleUid": null,
-            "featureUid": "00000000-0000-4000-8000-000000000013", "taskSpecSha256": "a".repeat(64),
-            "approvedPlanSha256": "b".repeat(64), "sourceMessageId": "direction-message", "sourceContextSha256": "c".repeat(64),
-            "source": "explicit_implementation_direction", "authority": "user", "authorizationReceipt": {
-                "schemaVersion": 1, "receiptUid": "00000000-0000-4000-8000-000000000014", "taskUid": task,
-                "taskIntentUid": "00000000-0000-4000-8000-000000000012", "featureUid": "00000000-0000-4000-8000-000000000013",
-                "taskSpecSha256": "a".repeat(64), "approvedPlanSha256": "b".repeat(64), "sourceContextSha256": "c".repeat(64),
-                "sourceMessageId": "direction-message", "subjectSha256": "", "recordedAtUnixMs": 1
-            }, "affectedRequirementIds": [], "createdAtUnixMs": 1, "createdRevision": 1, "status": "active", "text": text
-        })).unwrap();
-        value.authorization_receipt.subject_sha256 =
-            format!("{:x}", sha2::Sha256::digest(text.as_bytes()));
-        value
-    }
-
-    #[test]
-    fn parses_only_current_exact_contiguous_checklist_tokens() {
-        let uid = "00000000-0000-4000-8000-000000000011";
-        assert_eq!(
-            items(
-                Some(&direction("fix issues repair-checklist item-1 item-2")),
-                Some(uid)
-            )
-            .unwrap(),
-            Some(vec![1, 2])
-        );
-        assert_eq!(
-            items(Some(&direction("item-1 item-2")), Some(uid)).unwrap(),
-            None
-        );
-        assert!(
-            items(
-                Some(&direction("repair-checklist item-1 item-3")),
-                Some(uid)
-            )
-            .is_err()
-        );
-        assert!(
-            items(
-                Some(&direction("repair-checklist item-1 item-2,")),
-                Some(uid)
-            )
-            .is_err()
-        );
-        assert!(
-            items(
-                Some(&direction("repair-checklist item-1 item-1")),
-                Some(uid)
-            )
-            .is_err()
-        );
-        assert!(
-            items(
-                Some(&direction("repair-checklist item-1 item-13")),
-                Some(uid)
-            )
-            .is_err()
-        );
-        assert!(
-            items(
-                Some(&direction("repair-checklist item-01 item-2")),
-                Some(uid)
-            )
-            .is_err()
-        );
-        assert!(
-            items(
-                Some(&direction("repair-checklist item-1 item-2")),
-                Some("00000000-0000-4000-8000-000000000099")
-            )
-            .is_err()
-        );
-    }
-}
+#[path = "repair_checklist/tests.rs"]
+pub(crate) mod tests;

@@ -21,6 +21,8 @@ pub(crate) use integration::{
     validate_integration, workflow_qa_checkout, workflow_qa_workspace,
 };
 mod lifecycle;
+#[cfg(test)]
+pub(crate) use lifecycle::consolidated_repair_dispatch_authorized_for_test;
 mod pr_refresh;
 mod publication;
 #[cfg(target_os = "linux")]
@@ -62,8 +64,9 @@ pub use board_states::{
     BOARD_COLUMNS, board_column, load_board_states, load_board_states_with_store,
 };
 pub(crate) use code_review::{
-    CodeReviewArbitrationContext, ManagerCodeReviewFindings, finding_fingerprint,
-    manager_findings_for_interrupted_repair, manager_findings_for_task, receipt_binding,
+    CodeReviewArbitrationContext, ManagerCodeReviewFindings, failed_checklist_evidence,
+    finding_fingerprint, manager_findings_for_interrupted_repair, manager_findings_for_task,
+    receipt_binding,
 };
 pub use controller::Controller;
 pub(crate) use controller::ProjectStartRequest;

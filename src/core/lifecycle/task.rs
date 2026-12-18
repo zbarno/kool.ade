@@ -8,7 +8,11 @@ mod events;
 mod qa;
 mod qa_correction;
 mod transitions;
-pub use corrective_plan::{CorrectivePlanAnchorV1, CorrectivePlanItemV1, CorrectivePlanV1};
+pub(in crate::core::lifecycle) use corrective_plan::FailedChecklistAdoptionEvidence;
+pub use corrective_plan::{
+    CorrectivePlanAnchorV1, CorrectivePlanItemV1, CorrectivePlanV1,
+    FailedChecklistFindingBindingV1, FailedChecklistRemediationV1, plan_items_sha256,
+};
 pub(crate) use corrective_plan::{PriorGrantDecisionScope, prior_grant_decision_matches};
 pub use events::TaskEvent;
 pub use qa::{BoundScenarioObservationsV1, QaExecutionStateV1, QaExecutionStatusV1};

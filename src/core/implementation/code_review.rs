@@ -11,6 +11,7 @@ const MAX_EVIDENCE_ITEM: usize = 12 * 1024;
 const RECEIPT_FILE: &str = "code-review-v1.json";
 
 pub(super) mod checklist_evidence;
+mod failed_checklist;
 mod recovery;
 mod subject;
 mod verdict;
@@ -21,6 +22,8 @@ pub(in crate::core::implementation) use recovery::{
 };
 pub(in crate::core::implementation) use review::{VerifiedReviewOutcome, VerifiedReviewProof};
 use subject::ReviewSubject;
+
+pub(crate) use failed_checklist::failed_checklist_evidence;
 
 #[cfg(test)]
 pub(super) fn review_verified(

@@ -45,6 +45,11 @@ impl TaskRecord {
 
     pub fn apply(&mut self, expected_revision: u64, event: TaskEvent) -> Result<(), String> {
         self.validate()?;
+        if matches!(&event, TaskEvent::FailedChecklistRemediationProposed { .. }) {
+            return Err(
+                "failed-checklist adoption requires its dedicated lifecycle transaction".into(),
+            );
+        }
         if self.revision != expected_revision {
             return Err("task revision is stale".into());
         }

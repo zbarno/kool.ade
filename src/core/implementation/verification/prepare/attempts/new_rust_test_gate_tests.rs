@@ -6,6 +6,7 @@ fn citation() -> Citation {
         item: 4,
         marker: "direction_item=decision/4".to_owned(),
         test: "accepts_new_value".to_owned(),
+        reported_test: "accepts_new_value".to_owned(),
         changed_path: "src/parser.rs".to_owned(),
     }
 }
@@ -196,6 +197,52 @@ fn counts_only_positive_real_test_rows_and_exact_rust_path_segments() {
         true,
         "accepts_new_value"
     ));
+}
+
+#[test]
+fn qualified_citations_match_exact_modules_and_leaf_citations_must_be_unambiguous() {
+    let one_module = "test repair::loads_state ... ok";
+    let other_module = "test storage::loads_state ... ok";
+    assert!(output::output_proves_test(
+        one_module,
+        false,
+        "repair::loads_state"
+    ));
+    assert!(!output::output_proves_test(
+        other_module,
+        false,
+        "repair::loads_state"
+    ));
+    assert!(output::output_proves_test(one_module, false, "loads_state"));
+    assert!(!output::output_proves_test(
+        &format!("{one_module}\n{other_module}"),
+        false,
+        "loads_state"
+    ));
+}
+
+#[test]
+fn qualified_citation_requires_an_exact_qualified_passing_row() {
+    let cited = Citation {
+        reported_test: "repair::loads_state".into(),
+        ..citation()
+    };
+    let exact = evidence(
+        "cargo +1.98.1 test --lib",
+        "test repair::loads_state ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored",
+        serde_json::Value::Null,
+    );
+    let wrong_module = evidence(
+        "cargo +1.98.1 test --lib",
+        "test storage::loads_state ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored",
+        serde_json::Value::Null,
+    );
+    assert!(
+        validate_after_checks(Some(std::slice::from_ref(&cited)), &[exact])
+            .unwrap()
+            .is_some()
+    );
+    assert!(validate_after_checks(Some(&[cited]), &[wrong_module]).is_err());
 }
 
 #[test]

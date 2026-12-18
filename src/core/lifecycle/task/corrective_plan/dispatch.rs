@@ -47,7 +47,9 @@ impl super::super::TaskRecord {
         self.corrective_dispatch_is_valid()
             && grant.consumed
             && self.repair_attempts as usize
-                == super::super::MAX_REVIEW_ATTEMPTS + super::super::MAX_REPAIR_ATTEMPTS as usize
+                == super::super::MAX_REVIEW_ATTEMPTS
+                    + super::super::MAX_REPAIR_ATTEMPTS as usize
+                    + usize::from(plan.failed_checklist.is_some())
             && self.review_history.last().is_some_and(|last| {
                 last.receipt_uid == plan.rejected_receipt_uid
                     && last.subject_sha256 == plan.rejected_diff_sha256

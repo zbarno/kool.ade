@@ -6,13 +6,27 @@ use crate::core::planning_work::{
 mod prior_decision;
 pub(super) use prior_decision::bind_prior_decision;
 
-pub(super) fn exhausted_task_for_adoption() -> TaskRecord {
+pub(super) fn exhausted_task_for_adoption(
+    task_spec_sha256: &str,
+    approved_plan_sha256: &str,
+    planning_item_uid: &str,
+) -> TaskRecord {
     use crate::core::lifecycle::{
         ConsolidatedRepairAuthorizationV1, ConsolidatedRepairReviewBindingV1, GateActor,
         GateDecision, TaskEvent,
     };
 
-    let (mut task, request) = exhausted_incomplete_desktop_task();
+    let (mut task, mut request) = exhausted_incomplete_desktop_task();
+    task.task_spec_sha256 = Some(task_spec_sha256.into());
+    task.approved_plan_sha256 = approved_plan_sha256.into();
+    task.planning_item_uid = Some(planning_item_uid.into());
+    task.consolidated_repair
+        .as_mut()
+        .unwrap()
+        .approved_plan_sha256 = approved_plan_sha256.into();
+    request.approved_spec_hash = approved_plan_sha256.into();
+    request.planning_item_uid = Some(planning_item_uid.into());
+    task.qa_execution.as_mut().unwrap().request = Some(request.clone());
     let qa_authorization = authorization(&task, &request);
     task.apply(
         task.revision,
@@ -255,6 +269,7 @@ pub(super) fn proposal(
         prior_review_bindings: prior_review_bindings.clone(),
         prior_grant: prior.clone(),
         items,
+        failed_checklist: None,
     };
     let prior_grant_sha256 = hash(&serde_json::to_vec(&prior).unwrap());
     let authorization = crate::core::lifecycle::ConsolidatedRepairAuthorizationV1 {

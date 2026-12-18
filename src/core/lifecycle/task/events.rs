@@ -47,6 +47,13 @@ pub enum TaskEvent {
         authorization: Box<super::super::ConsolidatedRepairAuthorizationV1>,
         plan: Box<super::super::CorrectivePlanV1>,
     },
+    /// Proposes one checklist-specific recovery after the adopted plan's
+    /// changed-head implementation receives a fresh independent rejection.
+    /// This event is not accepted by generic task transitions; a dedicated
+    /// atomic store transaction must validate and persist it.
+    FailedChecklistRemediationProposed {
+        plan: Box<super::super::CorrectivePlanV1>,
+    },
     ConsolidatedRepairDispatchClaimed {
         review_subject_sha256: String,
         reviewed_head_sha: String,

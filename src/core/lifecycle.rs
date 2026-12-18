@@ -39,17 +39,29 @@ pub use store::{
     CurrentImplementationEvidenceV1, DeploymentEvidenceV1, LifecycleActor, LifecycleEventKind,
     LifecycleEventRecord, LifecycleStore, PullRequestPreparation, PullRequestPublicationState,
 };
+use task::FailedChecklistAdoptionEvidence;
+
+pub(crate) fn validate_consumed_retry_context(
+    planning_store: &crate::artifacts::planning_store::PlanningStore,
+    task: &TaskRecord,
+    context: &crate::core::implementation::ManagerRepairContextV1,
+    summary: &crate::core::implementation::ManagerCodeReviewFindings,
+    work: &[crate::core::planning_work::Work],
+) -> Result<(), crate::artifacts::planning_store::StoreError> {
+    store::validate_consumed_retry_context(planning_store, task, context, summary, work)
+}
 pub use task::{
     ConsolidatedRepairAuthorizationV1, ConsolidatedRepairReviewBindingV1, CorrectivePlanAnchorV1,
-    CorrectivePlanItemV1, CorrectivePlanV1, QaCorrectionAuthorizationV1, QaExecutionStateV1,
-    QaExecutionStatusV1, TaskEvent, TaskRecord,
+    CorrectivePlanItemV1, CorrectivePlanV1, FailedChecklistFindingBindingV1,
+    FailedChecklistRemediationV1, QaCorrectionAuthorizationV1, QaExecutionStateV1,
+    QaExecutionStatusV1, TaskEvent, TaskRecord, plan_items_sha256,
 };
 pub(crate) use task::{PriorGrantDecisionScope, prior_grant_decision_matches};
 pub use types::{FeaturePhase, GateActor, GateDecision, GateReceipt, TaskPhase};
 
 #[cfg(test)]
 #[path = "lifecycle/tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "lifecycle/test_support.rs"]

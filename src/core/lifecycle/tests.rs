@@ -202,4 +202,4 @@ mod feature;
 #[path = "tests/receipts.rs"]
 mod receipts;
 #[path = "tests/task.rs"]
-mod task;
+pub(crate) mod task;

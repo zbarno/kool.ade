@@ -60,6 +60,27 @@ impl KooladeApp {
         if text.trim().is_empty() {
             return false;
         }
+        if text.len() > crate::core::planning_work::MAX_TASK_DECISION_BYTES {
+            self.toasts
+                .warning("This implementation direction is too large to save safely.");
+            return false;
+        }
+        let source_change_markers =
+            crate::core::implementation::repair_checklist::has_item_level_markers(&text);
+        if source_change_markers && (qa_correction || consolidated_repair_binding.is_none()) {
+            self.toasts.warning(
+                "Source-change markers are only supported for Manager repair approval directions.",
+            );
+            return false;
+        }
+        if let Err(error) =
+            crate::core::implementation::repair_checklist::preflight_source_change_markers(&text)
+        {
+            self.toasts.warning(format!(
+                "Cannot save this implementation direction: {error:#}"
+            ));
+            return false;
+        }
         project.task_chats.ensure_loaded(&project.chat_slug);
         let mut message = ChatMessage::new(ChatRole::User, &text, Some(key.into()));
         let detail = project
@@ -112,11 +133,6 @@ impl KooladeApp {
             );
             return false;
         };
-        if text.len() > crate::core::planning_work::MAX_TASK_DECISION_BYTES {
-            self.toasts
-                .warning("This implementation direction is too large to save safely.");
-            return false;
-        }
         let task = match task_for_document(&project.state.planning_store, &metadata.uid) {
             Ok(task) => task,
             Err(error) => {

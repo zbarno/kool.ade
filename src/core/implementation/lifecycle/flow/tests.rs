@@ -77,6 +77,7 @@ fn saved_candidate_fixture(
             prior_review_bindings: Vec::new(),
             prior_grant: authorization,
             items: Vec::new(),
+            failed_checklist: None,
         }),
         qa_correction_authorization: None,
         runtime_qa: None,

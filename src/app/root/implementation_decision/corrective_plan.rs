@@ -2,6 +2,8 @@ use super::consolidated_repair;
 use super::{KooladeApp, Screen};
 use crate::{app::session::Project, core::lifecycle::LifecycleStore};
 
+mod failed_checklist;
+
 impl KooladeApp {
     pub(in crate::app::root) fn adopt_corrective_plan(
         &mut self,
@@ -23,6 +25,9 @@ impl KooladeApp {
                 true
             }
             Err(error) => {
+                if binding.failed_checklist.is_some() {
+                    self.invalidate_failed_checklist_preview(key, &binding.task_uid);
+                }
                 self.toasts.warning(format!("{error:#}"));
                 false
             }
@@ -36,6 +41,9 @@ pub(super) fn adopt(
     binding: &crate::ui::task_detail::CorrectivePlanAdoptionBinding,
     instructions: &[String],
 ) -> anyhow::Result<()> {
+    if binding.failed_checklist.is_some() {
+        return failed_checklist::adopt(project, ticket, binding, instructions);
+    }
     validate_instructions(instructions)?;
     let document = project
         .task_documents
@@ -178,6 +186,7 @@ pub(super) fn adopt(
         prior_review_bindings: prior_review_bindings.clone(),
         prior_grant: prior.clone(),
         items: plan_items,
+        failed_checklist: None,
     };
     let mut authorization = crate::core::lifecycle::ConsolidatedRepairAuthorizationV1 {
         task_uid: task.task_uid.clone(),

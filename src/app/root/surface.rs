@@ -693,3 +693,15 @@ impl Surface for KooladeApp {
 
     details::specification_status::specification_status_surface_methods!();
 }
+
+impl KooladeApp {
+    pub(in crate::app::root) fn invalidate_failed_checklist_preview(
+        &self,
+        ticket: &str,
+        task_uid: &str,
+    ) {
+        if let Screen::Connected(project) = &self.screen {
+            details::invalidate_failed_checklist_preview(project, ticket, task_uid);
+        }
+    }
+}
