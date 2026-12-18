@@ -130,6 +130,196 @@ fn authorization(
 }
 
 #[test]
+fn post_qa_changes_requested_allows_one_fresh_consolidated_repair_and_review() {
+    let (mut task, request) = exhausted_incomplete_desktop_task();
+    let qa_authorization = authorization(&task, &request);
+    task.apply(
+        task.revision,
+        TaskEvent::AuthorizeQaCorrection {
+            authorization: qa_authorization,
+        },
+    )
+    .unwrap();
+    task.apply(
+        task.revision,
+        TaskEvent::ImplementationFinished {
+            code_sha256: "d".repeat(64),
+        },
+    )
+    .unwrap();
+    let mut correction_review = receipt(
+        GateActor::IndependentReviewer,
+        GateDecision::ChangesRequested,
+        &task.task_uid,
+    );
+    correction_review.subject_sha256 = "d".repeat(64);
+    correction_review.reviewer_run_id = Some(id());
+    correction_review.reviewer_session_id = Some(id());
+    let correction_head = "9".repeat(40);
+    let correction_subject = "8".repeat(64);
+    task.apply(
+        task.revision,
+        TaskEvent::CodeReview {
+            receipt: correction_review.clone(),
+            reviewed_head_sha: correction_head.clone(),
+            review_subject_sha256: correction_subject.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(task.review_history.len(), 9);
+    assert!(task.can_receive_consolidated_repair_approval());
+
+    let prior = task.consolidated_repair.as_ref().unwrap().clone();
+    let mut prior_review_bindings = prior.prior_review_bindings.clone();
+    prior_review_bindings.push(ConsolidatedRepairReviewBindingV1 {
+        review_receipt_uid: prior.review_receipt_uid.clone(),
+        review_subject_sha256: prior.review_subject_sha256.clone(),
+        review_diff_sha256: prior.review_diff_sha256.clone(),
+        reviewed_head_sha: prior.reviewed_head_sha.clone(),
+    });
+    let authorization = ConsolidatedRepairAuthorizationV1 {
+        task_uid: task.task_uid.clone(),
+        approved_plan_sha256: task.approved_plan_sha256.clone(),
+        source_message_id: id(),
+        source_context_sha256: "1".repeat(64),
+        direction_decision_uid: id(),
+        direction_revision: prior.direction_revision + 1,
+        direction_created_at_unix_ms: correction_review.recorded_at_unix_ms + 1,
+        direction_sha256: "2".repeat(64),
+        review_receipt_uid: correction_review.receipt_uid.clone(),
+        review_subject_sha256: correction_subject,
+        review_diff_sha256: correction_review.subject_sha256.clone(),
+        reviewed_head_sha: correction_head.clone(),
+        blocking_finding_ids: vec!["finding-fresh".into()],
+        authorized_at_revision: task.revision,
+        consumed: false,
+        prior_review_bindings,
+    };
+    let mut stale_authorization = authorization.clone();
+    stale_authorization.authorized_at_revision = task
+        .qa_correction_authorization
+        .as_ref()
+        .unwrap()
+        .authorized_at_revision;
+    assert!(!task.can_authorize_consolidated_repair(&stale_authorization));
+    task.apply(
+        task.revision,
+        TaskEvent::ConsolidatedRepairAuthorized {
+            authorization: authorization.clone(),
+        },
+    )
+    .unwrap();
+    assert!(!task.can_receive_consolidated_repair_approval());
+    assert!(
+        task.apply(
+            task.revision,
+            TaskEvent::ConsolidatedRepairAuthorized {
+                authorization: authorization.clone(),
+            },
+        )
+        .is_err()
+    );
+    task.apply(
+        task.revision,
+        TaskEvent::ConsolidatedRepairDispatchClaimed {
+            review_subject_sha256: authorization.review_subject_sha256.clone(),
+            reviewed_head_sha: authorization.reviewed_head_sha.clone(),
+            blocking_finding_ids: authorization.blocking_finding_ids.clone(),
+        },
+    )
+    .unwrap();
+    task.apply(task.revision, TaskEvent::BeginConsolidatedRepair)
+        .unwrap();
+    assert_eq!(task.repair_attempts, 8);
+    assert_eq!(task.review_history.len(), 9);
+    assert!(!task.has_active_qa_correction());
+
+    task.apply(
+        task.revision,
+        TaskEvent::ImplementationFinished {
+            code_sha256: "e".repeat(64),
+        },
+    )
+    .unwrap();
+    let mut final_review = receipt(
+        GateActor::IndependentReviewer,
+        GateDecision::ChangesRequested,
+        &task.task_uid,
+    );
+    final_review.subject_sha256 = "e".repeat(64);
+    final_review.reviewer_run_id = Some(id());
+    final_review.reviewer_session_id = Some(id());
+    assert_ne!(
+        final_review.reviewer_run_id,
+        correction_review.reviewer_run_id
+    );
+    assert_ne!(
+        final_review.reviewer_session_id,
+        correction_review.reviewer_session_id
+    );
+    assert!(
+        task.apply(
+            task.revision,
+            TaskEvent::CodeReview {
+                receipt: final_review.clone(),
+                reviewed_head_sha: correction_head,
+                review_subject_sha256: "5".repeat(64),
+            },
+        )
+        .is_err()
+    );
+    task.apply(
+        task.revision,
+        TaskEvent::CodeReview {
+            receipt: final_review.clone(),
+            reviewed_head_sha: "f".repeat(40),
+            review_subject_sha256: "5".repeat(64),
+        },
+    )
+    .unwrap();
+    assert_eq!(task.review_history.len(), 10);
+    assert_eq!(task.repair_attempts, 8);
+    assert_eq!(
+        task.review_history[8].receipt_uid,
+        task.consolidated_repair
+            .as_ref()
+            .unwrap()
+            .review_receipt_uid
+    );
+    assert_eq!(
+        task.review_history[8].decision,
+        GateDecision::ChangesRequested
+    );
+    assert!(!task.can_receive_consolidated_repair_approval());
+    assert!(task.validate().is_ok());
+    let mut tampered_tenth_receipt = task.clone();
+    tampered_tenth_receipt.review_history[9].subject_sha256 = "a".repeat(64);
+    assert!(tampered_tenth_receipt.validate().is_err());
+    let mut stale_saved_history = task.clone();
+    stale_saved_history
+        .consolidated_repair
+        .as_mut()
+        .unwrap()
+        .authorized_at_revision = stale_saved_history
+        .qa_correction_authorization
+        .as_ref()
+        .unwrap()
+        .authorized_at_revision;
+    assert!(stale_saved_history.validate().is_err());
+    assert!(
+        task.apply(
+            task.revision,
+            TaskEvent::CodeReview {
+                receipt: final_review,
+                reviewed_head_sha: "c".repeat(40),
+                review_subject_sha256: "f".repeat(64),
+            },
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn qa_correction_is_one_shot_and_requires_new_diff_head_and_qa_request() {
     let (mut task, request) = exhausted_incomplete_desktop_task();
     assert_eq!(task.repair_attempts, 7);

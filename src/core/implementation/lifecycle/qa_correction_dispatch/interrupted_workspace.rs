@@ -40,6 +40,9 @@ pub(in crate::core::implementation) fn record_failed_workspace(
     else {
         return Ok(());
     };
+    if !task.has_active_qa_correction() {
+        return Ok(());
+    }
     let Some(authorization) = task.qa_correction_authorization.as_ref() else {
         return Ok(());
     };

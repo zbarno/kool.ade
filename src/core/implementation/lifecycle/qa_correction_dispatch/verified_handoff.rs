@@ -47,6 +47,9 @@ pub(in crate::core::implementation::lifecycle) fn reconcile_verified_handoff(
         validated_direction,
         runner,
     } = input;
+    if !task.has_active_qa_correction() {
+        return Ok(false);
+    }
     let Some(authorization) = task.qa_correction_authorization.as_ref() else {
         return Ok(false);
     };
