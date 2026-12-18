@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
+mod documentation;
 mod git;
 mod navigation;
 mod reference;
@@ -209,57 +210,32 @@ impl PublishedSpecReader {
         &self,
         pin: &PublishedSpecPin,
     ) -> anyhow::Result<Vec<PublishedDocument>> {
-        self.validate_pin(pin)?;
-        let listing = git_bytes(
-            &self.repository_root,
-            &[
-                "ls-tree",
-                "-rz",
-                "--name-only",
-                &pin.commit_sha,
-                "--",
-                "docs/koolade",
-            ],
-        )?;
-        let paths = listing
-            .split(|byte| *byte == 0)
-            .filter(|path| !path.is_empty())
-            .map(std::str::from_utf8)
-            .collect::<Result<Vec<_>, _>>()?;
-        anyhow::ensure!(
-            paths.len() <= MAX_DOCUMENTS,
-            "published documentation contains too many files"
-        );
-        let mut documents = Vec::new();
-        let mut total = 0usize;
-        for path in paths {
-            let accepted_root = [
-                "docs/koolade/product/",
-                "docs/koolade/features/",
-                "docs/koolade/architecture/",
-            ]
-            .iter()
-            .any(|root| path.starts_with(root));
-            if !accepted_root || !path.ends_with(".md") || path.ends_with("/AGENTS.md") {
-                continue;
-            }
-            let document = self.read(pin, path)?;
-            total = total.saturating_add(document.content.len());
-            anyhow::ensure!(
-                total <= MAX_DOCUMENT_SET_BYTES,
-                "published documentation exceeds the aggregate size limit"
-            );
-            documents.push(document);
-        }
-        Ok(documents)
+        documentation::read(self, pin, &mut || {})
+    }
+
+    #[cfg(test)]
+    fn read_documentation_counted(
+        &self,
+        pin: &PublishedSpecPin,
+        launches: &mut usize,
+    ) -> anyhow::Result<Vec<PublishedDocument>> {
+        documentation::read_counted(self, pin, launches)
     }
 
     fn validate_pin(&self, pin: &PublishedSpecPin) -> anyhow::Result<()> {
+        self.validate_pin_counted(pin, &mut || {})
+    }
+
+    fn validate_pin_counted(
+        &self,
+        pin: &PublishedSpecPin,
+        spawned: &mut dyn FnMut(),
+    ) -> anyhow::Result<()> {
         anyhow::ensure!(
             pin.repository_id == self.repository_id,
             "published-spec pin belongs to a different repository"
         );
-        validate_reference(&pin.reference)?;
+        git::validate_reference_counted(&pin.reference, spawned)?;
         anyhow::ensure!(
             pin.reference == self.published_ref,
             "published-spec pin does not use the configured published ref"
@@ -269,7 +245,13 @@ impl PublishedSpecReader {
             "published-spec pin has an invalid commit ID"
         );
         anyhow::ensure!(
-            git(&self.repository_root, &["cat-file", "-t", &pin.commit_sha])?.trim() == "commit",
+            git::git_counted(
+                &self.repository_root,
+                &["cat-file", "-t", &pin.commit_sha],
+                spawned,
+            )?
+            .trim()
+                == "commit",
             "published-spec pin does not identify a commit"
         );
         Ok(())
