@@ -12,6 +12,7 @@ pub(super) enum ReportCheckResult {
     Failed {
         detail: String,
         verification_failure: bool,
+        checklist_evidence_rejection: bool,
     },
 }
 
@@ -50,6 +51,7 @@ pub(super) fn run(
             return Ok(ReportCheckResult::Failed {
                 detail: error.to_string(),
                 verification_failure,
+                checklist_evidence_rejection: false,
             });
         }
     };
@@ -67,6 +69,9 @@ pub(super) fn run(
         return Ok(ReportCheckResult::Failed {
             detail: error.to_string(),
             verification_failure,
+            checklist_evidence_rejection: error
+                .downcast_ref::<evidence::ChecklistMarkerRejection>()
+                .is_some(),
         });
     }
     if let Some(repair) = state.manager_repair_context.as_ref()
@@ -76,6 +81,9 @@ pub(super) fn run(
         return Ok(ReportCheckResult::Failed {
             detail: error.to_string(),
             verification_failure,
+            checklist_evidence_rejection: error
+                .downcast_ref::<evidence::ChecklistMarkerRejection>()
+                .is_some(),
         });
     }
     if force_author_correction
@@ -86,6 +94,9 @@ pub(super) fn run(
         return Ok(ReportCheckResult::Failed {
             detail: format!("{error:#}"),
             verification_failure,
+            checklist_evidence_rejection: error
+                .downcast_ref::<evidence::ChecklistMarkerRejection>()
+                .is_some(),
         });
     }
 
@@ -205,6 +216,7 @@ pub(super) fn run(
         return Ok(ReportCheckResult::Failed {
             detail,
             verification_failure,
+            checklist_evidence_rejection: false,
         });
     }
     Ok(ReportCheckResult::Passed(report))

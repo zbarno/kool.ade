@@ -106,7 +106,7 @@ fn repository_tools(config: &ServerConfig) -> Vec<Value> {
                     "additionalProperties": false
                 },
                 "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS, "description": "Total seconds for Docker setup, command execution, and output collection; defaults to 300. Omit for short probes. Batch related inspections; allow adequate time for long checks." },
-                "diagnostic_strategy": { "type": "string", "maxLength": 256, "description": "For a focused Rust test blocked after the same libtest failures recur, provide a genuinely changed diagnostic strategy. Kool.ad/e stores only a digest; this does not waive gates or count as test evidence." },
+                "diagnostic_strategy": { "type": "string", "maxLength": 256, "description": "For a focused Rust test blocked after repeated identical compiler diagnostics or libtest failures, provide a genuinely changed diagnostic strategy. After the first actionable compiler failure, inspect exact formatted source, assert replacements match, verify resulting lines, and batch edits. Kool.ad/e stores only a digest; this does not waive gates or count as test evidence." },
             },
             "required": ["command"],
             "additionalProperties": false,
