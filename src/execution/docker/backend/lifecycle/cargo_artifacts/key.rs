@@ -238,7 +238,7 @@ pub(super) fn has_nonempty_target_tree(
         })
 }
 
-fn canonical_numeric_toolchain(toolchain: &str) -> bool {
+pub(super) fn canonical_numeric_toolchain(toolchain: &str) -> bool {
     let mut parts = toolchain.split('.');
     let Some(major) = parts.next() else {
         return false;

@@ -61,11 +61,39 @@ pub(crate) fn synchronize_with_optional_nextest_report(
     source_output_paths: Option<&[String]>,
     _report_store: Option<(PathBuf, String)>,
 ) -> Result<Vec<crate::execution::contract::ArtifactManifestEntryV1>, ExecutionError> {
+    synchronize_with_optional_nextest_report_observation(
+        workspace,
+        snapshot,
+        returned_archive,
+        budget,
+        artifact_paths,
+        source_output_paths,
+        _report_store,
+    )
+    .map(|(artifacts, _)| artifacts)
+}
+
+pub(crate) fn synchronize_with_optional_nextest_report_observation(
+    workspace: &ValidatedWorkspace,
+    snapshot: &WorkspaceSnapshot,
+    returned_archive: &[u8],
+    budget: u64,
+    artifact_paths: &[String],
+    source_output_paths: Option<&[String]>,
+    _report_store: Option<(PathBuf, String)>,
+) -> Result<
+    (
+        Vec<crate::execution::contract::ArtifactManifestEntryV1>,
+        Option<NextestReportObservation>,
+    ),
+    ExecutionError,
+> {
     workspace.revalidate()?;
     let limit = budget.min(MAX_STAGED_BYTES);
     let parsed = archive::parse_returned(returned_archive, limit, MAX_ENTRIES)
         .map_err(|_| failure("Container returned an invalid or oversized workspace archive"))?;
     let artifacts = collect_parsed_artifacts(&parsed, artifact_paths, limit)?;
+    let report_observation = nextest_report_observation(&parsed, snapshot, _report_store.is_some());
     #[cfg(target_os = "linux")]
     let mut parsed = parsed;
     #[cfg(target_os = "linux")]
@@ -120,7 +148,74 @@ pub(crate) fn synchronize_with_optional_nextest_report(
         source_output_paths,
     )
     .map_err(|error| failure(&error))?;
-    Ok(artifacts)
+    Ok((artifacts, report_observation))
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct NextestReportObservation {
+    pub(crate) sha256: String,
+    pub(crate) size_bytes: u64,
+}
+
+#[cfg(target_os = "linux")]
+fn nextest_report_observation(
+    parsed: &std::collections::BTreeMap<PathBuf, archive::ReturnedEntry>,
+    snapshot: &WorkspaceSnapshot,
+    eligible: bool,
+) -> Option<NextestReportObservation> {
+    if !eligible {
+        return None;
+    }
+    let baseline = &snapshot.manifest;
+    let path = PathBuf::from("target/nextest/default/nextest.xml");
+    let archive::Fingerprint::File {
+        size: baseline_size,
+        mode: baseline_mode,
+        ..
+    } = baseline.get(&path)?
+    else {
+        return None;
+    };
+    if *baseline_size > super::nextest_report_store::MAX_REPORT_BYTES {
+        return None;
+    }
+    // The report is the sole expected difference after Nextest. Every path,
+    // kind, and file mode must still match the trusted pre-execution snapshot.
+    if parsed.len() != baseline.len() || baseline.keys().any(|path| !parsed.contains_key(path)) {
+        return None;
+    }
+    for (baseline_path, baseline_fingerprint) in baseline {
+        let returned = parsed.get(baseline_path)?;
+        if baseline_path == &path {
+            let archive::Fingerprint::File { mode, size, .. } = &returned.fingerprint else {
+                return None;
+            };
+            if mode != baseline_mode || *size > super::nextest_report_store::MAX_REPORT_BYTES {
+                return None;
+            }
+        } else if &returned.fingerprint != baseline_fingerprint {
+            return None;
+        }
+    }
+    let entry = parsed.get(&path)?;
+    let archive::Fingerprint::File { sha256, size, mode } = &entry.fingerprint else {
+        return None;
+    };
+    (*mode == *baseline_mode && *size <= super::nextest_report_store::MAX_REPORT_BYTES).then(|| {
+        NextestReportObservation {
+            sha256: sha256.clone(),
+            size_bytes: *size,
+        }
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn nextest_report_observation(
+    _parsed: &std::collections::BTreeMap<PathBuf, archive::ReturnedEntry>,
+    _snapshot: &WorkspaceSnapshot,
+    _eligible: bool,
+) -> Option<NextestReportObservation> {
+    None
 }
 
 #[cfg(target_os = "linux")]

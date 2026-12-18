@@ -28,7 +28,7 @@ pub(in crate::execution::docker::backend::lifecycle) struct WorkspaceSyncRequest
 pub(in crate::execution::docker::backend::lifecycle) async fn sync_workspace_if_active(
     execution: &Arc<Mutex<RuntimeExecution>>,
     request: WorkspaceSyncRequest<'_>,
-) -> Result<Option<Vec<crate::execution::contract::ArtifactManifestEntryV1>>, ExecutionError> {
+) -> Result<Option<super::WorkspaceSyncResult>, ExecutionError> {
     let workspace_sync = {
         let state = execution
             .lock()

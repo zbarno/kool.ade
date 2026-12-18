@@ -47,6 +47,7 @@ fn paired_publication_skips_without_entries_when_capacity_is_insufficient() {
 
 mod object_tests;
 mod recovery_tests;
+mod report_handoff_tests;
 mod retention_tests;
 mod validation_tests;
 
