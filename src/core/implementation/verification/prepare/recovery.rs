@@ -184,7 +184,7 @@ pub(super) fn resume_if_present(
         && let Some(task) = crate::core::lifecycle::LifecycleStore::new(planning_store)
             .task_for_planning_item(task_uid)?
         && task.phase == crate::core::lifecycle::TaskPhase::Running
-        && task.qa_correction_authorization.is_some()
+        && task.has_active_qa_correction()
     {
         let author = candidate.qa_correction_author.as_ref().ok_or_else(|| {
             anyhow::anyhow!(
@@ -284,8 +284,7 @@ pub(super) fn accepted_qa_correction_author_identity(
     else {
         return Ok(None);
     };
-    if task.phase != crate::core::lifecycle::TaskPhase::Running
-        || task.qa_correction_authorization.is_none()
+    if task.phase != crate::core::lifecycle::TaskPhase::Running || !task.has_active_qa_correction()
     {
         return Ok(None);
     }

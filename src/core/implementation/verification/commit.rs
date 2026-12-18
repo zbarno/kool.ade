@@ -51,7 +51,7 @@ pub(super) fn finalize_verified(
         && let Some(task) = crate::core::lifecycle::LifecycleStore::new(planning_store)
             .task_for_planning_item(task_uid)?
         && task.phase == crate::core::lifecycle::TaskPhase::Running
-        && task.qa_correction_authorization.is_some()
+        && task.has_active_qa_correction()
     {
         Some(task)
     } else {

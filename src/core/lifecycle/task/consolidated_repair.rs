@@ -7,7 +7,23 @@ use crate::core::lifecycle::types::{GateActor, GateDecision, is_sha256, is_uuid}
 impl TaskRecord {
     pub fn can_receive_consolidated_repair_approval(&self) -> bool {
         self.phase == TaskPhase::Repairing
-            && self.review_history.len() < MAX_REVIEW_ATTEMPTS
+            && self.review_history.len() < self.max_review_history()
+            && self.qa_correction_authorization.as_ref().is_none_or(|qa| {
+                self.has_active_qa_correction()
+                    && self.review_history.len() == MAX_REVIEW_ATTEMPTS + 1
+                    && self.repair_attempts as usize == MAX_REVIEW_ATTEMPTS - 1
+                    && self
+                        .review_history
+                        .get(MAX_REVIEW_ATTEMPTS - 1)
+                        .is_some_and(|review| {
+                            review.receipt_uid == qa.review_receipt_uid
+                                && review.decision == GateDecision::Approved
+                        })
+                    && self
+                        .review_history
+                        .last()
+                        .is_some_and(|review| review.decision == GateDecision::ChangesRequested)
+            })
             && (self.consolidated_repair.is_none() && self.repair_attempts == MAX_REPAIR_ATTEMPTS
                 || self
                     .consolidated_repair
@@ -57,7 +73,7 @@ impl TaskRecord {
         };
         self.phase == TaskPhase::Repairing
             && self.repair_attempts >= MAX_REPAIR_ATTEMPTS
-            && self.review_history.len() < MAX_REVIEW_ATTEMPTS
+            && self.review_history.len() < self.max_review_history()
             && authorization.consumed == claimed
             && authorization.review_subject_sha256 == subject
             && authorization.reviewed_head_sha == head
@@ -78,8 +94,9 @@ impl TaskRecord {
     pub fn can_begin_consolidated_repair(&self) -> bool {
         self.phase == TaskPhase::Repairing
             && self.repair_attempts >= MAX_REPAIR_ATTEMPTS
-            && (self.repair_attempts as usize) < MAX_REVIEW_ATTEMPTS - 1
-            && self.review_history.len() < MAX_REVIEW_ATTEMPTS
+            && (self.repair_attempts as usize)
+                < MAX_REVIEW_ATTEMPTS - 1 + usize::from(self.qa_correction_authorization.is_some())
+            && self.review_history.len() < self.max_review_history()
             && self
                 .consolidated_repair
                 .as_ref()
@@ -107,6 +124,19 @@ impl TaskRecord {
         &self,
         authorization: &super::super::ConsolidatedRepairAuthorizationV1,
     ) -> bool {
+        let qa_extra_approval = self.qa_correction_authorization.as_ref().is_none_or(|qa| {
+            self.has_active_qa_correction()
+                && self.review_history.len() == MAX_REVIEW_ATTEMPTS + 1
+                && self.repair_attempts as usize == MAX_REVIEW_ATTEMPTS - 1
+                && self
+                    .review_history
+                    .get(MAX_REVIEW_ATTEMPTS - 1)
+                    .is_some_and(|review| {
+                        review.receipt_uid == qa.review_receipt_uid
+                            && review.decision == GateDecision::Approved
+                    })
+                && authorization.authorized_at_revision > qa.authorized_at_revision
+        });
         let first = self.consolidated_repair.is_none()
             && self.repair_attempts == MAX_REPAIR_ATTEMPTS
             && authorization.prior_review_bindings.is_empty();
@@ -120,7 +150,7 @@ impl TaskRecord {
             });
             prior.consumed
                 && self.repair_attempts > MAX_REPAIR_ATTEMPTS
-                && self.review_history.len() < MAX_REVIEW_ATTEMPTS
+                && self.review_history.len() < self.max_review_history()
                 && authorization.prior_review_bindings == expected
                 && authorization.direction_decision_uid != prior.direction_decision_uid
                 && authorization.source_message_id != prior.source_message_id
@@ -136,7 +166,85 @@ impl TaskRecord {
                         && authorization.reviewed_head_sha != binding.reviewed_head_sha
                 })
         });
-        (first || continuation) && self.valid_consolidated_repair_authorization(authorization)
+        qa_extra_approval
+            && (first || continuation)
+            && self.valid_consolidated_repair_authorization(authorization)
+    }
+
+    pub fn max_review_history(&self) -> usize {
+        MAX_REVIEW_ATTEMPTS + 2 * usize::from(self.qa_correction_authorization.is_some())
+    }
+
+    pub fn has_active_qa_correction(&self) -> bool {
+        self.qa_correction_authorization.as_ref().is_some_and(|qa| {
+            self.consolidated_repair
+                .as_ref()
+                .is_none_or(|repair| repair.authorized_at_revision <= qa.authorized_at_revision)
+        })
+    }
+
+    pub(super) fn qa_repair_was_authorized_after_correction(&self) -> bool {
+        self.qa_correction_authorization.as_ref().is_some_and(|qa| {
+            self.consolidated_repair.as_ref().is_some_and(|repair| {
+                repair.consumed
+                    && repair.authorized_at_revision > qa.authorized_at_revision
+                    && self.repair_attempts as usize == MAX_REVIEW_ATTEMPTS
+                    && self.review_history.len() == MAX_REVIEW_ATTEMPTS + 2
+                    && self
+                        .review_history
+                        .get(MAX_REVIEW_ATTEMPTS)
+                        .is_some_and(|review| {
+                            review.receipt_uid == repair.review_receipt_uid
+                                && review.decision == GateDecision::ChangesRequested
+                                && review.subject_sha256 == repair.review_diff_sha256
+                        })
+                    && self
+                        .review_history
+                        .get(MAX_REVIEW_ATTEMPTS - 1)
+                        .is_some_and(|review| {
+                            review.receipt_uid == qa.review_receipt_uid
+                                && review.decision == GateDecision::Approved
+                        })
+                    && self
+                        .review_history
+                        .get(MAX_REVIEW_ATTEMPTS + 1)
+                        .is_some_and(|final_review| {
+                            self.code_review.as_ref() == Some(final_review)
+                                && self.implementation_sha256.as_ref()
+                                    == Some(&final_review.subject_sha256)
+                                && self.review_history.get(MAX_REVIEW_ATTEMPTS).is_some_and(
+                                    |repair_review| {
+                                        final_review.reviewer_run_id.as_deref()
+                                            != repair_review.reviewer_run_id.as_deref()
+                                            && final_review.reviewer_session_id.as_deref()
+                                                != repair_review.reviewer_session_id.as_deref()
+                                    },
+                                )
+                                && final_review.subject_sha256 != qa.reviewed_diff_sha256
+                                && final_review.subject_sha256 != repair.review_diff_sha256
+                                && self.reviewed_code_head_sha.as_ref().is_some_and(|head| {
+                                    head != &repair.reviewed_head_sha
+                                        && head != &qa.reviewed_head_sha
+                                        && repair
+                                            .prior_review_bindings
+                                            .iter()
+                                            .all(|prior| head != &prior.reviewed_head_sha)
+                                })
+                                && self.reviewed_code_subject_sha256.as_ref().is_some_and(
+                                    |subject| {
+                                        subject != &repair.review_subject_sha256
+                                            && subject != &qa.review_subject_sha256
+                                            && repair.prior_review_bindings.iter().all(|prior| {
+                                                subject != &prior.review_subject_sha256
+                                            })
+                                    },
+                                )
+                                && repair.prior_review_bindings.iter().all(|prior| {
+                                    final_review.subject_sha256 != prior.review_diff_sha256
+                                })
+                        })
+            })
+        })
     }
 
     pub(super) fn valid_consolidated_repair_authorization(
