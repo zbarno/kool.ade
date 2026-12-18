@@ -236,6 +236,32 @@ fn valid_exact_and_dependency_pair_is_available_for_failed_command_guard() {
 }
 
 #[test]
+fn dependency_probe_validates_archive_and_uses_dependency_key() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = CargoArtifactStore::at(temp.path().join("cache"));
+    let key = failure_key();
+    assert!(!store.has_valid_dependency_layer(&key).unwrap());
+
+    let archive = small_archive(b"validated dependency layer");
+    store
+        .put_dependency_with_guard(&key, &archive, || true)
+        .unwrap();
+    assert!(store.has_valid_dependency_layer(&key).unwrap());
+
+    let mut changed_inputs = key.clone();
+    changed_inputs.cargo_inputs_sha256.push_str("-changed");
+    assert!(!store.has_valid_dependency_layer(&changed_inputs).unwrap());
+
+    let dependency = key.dependency_id().unwrap();
+    let dir = store.root.join(&dependency);
+    let manifest_path = dir.join("manifest.json");
+    let header: super::Header = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    let archive_path = store.archive_path(&dir, &header).unwrap();
+    fs::write(&archive_path, b"corrupt").unwrap();
+    assert!(!store.has_valid_dependency_layer(&key).unwrap_or(false));
+}
+
+#[test]
 fn failed_command_guard_rejects_independent_dependency_object() {
     let temp = tempfile::tempdir().unwrap();
     let store = CargoArtifactStore::at(temp.path().join("cache"));

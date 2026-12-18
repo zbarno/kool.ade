@@ -90,6 +90,17 @@ impl CargoArtifactStore {
         output
     }
 
+    pub(super) fn has_valid_dependency_layer(
+        &self,
+        key: &CargoArtifactKeyV1,
+    ) -> anyhow::Result<bool> {
+        let id = key.dependency_id()?;
+        let lock = self.lock()?;
+        let result = self.intact_locked(&id, &id, None);
+        let _ = fs2::FileExt::unlock(&lock);
+        result
+    }
+
     /// Exact-source entries retain workspace outputs. Dependency-layer
     /// entries refresh workspace source mtimes before the user command.
     pub(super) fn get_reusable(

@@ -16,6 +16,7 @@ use store::CargoArtifactStore;
 #[cfg(test)]
 use store::validate_archive;
 
+#[derive(Clone, Copy)]
 pub(super) enum FailedCommandEvidence<'a> {
     Implementation { root_package_name: Option<&'a str> },
     VerificationNextest,
@@ -71,6 +72,25 @@ pub(super) async fn publish_failed_command_dependencies(
     if cancellation.load(Ordering::Acquire) > 0 {
         log_dependency_publish_issue("cancelled", started);
         return;
+    }
+    if let FailedCommandEvidence::Implementation {
+        root_package_name: Some(root_package_name),
+    } = evidence
+        && failure::compiled_only_root_package(events, root_package_name)
+    {
+        let probe_store = CargoArtifactStore::app_default();
+        let probe_key = key.clone();
+        let probe_deadline =
+            deadline.min(tokio::time::Instant::now() + std::time::Duration::from_secs(5));
+        let probe = tokio::time::timeout_at(
+            probe_deadline,
+            tokio::task::spawn_blocking(move || probe_store.has_valid_dependency_layer(&probe_key)),
+        )
+        .await;
+        if probe.is_ok_and(|joined| joined.is_ok_and(|available| available.unwrap_or(false))) {
+            log_dependency_publish_issue("valid_dependency_layer_after_root_compile", started);
+            return;
+        }
     }
     let store = CargoArtifactStore::app_default();
     let lookup_store = store.clone();
