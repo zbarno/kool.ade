@@ -1,6 +1,8 @@
 //! Type-check prerequisites for the code-changing Feature template. Real
 //! dispatch must still verify the live plan, claim, evidence and Git intent.
+mod dispatch;
 use super::*;
+pub(super) use dispatch::validate_dispatch_shape;
 
 impl Node {
     pub(super) fn implementation_outputs(&self, inputs: &Inputs<'_>) -> Result<Outputs, String> {
@@ -62,20 +64,6 @@ impl Node {
                     }
                     Some("github.observe_checks") => {
                         inputs.fields(values, &[("pr", PullRequest)])?;
-                        if inputs
-                            .nodes
-                            .values()
-                            .filter(|n| {
-                                n.arguments.get("capability").and_then(|v| v.as_str())
-                                    == Some("github.observe_checks")
-                            })
-                            .count()
-                            != 1
-                        {
-                            return Err(
-                                "implementation supports one hosted check observation".into()
-                            );
-                        }
                         Ok([("hosted_checks_ref", HostedChecks)].into())
                     }
                     _ => Err("unknown Feature implementation capability".into()),
