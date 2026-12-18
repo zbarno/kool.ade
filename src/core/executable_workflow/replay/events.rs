@@ -176,6 +176,14 @@ pub enum Transition {
         remote_execution: Uuid,
         state: Option<crate::execution::contract::ExecutionLifecycleV1>,
     },
+    ChildRemoteRecoveryResolved {
+        node: String,
+        task: Uuid,
+        attempt: Uuid,
+        remote_execution: Uuid,
+        state: crate::execution::contract::ExecutionLifecycleV1,
+        proof_digest: String,
+    },
     TaskGroupExpanded {
         node: String,
         digest: String,

@@ -86,6 +86,8 @@ pub(super) fn run_dependents(
     code: &Path,
     docs: &[TaskDocument],
     first: &Path,
+    key: crate::core::executable_workflow::DefinitionKey,
+    execution: uuid::Uuid,
 ) -> BTreeSet<String> {
     let a = markers(first);
     assert_eq!(a.len(), 1);
@@ -96,6 +98,18 @@ pub(super) fn run_dependents(
             assert!(claim(store, child(docs, "D")).is_err());
         }
         let doc = child(docs, name);
+        if name == "D" {
+            let metadata = doc.metadata.as_ref().unwrap();
+            super::recovery::settle_real_child(
+                store,
+                key,
+                execution,
+                code,
+                metadata,
+                &crate::artifacts::task_docs::visible_content(&doc.text),
+                false,
+            );
+        }
         let state =
             crate::core::implementation::run_generated_child(store, code, &doc.path).unwrap();
         let files = markers(&state.task_repository);

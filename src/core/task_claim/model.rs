@@ -12,6 +12,7 @@ pub enum ClaimExecutionAttemptStatus {
 pub struct ClaimExecutionAttempt {
     pub attempt_id: String,
     pub worker_id: String,
+    pub worker_host_key_fingerprint: String,
     pub started_at_utc: i64,
     pub status: ClaimExecutionAttemptStatus,
 }
@@ -32,11 +33,27 @@ pub struct ClaimRequest {
     pub(super) task_uid: String,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct RemoteFailureSettlement<'a> {
+    pub(crate) handle: &'a crate::execution::backend::ExecutionHandleV1,
+    pub(crate) attempt_id: &'a str,
+    pub(crate) authorization_generation: &'a str,
+    pub(crate) worker_host_key_fingerprint: &'a str,
+    pub(crate) workspace: &'a crate::execution::contract::WorkspaceRef,
+    pub(crate) proof: Option<&'a crate::execution::remote::protocol::PreCommandFailureProofV1>,
+    pub(crate) state: crate::execution::contract::ExecutionLifecycleV1,
+    pub(crate) scope: &'a crate::persistence::telemetry::record::WorkflowChild,
+}
+
 #[derive(Debug, Clone)]
 pub enum ClaimError {
     AlreadyClaimed,
     UnresolvedRemote {
+        attempt_id: String,
+        authorization_generation: String,
+        worker_host_key_fingerprint: String,
         handle: Box<crate::execution::backend::ExecutionHandleV1>,
+        workspace: Box<crate::execution::contract::WorkspaceRef>,
         observation: Option<&'static str>,
         workflow_child: Option<Box<crate::persistence::telemetry::record::WorkflowChild>>,
     },
@@ -52,6 +69,7 @@ impl std::fmt::Display for ClaimError {
                 "This task is already running in another Kool.ad/e process on this installation"
             ),
             Self::UnresolvedRemote {
+                attempt_id: _,
                 handle,
                 observation,
                 ..

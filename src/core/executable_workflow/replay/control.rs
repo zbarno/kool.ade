@@ -56,6 +56,7 @@ impl RunControl {
                 | Succeeded { .. }
                 | ChildFinished { .. }
                 | ChildRemoteRecoveryObserved { .. }
+                | ChildRemoteRecoveryResolved { .. }
                 | WorkspacePrepared { .. }
                 | TaskGraphProduced { .. }
                 | GroupIntegrated { .. }

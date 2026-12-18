@@ -67,6 +67,7 @@ impl ChildAttempt {
             execution: self.slot.execution,
             group: self.slot.node.clone(),
             child: self.task,
+            planning_uid: Some(self.slot.planning_uid.clone()),
             attempt: self.id,
         }
     }

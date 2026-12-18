@@ -10,6 +10,9 @@ pub use expansion::{GroupMember, members};
 pub(crate) use integration::integrate;
 mod recovery;
 pub(crate) use recovery::observe_remote_recovery;
+pub(crate) use recovery::resolve_remote_failure;
+#[cfg(test)]
+pub(crate) use recovery::tests::support as recovery_test_support;
 mod slot;
 use super::*;
 use crate::artifacts::task_docs::TaskMetadata;
@@ -62,6 +65,15 @@ pub(crate) fn claim(
     };
     ensure_parent_current(store, owner)?;
     let task = task.expect("workflow ownership requires a native task");
+    let cancelled = crate::persistence::cancelled_work::load(store)?;
+    anyhow::ensure!(
+        !crate::persistence::cancelled_work::workflow_child_is_cancelled(
+            &cancelled,
+            uid,
+            &task.task_uid,
+        ),
+        "workflow child was cancelled"
+    );
     let meta = metadata.ok_or_else(|| anyhow::anyhow!("missing workflow task metadata"))?;
     let root = crate::core::planning_work::load_one(store, owner)?;
     let binding = root
@@ -70,6 +82,10 @@ pub(crate) fn claim(
     let (key, _) = binding.phase_run(owner, SourceFile::Implementation);
     let definition = StoredDefinition::load_for_execution(store, key)?;
     let graph = &definition.graph;
+    // Serialize the orphan check with ChildStarted/ChildFinished appends. A
+    // fresh local claim cannot mistake an ownerless Running attempt for work
+    // that is safe to dispatch again.
+    let _child_events = lock_children(store, key, binding.execution)?;
     let events = WorkflowJournal::open(store, key, binding.execution)?.read()?;
     let view =
         ExecutionView::replay(graph, binding.execution, &events).map_err(anyhow::Error::msg)?;
@@ -161,6 +177,34 @@ pub(crate) fn claim(
         };
         prerequisites.insert(uid, head.to_owned());
     }
+    if let Some(attempt) = view
+        .child_attempts
+        .get(&(node.node_id.clone(), Uuid::parse_str(&task.task_uid)?))
+    {
+        match &attempt.state {
+            crate::core::executable_workflow::ChildState::Running => {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    format!(
+                        "child attempt {} is still fenced after current approval, prerequisite, cancellation, and journal checks; inspect its exact claim and worker record, then require authenticated prelaunch evidence before retrying; ambiguous or legacy attempts remain fenced",
+                        attempt.attempt
+                    ),
+                )
+                .into());
+            }
+            crate::core::executable_workflow::ChildState::RemoteRecovery { .. } => {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    format!(
+                        "child attempt {} has unresolved worker recovery and remains fenced",
+                        attempt.attempt
+                    ),
+                )
+                .into());
+            }
+            _ => {}
+        }
+    }
     let limit = node.arguments["max_parallel"]
         .as_u64()
         .filter(|n| (1..=3).contains(n))
@@ -180,6 +224,7 @@ pub(crate) fn claim(
             Ok(()) => {
                 return Ok(Some(ChildSlot {
                     task: Uuid::parse_str(&task.task_uid)?,
+                    planning_uid: uid.to_owned(),
                     _lock: file,
                     prerequisites,
                     store: store.clone(),

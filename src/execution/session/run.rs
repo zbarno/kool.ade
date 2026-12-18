@@ -90,12 +90,17 @@ impl ExecutionSession {
             &self.target.location,
             crate::execution::contract::TargetLocation::Remote { .. }
         ) && let Some(verifier) = &self.authorization_verifier
-            && let Err(error) = verifier.mark_remote_attempt_started(&ExecutionHandleV1 {
-                execution_id: request.execution_id.clone(),
-                task_id: request.task_id.clone(),
-                target: request.target.clone(),
-                request_sequence: request.request_sequence,
-            })
+            && let Err(error) = verifier.mark_remote_attempt_started(
+                &ExecutionHandleV1 {
+                    execution_id: request.execution_id.clone(),
+                    task_id: request.task_id.clone(),
+                    target: request.target.clone(),
+                    request_sequence: request.request_sequence,
+                },
+                &request,
+                &request.workspace,
+                &request.authorization_generation,
+            )
         {
             let _ = self.backend.release_workspace(&lease).await;
             return Err(error);

@@ -144,7 +144,8 @@ mod tests {
             execution,
             group: "children".into(),
             child: task,
-            attempt: attempts[0],
+            planning_uid: None,
+            attempt: attempts[1],
         });
         assert!(belongs(&row, "repo", project_id, key, execution));
         assert!(!belongs(&row, "other", project_id, key, execution));
@@ -154,9 +155,12 @@ mod tests {
         unrelated.workflow_child.as_mut().unwrap().group = "another-group".into();
         let result = super::project(&events, &[row, unrelated, old]);
         assert_eq!(result.len(), 2);
-        assert_eq!(result[0].metrics.total_tokens, Some(12));
-        assert_eq!(result[0].metrics.unpriced_records, 1);
-        assert_eq!(result[1].metrics.total_tokens, None);
-        assert_eq!(result[1].model_records, 0);
+        assert_eq!(result[0].attempt, attempts[0]);
+        assert_eq!(result[0].metrics.total_tokens, None);
+        assert_eq!(result[0].model_records, 0);
+        assert_eq!(result[1].attempt, attempts[1]);
+        assert_eq!(result[1].metrics.total_tokens, Some(12));
+        assert_eq!(result[1].metrics.unpriced_records, 1);
+        assert_eq!(result[1].model_records, 1);
     }
 }

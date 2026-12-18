@@ -37,6 +37,9 @@ pub struct WorkflowChild {
     pub execution: uuid::Uuid,
     pub group: String,
     pub child: uuid::Uuid,
+    /// Planning document UID used by the task claim; distinct from lifecycle `child`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planning_uid: Option<String>,
     pub attempt: uuid::Uuid,
 }
 

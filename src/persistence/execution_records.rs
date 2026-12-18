@@ -6,6 +6,7 @@
 
 mod journal;
 mod owner;
+mod pre_command_evidence;
 mod record;
 mod retention;
 mod store;
@@ -22,6 +23,7 @@ pub(crate) use owner::{
     ExecutionTaskLock, owner_instance_id_at, try_task_guard, unfinished_for_owner_at,
 };
 pub use owner::{owner_instance_id, try_task_lock, unfinished_for_owner};
+pub(crate) use pre_command_evidence::load_for_pre_command_failure;
 pub use record::{
     DockerResourceUsageV1, ExecutionArtifactV1, ExecutionCleanupStateV1, ExecutionPhaseTimingsV1,
     ExecutionRecordStateV1, ExecutionRecordV1, ExecutionWorkspaceEntryKindV1,

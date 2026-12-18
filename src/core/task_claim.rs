@@ -7,6 +7,7 @@ mod request;
 mod tests;
 
 pub(crate) use handle::ClaimLeaseHandle;
+pub(crate) use model::RemoteFailureSettlement;
 pub use model::{
     ClaimError, ClaimExecutionAttempt, ClaimExecutionAttemptStatus, ClaimLease, ClaimRequest,
 };

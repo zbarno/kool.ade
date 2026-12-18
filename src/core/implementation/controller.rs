@@ -104,10 +104,18 @@ impl Controller {
             let claim_lease = match claim_request.acquire() {
                 Ok(lease) => Some(crate::core::task_claim::ClaimLeaseHandle::new(lease)),
                 Err(mut error) => {
-                    if !worker_cancel.load(Ordering::SeqCst) {
-                        remote_recovery::observe(&planning_store, &mut error);
+                    let settled = !worker_cancel.load(Ordering::SeqCst)
+                        && remote_recovery::observe(
+                            &planning_store,
+                            &claim_request,
+                            &worker_cancel,
+                            &mut error,
+                        );
+                    if settled {
+                        let _ = tx.send(Event::RemoteSettled);
+                    } else {
+                        let _ = tx.send(Event::ClaimBlocked(Box::new(error)));
                     }
-                    let _ = tx.send(Event::ClaimBlocked(Box::new(error)));
                     return;
                 }
             };

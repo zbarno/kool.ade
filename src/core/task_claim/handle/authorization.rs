@@ -42,10 +42,12 @@ impl AuthorizationGenerationVerifier for ClaimLeaseHandle {
         &self,
         attempt_id: &str,
         worker_id: &str,
+        worker_host_key_fingerprint: &str,
     ) -> Result<String, ExecutionError> {
         let attempt = ClaimExecutionAttempt {
             attempt_id: attempt_id.to_owned(),
             worker_id: worker_id.to_owned(),
+            worker_host_key_fingerprint: worker_host_key_fingerprint.to_owned(),
             started_at_utc: chrono::Utc::now().timestamp(),
             status: ClaimExecutionAttemptStatus::Prepared,
         };
@@ -71,7 +73,11 @@ impl AuthorizationGenerationVerifier for ClaimLeaseHandle {
     fn mark_remote_attempt_started(
         &self,
         dispatch: &crate::execution::backend::ExecutionHandleV1,
+        request: &crate::execution::contract::ExecutionRequestV1,
+        workspace: &crate::execution::contract::WorkspaceRef,
+        authorization_generation: &str,
     ) -> Result<(), ExecutionError> {
+        AuthorizationGenerationVerifier::verify(self, authorization_generation)?;
         let attempt_id = self
             .execution_attempt
             .lock()
@@ -81,7 +87,13 @@ impl AuthorizationGenerationVerifier for ClaimLeaseHandle {
         self.lease
             .lock()
             .map_err(|_| policy_denied("Local task fence lock is unavailable"))?
-            .record_execution_dispatch(&attempt_id, dispatch)
+            .record_execution_dispatch(
+                &attempt_id,
+                dispatch,
+                request,
+                workspace,
+                authorization_generation,
+            )
             .map_err(|error| policy_denied(&error.to_string()))
     }
 

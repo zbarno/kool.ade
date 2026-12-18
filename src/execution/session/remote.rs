@@ -195,7 +195,11 @@ impl ExecutionSession {
             return Err(incompatible());
         };
         let attempt_id = uuid::Uuid::new_v4().hyphenated().to_string();
-        verifier.begin_remote_attempt(&attempt_id, worker_id)?;
+        verifier.begin_remote_attempt(
+            &attempt_id,
+            worker_id,
+            &worker.verified_host_key_fingerprint,
+        )?;
         Self::new_with_destination_authorization(
             backend,
             workspace,

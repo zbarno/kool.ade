@@ -21,6 +21,7 @@ use support::{
 };
 pub(super) use system_image::SystemImageTransfers;
 
+mod pre_command_failure;
 mod requests;
 mod start;
 use requests::*;
@@ -232,6 +233,7 @@ pub(super) fn dispatch(
             json_value(runtime.block_on(backend.events(&request.handle, request.page))?)
                 .map(|value| (Kind::Event, value))
         }
+        Kind::InspectPreCommandFailure => pre_command_failure::dispatch(envelope),
         Kind::Cancel => {
             let request: CancelRequest = decode(&envelope.payload)?;
             require_execution_id(envelope, &request.handle.execution_id)?;

@@ -15,9 +15,16 @@ use std::{
 #[serde(deny_unknown_fields)]
 pub(super) struct PendingRemoteDispatch {
     schema_version: u8,
-    attempt_id: String,
+    pub(super) attempt_id: String,
+    pub(super) authorization_generation: String,
+    #[serde(default)]
+    pub(super) worker_host_key_fingerprint: String,
     started_at_utc: i64,
     pub(super) handle: ExecutionHandleV1,
+    pub(super) workspace: crate::execution::contract::WorkspaceRef,
+    pub(super) canonical_request_sha256: String,
+    pub(super) cancellation_generation: u64,
+    pub(super) destination_sha: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) workflow_child: Option<crate::persistence::telemetry::record::WorkflowChild>,
 }
@@ -25,19 +32,43 @@ pub(super) struct PendingRemoteDispatch {
 impl PendingRemoteDispatch {
     fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            self.schema_version == 1 && self.started_at_utc > 0,
+            self.schema_version == 3 && self.started_at_utc > 0,
             "Invalid remote dispatch marker"
         );
         validate_identifier(&self.attempt_id)?;
         validate_identifier(&self.handle.execution_id)?;
         validate_identifier(&self.handle.task_id)?;
+        validate_identifier(&self.authorization_generation)?;
+        self.workspace.validate()?;
         self.handle.target.validate()?;
+        anyhow::ensure!(
+            crate::execution::remote::protocol::valid_sha256(&self.canonical_request_sha256)
+                && self.cancellation_generation > 0
+                && self
+                    .destination_sha
+                    .as_deref()
+                    .is_none_or(crate::execution::contract::is_valid_sha),
+            "Invalid remote dispatch proof identity"
+        );
         anyhow::ensure!(
             matches!(
                 &self.handle.target.location,
                 crate::execution::contract::TargetLocation::Remote { .. }
             ) && self.handle.request_sequence > 0,
             "Invalid remote dispatch operation identity"
+        );
+        anyhow::ensure!(
+            self.workspace.task_id == self.handle.task_id
+                && self.workflow_child.as_ref().is_none_or(|scope| {
+                    self.workspace.project_id == scope.project.to_string()
+                        && scope.planning_uid.as_deref() == Some(self.workspace.task_id.as_str())
+                }),
+            "Remote dispatch workspace does not match its saved scope"
+        );
+        anyhow::ensure!(
+            self.worker_host_key_fingerprint.is_empty()
+                || super::reconcile::valid_worker_fingerprint(&self.worker_host_key_fingerprint),
+            "Invalid remote worker identity fingerprint"
         );
         Ok(())
     }
@@ -48,7 +79,11 @@ pub(super) fn ensure_settled(lock_path: &Path) -> Result<(), ClaimError> {
         return Ok(());
     };
     Err(ClaimError::UnresolvedRemote {
+        attempt_id: pending.attempt_id,
+        authorization_generation: pending.authorization_generation,
+        worker_host_key_fingerprint: pending.worker_host_key_fingerprint,
         handle: Box::new(pending.handle),
+        workspace: Box::new(pending.workspace),
         observation: None,
         workflow_child: pending.workflow_child.map(Box::new),
     })
@@ -88,6 +123,9 @@ pub(super) fn record(
     lock_path: &Path,
     attempt: &ClaimExecutionAttempt,
     dispatch: &ExecutionHandleV1,
+    request: &crate::execution::contract::ExecutionRequestV1,
+    workspace: &crate::execution::contract::WorkspaceRef,
+    authorization_generation: &str,
     workflow_child: Option<&crate::persistence::telemetry::record::WorkflowChild>,
 ) -> Result<(), ClaimError> {
     if dispatch.target != ExecutionTarget::remote(attempt.worker_id.as_str()) {
@@ -95,11 +133,34 @@ pub(super) fn record(
             "Remote dispatch worker does not match the claimed attempt".into(),
         ));
     }
+    if workspace.task_id != dispatch.task_id
+        || request.execution_id != dispatch.execution_id
+        || request.task_id != dispatch.task_id
+        || request.workspace != *workspace
+        || request.authorization_generation != authorization_generation
+        || request.request_sequence != dispatch.request_sequence
+        || request.target != dispatch.target
+        || crate::execution::contract::validate_identifier(authorization_generation).is_err()
+    {
+        return Err(ClaimError::CoordinationRejected(
+            "Remote dispatch workspace or authorization does not match the claim".into(),
+        ));
+    }
     let marker = PendingRemoteDispatch {
-        schema_version: 1,
+        schema_version: 3,
         attempt_id: attempt.attempt_id.clone(),
+        authorization_generation: authorization_generation.to_owned(),
+        worker_host_key_fingerprint: attempt.worker_host_key_fingerprint.clone(),
         started_at_utc: attempt.started_at_utc,
         handle: dispatch.clone(),
+        workspace: workspace.clone(),
+        canonical_request_sha256: crate::execution::remote::protocol::canonical_request_sha256(
+            request,
+            &dispatch.target.target_id,
+        )
+        .map_err(|error| ClaimError::CoordinationRejected(error.to_string()))?,
+        cancellation_generation: request.cancellation_generation,
+        destination_sha: request.destination_sha.clone(),
         workflow_child: workflow_child.cloned(),
     };
     marker

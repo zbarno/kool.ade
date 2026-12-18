@@ -7,6 +7,8 @@ use std::{
 
 #[path = "legacy_health_tests.rs"]
 mod legacy_health_tests;
+#[path = "reconnect_tests/pre_command.rs"]
+mod pre_command;
 #[path = "private_chunk_tests.rs"]
 mod private_chunk_tests;
 

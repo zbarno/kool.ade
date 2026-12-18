@@ -166,14 +166,18 @@ pub(super) fn load_for_scan_at(
     Ok(Some(ScannedRecord::Other(Box::new(record))))
 }
 
-fn record_path_at(state_root: &std::path::Path, task_id: &str, execution_id: &str) -> PathBuf {
+pub(super) fn record_path_at(
+    state_root: &std::path::Path,
+    task_id: &str,
+    execution_id: &str,
+) -> PathBuf {
     state_root
         .join("executions")
         .join(task_id)
         .join(format!("{execution_id}.json"))
 }
 
-fn read_record_bytes(path: PathBuf) -> Result<Option<Vec<u8>>, String> {
+pub(super) fn read_record_bytes(path: PathBuf) -> Result<Option<Vec<u8>>, String> {
     let Some(file) = open_record_file(path)? else {
         return Ok(None);
     };

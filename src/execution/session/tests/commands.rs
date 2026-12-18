@@ -140,6 +140,9 @@ fn explicit_remote_capacity_rejection_finishes_the_claim_attempt() {
         fn mark_remote_attempt_started(
             &self,
             _dispatch: &crate::execution::backend::ExecutionHandleV1,
+            _request: &crate::execution::contract::ExecutionRequestV1,
+            _workspace: &crate::execution::contract::WorkspaceRef,
+            _authorization_generation: &str,
         ) -> Result<(), ExecutionError> {
             self.started.store(true, Ordering::Release);
             Ok(())

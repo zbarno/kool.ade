@@ -29,19 +29,9 @@ pub(crate) fn integrate(
         "implementation authority changed"
     );
     let roster = members(store, key, execution, group, digest)?;
-    let mut heads = BTreeMap::new();
-    for uid in roster.keys() {
-        let Some(child) = view
-            .child_attempts
-            .get(&(group.clone(), Uuid::parse_str(uid)?))
-        else {
-            return Ok(false);
-        };
-        let ChildState::Verified(head) = &child.state else {
-            return Ok(false);
-        };
-        heads.insert(uid.clone(), head.clone());
-    }
+    let Some(heads) = verified_heads(&view, group, &roster)? else {
+        return Ok(false);
+    };
     let (_, commit) = crate::core::implementation::integrate_workflow_heads(
         store,
         code,
@@ -94,4 +84,25 @@ pub(crate) fn integrate(
         );
     }
     Ok(true)
+}
+
+pub(super) fn verified_heads<T>(
+    view: &ExecutionView,
+    group: &str,
+    roster: &BTreeMap<String, T>,
+) -> anyhow::Result<Option<BTreeMap<String, String>>> {
+    let mut heads = BTreeMap::new();
+    for uid in roster.keys() {
+        let Some(child) = view
+            .child_attempts
+            .get(&(group.to_owned(), Uuid::parse_str(uid)?))
+        else {
+            return Ok(None);
+        };
+        let ChildState::Verified(head) = &child.state else {
+            return Ok(None);
+        };
+        heads.insert(uid.clone(), head.clone());
+    }
+    Ok(Some(heads))
 }

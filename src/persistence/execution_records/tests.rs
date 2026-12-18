@@ -43,6 +43,47 @@ fn record() -> ExecutionRecordV1 {
     }
 }
 
+#[test]
+fn pre_command_recovery_rejects_legacy_records_without_explicit_boundary() {
+    let root = tempfile::tempdir().unwrap();
+    let mut saved = record();
+    saved.state = ExecutionRecordStateV1::Failed;
+    saved.ended_at_unix_ms = Some(10);
+    saved.cleanup = ExecutionCleanupStateV1::Complete;
+    let task = saved.task_id.clone();
+    let execution = saved.execution_id.clone();
+    super::store::save_at(root.path(), &saved).unwrap();
+    let path = root
+        .path()
+        .join("executions")
+        .join(&task)
+        .join(format!("{execution}.json"));
+    let mut raw = serde_json::to_value(&saved).unwrap();
+    raw.as_object_mut().unwrap().remove("command_started");
+    fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+    assert_eq!(
+        super::pre_command_evidence::load_for_pre_command_failure_at(
+            root.path(),
+            &task,
+            &execution,
+        )
+        .unwrap_err(),
+        "execution record lacks explicit command-start or output evidence"
+    );
+    let mut raw = serde_json::to_value(&saved).unwrap();
+    raw.as_object_mut().unwrap().remove("command_id");
+    fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+    assert_eq!(
+        super::pre_command_evidence::load_for_pre_command_failure_at(
+            root.path(),
+            &task,
+            &execution,
+        )
+        .unwrap_err(),
+        "execution record lacks explicit command-start or output evidence"
+    );
+}
+
 #[path = "tests/journal.rs"]
 mod journal;
 
