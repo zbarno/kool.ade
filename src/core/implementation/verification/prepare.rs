@@ -36,10 +36,12 @@ pub(in crate::core::implementation) fn prepare_verified(
     computer_use: Option<&crate::core::implementation::ComputerUseRunContext>,
     force_author_correction: bool,
     protect_verified_artifacts: bool,
+    require_existing_verification: bool,
 ) -> anyhow::Result<()> {
     let (clean, head) = workspace::prepare_workspace(repo, dir, state, runner)?;
     let already_verified =
         !force_author_correction && requirements::already_verified(dir, state, clean, &head)?;
+    enforce_existing_verification(require_existing_verification, already_verified)?;
     let review_refresh_resume = crate::core::implementation::load_code_review_refresh_for_state(
         dir,
         state.verified_head.as_deref(),
@@ -84,14 +86,25 @@ pub(in crate::core::implementation) fn prepare_verified(
             computer_use,
             force_author_correction,
         )?;
+        let qa_correction_author = recovery::accepted_qa_correction_author_identity(
+            planning_store,
+            dir,
+            state,
+            runner,
+            user_context,
+            latest_decision_uid,
+        )?;
         let result = commit::finalize_verified(
             planning_store,
             dir,
             state,
             runner,
             report,
-            &head,
-            correction_baseline.as_deref(),
+            commit::VerifiedCommitBinding {
+                head: &head,
+                correction_baseline: correction_baseline.as_deref(),
+                qa_correction_author: qa_correction_author.as_ref(),
+            },
         );
         recovery::AcceptedCandidate::clear(dir)?;
         return result;
@@ -106,6 +119,17 @@ fn enforce_review_refresh_verified(
     anyhow::ensure!(
         !review_refresh_resume || already_verified,
         "The saved verified code-review subject changed before reviewer-proof refresh. Automatic recovery stopped before implementation or verification; inspect the task and explicitly Resume it."
+    );
+    Ok(())
+}
+
+fn enforce_existing_verification(
+    require_existing_verification: bool,
+    already_verified: bool,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !require_existing_verification || already_verified,
+        "QA reviewer recovery requires the same clean, previously verified correction candidate; author dispatch is blocked"
     );
     Ok(())
 }

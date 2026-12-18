@@ -42,6 +42,7 @@ mod onboarding;
 mod opportunity_actions;
 mod ownership_resolution;
 pub(crate) mod plan_review;
+mod qa_correction;
 pub(crate) mod spec_reconciliation;
 pub(crate) use spec_reconciliation::SpecReconciliation;
 #[cfg(test)]

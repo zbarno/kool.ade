@@ -56,6 +56,7 @@ pub struct ViewModel {
     pub lifecycle: Option<LifecycleView>,
     pub lifecycle_error: Option<String>,
     pub runtime_qa_scenario_proposal: Option<RuntimeQaScenarioProposal>,
+    pub qa_correction_resume_available: bool,
     pub runtime_qa_applicability_proposal: Option<RuntimeQaApplicabilityProposal>,
     pub runtime_qa_applicability_error: Option<String>,
     pub runtime_qa_applicability_reviewing: bool,

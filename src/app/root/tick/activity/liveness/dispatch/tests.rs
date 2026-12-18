@@ -33,6 +33,7 @@ fn unreadable_running_task_lease_is_reported_instead_of_assumed_owned() {
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,
         spec_reconciliation: None,

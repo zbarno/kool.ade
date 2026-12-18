@@ -15,7 +15,8 @@ impl TaskRecord {
         reviewed_head_sha: String,
         review_subject_sha256: String,
     ) -> Result<(), String> {
-        if self.review_history.len() == MAX_REVIEW_ATTEMPTS
+        if self.review_history.len()
+            >= MAX_REVIEW_ATTEMPTS + usize::from(self.qa_correction_authorization.is_some())
             || self
                 .review_history
                 .iter()
@@ -62,12 +63,17 @@ impl TaskRecord {
             TaskEvent::ImplementationFinished { code_sha256 }
                 if self.phase == TaskPhase::Running && is_sha256(&code_sha256) =>
             {
+                if let Some(authorization) = self.qa_correction_authorization.as_ref()
+                    && authorization.reviewed_diff_sha256 == code_sha256
+                {
+                    return Err("QA correction must change the reviewed implementation".into());
+                }
                 self.implementation_sha256 = Some(code_sha256);
                 self.reviewed_code_head_sha = None;
                 self.reviewed_code_subject_sha256 = None;
                 self.code_review = None;
-                self.runtime_qa = None;
                 self.qa_execution = None;
+                self.runtime_qa = None;
                 self.spec_reconciliation = None;
                 self.pr_work_item_uid = None;
                 self.phase = if self.repair_attempts > 0 {
@@ -196,6 +202,19 @@ impl TaskRecord {
                 self.code_review = None;
                 self.reviewed_code_head_sha = None;
                 self.reviewed_code_subject_sha256 = None;
+                self.runtime_qa = None;
+                self.qa_execution = None;
+                self.spec_reconciliation = None;
+            }
+            TaskEvent::AuthorizeQaCorrection { authorization }
+                if self.valid_qa_correction_authorization(&authorization) =>
+            {
+                self.qa_correction_authorization = Some(authorization);
+                // The old approval remains in append-only review history and
+                // its report digests remain in the authorization. The active QA
+                // attempt is cleared so it cannot be mistaken for fresh evidence.
+                self.code_review = None;
+                self.phase = TaskPhase::Running;
                 self.runtime_qa = None;
                 self.qa_execution = None;
                 self.spec_reconciliation = None;
@@ -449,7 +468,25 @@ impl TaskRecord {
         reviewed_head_sha: &str,
         review_subject_sha256: &str,
     ) -> bool {
+        let correction_review = self
+            .qa_correction_authorization
+            .as_ref()
+            .is_some_and(|prior| {
+                let prior_receipt = self
+                    .review_history
+                    .iter()
+                    .find(|item| item.receipt_uid == prior.review_receipt_uid);
+                self.review_history.len() == MAX_REVIEW_ATTEMPTS
+                    && receipt.subject_sha256 != prior.reviewed_diff_sha256
+                    && reviewed_head_sha != prior.reviewed_head_sha
+                    && review_subject_sha256 != prior.review_subject_sha256
+                    && prior_receipt.is_some_and(|prior_receipt| {
+                        receipt.reviewer_run_id != prior_receipt.reviewer_run_id
+                            && receipt.reviewer_session_id != prior_receipt.reviewer_session_id
+                    })
+            });
         self.implementation_sha256.as_deref() == Some(receipt.subject_sha256.as_str())
+            && (self.review_history.len() < MAX_REVIEW_ATTEMPTS || correction_review)
             && super::super::types::is_git_oid(reviewed_head_sha)
             && is_sha256(review_subject_sha256)
             && receipt.subject_uid == self.task_uid

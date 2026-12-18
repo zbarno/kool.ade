@@ -5,9 +5,11 @@ use super::types::{GateReceipt, TaskPhase};
 mod consolidated_repair;
 mod events;
 mod qa;
+mod qa_correction;
 mod transitions;
 pub use events::TaskEvent;
 pub use qa::{BoundScenarioObservationsV1, QaExecutionStateV1, QaExecutionStatusV1};
+pub use qa_correction::QaCorrectionAuthorizationV1;
 
 const MAX_REVIEW_ATTEMPTS: usize = 8;
 const MAX_REPAIR_ATTEMPTS: u8 = 3;
@@ -57,6 +59,10 @@ pub struct TaskRecord {
     /// blocking review and consumed by the normal Manager batch dispatcher.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consolidated_repair: Option<ConsolidatedRepairAuthorizationV1>,
+    /// One operator-authorized implementation correction for an exact blocked
+    /// production desktop QA report. Its original bindings remain immutable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qa_correction_authorization: Option<QaCorrectionAuthorizationV1>,
     pub runtime_qa: Option<GateReceipt>,
     #[serde(default)]
     pub qa_execution: Option<QaExecutionStateV1>,

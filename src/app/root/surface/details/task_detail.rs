@@ -79,6 +79,12 @@ impl KooladeApp {
             Screen::Connected(project) => runtime_qa_scenario_proposal::for_ticket(project, ticket),
             Screen::Welcome => None,
         };
+        let qa_correction_resume_available = match &self.screen {
+            Screen::Connected(project) => {
+                crate::app::root::qa_correction::resume_available(project, ticket)
+            }
+            Screen::Welcome => false,
+        };
         let (runtime_qa_applicability_proposal, runtime_qa_applicability_error) = match &self.screen
         {
             Screen::Connected(project) => {
@@ -332,6 +338,7 @@ impl KooladeApp {
             lifecycle,
             lifecycle_error,
             runtime_qa_scenario_proposal,
+            qa_correction_resume_available,
             runtime_qa_applicability_proposal,
             runtime_qa_applicability_error,
             runtime_qa_applicability_reviewing,

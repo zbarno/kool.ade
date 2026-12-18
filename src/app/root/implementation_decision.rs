@@ -64,7 +64,30 @@ fn task_for_document(
 
 impl KooladeApp {
     pub(super) fn submit_implementation_decision(&mut self, key: &str) -> bool {
-        self.submit_implementation_decision_inner(key, false, None, None)
+        self.submit_implementation_decision_inner(key, false, None, None, false)
+    }
+
+    pub(super) fn submit_qa_correction_decision(
+        &mut self,
+        key: &str,
+        draft: &str,
+        source_context: String,
+    ) -> bool {
+        let previous = match &mut self.screen {
+            Screen::Connected(project) => project
+                .task_chats
+                .drafts
+                .insert(key.to_owned(), draft.to_owned()),
+            Screen::Welcome => return false,
+        };
+        let submitted =
+            self.submit_implementation_decision_inner(key, false, Some(source_context), None, true);
+        if let Some(previous) = previous.filter(|previous| previous != draft)
+            && let Screen::Connected(project) = &mut self.screen
+        {
+            project.task_chats.drafts.insert(key.to_owned(), previous);
+        }
+        submitted
     }
 
     pub(super) fn submit_consolidated_repair_approval(
@@ -79,7 +102,7 @@ impl KooladeApp {
                 .drafts
                 .insert(key.to_owned(), draft.to_owned());
         }
-        self.submit_implementation_decision_inner(key, false, None, Some(binding.clone()))
+        self.submit_implementation_decision_inner(key, false, None, Some(binding.clone()), false)
     }
 
     pub(super) fn submit_interrupted_implementation_guidance(
@@ -117,7 +140,7 @@ impl KooladeApp {
                 .drafts
                 .insert(key.to_owned(), draft.to_owned());
         }
-        self.submit_implementation_decision_inner(key, true, Some(source_context), None)
+        self.submit_implementation_decision_inner(key, true, Some(source_context), None, false)
     }
 
     fn submit_implementation_decision_inner(
@@ -128,6 +151,7 @@ impl KooladeApp {
         consolidated_repair_binding: Option<
             crate::ui::task_detail::ConsolidatedRepairApprovalBinding,
         >,
+        qa_correction: bool,
     ) -> bool {
         let ambiguous_identity = match &mut self.screen {
             Screen::Connected(project) => project.task_conversation_identity_is_ambiguous(key),
@@ -151,6 +175,7 @@ impl KooladeApp {
                     state.status
                         == crate::core::implementation::ImplementationStatus::ChangesRequested
                 }));
+        let qa_correction_blocked = qa_correction && qa_correction_preflight(project, key).is_ok();
         let interrupted = project.implementation_states.get(key).is_some_and(|state| {
             state.status == crate::core::implementation::ImplementationStatus::Implementing
         });
@@ -161,7 +186,9 @@ impl KooladeApp {
             && !project.queue.waiting_for_capacity.contains(key)
             && project.queue.current_ticket.as_deref() != Some(key)
             && !project.queue.blocked.contains_key(key);
-        if project.task_turns.contains_key(key) || !(blocked || safe_interrupted_resume) {
+        if project.task_turns.contains_key(key)
+            || !(blocked || safe_interrupted_resume || qa_correction_blocked)
+        {
             return false;
         }
         let text = project
@@ -318,6 +345,51 @@ impl KooladeApp {
         ));
         true
     }
+}
+
+fn qa_correction_preflight(
+    project: &crate::app::session::Project,
+    key: &str,
+) -> anyhow::Result<()> {
+    let document = project
+        .task_documents
+        .iter()
+        .find(|document| document.path == key)
+        .ok_or_else(|| anyhow::anyhow!("QA correction task is missing"))?;
+    let metadata = document
+        .metadata
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("QA correction task identity is missing"))?;
+    let task = crate::core::lifecycle::LifecycleStore::new(&project.state.planning_store)
+        .task_for_planning_item(&metadata.uid)?
+        .ok_or_else(|| anyhow::anyhow!("QA correction lifecycle task is missing"))?;
+    let implementation = project
+        .implementation_states
+        .get(key)
+        .ok_or_else(|| anyhow::anyhow!("QA correction implementation state is missing"))?;
+    let repository_id = crate::core::implementation::task_repository_id_with_store(
+        &project.state.planning_store,
+        key,
+    )?;
+    anyhow::ensure!(
+        task.phase == crate::core::lifecycle::TaskPhase::AwaitingRuntimeQa
+            && task.qa_correction_authorization.is_none()
+            && task
+                .qa_execution
+                .as_ref()
+                .is_some_and(|qa| qa.has_blocked_incomplete_report())
+            && implementation.status
+                == crate::core::implementation::ImplementationStatus::AwaitingApproval
+            && implementation.pr_url.is_none()
+            && implementation.pr_state.is_none()
+            && implementation.pr_details.is_none()
+            && implementation.manager_repair_context.is_none()
+            && implementation.task_uid.as_deref() == Some(metadata.uid.as_str())
+            && implementation.repository_id.as_deref() == Some(repository_id.as_str())
+            && implementation.verified_head.as_deref() == task.reviewed_code_head_sha.as_deref(),
+        "QA correction no longer matches the assigned reviewed implementation"
+    );
+    Ok(())
 }
 
 #[cfg(test)]

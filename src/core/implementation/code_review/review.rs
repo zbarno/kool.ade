@@ -5,6 +5,11 @@ pub(super) mod evidence;
 mod recovery;
 pub(super) use author_identity::resolve_review_author;
 pub(in crate::core::implementation) use author_identity::validate_review_retry_inputs;
+pub(in crate::core::implementation) use author_identity::{
+    clear_qa_correction_handoff, load_saved_verified_author_identity,
+    persist_qa_correction_handoff, persist_verified_author_identity,
+    restore_qa_correction_author_identity,
+};
 pub(in crate::core::implementation::code_review) use recovery::validate_author_report_binding;
 pub(in crate::core::implementation) use recovery::validated_review_unable_retry_proof;
 

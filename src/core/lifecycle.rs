@@ -40,8 +40,8 @@ pub use store::{
     LifecycleEventRecord, LifecycleStore, PullRequestPreparation, PullRequestPublicationState,
 };
 pub use task::{
-    ConsolidatedRepairAuthorizationV1, ConsolidatedRepairReviewBindingV1, QaExecutionStateV1,
-    QaExecutionStatusV1, TaskEvent, TaskRecord,
+    ConsolidatedRepairAuthorizationV1, ConsolidatedRepairReviewBindingV1,
+    QaCorrectionAuthorizationV1, QaExecutionStateV1, QaExecutionStatusV1, TaskEvent, TaskRecord,
 };
 pub use types::{FeaturePhase, GateActor, GateDecision, GateReceipt, TaskPhase};
 

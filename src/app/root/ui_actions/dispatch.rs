@@ -87,6 +87,12 @@ impl KooladeApp {
             } => {
                 self.approve_runtime_qa_scenarios(&ticket, expected_task_revision, &proposal_sha256)
             }
+            ApplicationCommand::AuthorizeQaCorrection { ticket, expected_task_revision, qa_run_id, proposal_sha256, guidance } => {
+                self.authorize_qa_correction(&ticket, expected_task_revision, &qa_run_id, &proposal_sha256, &guidance)
+            }
+            ApplicationCommand::ResumeAuthorizedQaCorrection { ticket } => {
+                self.resume_authorized_qa_correction(&ticket)
+            }
             ApplicationCommand::ApproveRuntimeQaComputerScenarios {
                 ticket,
                 expected_task_revision,

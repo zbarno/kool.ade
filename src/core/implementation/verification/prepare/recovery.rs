@@ -161,14 +161,37 @@ pub(super) fn resume_if_present(
         return Err(error);
     }
     candidate.report.verification = plan.commands;
+    let qa_correction_author = if let Some(planning_store) = planning_store
+        && let Some(task_uid) = state.task_uid.as_deref()
+        && let Some(task) = crate::core::lifecycle::LifecycleStore::new(planning_store)
+            .task_for_planning_item(task_uid)?
+        && task.phase == crate::core::lifecycle::TaskPhase::Running
+        && task.qa_correction_authorization.is_some()
+    {
+        let author = candidate.qa_correction_author.as_ref().ok_or_else(|| {
+            anyhow::anyhow!(
+                "Accepted QA correction candidate has no persisted implementation author identity"
+            )
+        })?;
+        Some(crate::harness::ReviewExecutionIdentity {
+            execution_id: author.execution_id.clone(),
+            session_id: author.session_id.clone(),
+            runtime_qa_screenshot_review: None,
+        })
+    } else {
+        None
+    };
     let result = super::super::commit::finalize_verified(
         planning_store,
         dir,
         state,
         runner,
         candidate.report,
-        expected_head,
-        correction_baseline,
+        super::super::commit::VerifiedCommitBinding {
+            head: expected_head,
+            correction_baseline,
+            qa_correction_author: qa_correction_author.as_ref(),
+        },
     );
     AcceptedCandidate::clear(dir)?;
     result?;
@@ -222,6 +245,54 @@ pub(super) fn binding(
         user_context,
         latest_decision_uid,
     )
+}
+
+pub(super) fn accepted_qa_correction_author_identity(
+    planning_store: Option<&crate::artifacts::planning_store::PlanningStore>,
+    dir: &Path,
+    state: &Implementation,
+    runner: &Runner,
+    user_context: Option<&str>,
+    latest_decision_uid: Option<&str>,
+) -> anyhow::Result<Option<crate::harness::ReviewExecutionIdentity>> {
+    let Some(planning_store) = planning_store else {
+        return Ok(None);
+    };
+    let Some(task_uid) = state.task_uid.as_deref() else {
+        return Ok(None);
+    };
+    let Some(task) = crate::core::lifecycle::LifecycleStore::new(planning_store)
+        .task_for_planning_item(task_uid)?
+    else {
+        return Ok(None);
+    };
+    if task.phase != crate::core::lifecycle::TaskPhase::Running
+        || task.qa_correction_authorization.is_none()
+    {
+        return Ok(None);
+    }
+    let approved_reference =
+        super::super::approved_reference::for_task(Some(planning_store), state)?;
+    let (expected_binding, expected_revision) = binding(
+        runner,
+        dir,
+        state,
+        approved_reference.as_deref(),
+        user_context,
+        latest_decision_uid,
+    )?;
+    let candidate = AcceptedCandidate::load(dir, &expected_binding, &expected_revision)?
+        .ok_or_else(|| anyhow::anyhow!("Accepted QA correction candidate disappeared"))?;
+    let author = candidate.qa_correction_author.ok_or_else(|| {
+        anyhow::anyhow!(
+            "Accepted QA correction candidate has no persisted implementation author identity"
+        )
+    })?;
+    Ok(Some(crate::harness::ReviewExecutionIdentity {
+        execution_id: author.execution_id,
+        session_id: author.session_id,
+        runtime_qa_screenshot_review: None,
+    }))
 }
 
 #[cfg(test)]

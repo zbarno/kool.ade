@@ -17,6 +17,16 @@ pub(in crate::core::implementation::verification::prepare) struct AcceptedCandid
     pub(in crate::core::implementation::verification::prepare) commands: Vec<String>,
     pub(in crate::core::implementation::verification::prepare) completed: Vec<SuccessfulCheck>,
     pub(in crate::core::implementation::verification::prepare) in_flight: Option<String>,
+    #[serde(default)]
+    pub(in crate::core::implementation::verification::prepare) qa_correction_author:
+        Option<QaCorrectionAuthorV1>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::core::implementation::verification::prepare) struct QaCorrectionAuthorV1 {
+    pub(in crate::core::implementation::verification::prepare) execution_id: String,
+    pub(in crate::core::implementation::verification::prepare) session_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -67,9 +77,21 @@ impl AcceptedCandidate {
             commands,
             completed: Vec::new(),
             in_flight: None,
+            qa_correction_author: None,
         };
         candidate.ensure_bounded()?;
         Ok(candidate)
+    }
+
+    pub(in crate::core::implementation::verification::prepare) fn bind_qa_correction_author(
+        &mut self,
+        execution_id: String,
+        session_id: String,
+    ) {
+        self.qa_correction_author = Some(QaCorrectionAuthorV1 {
+            execution_id,
+            session_id,
+        });
     }
 
     pub(in crate::core::implementation::verification::prepare) fn load(

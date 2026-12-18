@@ -61,6 +61,51 @@ pub(super) fn verified_author_identity(
     review::resolve_review_author(dir, head, harness, None)
 }
 
+pub(in crate::core::implementation) fn verified_qa_correction_author_identity(
+    dir: &Path,
+    state: &Implementation,
+) -> anyhow::Result<ReviewExecutionIdentity> {
+    let head = state.verified_head.as_deref().ok_or_else(|| {
+        anyhow::anyhow!("Independent code review is blocked: verified task head is missing")
+    })?;
+    review::load_saved_verified_author_identity(dir, head)
+}
+
+pub(in crate::core::implementation) fn persist_qa_correction_author_identity(
+    dir: &Path,
+    head: &str,
+    report: &[u8],
+    author: &ReviewExecutionIdentity,
+) -> anyhow::Result<()> {
+    review::persist_verified_author_identity(dir, head, report, author)
+}
+
+pub(in crate::core::implementation) fn persist_qa_correction_handoff(
+    dir: &Path,
+    task: &crate::core::lifecycle::TaskRecord,
+    planning_item_uid: &str,
+    report: &[u8],
+    author: &ReviewExecutionIdentity,
+) -> anyhow::Result<()> {
+    review::persist_qa_correction_handoff(dir, task, planning_item_uid, report, author)
+}
+
+pub(in crate::core::implementation) fn restore_qa_correction_author_identity(
+    dir: &Path,
+    task: &crate::core::lifecycle::TaskRecord,
+    planning_item_uid: &str,
+    head: &str,
+    report: &[u8],
+) -> anyhow::Result<()> {
+    review::restore_qa_correction_author_identity(dir, task, planning_item_uid, head, report)
+}
+
+pub(in crate::core::implementation) fn clear_qa_correction_handoff(
+    dir: &Path,
+) -> anyhow::Result<()> {
+    review::clear_qa_correction_handoff(dir)
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct CodeReviewArbitrationContext {
     pub(crate) task_uid: String,

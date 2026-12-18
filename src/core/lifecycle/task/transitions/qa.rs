@@ -68,7 +68,17 @@ impl TaskRecord {
     }
 
     pub(super) fn valid_qa_request(&self, request: &crate::runtime_qa::QaRunRequestV1) -> bool {
-        request.validate().is_ok()
+        let correction_is_fresh = self
+            .qa_correction_authorization
+            .as_ref()
+            .is_none_or(|prior| {
+                request.qa_run_id != prior.qa_run_id
+                    && request.complete_diff_hash != prior.reviewed_diff_sha256
+                    && request.code_head_sha != prior.reviewed_head_sha
+                    && request.review_subject_sha256 != prior.review_subject_sha256
+            });
+        correction_is_fresh
+            && request.validate().is_ok()
             && request.parent_task_uid == self.task_uid
             && request.feature_uid == self.feature_uid
             && Some(request.code_head_sha.as_str()) == self.reviewed_code_head_sha.as_deref()

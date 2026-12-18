@@ -93,12 +93,19 @@ pub(crate) fn validated_incomplete_report_context(
             })
         })
         .collect::<Vec<_>>();
+    let untested_criteria = report
+        .review_coverage
+        .iter()
+        .filter(|coverage| coverage.status == crate::runtime_qa::QaReviewCoverageStatusV1::Untested)
+        .map(|coverage| coverage.requirement_id.clone())
+        .collect::<Vec<_>>();
     let context = serde_json::json!({
         "prior_run": request.qa_run_id,
         "prior_proposal": proposal.proposal_sha256()?,
         "prior_result": report_sha256,
         "prior_evidence": evidence_sha256,
         "blocking_findings": blocking_findings,
+        "untested_criteria": untested_criteria,
     });
     let context = serde_json::to_string(&context).map_err(|error| error.to_string())?;
     if context.len()

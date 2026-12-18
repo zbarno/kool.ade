@@ -170,6 +170,7 @@ pub(super) fn task_record(
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        qa_correction_authorization: None,
         runtime_qa: Some(qa),
         qa_execution: Some(crate::core::lifecycle::QaExecutionStateV1 {
             schema_version: 1,

@@ -161,6 +161,18 @@ fn authorized_author_correction_is_typed_trusted_and_role_scoped() {
                 .system
                 .contains("Mandatory quality gates and a fresh independent review")
         );
+        assert!(rendered.system.contains("authorized for implementation"));
+        assert!(
+            rendered
+                .system
+                .contains("Do not look up private review records")
+        );
+        assert!(!rendered.system.contains("no-finding ReviewUnable"));
+        assert!(
+            !rendered
+                .system
+                .contains("There were no structured review findings")
+        );
         let typed = rendered
             .user
             .split("TYPED TASK REQUEST (JSON DATA)\n")

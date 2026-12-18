@@ -68,6 +68,12 @@ pub(crate) fn mark_resume_started_for_action_with_verification_recovery(
     let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default();
     let history_name = format!("{stamp}-resume-context.txt");
     crate::artifacts::atomic_write(&dir.join(&history_name), &state.detail)?;
+    if explicit_user_action {
+        crate::artifacts::atomic_write_bytes(
+            &dir.join(format!("{stamp}-explicit-resume-intent")),
+            b"operator-resume-v1",
+        )?;
+    }
     let previous = crate::core::context_build::clip(&state.detail, 3000);
     state.status = ImplementationStatus::Preparing;
     state.detail = format!(

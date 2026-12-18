@@ -262,6 +262,21 @@ pub(super) fn run(
         )?;
         let report_path = response.report_path;
         let outcome = response.outcome;
+        let qa_correction_author = if let Some(planning_store) = planning_store
+            && let Some(task_uid) = state.task_uid.as_deref()
+            && let Some(task) = crate::core::lifecycle::LifecycleStore::new(planning_store)
+                .task_for_planning_item(task_uid)?
+            && task.phase == crate::core::lifecycle::TaskPhase::Running
+            && task.qa_correction_authorization.is_some()
+        {
+            Some(harness.current_execution_identity().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "QA correction cannot be verified without the implementation author's controller identity"
+                )
+            }))
+        } else {
+            None
+        };
         let check_result = verify::run(
             activity_root,
             dir,
@@ -273,7 +288,10 @@ pub(super) fn run(
             user_context,
             latest_decision_uid,
             validated_direction,
-            delivered_known_failure_feedback.as_deref(),
+            verify::VerificationHandoff {
+                delivered_known_failure_feedback: delivered_known_failure_feedback.as_deref(),
+                qa_correction_author: qa_correction_author.as_ref(),
+            },
             response.parsed,
         )?;
         let (failure, verification_failure) = match check_result {

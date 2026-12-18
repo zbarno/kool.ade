@@ -14,6 +14,12 @@ pub(super) enum ReportCheckResult {
     },
 }
 
+pub(super) struct VerificationHandoff<'a> {
+    pub(super) delivered_known_failure_feedback: Option<&'a str>,
+    pub(super) qa_correction_author:
+        Option<&'a anyhow::Result<crate::harness::ReviewExecutionIdentity>>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     activity_root: Option<&Path>,
@@ -26,9 +32,13 @@ pub(super) fn run(
     user_context: Option<&str>,
     latest_decision_uid: Option<&str>,
     latest_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
-    delivered_known_failure_feedback: Option<&str>,
+    handoff: VerificationHandoff<'_>,
     report: anyhow::Result<Report>,
 ) -> anyhow::Result<ReportCheckResult> {
+    let VerificationHandoff {
+        delivered_known_failure_feedback,
+        qa_correction_author,
+    } = handoff;
     let mut failure = None;
     let mut verification_failure = false;
     let mut report = match report {
@@ -95,6 +105,20 @@ pub(super) fn run(
             report.clone(),
             plan.commands.clone(),
         )?;
+        if let Some(author) = qa_correction_author {
+            let author = author
+                .as_ref()
+                .map_err(|error| anyhow::anyhow!("{error:#}"))?;
+            anyhow::ensure!(
+                uuid::Uuid::parse_str(&author.execution_id)
+                    .is_ok_and(|id| id.hyphenated().to_string() == author.execution_id)
+                    && uuid::Uuid::parse_str(&author.session_id)
+                        .is_ok_and(|id| id.hyphenated().to_string() == author.session_id),
+                "QA correction author identity is invalid"
+            );
+            candidate
+                .bind_qa_correction_author(author.execution_id.clone(), author.session_id.clone());
+        }
         if let Some(detail) = recovery::known_failure_feedback(
             dir,
             state.task_uid.as_deref(),
