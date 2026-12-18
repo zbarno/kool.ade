@@ -9,6 +9,8 @@ use tempfile::TempDir;
 
 #[path = "published_specs/concurrent_task_branches.rs"]
 mod concurrent_task_branches;
+#[path = "published_specs/documentation_batch.rs"]
+mod documentation_batch;
 
 const SPEC_PATH: &str = "docs/koolade/product/overview.md";
 
@@ -175,6 +177,11 @@ fn read_uses_the_pinned_published_commit_after_checkout_and_ref_move() {
         reader.read(&pin, SPEC_PATH).unwrap().content,
         "# Published\n\nVersion one.\n"
     );
+    let documents = reader.read_documentation(&pin).unwrap();
+    assert_eq!(documents.len(), 1);
+    assert_eq!(documents[0].pin, pin);
+    assert_eq!(documents[0].path, SPEC_PATH);
+    assert_eq!(documents[0].content, "# Published\n\nVersion one.\n");
 }
 
 #[test]
@@ -189,6 +196,11 @@ fn pinned_object_reads_ignore_git_replacement_refs() {
 
     let document = reader.read(&pin, SPEC_PATH).unwrap();
     assert_eq!(document.content, "# Published\n\nOriginal object.\n");
+    let documents = reader.read_documentation(&pin).unwrap();
+    assert_eq!(documents.len(), 1);
+    assert_eq!(documents[0].pin, pin);
+    assert_eq!(documents[0].path, SPEC_PATH);
+    assert_eq!(documents[0].content, "# Published\n\nOriginal object.\n");
 }
 
 #[test]
@@ -275,6 +287,7 @@ fn rejects_symlink_documents_from_git_tree() {
     git(root, &["commit", "--quiet", "-m", "Add symlink"]);
     let pin = reader.pin().unwrap();
     assert!(reader.read(&pin, SPEC_PATH).is_err());
+    assert!(reader.read_documentation(&pin).is_err());
 }
 
 #[test]
@@ -285,4 +298,5 @@ fn rejects_documents_over_the_bounded_read_limit() {
     commit_spec(root, &oversized);
     let pin = reader.pin().unwrap();
     assert!(reader.read(&pin, SPEC_PATH).is_err());
+    assert!(reader.read_documentation(&pin).is_err());
 }

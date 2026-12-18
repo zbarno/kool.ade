@@ -1,18 +1,42 @@
-use std::path::{Component, Path};
-use std::process::Command;
+use std::{
+    io::Read,
+    path::{Component, Path},
+    process::{Child, Command, Stdio},
+};
+
+mod batch;
+pub(in crate::core::published_specs) use batch::cat_file_batch;
+
+pub(super) struct ChildGuard(pub(super) Option<Child>);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
 
 pub(super) fn validate_reference(reference: &str) -> anyhow::Result<()> {
+    validate_reference_counted(reference, &mut || {})
+}
+
+pub(super) fn validate_reference_counted(
+    reference: &str,
+    spawned: &mut dyn FnMut(),
+) -> anyhow::Result<()> {
     anyhow::ensure!(
         reference.starts_with("refs/heads/") || reference.starts_with("refs/remotes/"),
         "published-spec reference must be a full branch ref"
     );
-    let output = Command::new("git")
+    spawned();
+    let status = Command::new("git")
         .args(["check-ref-format", reference])
-        .output()?;
-    anyhow::ensure!(
-        output.status.success(),
-        "published-spec reference is invalid"
-    );
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    anyhow::ensure!(status.success(), "published-spec reference is invalid");
     Ok(())
 }
 
@@ -93,10 +117,86 @@ pub(super) fn git_bytes(root: &Path, arguments: &[&str]) -> anyhow::Result<Vec<u
         .env_remove("GIT_CONFIG")
         .env_remove("GIT_CONFIG_PARAMETERS")
         .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_LITERAL_PATHSPECS")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS")
         .output()?;
     anyhow::ensure!(
         output.status.success(),
         "Git could not read the published-spec object"
     );
     Ok(output.stdout)
+}
+
+fn command(root: &Path, arguments: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
+        .arg("--no-replace-objects")
+        .arg("-C")
+        .arg(root)
+        .args(arguments)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        .env_remove("GIT_NAMESPACE")
+        .env_remove("GIT_CONFIG")
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_LITERAL_PATHSPECS")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS");
+    command
+}
+
+pub(super) fn git_counted(
+    root: &Path,
+    arguments: &[&str],
+    spawned: &mut dyn FnMut(),
+) -> anyhow::Result<String> {
+    String::from_utf8(git_bytes_bounded_counted(root, arguments, 256, spawned)?)
+        .map_err(|_| anyhow::anyhow!("Git returned non-UTF-8 output"))
+}
+
+pub(super) fn git_bytes_bounded_counted(
+    root: &Path,
+    arguments: &[&str],
+    limit: usize,
+    spawned: &mut dyn FnMut(),
+) -> anyhow::Result<Vec<u8>> {
+    spawned();
+    let child = command(root, arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut guard = ChildGuard(Some(child));
+    let mut output = Vec::new();
+    let read = guard
+        .0
+        .as_mut()
+        .expect("child guard is active")
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("Git stdout was unavailable"))?
+        .take(limit.saturating_add(1) as u64)
+        .read_to_end(&mut output);
+    if read.is_err() || output.len() > limit {
+        if let Some(child) = &mut guard.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        guard.0.take();
+        read?;
+        anyhow::bail!("Git tree listing exceeds its bounded output limit");
+    }
+    let status = guard.0.as_mut().expect("child guard is active").wait()?;
+    anyhow::ensure!(
+        status.success(),
+        "Git could not read the published-spec object"
+    );
+    guard.0.take();
+    Ok(output)
 }
