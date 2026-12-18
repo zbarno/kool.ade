@@ -485,8 +485,8 @@ impl TaskRecord {
                     })
             });
         let post_correction_repair_review = self.qa_correction_authorization.is_some()
-            && self.review_history.len() == MAX_REVIEW_ATTEMPTS + 1
-            && self.repair_attempts as usize == MAX_REVIEW_ATTEMPTS
+            && self.review_history.len() > MAX_REVIEW_ATTEMPTS
+            && self.repair_attempts as usize >= MAX_REVIEW_ATTEMPTS
             && self
                 .consolidated_repair
                 .as_ref()
@@ -496,6 +496,17 @@ impl TaskRecord {
                         .iter()
                         .find(|review| review.receipt_uid == authorization.review_receipt_uid);
                     authorization.consumed
+                        && !self.review_history[MAX_REVIEW_ATTEMPTS - 1..]
+                            .iter()
+                            .any(|prior| {
+                                receipt.reviewer_run_id.as_deref().is_some_and(|run_id| {
+                                    prior.reviewer_run_id.as_deref() == Some(run_id)
+                                }) || receipt.reviewer_session_id.as_deref().is_some_and(
+                                    |session_id| {
+                                        prior.reviewer_session_id.as_deref() == Some(session_id)
+                                    },
+                                )
+                            })
                         && self.review_history.last().is_some_and(|prior| {
                             prior.decision == GateDecision::ChangesRequested
                                 && prior.receipt_uid == authorization.review_receipt_uid
