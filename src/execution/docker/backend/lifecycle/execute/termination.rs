@@ -56,6 +56,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn terminate_and_sync
     workspace: &ValidatedWorkspace,
     snapshot: Option<&WorkspaceSnapshot>,
     request: &ExecutionRequestV1,
+    retain_nextest_report: bool,
 ) -> Result<Vec<crate::execution::contract::ArtifactManifestEntryV1>, ExecutionError> {
     super::super::control::verify_owned(backend, container_id, &request.execution_id).await?;
     let mut guard = guard::StopOnDrop::new(backend, container_id, &request.execution_id);
@@ -95,7 +96,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn terminate_and_sync
     if let Some((baseline, archive)) = captured? {
         backend.verify_authorization(&request.authorization_generation)?;
         return if let Some(baseline) = baseline {
-            staging::synchronize_with_source_output_policy(
+            staging::synchronize_with_optional_nextest_report(
                 workspace,
                 baseline,
                 &archive,
@@ -105,6 +106,12 @@ pub(in crate::execution::docker::backend::lifecycle) async fn terminate_and_sync
                     .policy
                     .approved_recipe_command()
                     .map(|_| request.policy.source_output_paths()),
+                retain_nextest_report.then(|| {
+                    (
+                        backend.resolver.staging_root(),
+                        request.execution_id.clone(),
+                    )
+                }),
             )
         } else {
             staging::collect_artifacts(

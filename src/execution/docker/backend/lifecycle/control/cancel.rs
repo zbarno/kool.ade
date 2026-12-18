@@ -100,6 +100,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn cancel_persisted(
         &workspace,
         Some(&snapshot),
         request,
+        false,
     )
     .await;
     let stage_out_ms = super::elapsed_millis(stage_out_started);

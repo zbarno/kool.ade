@@ -57,6 +57,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn cancel_active(
         &workspace,
         snapshot.as_ref(),
         &request,
+        false,
     )
     .await;
     let stage_out_ms = super::elapsed_millis(stage_out_started);
