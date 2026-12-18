@@ -1,4 +1,4 @@
-use super::nextest_report_eligible;
+use super::{nextest_report_eligible, retain_nextest_report_after_timeout};
 use crate::execution::{
     contract::{
         DependencyCacheEcosystemV1, DependencyCacheRefV1, ExecutionModeV1, ExecutionRequestV1,
@@ -156,4 +156,25 @@ fn nextest_report_eligibility_rejects_unbounded_or_scoped_authority() {
     let mut candidate = request();
     apply_valid_recipe(&mut candidate, approved_recipe_policy());
     assert!(!nextest_report_eligible(&candidate, true));
+}
+
+#[test]
+fn timeout_stage_out_retains_reports_only_for_eligible_verification() {
+    let candidate = request();
+
+    assert!(retain_nextest_report_after_timeout(&candidate, true, true));
+    assert!(!retain_nextest_report_after_timeout(
+        &candidate, true, false
+    ));
+    assert!(!retain_nextest_report_after_timeout(
+        &candidate, false, true
+    ));
+
+    let mut ineligible = candidate;
+    ineligible.stdin = Some("cargo test".into());
+    assert!(!retain_nextest_report_after_timeout(
+        &ineligible,
+        true,
+        true
+    ));
 }

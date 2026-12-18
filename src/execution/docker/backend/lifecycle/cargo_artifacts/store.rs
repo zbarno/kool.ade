@@ -117,20 +117,40 @@ impl CargoArtifactStore {
         }
         let id = key.dependency_id()?;
         let lock = self.lock()?;
-        let output = match self.get_locked(&id, Some(&id), None) {
-            Ok(Some(archive)) => Ok(Some((archive, false))),
-            Ok(None) => Ok(self.recent_exact_producer_locked(&id).unwrap_or(None)),
-            Err(error) if !has_transient_io_error(&error) => {
-                // Preserve alias corruption recovery. Only the dependency alias
-                // is retired here; producer lookup errors never retire entries.
-                let _ = self.retire_entry(&self.root.join(&id));
-                let _ = self.collect_orphan_objects();
-                Ok(None)
+        let alias = self.get_locked(&id, Some(&id), None);
+        let clean_alias_miss = match alias {
+            Ok(Some(archive)) => {
+                let _ = fs2::FileExt::unlock(&lock);
+                return Ok(Some((archive, false)));
             }
-            Err(_) => Ok(None),
+            Ok(None) => match self.recent_exact_producer_locked(&id) {
+                Ok(Some(recovered)) => {
+                    let _ = fs2::FileExt::unlock(&lock);
+                    return Ok(Some(recovered));
+                }
+                Ok(None) => true,
+                Err(_) => {
+                    let _ = fs2::FileExt::unlock(&lock);
+                    return Ok(None);
+                }
+            },
+            Err(error) => {
+                // Retire a permanently invalid dependency alias before failing closed.
+                if !has_transient_io_error(&error) {
+                    let _ = self.retire_entry(&self.root.join(&id));
+                    let _ = self.collect_orphan_objects();
+                }
+                let _ = fs2::FileExt::unlock(&lock);
+                return Ok(None);
+            }
         };
         let _ = fs2::FileExt::unlock(&lock);
-        output
+        debug_assert!(clean_alias_miss);
+        let Some(producer) = key.focused_test_nextest_producer() else {
+            return Ok(None);
+        };
+        self.get(&producer)
+            .map(|archive| archive.map(|archive| (archive, false)))
     }
 
     fn get_locked(

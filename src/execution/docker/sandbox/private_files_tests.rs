@@ -4,6 +4,8 @@ use super::CargoGitSnapshot;
 
 #[path = "private_files_tests/cargo_git_snapshot_identity.rs"]
 mod cargo_git_snapshot_identity;
+#[path = "private_files_tests/cargo_git_snapshot_normalization.rs"]
+mod cargo_git_snapshot_normalization;
 #[path = "private_files_tests/inspection.rs"]
 mod inspection;
 
