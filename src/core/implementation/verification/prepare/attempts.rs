@@ -150,7 +150,11 @@ pub(super) fn run(
         // fall-through settles it here so report parsing, verify-command
         // execution, and publication never join the bill.
         let span_guard = accrual.and_then(crate::core::time_accrual::span_begin);
-        let outcome = match harness.execute(&request) {
+        let provider_result = harness.execute(&request);
+        let mut stage_out_archive_failure = check_handoff
+            .as_ref()
+            .and_then(crate::harness::execution_security::ImplementationCheckHandoff::take_stage_out_archive_failure);
+        let outcome = match provider_result {
             Ok(outcome) => {
                 previous_provider_failure = None;
                 if no_progress_strategy_to_deliver {
@@ -163,6 +167,7 @@ pub(super) fn run(
                 outcome
             }
             Err(error) => {
+                stage_out_archive_failure = None;
                 runner.remaining()?;
                 let detail = error.detail();
                 crate::artifacts::atomic_write(
@@ -266,6 +271,7 @@ pub(super) fn run(
             dir,
             &state.task_repository,
             response.parsed.as_ref().ok(),
+            stage_out_archive_failure,
         )?;
         let report_path = response.report_path;
         let outcome = response.outcome;

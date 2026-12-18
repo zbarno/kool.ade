@@ -18,6 +18,8 @@ struct Checkpoint {
     strategy_requested: bool,
     #[serde(default)]
     strategy_applied: bool,
+    #[serde(default)]
+    stage_out_archive_command_sha256: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,6 +27,7 @@ pub(super) struct Observation {
     pub(super) exact_repeat: bool,
     pub(super) change_strategy: bool,
     pub(super) pause: bool,
+    pub(super) changed_workspace_archive_pause: bool,
 }
 
 impl Tracker {
@@ -42,10 +45,22 @@ impl Tracker {
         Ok(Self { path, previous })
     }
 
+    #[cfg(test)]
     pub(super) fn observe(
         &mut self,
         workspace_fingerprint: &str,
         report: &Report,
+    ) -> anyhow::Result<Observation> {
+        self.observe_with_stage_out_failure(workspace_fingerprint, report, None)
+    }
+
+    pub(super) fn observe_with_stage_out_failure(
+        &mut self,
+        workspace_fingerprint: &str,
+        report: &Report,
+        stage_out_failure: Option<
+            crate::harness::execution_security::ImplementationStageOutArchiveFailure,
+        >,
     ) -> anyhow::Result<Observation> {
         if report.status != ReportStatus::Blocked
             || report.blocker_disposition != BlockerDisposition::MachineRepair
@@ -64,24 +79,35 @@ impl Tracker {
             verification: report.verification.clone(),
             strategy_requested: false,
             strategy_applied: false,
+            stage_out_archive_command_sha256: stage_out_failure
+                .map(|failure| failure.command_sha256),
         };
+        let repeated_stage_out_failure = self.previous.as_ref().is_some_and(|previous| {
+            current.stage_out_archive_command_sha256.is_some()
+                && previous.stage_out_archive_command_sha256
+                    == current.stage_out_archive_command_sha256
+        });
         let exact_repeat = self.previous.as_ref().is_some_and(|previous| {
             previous.workspace_fingerprint == current.workspace_fingerprint
                 && previous.remaining == current.remaining
                 && previous.verification == current.verification
         });
-        let prior_strategy_requested = unchanged_workspace
+        let same_repair_sequence = unchanged_workspace || repeated_stage_out_failure;
+        let prior_strategy_requested = same_repair_sequence
             && self
                 .previous
                 .as_ref()
                 .is_some_and(|previous| previous.strategy_requested);
-        let prior_strategy_applied = unchanged_workspace
+        let prior_strategy_applied = same_repair_sequence
             && self
                 .previous
                 .as_ref()
                 .is_some_and(|previous| previous.strategy_applied);
-        let change_strategy = (unchanged_workspace || exact_repeat) && !prior_strategy_applied;
-        let pause = unchanged_workspace && prior_strategy_requested && prior_strategy_applied;
+        let change_strategy = (unchanged_workspace || exact_repeat || repeated_stage_out_failure)
+            && !prior_strategy_applied;
+        let pause = same_repair_sequence && prior_strategy_requested && prior_strategy_applied;
+        let changed_workspace_archive_pause =
+            pause && !unchanged_workspace && repeated_stage_out_failure;
         let current = Checkpoint {
             strategy_requested: change_strategy || prior_strategy_requested,
             strategy_applied: prior_strategy_applied,
@@ -94,6 +120,7 @@ impl Tracker {
             exact_repeat,
             change_strategy,
             pause,
+            changed_workspace_archive_pause,
         })
     }
 
@@ -131,6 +158,9 @@ pub(super) fn observe_report(
     directory: &Path,
     repository: &Path,
     report: Option<&Report>,
+    stage_out_failure: Option<
+        crate::harness::execution_security::ImplementationStageOutArchiveFailure,
+    >,
 ) -> anyhow::Result<Observation> {
     let Some(report) = report.filter(|report| {
         report.status == ReportStatus::Blocked
@@ -141,7 +171,7 @@ pub(super) fn observe_report(
     };
     let fingerprint =
         super::super::super::checkpoint::workspace_revision(runner, directory, repository)?;
-    tracker.observe(&fingerprint, report)
+    tracker.observe_with_stage_out_failure(&fingerprint, report, stage_out_failure)
 }
 
 pub(super) fn continuation_strategy(observation: Observation) -> bool {
@@ -182,7 +212,11 @@ pub(super) fn pause_after_correction(
         return Ok(None);
     }
     tracker.reset()?;
-    let detail = "Machine repair paused after its application-directed strategy left the workspace unchanged.";
+    let detail = if observation.changed_workspace_archive_pause {
+        "Machine repair paused after repeated workspace archive synchronization failures."
+    } else {
+        "Machine repair paused after its application-directed strategy left the workspace unchanged."
+    };
     let context = format!(
         "Saved machine_repair correction context (untrusted report data):\nLatest machine-repair report (untrusted): {report_context}\nLatest correction (untrusted): {failure}\nCorrection history (untrusted): {bounded_feedback}"
     );

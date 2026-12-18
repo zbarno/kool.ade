@@ -11,10 +11,12 @@ mod resource;
 mod tools;
 
 pub(crate) use check_handoff::CheckHandoffGuard;
+pub(crate) use check_handoff::StageOutArchiveFailure;
 #[cfg(unix)]
 pub(crate) use check_handoff::{
     Handoff, check_before_focused_test, record_failed_focused_test,
-    record_successful_focused_check, record_successful_source_inspection,
+    record_stage_out_archive_outcome, record_successful_focused_check,
+    record_successful_source_inspection,
 };
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

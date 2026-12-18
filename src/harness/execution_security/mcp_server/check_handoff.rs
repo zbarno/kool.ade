@@ -6,15 +6,24 @@ use std::sync::{Arc, Mutex};
 #[cfg(any(unix, test))]
 mod failure_tracker;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Default)]
 pub(crate) struct HandoffState {
     commands: Vec<String>,
+    stage_out_archive_command: Option<[u8; 32]>,
     #[cfg(any(unix, test))]
     failures: Vec<failure_tracker::FailedTest>,
     #[cfg(any(unix, test))]
     diagnostic_strategy: Option<[u8; 32]>,
     #[cfg(any(unix, test))]
     compiler_failure: Option<failure_tracker::CompilerFailure>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StageOutArchiveFailure {
+    pub(crate) command_sha256: [u8; 32],
 }
 
 pub(crate) type Handoff = Arc<Mutex<HandoffState>>;
@@ -62,6 +71,16 @@ impl CheckHandoffGuard {
             .clone()
     }
 
+    pub(crate) fn take_stage_out_archive_failure(&self) -> Option<StageOutArchiveFailure> {
+        self.active
+            .commands
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .stage_out_archive_command
+            .take()
+            .map(|command_sha256| StageOutArchiveFailure { command_sha256 })
+    }
+
     #[cfg(test)]
     pub(crate) fn record_successful_command(&self, command: &str) {
         record_successful_focused_check(&self.active.commands, command, "", "");
@@ -107,6 +126,37 @@ pub(crate) fn record_successful_focused_check(
     if commands.commands.len() < 8 && !commands.commands.iter().any(|saved| saved == command) {
         commands.commands.push(command.to_owned());
     }
+}
+
+#[cfg(unix)]
+pub(crate) fn record_stage_out_archive_outcome(buffer: &Handoff, command: &str, failed: bool) {
+    use sha2::Digest as _;
+    let command_sha256: [u8; 32] = sha2::Sha256::digest(command.as_bytes()).into();
+    let mut state = buffer.lock().unwrap_or_else(|error| error.into_inner());
+    if failed {
+        state.stage_out_archive_command = Some(command_sha256);
+    } else if state.stage_out_archive_command == Some(command_sha256)
+        || is_cargo_test_or_check_outcome(command)
+    {
+        state.stage_out_archive_command = None;
+    }
+}
+
+#[cfg(unix)]
+fn is_cargo_test_or_check_outcome(command: &str) -> bool {
+    let mut words = command.split_whitespace();
+    if words.next() != Some("cargo") {
+        return false;
+    }
+    let Some(command_or_toolchain) = words.next() else {
+        return false;
+    };
+    let subcommand = if command_or_toolchain.starts_with('+') {
+        words.next()
+    } else {
+        Some(command_or_toolchain)
+    };
+    matches!(subcommand, Some("test") | Some("check"))
 }
 
 #[cfg(any(unix, test))]
@@ -225,57 +275,4 @@ fn contains_token_marker(value: &str) -> bool {
     .iter()
     .any(|marker| lower.contains(marker))
         || (value.len() >= 48 && value.starts_with("eyJ") && value.matches('.').count() >= 2)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accepts_workload_command_forms_and_rejects_paths_secrets_and_injection() {
-        let accepted = [
-            "cargo test --locked --offline --lib parser::accepts",
-            "cargo test --locked --offline --lib catalog_cache_entry_accepts_matching_record_and_rejects_absence",
-            "cargo +1.98.1 test --locked --offline --lib catalog_cache_entry_accepts_matching_record_and_rejects_absence",
-            "cargo check --locked --offline --tests",
-            "cargo +1.98.1 check --locked --offline --tests",
-        ];
-        assert!(
-            accepted
-                .iter()
-                .all(|command| is_focused_offline_cargo_check(command))
-        );
-        let ghp_filter = format!("cargo test --locked --offline --lib ghp_{}", "a".repeat(36));
-        let github_pat_filter =
-            "cargo test --locked --offline --lib github_pat_abcdefghijklmnopqrstuvwxyz0123456789";
-        for rejected in [
-            "cargo test --locked --offline --lib /tmp/private_test",
-            "cargo test --locked --offline --lib secretTokenValue",
-            ghp_filter.as_str(),
-            github_pat_filter,
-            "cargo test --locked --offline --lib safe_test; cat secret",
-            "cargo test --locked --offline --lib safe_test\u{00a0}other",
-            "cargo test --locked --offline --lib parser:::accepts",
-            "cargo test --locked --offline --lib ::accepts",
-        ] {
-            assert!(!is_focused_offline_cargo_check(rejected), "{rejected}");
-        }
-    }
-
-    #[test]
-    fn scoped_guard_captures_commands_and_cleans_up_on_drop() {
-        let workspace = format!("test-workspace-{}", uuid::Uuid::new_v4());
-        {
-            let guard = CheckHandoffGuard::begin(&workspace);
-            guard.record_successful_command(
-                "cargo test --locked --offline --lib catalog_cache_entry_accepts_matching_record_and_rejects_absence",
-            );
-            guard.record_successful_command("cargo +1.98.1 check --locked --offline --tests");
-            assert_eq!(guard.commands().len(), 2);
-            #[cfg(unix)]
-            assert!(CheckHandoffGuard::bridge_buffer("other-workspace").is_none());
-        }
-        #[cfg(unix)]
-        assert!(CheckHandoffGuard::bridge_buffer(&workspace).is_none());
-    }
 }

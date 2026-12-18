@@ -1,6 +1,6 @@
 use super::*;
 use crate::execution::{
-    contract::{ExecutionPhaseTimingsV1, ResourceMetricsV1},
+    contract::{ExecutionPhaseTimingsV1, ExecutionResultV1, ResourceMetricsV1},
     errors::{ExecutionError, ExecutionErrorKind},
 };
 
@@ -34,10 +34,12 @@ fn stage_out_limit_diagnostic_precedes_and_preserves_large_stdout() {
     for exit_code in [0, 1, 101] {
         let response = add_stage_out_diagnostic(
             stdout.clone(),
-            &result(
+            result(
                 exit_code,
                 Some(stage_out_failure(STAGE_OUT_ARCHIVE_LIMIT_FAILURE)),
-            ),
+            )
+            .failure
+            .as_ref(),
         );
 
         assert!(response.starts_with(STAGE_OUT_DIAGNOSTIC));
@@ -65,6 +67,9 @@ fn stage_out_diagnostic_requires_exact_failure_kind_message_and_presence() {
     ];
 
     for result in cases {
-        assert_eq!(add_stage_out_diagnostic(stdout.clone(), &result), stdout);
+        assert_eq!(
+            add_stage_out_diagnostic(stdout.clone(), result.failure.as_ref()),
+            stdout
+        );
     }
 }
