@@ -119,7 +119,7 @@ pub(crate) fn validate_direction_checklist_evidence(
     }
     anyhow::ensure!(
         missing.is_empty() && duplicate.is_empty(),
-        "Checklist evidence needs one standalone direction_item=<decision-uuid>/<number> token and separate substantive acceptance_criteria evidence for each required item; missing or empty items: [{}]; duplicate items: [{}]. Correct this report in the same assignment before expensive verification.",
+        "Checklist evidence needs one standalone direction_item=<decision-uuid>/<number> token at the start of each item's evidence, followed by separate substantive acceptance_criteria evidence for each required item; missing or empty items: [{}]; duplicate items: [{}]. Recheck each missing item against the actual production behavior, implement any missing in-scope behavior, then report the specific file and test result or concrete observation. Do not only reformat this report.",
         missing.join(", "),
         duplicate.join(", ")
     );
@@ -269,9 +269,12 @@ mod batch_evidence_tests {
         let partial = report(&format!(
             "direction_item={uid}/1 First correction completed with concrete evidence."
         ));
-        assert!(
-            validate_direction_checklist_evidence(&partial, Some(&direction), Some(uid)).is_err()
-        );
+        let error = validate_direction_checklist_evidence(&partial, Some(&direction), Some(uid))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("at the start of each item's evidence"));
+        assert!(error.contains("implement any missing in-scope behavior"));
+        assert!(error.contains("Do not only reformat this report"));
         assert!(
             validate_direction_checklist_evidence(
                 &valid,

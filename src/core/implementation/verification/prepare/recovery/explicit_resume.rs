@@ -1,7 +1,13 @@
+use super::known_failure;
 use super::{AcceptedCandidate, candidate, storage};
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::{collections::BTreeSet, path::Path};
+
+mod terminal_failure;
+pub(in crate::core::implementation::verification::prepare::recovery) use terminal_failure::terminal_failure_feedback;
+#[cfg(test)]
+pub(in crate::core::implementation::verification::prepare::recovery) use terminal_failure::test_terminal_failure_record_matches;
 
 pub(super) const EXPLICIT_RESUME_NAME: &str = "verification-recovery/explicit-deadline-resume.json";
 
@@ -15,6 +21,8 @@ struct ExplicitDeadlineResume {
     command: String,
     #[serde(default)]
     execution_id: Option<String>,
+    #[serde(default)]
+    cleanup_started: bool,
 }
 
 pub(in crate::core::implementation) fn arm_explicit_deadline_resume(
@@ -51,7 +59,7 @@ fn arm(
     let execution_id = if local_interrupted {
         match state {
             Some(state) => {
-                let Some(id) = matching_interrupted_record(state, command)? else {
+                let Some(id) = matching_resume_record(state, command, &path)? else {
                     return Ok(false);
                 };
                 Some(id)
@@ -78,7 +86,48 @@ fn arm(
         return Ok(false);
     }
     let intent_path = dir.join(EXPLICIT_RESUME_NAME);
-    if let Some(existing_bytes) = storage::read(&intent_path, 4096)? {
+    let existing_bytes = storage::read(&intent_path, 4096)?;
+    if existing_bytes.is_none()
+        && command == known_failure::REQUIRED_NEXTEST
+        && let Some(execution_id) = execution_id.as_deref()
+    {
+        let Some(state) = state else {
+            return Ok(false);
+        };
+        let Some(task_id) = state.task_uid.as_deref() else {
+            return Ok(false);
+        };
+        let Some(latest) = crate::persistence::execution_records::latest_for_task(task_id)
+            .map_err(anyhow::Error::msg)?
+        else {
+            return Ok(false);
+        };
+        let Some(record) = crate::persistence::execution_records::load(task_id, execution_id)
+            .map_err(anyhow::Error::msg)?
+        else {
+            return Ok(false);
+        };
+        if latest.execution_id != execution_id {
+            return Ok(false);
+        }
+        let terminal_failure = state
+            .task_uid
+            .as_deref()
+            .zip(state.workspace_uid.as_deref())
+            .zip(state.source_commit.as_deref())
+            .is_some_and(|((task, project), source)| {
+                terminal_failure::record_is_terminal_failure(
+                    &record, task, project, source, command,
+                )
+            });
+        if terminal_failure
+            && candidate_modified_unix_ms(&path)
+                .is_none_or(|modified| modified > record.started_at_unix_ms)
+        {
+            return Ok(false);
+        }
+    }
+    if let Some(existing_bytes) = existing_bytes {
         let existing: ExplicitDeadlineResume = serde_json::from_slice(&existing_bytes)?;
         anyhow::ensure!(
             existing.version == 1 && existing.explicit_operator_approval,
@@ -102,9 +151,21 @@ fn arm(
         consumed_candidate_sha256: sha256(&consumed_bytes),
         command: command.to_owned(),
         execution_id,
+        cleanup_started: false,
     };
     storage::write(&intent_path, &serde_json::to_vec(&intent)?)?;
     Ok(true)
+}
+
+fn candidate_modified_unix_ms(path: &Path) -> Option<u64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    u64::try_from(
+        modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_millis(),
+    )
+    .ok()
 }
 
 #[cfg(test)]
@@ -152,7 +213,8 @@ fn consume_explicit_resume(
             anyhow::bail!("Interrupted local verification recovery requires current task state");
         };
         anyhow::ensure!(
-            matching_interrupted_record(state, &intent.command)?.as_deref() == Some(execution_id),
+            matching_resume_record(state, &intent.command, &candidate_path)?.as_deref()
+                == Some(execution_id),
             "Interrupted local verification execution record changed before recovery"
         );
     }
@@ -163,7 +225,9 @@ fn consume_explicit_resume(
         "Explicit verification recovery command is not an application-owned safe gate"
     );
     if intent.consumed_candidate_sha256 == current_sha256 && candidate.in_flight.is_none() {
-        storage::remove(&intent_path)?;
+        if intent.command != known_failure::REQUIRED_NEXTEST || intent.execution_id.is_none() {
+            storage::remove(&intent_path)?;
+        }
         return Ok(true);
     }
     anyhow::ensure!(
@@ -181,8 +245,36 @@ fn consume_explicit_resume(
     );
     candidate.in_flight = None;
     candidate.save(dir)?;
-    storage::remove(&intent_path)?;
+    if intent.command != known_failure::REQUIRED_NEXTEST || intent.execution_id.is_none() {
+        storage::remove(&intent_path)?;
+    }
     Ok(true)
+}
+
+pub(super) fn clear_intent(dir: &Path) -> anyhow::Result<()> {
+    storage::remove(&dir.join(EXPLICIT_RESUME_NAME))
+}
+
+pub(super) fn cleanup_started(dir: &Path) -> anyhow::Result<bool> {
+    let Some(bytes) = storage::read(&dir.join(EXPLICIT_RESUME_NAME), 4096)? else {
+        return Ok(false);
+    };
+    let intent: ExplicitDeadlineResume = serde_json::from_slice(&bytes)?;
+    Ok(intent.cleanup_started)
+}
+
+pub(super) fn mark_cleanup_started(dir: &Path) -> anyhow::Result<()> {
+    let path = dir.join(EXPLICIT_RESUME_NAME);
+    let Some(bytes) = storage::read(&path, 4096)? else {
+        anyhow::bail!("Validated verification cleanup intent disappeared");
+    };
+    let mut intent: ExplicitDeadlineResume = serde_json::from_slice(&bytes)?;
+    anyhow::ensure!(
+        intent.version == 1 && intent.explicit_operator_approval,
+        "Explicit verification recovery lacks a valid operator approval intent"
+    );
+    intent.cleanup_started = true;
+    storage::write(&path, &serde_json::to_vec(&intent)?)
 }
 
 fn matching_interrupted_record(
@@ -209,6 +301,14 @@ fn matching_interrupted_record(
     let matches = record.execution_id == latest.execution_id
         && interrupted_record_matches(task_id, workspace_uid, source_sha, command, &record);
     Ok(matches.then_some(record.execution_id))
+}
+
+fn matching_resume_record(
+    state: &crate::core::implementation::Implementation,
+    command: &str,
+    candidate_path: &Path,
+) -> anyhow::Result<Option<String>> {
+    terminal_failure::matching_resume_record(state, command, candidate_path)
 }
 
 fn interrupted_record_matches(

@@ -1,5 +1,67 @@
 use super::*;
 
+#[test]
+fn orphaned_resume_intent_without_typed_failure_is_not_reconciled_from_detail_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let intent_path = dir
+        .path()
+        .join("verification-recovery/explicit-deadline-resume.json");
+    super::storage::write(
+        &intent_path,
+        br#"{"version":1,"explicit_operator_approval":true,"candidate_sha256":"candidate","consumed_candidate_sha256":"candidate","command":"cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast","execution_id":"missing-execution","cleanup_started":true}"#,
+    )
+    .unwrap();
+    let mut state: crate::core::implementation::Implementation =
+        serde_json::from_value(serde_json::json!({
+            "ticket":"task.md", "ticket_text":"task", "branch":"topic",
+            "base":"main", "base_commit":"abc", "task_repository":"/tmp/task",
+            "task_repository_kind":"clone", "status":"verifying",
+            "detail":"The detail text claims a terminal failure.", "pr_url":null,
+            "verified_head":null
+        }))
+        .unwrap();
+
+    assert!(super::load_for_dispatch(dir.path(), &mut state, "binding", "revision").is_err());
+
+    assert_eq!(state.detail, "The detail text claims a terminal failure.");
+    assert!(super::storage::read(&intent_path, 4096).unwrap().is_some());
+}
+
+#[test]
+fn manually_removed_candidate_without_durable_cleanup_phase_fails_dispatch_load() {
+    let dir = tempfile::tempdir().unwrap();
+    AcceptedCandidate::new(
+        "a".repeat(64),
+        "revision".into(),
+        report(),
+        vec!["cargo +1.98.1 fmt --all --check".into()],
+    )
+    .unwrap()
+    .save(dir.path())
+    .unwrap();
+    std::fs::remove_file(dir.path().join(super::candidate::CANDIDATE_NAME)).unwrap();
+    let intent_path = dir
+        .path()
+        .join("verification-recovery/explicit-deadline-resume.json");
+    super::storage::write(
+        &intent_path,
+        br#"{"version":1,"explicit_operator_approval":true,"candidate_sha256":"candidate","consumed_candidate_sha256":"candidate","command":"cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast","execution_id":"missing-execution","cleanup_started":false}"#,
+    )
+    .unwrap();
+    let mut state: crate::core::implementation::Implementation =
+        serde_json::from_value(serde_json::json!({
+            "ticket":"task.md", "ticket_text":"task", "branch":"topic",
+            "base":"main", "base_commit":"abc", "task_repository":"/tmp/task",
+            "task_repository_kind":"clone", "status":"verifying",
+            "detail":"unchanged", "pr_url":null, "verified_head":null
+        }))
+        .unwrap();
+
+    assert!(super::load_for_dispatch(dir.path(), &mut state, "binding", "revision").is_err());
+    assert_eq!(state.detail, "unchanged");
+    assert!(super::explicit_deadline_resume_pending(dir.path()).unwrap());
+}
+
 fn report() -> Report {
     Report {
         status: ReportStatus::Complete,

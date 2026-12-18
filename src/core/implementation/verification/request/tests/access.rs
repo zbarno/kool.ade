@@ -122,6 +122,13 @@ fn checklist_assignment_renders_only_uuid_bound_current_direction_items() {
     assert!(assignment[0].contains(&format!("direction_item={uid}/1")));
     assert!(assignment[0].contains(&format!("direction_item={uid}/2")));
     assert!(assignment[0].contains("batch all corrections before compiling"));
+    assert!(assignment[0].contains("check the actual production boundary"));
+    assert!(assignment[0].contains("exact named files changed or inspected"));
+    assert!(assignment[0].contains("specific test result or concrete observed behavior"));
+    assert!(assignment[0].contains("begin that item's evidence"));
+    assert!(assignment[0].contains("Do not use generic group-level pass claims"));
+    assert!(assignment[0].contains("Required application-validated checklist"));
+    assert!(!assignment[0].contains("Optional operator checklist"));
 }
 
 #[test]

@@ -171,6 +171,7 @@ pub(crate) fn review_aggregate(
         spec: &input.approved_contract,
         report,
         app_verification: None,
+        repair_checklist: None,
         approved_reference: None,
         review_policy_context: None,
         requirements: &requirements,

@@ -167,6 +167,15 @@ pub(super) fn review_verified_inner(input: ReviewInvocation<'_>) -> anyhow::Resu
     let report = author_identity::load_bound_verified_report(dir, head, Some(&author))?;
     let app_verification = evidence::from_bound_report(task_uid, head, &report)?;
     let retry_evidence_hash = evidence::retry_evidence_hash(app_verification.as_ref())?;
+    let repair_checklist = evidence::consumed_repair_checklist(
+        planning_store,
+        lifecycle_task,
+        state.task_uid.as_deref(),
+        &diff_hash,
+    )?;
+    let repair_checklist_hash = repair_checklist
+        .as_ref()
+        .map(|text| digest(text.as_bytes()));
     let report_evidence_summary = match &app_verification {
         Some(evidence) => serde_json::to_string(&serde_json::json!({
             "verified_task_head": head,
@@ -197,6 +206,7 @@ pub(super) fn review_verified_inner(input: ReviewInvocation<'_>) -> anyhow::Resu
         build_artifacts: &build_artifacts,
         runtime_qa_receipt_ids: &runtime_qa_receipt_ids,
         existing_review_attempt_ids: &existing_review_attempt_ids,
+        repair_checklist_sha256: repair_checklist_hash.as_deref(),
     };
     let subject_hash = digest(&serde_json::to_vec(&subject)?);
     let app_verification = app_verification
@@ -265,6 +275,7 @@ pub(super) fn review_verified_inner(input: ReviewInvocation<'_>) -> anyhow::Resu
         spec,
         report: &report_evidence_summary,
         app_verification: app_verification.as_deref(),
+        repair_checklist: repair_checklist.as_deref(),
         approved_reference: approved_reference.as_deref(),
         review_policy_context: Some(REVIEW_POLICY_CONTEXT),
         requirements: &requirements,

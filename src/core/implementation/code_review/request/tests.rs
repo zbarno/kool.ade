@@ -98,6 +98,7 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
         spec: "approved requirement",
         report: &report_summary,
         app_verification: Some(&app_verification),
+        repair_checklist: Some("{\"text\":\"repair-checklist item-1 item-2\"}"),
         approved_reference: Some(&approved_reference),
         review_policy_context: Some("Quoted application policy: \"The ticket acceptance criteria define review scope. The approved reference is supplemental. Runtime QA is a separate later gate.\""),
         requirements: &requirements,
@@ -117,6 +118,17 @@ fn code_reviewer_receives_the_complete_subject_in_read_only_mode() {
             .prompt_body
             .contains("application-verification-results-v1")
     );
+    assert!(
+        request
+            .prompt_body
+            .contains("validated-repair-checklist-v1")
+    );
+    assert!(
+        request
+            .prompt_body
+            .contains("repair-checklist item-1 item-2")
+    );
+    assert!(evidence_ids.contains("validated-repair-checklist-v1"));
     assert!(
         request
             .prompt_body

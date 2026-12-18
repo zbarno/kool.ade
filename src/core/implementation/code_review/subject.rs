@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(super) struct ReviewSubject<'a> {
     pub(super) task_uid: &'a str,
     pub(super) feature_uid: &'a str,
@@ -16,4 +16,6 @@ pub(super) struct ReviewSubject<'a> {
     pub(super) build_artifacts: &'a [String],
     pub(super) runtime_qa_receipt_ids: &'a [String],
     pub(super) existing_review_attempt_ids: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) repair_checklist_sha256: Option<&'a str>,
 }

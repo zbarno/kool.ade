@@ -228,6 +228,35 @@ fn interrupted_worker_disconnect_matches_durable_docker_recovery_result_shape() 
     ));
 }
 
+#[test]
+fn terminal_nextest_failure_requires_completed_uncancelled_exit_100_and_cleanup() {
+    let mut record = interrupted_record();
+    let command = super::known_failure::REQUIRED_NEXTEST;
+    record.request.as_mut().unwrap().stdin = Some(command.into());
+    record.state = crate::persistence::execution_records::ExecutionRecordStateV1::Failed;
+    record.exit_code = Some(100);
+    record.result.as_mut().unwrap().exit_code = Some(100);
+    record.result.as_mut().unwrap().failure =
+        Some(crate::execution::errors::ExecutionError::unsuccessful_command());
+    assert!(super::explicit_resume::test_terminal_failure_record_matches(&record, command));
+
+    record.result.as_mut().unwrap().timed_out = true;
+    assert!(!super::explicit_resume::test_terminal_failure_record_matches(&record, command));
+    record.result.as_mut().unwrap().timed_out = false;
+    record.cleanup = crate::persistence::execution_records::ExecutionCleanupStateV1::Pending;
+    assert!(!super::explicit_resume::test_terminal_failure_record_matches(&record, command));
+    record.cleanup = crate::persistence::execution_records::ExecutionCleanupStateV1::Complete;
+    record.result.as_mut().unwrap().exit_code = Some(101);
+    assert!(!super::explicit_resume::test_terminal_failure_record_matches(&record, command));
+    record.result.as_mut().unwrap().exit_code = Some(100);
+    record.result.as_mut().unwrap().failure = Some(crate::execution::errors::ExecutionError::new(
+        crate::execution::errors::ExecutionErrorKind::ExecutionFailed,
+        "different execution failure",
+        false,
+    ));
+    assert!(!super::explicit_resume::test_terminal_failure_record_matches(&record, command));
+}
+
 fn report() -> Report {
     Report {
         status: ReportStatus::Complete,

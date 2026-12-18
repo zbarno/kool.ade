@@ -44,7 +44,7 @@ pub(super) fn resume_if_present(
         user_context,
         latest_decision_uid,
     )?;
-    let Some(mut candidate) = AcceptedCandidate::load(dir, &binding, &revision)? else {
+    let Some(mut candidate) = load_for_dispatch(dir, state, &binding, &revision)? else {
         return Ok(false);
     };
     let explicit_resume_pending = explicit_deadline_resume_pending(dir)?;
@@ -118,6 +118,21 @@ pub(super) fn resume_if_present(
         };
     let explicit_deadline_resume =
         consume_explicit_resume_for_state(&mut candidate, dir, &plan.application_owned, state)?;
+    if explicit_resume_pending
+        && explicit_deadline_resume
+        && let Some(detail) = explicit_resume::terminal_failure_feedback(dir, state)?
+    {
+        explicit_resume::mark_cleanup_started(dir)?;
+        state.detail = detail;
+        save(dir, state)?;
+        AcceptedCandidate::clear(dir)?;
+        explicit_resume::clear_intent(dir)?;
+        return Ok(false);
+    }
+    anyhow::ensure!(
+        !explicit_deadline_resume_pending(dir)?,
+        "Explicit deadline resume intent remained after terminal failure reconciliation"
+    );
     state.status = ImplementationStatus::Verifying;
     save(dir, state)?;
     initial_reconciliation::support::generated::quarantine_untrusted_ignored(runner, state, dir)?;
@@ -214,6 +229,47 @@ pub(super) fn resume_if_present(
     AcceptedCandidate::clear(dir)?;
     result?;
     Ok(true)
+}
+
+fn load_for_dispatch(
+    dir: &Path,
+    state: &mut Implementation,
+    expected_binding: &str,
+    expected_revision: &str,
+) -> anyhow::Result<Option<AcceptedCandidate>> {
+    let path = dir.join(candidate::CANDIDATE_NAME);
+    match std::fs::symlink_metadata(&path) {
+        Ok(_) => AcceptedCandidate::load(dir, expected_binding, expected_revision),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if explicit_deadline_resume_pending(dir)? {
+                anyhow::ensure!(
+                    explicit_resume::cleanup_started(dir)?,
+                    "Accepted verification report disappeared before validated cleanup"
+                );
+                reconcile_orphaned_terminal_failure(dir, state)?;
+                anyhow::ensure!(
+                    !explicit_deadline_resume_pending(dir)?,
+                    "Accepted verification report disappeared without a proven terminal failure"
+                );
+            }
+            Ok(None)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn reconcile_orphaned_terminal_failure(
+    dir: &Path,
+    state: &mut Implementation,
+) -> anyhow::Result<()> {
+    if explicit_deadline_resume_pending(dir)?
+        && let Some(detail) = explicit_resume::terminal_failure_feedback(dir, state)?
+    {
+        state.detail = detail;
+        save(dir, state)?;
+        explicit_resume::clear_intent(dir)?;
+    }
+    Ok(())
 }
 
 fn candidate_requires_fail_closed(
