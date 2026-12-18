@@ -6,6 +6,9 @@ use crate::execution::{
 };
 use std::sync::{Arc, atomic::AtomicBool};
 
+#[path = "stage_out.rs"]
+mod stage_out;
+
 fn synthetic_output(
     exit_code: Option<i32>,
     failure: Option<ExecutionError>,

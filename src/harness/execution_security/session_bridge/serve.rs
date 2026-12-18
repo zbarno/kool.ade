@@ -2,12 +2,13 @@ use super::{BridgeRequest, CACHE_HEADER_LIMIT, MESSAGE_LIMIT, SessionBinding, To
 mod capacity;
 mod check_handoff;
 mod dependency;
+mod response;
 mod stage_out_diagnostic;
 use crate::execution::session::ExecutionSession;
 #[cfg(test)]
 use capacity::retry_until_deadline;
 use capacity::run_tool_command_with_capacity_retry;
-use check_handoff::{preflight_tool_request, record_check_outcome};
+use check_handoff::preflight_tool_request;
 use dependency::prepare_remote_dependency;
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -206,35 +207,7 @@ pub(super) fn serve_request(
     let output = run_tool_command_with_capacity_retry(session, &request.command, timeout, cancel);
     done.store(true, Ordering::Release);
     let _ = cancel_watcher.join();
-    let response = match output {
-        Ok(output) => {
-            let repeated_failure = check_handoff
-                .and_then(|handoff| record_check_outcome(handoff, &request.command, &output));
-            let mut stdout =
-                stage_out_diagnostic::add_stage_out_diagnostic(output.stdout, &output.result);
-            if let Some(guidance) = repeated_failure {
-                if !stdout.is_empty() {
-                    stdout.push('\n');
-                }
-                stdout.push_str(&guidance);
-            }
-            ToolResponse {
-                stdout,
-                stderr: output.stderr,
-                exit_code: output.result.exit_code,
-                is_error: output.result.exit_code != Some(0)
-                    || output.result.failure.is_some()
-                    || output.result.timed_out
-                    || output.result.cancelled,
-            }
-        }
-        Err(error) => ToolResponse {
-            stdout: String::new(),
-            stderr: error.message,
-            exit_code: None,
-            is_error: true,
-        },
-    };
+    let response = response::tool_response(&request.command, output, check_handoff);
     serde_json::to_writer(&mut stream, &response)?;
     stream.write_all(b"\n")?;
     stream.flush()?;

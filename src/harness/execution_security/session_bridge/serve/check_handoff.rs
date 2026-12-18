@@ -41,6 +41,14 @@ pub(super) fn record_check_outcome(
     output: &crate::execution::session::ExecutionOutput,
 ) -> Option<String> {
     let result = &output.result;
+    crate::harness::execution_security::record_implementation_stage_out_archive_outcome(
+        handoff,
+        command,
+        result
+            .failure
+            .as_ref()
+            .is_some_and(super::stage_out_diagnostic::is_stage_out_archive_limit_failure),
+    );
     if result.exit_code == Some(0)
         && result.signal.is_none()
         && result.failure.is_none()

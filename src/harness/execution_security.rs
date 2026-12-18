@@ -130,12 +130,14 @@ pub(crate) fn verify_scriptable_invocation(
     ProfileProbeEvidence::probe(provider, executable, version.to_owned()).map(|_| ())
 }
 pub(crate) use mcp_server::CheckHandoffGuard as ImplementationCheckHandoff;
+pub(crate) use mcp_server::StageOutArchiveFailure as ImplementationStageOutArchiveFailure;
 pub(crate) use mcp_server::serve as serve_mcp_server;
 #[cfg(unix)]
 pub(crate) use mcp_server::{
     Handoff as ImplementationCheckHandoffBuffer,
     check_before_focused_test as check_implementation_focused_test,
     record_failed_focused_test as record_implementation_failed_focused_test,
+    record_stage_out_archive_outcome as record_implementation_stage_out_archive_outcome,
     record_successful_focused_check as record_implementation_focused_check,
     record_successful_source_inspection as record_implementation_source_inspection,
 };
