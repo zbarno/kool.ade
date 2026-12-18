@@ -291,6 +291,7 @@ pub(super) fn run(
             verify::VerificationHandoff {
                 delivered_known_failure_feedback: delivered_known_failure_feedback.as_deref(),
                 qa_correction_author: qa_correction_author.as_ref(),
+                force_author_correction,
             },
             response.parsed,
         )?;
