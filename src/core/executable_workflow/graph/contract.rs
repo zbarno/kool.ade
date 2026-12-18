@@ -106,6 +106,16 @@ pub(super) fn validate(
     levels: &BTreeMap<String, usize>,
     phase: SourceFile,
 ) -> Result<(), String> {
+    if phase == SourceFile::Implementation
+        && graph
+            .nodes
+            .iter()
+            .filter(|node| node.node_type == NodeType::Complete)
+            .count()
+            != 1
+    {
+        return Err("feature-implementation-v1 requires exactly one Complete node".into());
+    }
     if !valid_id(&graph.name) {
         return Err("invalid workflow name".into());
     }
@@ -137,6 +147,9 @@ pub(super) fn validate(
         .map_err(|error| format!("{}: {error}", node.node_id))?;
         outputs.insert(node.node_id.as_str(), fields);
         ancestors.insert(node.node_id.as_str(), upstream);
+    }
+    if phase == SourceFile::Implementation {
+        implementation::validate_dispatch_shape(graph)?;
     }
     Ok(())
 }
