@@ -225,10 +225,8 @@ pub(in crate::core::implementation::code_review) fn consumed_repair_checklist(
         "validated repair checklist exceeds the CodeReviewer evidence bound"
     );
     Ok(Some(ValidatedRepairChecklist {
-        requires_new_rust_tests: direction
-            .text
-            .to_ascii_lowercase()
-            .contains("require-new-rust-tests"),
+        requires_new_rust_tests:
+            crate::core::implementation::repair_checklist::requires_new_rust_tests(Some(direction)),
         text,
         requirement_ids,
     }))

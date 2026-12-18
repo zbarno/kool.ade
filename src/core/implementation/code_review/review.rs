@@ -12,6 +12,7 @@ mod prepare;
 mod recovery;
 mod target;
 pub(in crate::core::implementation::code_review) use approved_resume::verified_approved_resume_author;
+pub(super) use author_identity::load_bound_verified_report;
 pub(super) use author_identity::resolve_review_author;
 pub(in crate::core::implementation) use author_identity::validate_review_retry_inputs;
 pub(in crate::core::implementation) use author_identity::{

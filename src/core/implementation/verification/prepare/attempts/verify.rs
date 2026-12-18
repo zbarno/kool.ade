@@ -1,6 +1,9 @@
 use super::*;
+mod blocked_report;
 mod evidence;
 mod new_rust_tests;
+use blocked_report::failed_report;
+pub(super) use evidence::ChecklistMarkerRejection;
 pub(in crate::core::implementation::verification::prepare) use evidence::validate_batch_work_evidence;
 pub(crate) use evidence::validate_direction_checklist_evidence;
 pub(in crate::core::implementation::verification::prepare) use new_rust_tests::validate_opt_in_checklist;
@@ -20,6 +23,7 @@ pub(super) enum ReportCheckResult {
 
 pub(super) struct VerificationHandoff<'a> {
     pub(super) delivered_known_failure_feedback: Option<&'a str>,
+    pub(super) repair_lifecycle_task_uid: Option<&'a str>,
     pub(super) qa_correction_author:
         Option<&'a anyhow::Result<crate::harness::ReviewExecutionIdentity>>,
     pub(super) corrective_author:
@@ -44,6 +48,7 @@ pub(super) fn run(
 ) -> anyhow::Result<ReportCheckResult> {
     let VerificationHandoff {
         delivered_known_failure_feedback,
+        repair_lifecycle_task_uid,
         qa_correction_author,
         corrective_author,
         force_author_correction,
@@ -71,13 +76,20 @@ pub(super) fn run(
         ))));
     }
     if let Err(error) = validate_report(&report, &state.ticket_text) {
-        return Ok(ReportCheckResult::Failed {
-            detail: error.to_string(),
+        return Ok(failed_report(
+            error.to_string(),
             verification_failure,
-            checklist_evidence_rejection: error
+            error
                 .downcast_ref::<evidence::ChecklistMarkerRejection>()
                 .is_some(),
-        });
+            &report,
+            state,
+            repair_lifecycle_task_uid,
+            latest_direction,
+            latest_decision_uid,
+            &state.task_repository,
+            runner,
+        ));
     }
     if let Some(repair) = state.manager_repair_context.as_ref()
         && let Err(error) =

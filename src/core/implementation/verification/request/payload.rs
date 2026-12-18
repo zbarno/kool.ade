@@ -79,7 +79,7 @@ pub(super) fn manager_repair_assignment(
         if crate::core::implementation::repair_checklist::requires_new_rust_tests(direction)
             && !checklist.is_empty()
         {
-            checklist.push_str(" When the latest validated direction contains the standalone require-new-rust-tests marker, every direction_item evidence row must include exactly one changed-path=src/file.rs and exactly one new-test=rust_test_name field, separated by whitespace. Each named test must be a distinct newly added Rust regression test in its cited changed file.");
+            checklist.push_str(" When the latest validated direction contains the standalone require-new-rust-tests marker, every direction_item evidence row must include exactly one changed-path=src/file.rs and exactly one new-test=rust_test_name field, separated by whitespace. Each named test must be a distinct newly added Rust regression test in its cited changed file. An item may declare require-new-rust-test=rust_identifier; then that row's new-test field must name that exact test, either by its leaf name or a fully qualified path with that leaf. If an item explicitly contains require-source-change=src/path.rs, that existing production source file must also have different content from the reviewed head; do not infer this requirement from prose or path references.");
         }
         if !checklist.is_empty() {
             assignments[0].push_str(" Required application-validated checklist:");

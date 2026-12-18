@@ -88,6 +88,19 @@ pub(super) fn build(
     })
 }
 
+#[cfg(test)]
+pub(in crate::core::implementation::verification) fn render_role_request_for_test(
+    state: &Implementation,
+    prompt: String,
+    approved_reference: Option<&str>,
+    dispatch: DispatchContext<'_>,
+) -> anyhow::Result<String> {
+    let input = build_role_input(state, prompt, approved_reference, dispatch)?;
+    Ok(crate::harness::prompt_catalog::render(&input)
+        .map_err(anyhow::Error::msg)?
+        .user)
+}
+
 fn access_for_role(
     context: &crate::core::implementation::ComputerUseRunContext,
     task_id: Option<&str>,

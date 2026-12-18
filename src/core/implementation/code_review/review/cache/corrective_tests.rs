@@ -111,6 +111,7 @@ fn fresh_corrective_review_binds_planning_and_feature_labels_separately_from_lif
         }],
         prior_grant: prior_grant.clone(),
         items: items.clone(),
+        failed_checklist: None,
     };
     let current_grant = ConsolidatedRepairAuthorizationV1 {
         task_uid: lifecycle_task_uid.into(),

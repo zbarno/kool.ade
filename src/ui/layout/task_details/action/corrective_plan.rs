@@ -1,4 +1,5 @@
 use super::*;
+mod failed_checklist;
 
 pub(super) fn paint(ui: &mut egui::Ui, surface: &mut dyn Surface, state: state::Presentation<'_>) {
     let Some(binding) = state
@@ -10,6 +11,10 @@ pub(super) fn paint(ui: &mut egui::Ui, surface: &mut dyn Surface, state: state::
         return;
     };
     if state.active || state.column == 4 || state.view.conversation_active {
+        return;
+    }
+    if let Some(checklist) = binding.failed_checklist.as_ref() {
+        failed_checklist::paint(ui, surface, state, &binding, checklist);
         return;
     }
     let control_id = egui::Id::new((

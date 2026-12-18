@@ -97,6 +97,7 @@ fn interrupted_corrective_task(
             }],
             blocking_finding_ids: vec!["finding-1".into()],
             prior_grant: authorization.clone(),
+            failed_checklist: None,
         }),
         qa_correction_authorization: None,
         runtime_qa: None,

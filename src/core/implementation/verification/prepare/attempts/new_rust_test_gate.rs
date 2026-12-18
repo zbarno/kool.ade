@@ -1,5 +1,7 @@
 use super::*;
+mod attach;
 mod output;
+pub(in crate::core::implementation::verification::prepare) use attach::attach_verified_commands;
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone)]
@@ -7,6 +9,7 @@ pub(in crate::core::implementation::verification::prepare) struct Citation {
     item: usize,
     marker: String,
     test: String,
+    reported_test: String,
     changed_path: String,
 }
 
@@ -14,6 +17,7 @@ pub(in crate::core::implementation::verification::prepare) struct Citation {
 pub(in crate::core::implementation::verification::prepare) struct VerifiedTestCommand {
     marker: String,
     test: String,
+    reported_test: String,
     changed_path: String,
     command_sha256: String,
 }
@@ -26,21 +30,40 @@ pub(in crate::core::implementation::verification::prepare) fn validate_before_ch
     repo: &Path,
     runner: &Runner,
 ) -> anyhow::Result<Option<Vec<Citation>>> {
-    if repair.is_runtime_qa()
-        || !direction.is_some_and(|direction| {
-            direction
-                .text
-                .split_whitespace()
-                .any(|token| token == "require-new-rust-tests")
-        })
-    {
+    if repair.is_runtime_qa() {
+        if direction.is_some_and(|direction| {
+            crate::core::implementation::repair_checklist::has_item_level_markers(&direction.text)
+        }) {
+            anyhow::bail!(
+                "{}",
+                super::verify::ChecklistMarkerRejection(
+                    "Item-level repair checklist markers are unsupported for Runtime QA repairs."
+                        .into()
+                )
+            );
+        }
         return Ok(None);
     }
-    let Some(items) =
-        crate::core::implementation::repair_checklist::items(direction, latest_decision_uid)?
+    if let Some(direction) = direction {
+        crate::core::implementation::repair_checklist::preflight_source_change_markers(
+            &direction.text,
+        )
+        .map_err(|error| {
+            anyhow::Error::new(super::verify::ChecklistMarkerRejection(format!(
+                "Checklist source-change evidence rejected: {error:#}. Correct the direction before verification."
+            )))
+        })?;
+    }
+    if !crate::core::implementation::repair_checklist::requires_new_rust_tests(direction) {
+        return Ok(None);
+    }
+    let Some(checklist) =
+        crate::core::implementation::repair_checklist::parse(direction, latest_decision_uid)?
     else {
         return Ok(None);
     };
+    let items = checklist.items;
+    let required_tests = checklist.required_tests;
     if report
         .acceptance_criteria
         .iter()
@@ -53,10 +76,6 @@ pub(in crate::core::implementation::verification::prepare) fn validate_before_ch
             ])
         );
     }
-    if repair.reviewed_head_sha.is_empty() {
-        return Ok(None);
-    }
-
     if let Some(error) = super::verify::validate_opt_in_checklist(
         report,
         repair,
@@ -66,6 +85,9 @@ pub(in crate::core::implementation::verification::prepare) fn validate_before_ch
         runner,
     )? {
         return Err(error.into());
+    }
+    if repair.reviewed_head_sha.is_empty() {
+        return Ok(None);
     }
     let decision_uid = latest_decision_uid.unwrap_or_default();
     let valid_markers = items
@@ -128,16 +150,34 @@ pub(in crate::core::implementation::verification::prepare) fn validate_before_ch
             issues.push(format!("item {item} needs substantive item-specific evidence besides its path and test fields"));
             continue;
         }
-        if !safe_rust_path(paths[0]) || !rust_identifier(tests[0]) {
+        if !safe_rust_path(paths[0]) {
             issues.push(format!(
                 "item {item} has an invalid changed path or Rust test name"
+            ));
+            continue;
+        }
+        let Some(test) = crate::core::implementation::repair_checklist::test_leaf(tests[0]) else {
+            issues.push(format!(
+                "item {item} has an invalid changed path or Rust test name"
+            ));
+            continue;
+        };
+        if required_tests.get(&item).is_some_and(|required| {
+            !crate::core::implementation::repair_checklist::required_test_name_matches(
+                required, tests[0],
+            )
+        }) {
+            issues.push(format!(
+                "item {item} must cite its exact required test name `{}`",
+                required_tests[&item]
             ));
             continue;
         }
         citations.push(Citation {
             item: usize::from(item),
             marker: marker.to_owned(),
-            test: tests[0].to_owned(),
+            test: test.to_owned(),
+            reported_test: tests[0].to_owned(),
             changed_path: paths[0].to_owned(),
         });
     }
@@ -178,7 +218,7 @@ pub(in crate::core::implementation::verification::prepare) fn validate_after_che
             let command = successful_runs
                 .iter()
                 .filter(|(command, captured_output, nextest)| {
-                    output::output_proves_test(captured_output, *nextest, &citation.test)
+                    output::output_proves_test(captured_output, *nextest, &citation.reported_test)
                         && !command.trim().is_empty()
                 })
                 .map(|(command, _, _)| *command)
@@ -189,6 +229,7 @@ pub(in crate::core::implementation::verification::prepare) fn validate_after_che
             bindings.push(VerifiedTestCommand {
                 marker: citation.marker.clone(),
                 test: citation.test.clone(),
+                reported_test: citation.reported_test.clone(),
                 changed_path: citation.changed_path.clone(),
                 command_sha256: format!("{:x}", Sha256::digest(command.as_bytes())),
             });
@@ -205,44 +246,6 @@ pub(in crate::core::implementation::verification::prepare) fn validate_after_che
         );
     }
     Ok(Some(bindings))
-}
-
-pub(in crate::core::implementation::verification::prepare) fn attach_verified_commands(
-    report: &mut Report,
-    bindings: Option<&[VerifiedTestCommand]>,
-) -> anyhow::Result<()> {
-    let Some(bindings) = bindings else {
-        return Ok(());
-    };
-    for binding in bindings {
-        let rows = report
-            .acceptance_criteria
-            .iter_mut()
-            .filter(|criterion| {
-                criterion.evidence.split_ascii_whitespace().next() == Some(&binding.marker)
-                    && criterion
-                        .evidence
-                        .contains(&format!("changed-path={}", binding.changed_path))
-                    && criterion
-                        .evidence
-                        .contains(&format!("new-test={}", binding.test))
-            })
-            .collect::<Vec<_>>();
-        anyhow::ensure!(
-            rows.len() == 1,
-            "verified new-test command could not be attached to its unique checklist report row"
-        );
-        let evidence = &mut rows.into_iter().next().expect("one report row").evidence;
-        anyhow::ensure!(
-            !evidence.contains("new-test-command-sha256="),
-            "provider supplied an application-reserved new-test command binding"
-        );
-        evidence.push_str(&format!(
-            " new-test-command-sha256={}",
-            binding.command_sha256
-        ));
-    }
-    Ok(())
 }
 
 fn checklist_feedback(issues: &[String]) -> String {
@@ -269,14 +272,6 @@ fn safe_rust_path(path: &str) -> bool {
         && Path::new(path)
             .components()
             .all(|component| matches!(component, std::path::Component::Normal(_)))
-}
-
-fn rust_identifier(name: &str) -> bool {
-    let mut characters = name.chars();
-    characters
-        .next()
-        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
-        && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
 }
 
 #[cfg(test)]

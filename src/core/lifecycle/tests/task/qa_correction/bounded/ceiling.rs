@@ -1,7 +1,7 @@
 use super::*;
 
 #[path = "ceiling/adoption.rs"]
-mod adoption;
+pub(crate) mod adoption;
 
 pub(super) fn assert_repair_attempt_ceiling(ceiling_task: TaskRecord) {
     let mut task = repair_attempt_ceiling_task(ceiling_task);
@@ -137,6 +137,7 @@ fn assert_corrective_plan_is_one_shot(task: &mut TaskRecord) {
         prior_review_bindings: preserved,
         prior_grant: prior.clone(),
         items,
+        failed_checklist: None,
     };
     let prior_grant_sha256 = format!(
         "{:x}",

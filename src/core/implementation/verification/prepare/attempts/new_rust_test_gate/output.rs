@@ -107,55 +107,62 @@ fn has_truncation_marker(output: &str) -> bool {
 }
 
 pub(super) fn output_proves_test(output: &str, nextest: bool, cited_name: &str) -> bool {
-    output.lines().any(|line| {
-        let tokens = line.split_whitespace().collect::<Vec<_>>();
-        if nextest {
-            nextest_test_row(&tokens, cited_name)
-        } else {
-            tokens.len() == 4
-                && tokens[0] == "test"
-                && tokens[1].rsplit("::").next() == Some(cited_name)
-                && tokens[2] == "..."
-                && tokens[3] == "ok"
-        }
-    })
+    let Some(cited_leaf) = crate::core::implementation::repair_checklist::test_leaf(cited_name)
+    else {
+        return false;
+    };
+    let matched = output
+        .lines()
+        .filter(|line| {
+            let tokens = line.split_whitespace().collect::<Vec<_>>();
+            let executed_name = if nextest {
+                nextest_test_row(&tokens)
+            } else {
+                (tokens.len() == 4
+                    && tokens[0] == "test"
+                    && tokens[2] == "..."
+                    && tokens[3] == "ok")
+                    .then_some(tokens[1])
+            };
+            executed_name.is_some_and(|executed_name| {
+                if cited_name.contains("::") {
+                    executed_name == cited_name
+                } else {
+                    crate::core::implementation::repair_checklist::test_leaf(executed_name)
+                        == Some(cited_leaf)
+                }
+            })
+        })
+        .count();
+    matched == 1
 }
 
-fn nextest_test_row(tokens: &[&str], cited_name: &str) -> bool {
+fn nextest_test_row<'a>(tokens: &[&'a str]) -> Option<&'a str> {
     if tokens.first() != Some(&"PASS") {
-        return false;
+        return None;
     }
-    let Some(progress_index) = tokens.iter().enumerate().find_map(|(index, token)| {
+    let progress_index = tokens.iter().enumerate().find_map(|(index, token)| {
         ((token.starts_with('(') && token.ends_with(')') && token.contains('/'))
             || (*token == "("
                 && tokens
                     .get(index + 1)
                     .is_some_and(|next| next.ends_with(')') && next.contains('/'))))
         .then_some(index)
-    }) else {
-        return false;
-    };
+    })?;
     let progress = if tokens[progress_index] == "(" {
-        let Some(next) = tokens.get(progress_index + 1) else {
-            return false;
-        };
+        let next = tokens.get(progress_index + 1)?;
         format!("({next}")
     } else {
         tokens[progress_index].to_string()
     };
-    let Some((completed, total)) = progress.as_str().trim_matches(['(', ')']).split_once('/')
-    else {
-        return false;
-    };
+    let (completed, total) = progress.as_str().trim_matches(['(', ')']).split_once('/')?;
     if completed
         .parse::<usize>()
         .ok()
         .is_none_or(|count| count == 0)
         || total.parse::<usize>().ok().is_none_or(|count| count == 0)
     {
-        return false;
+        return None;
     }
-    tokens
-        .get(tokens.len().saturating_sub(1))
-        .is_some_and(|test_name| test_name.rsplit("::").next() == Some(cited_name))
+    tokens.last().copied()
 }

@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 pub(crate) use super::tests::complete_generated_child_qa;
+pub(crate) use super::tests::task::qa_correction::bounded::ceiling::adoption::prepare_corrective_adoption;
 use crate::artifacts::planning_store::PlanningStore;
 use crate::core::workflow::{self, Workflow};
 use sha2::Digest;

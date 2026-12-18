@@ -1,7 +1,12 @@
 use super::*;
+use crate::core::implementation::repair_checklist::rust_identifier;
 use std::collections::BTreeSet;
+mod blocked_diagnostic;
+mod required_source;
 mod reviewed_commit;
+mod source_tokens;
 mod test_source;
+pub(super) use blocked_diagnostic::blocked_report_diagnostic;
 #[cfg(test)]
 mod tests;
 
@@ -16,24 +21,56 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
     repo: &Path,
     runner: &Runner,
 ) -> anyhow::Result<Option<evidence::ChecklistMarkerRejection>> {
-    if repair.is_runtime_qa()
-        || !direction.is_some_and(|direction| {
-            direction
-                .text
-                .split_whitespace()
-                .any(|token| token == "require-new-rust-tests")
-        })
-    {
+    if repair.is_runtime_qa() {
+        if direction.is_some_and(|direction| {
+            crate::core::implementation::repair_checklist::has_item_level_markers(&direction.text)
+        }) {
+            return Ok(Some(evidence::ChecklistMarkerRejection(
+                "Item-level repair checklist markers are unsupported for Runtime QA repairs."
+                    .into(),
+            )));
+        }
         return Ok(None);
     }
-    let Some(items) =
-        crate::core::implementation::repair_checklist::items(direction, latest_decision_uid)?
-    else {
+    if let Some(direction) = direction {
+        crate::core::implementation::repair_checklist::preflight_source_change_markers(
+            &direction.text,
+        )
+        .map_err(|error| {
+            evidence::ChecklistMarkerRejection(format!(
+                "Checklist source-change evidence rejected: {error:#}. Correct the direction before verification."
+            ))
+        })?;
+    }
+    if !crate::core::implementation::repair_checklist::requires_new_rust_tests(direction) {
+        return Ok(None);
+    }
+    let Some(direction) = direction else {
         return Ok(None);
     };
+    let checklist = match crate::core::implementation::repair_checklist::parse(
+        Some(direction),
+        latest_decision_uid,
+    ) {
+        Ok(Some(checklist)) => checklist,
+        Ok(None) => return Ok(None),
+        Err(reason) => {
+            return Ok(Some(evidence::ChecklistMarkerRejection(format!(
+                "Checklist source-change evidence rejected: {reason:#}. Use at most one standalone require-source-change=src/path.rs token inside each opted-in checklist item. Correct the direction before verification."
+            ))));
+        }
+    };
+    let items = checklist.items;
+    let required_sources = checklist.required_sources;
+    let required_tests = checklist.required_tests;
     let Some(reviewed_head) =
         (!repair.reviewed_head_sha.is_empty()).then_some(repair.reviewed_head_sha.as_str())
     else {
+        if !required_sources.is_empty() {
+            return Ok(Some(evidence::ChecklistMarkerRejection(
+                "Checklist source-change evidence requires the exact reviewed head.".into(),
+            )));
+        }
         return Ok(None);
     };
     let decision_uid = latest_decision_uid.unwrap_or_default();
@@ -68,7 +105,24 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
             continue;
         }
         let path = paths[0];
-        let test = tests[0];
+        let Some(test) = crate::core::implementation::repair_checklist::test_leaf(tests[0]) else {
+            rejected.push((number, "has an invalid new-test Rust function name".into()));
+            continue;
+        };
+        if required_tests.get(&number).is_some_and(|required| {
+            !crate::core::implementation::repair_checklist::required_test_name_matches(
+                required, tests[0],
+            )
+        }) {
+            rejected.push((
+                number,
+                format!(
+                    "must cite the required new-test name `{}`",
+                    required_tests[&number]
+                ),
+            ));
+            continue;
+        }
         if !safe_rust_path(path) {
             rejected.push((number, "has an unsafe or non-Rust changed-path".into()));
             continue;
@@ -88,6 +142,16 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
             rejected.push((
                 number,
                 "reuses a new-test name already cited by another item".into(),
+            ));
+            continue;
+        }
+        if let Some(path) = required_sources.get(&number)
+            && !required_source::changed_from_reviewed(repo, runner, reviewed_head, path)
+        {
+            rejected.push((
+                number,
+                "does not change the explicitly required existing production source from the reviewed head"
+                    .into(),
             ));
             continue;
         }
@@ -151,16 +215,6 @@ fn safe_rust_path(path: &str) -> bool {
     Path::new(path)
         .components()
         .all(|component| matches!(component, std::path::Component::Normal(_)))
-}
-
-fn rust_identifier(name: &str) -> bool {
-    let Some(first) = name.chars().next() else {
-        return false;
-    };
-    (first == '_' || first.is_ascii_alphabetic())
-        && name
-            .chars()
-            .all(|character| character == '_' || character.is_ascii_alphanumeric())
 }
 
 fn changed_rust_paths(

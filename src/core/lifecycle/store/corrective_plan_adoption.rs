@@ -1,3 +1,6 @@
+pub(in crate::core::lifecycle::store) mod failed_checklist;
+pub(in crate::core::lifecycle) use failed_checklist::validate_consumed_retry_context;
+
 use crate::{
     artifacts::planning_store::{PlanningStore, StoreError},
     core::{
@@ -31,6 +34,31 @@ impl LifecycleStore<'_> {
             event_uid,
             decision,
             *proposal,
+        )
+    }
+
+    /// Atomically adopts the one checklist-specific recovery after a fresh
+    /// independent rejection of the terminal corrective plan.
+    pub fn adopt_failed_checklist_remediation(
+        &self,
+        task_uid: &str,
+        expected_revision: u64,
+        event_uid: &str,
+        ticket: &str,
+        decision: TaskDecisionRecordV1,
+        proposal: (
+            Box<crate::core::lifecycle::ConsolidatedRepairAuthorizationV1>,
+            Box<crate::core::lifecycle::CorrectivePlanV1>,
+        ),
+    ) -> Result<TaskRecord, StoreError> {
+        failed_checklist::adopt(
+            self.store,
+            task_uid,
+            expected_revision,
+            event_uid,
+            ticket,
+            decision,
+            proposal,
         )
     }
 }

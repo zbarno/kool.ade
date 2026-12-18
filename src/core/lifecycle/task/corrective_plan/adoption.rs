@@ -22,7 +22,8 @@ impl super::super::TaskRecord {
             return false;
         };
         let expected_history_hash = digest(&self.review_history);
-        let expected_items_hash = digest(&plan.items);
+        let expected_items_hash =
+            super::plan_items_sha256(&plan.items, plan.failed_checklist.as_deref());
         plan.well_formed()
             && anchor.well_formed()
             && plan.task_spec_sha256 == self.task_spec_sha256.clone().unwrap_or_default()

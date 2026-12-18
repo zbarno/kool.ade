@@ -1,7 +1,7 @@
 use super::*;
 
 #[path = "bounded/ceiling.rs"]
-mod ceiling;
+pub(crate) mod ceiling;
 
 #[test]
 fn post_qa_changes_requested_allows_bounded_fresh_consolidated_repairs() {
@@ -71,6 +71,14 @@ fn post_qa_changes_requested_allows_bounded_fresh_consolidated_repairs() {
         prior_review_bindings,
         corrective_plan: None,
     };
+    let mut unauthorized_extra_attempt = task.clone();
+    unauthorized_extra_attempt.qa_correction_authorization = None;
+    unauthorized_extra_attempt.repair_attempts = task.repair_attempts + 1;
+    let mut consumed_authorization = authorization.clone();
+    consumed_authorization.consumed = true;
+    unauthorized_extra_attempt.consolidated_repair = Some(consumed_authorization);
+    assert!(!unauthorized_extra_attempt.can_begin_consolidated_repair());
+
     let mut six_repair_history = task.clone();
     six_repair_history.repair_attempts = 6;
     six_repair_history

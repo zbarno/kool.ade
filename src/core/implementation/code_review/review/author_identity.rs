@@ -194,7 +194,7 @@ pub(in crate::core::implementation) fn clear_qa_correction_handoff(
     }
 }
 
-pub(super) fn load_bound_verified_report(
+pub(in crate::core::implementation::code_review) fn load_bound_verified_report(
     dir: &Path,
     head: &str,
     expected_author: Option<&ReviewExecutionIdentity>,

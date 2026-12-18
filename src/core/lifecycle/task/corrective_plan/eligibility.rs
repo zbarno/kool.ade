@@ -101,7 +101,7 @@ impl TaskRecord {
     }
 }
 
-fn is_code_reviewer(role: crate::harness::prompt_catalog::PromptRole) -> bool {
+pub(super) fn is_code_reviewer(role: crate::harness::prompt_catalog::PromptRole) -> bool {
     matches!(
         role,
         crate::harness::prompt_catalog::PromptRole::CodeReviewer

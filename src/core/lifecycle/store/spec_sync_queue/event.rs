@@ -97,7 +97,8 @@ fn trigger_for_event(event: &LifecycleEventRecord) -> (SpecSyncTriggerKindV1, Op
             TaskEvent::ConsolidatedRepairAuthorized { .. } => {
                 (SpecSyncTriggerKindV1::LifecycleOther, None)
             }
-            TaskEvent::CorrectivePlanAdopted { .. } => {
+            TaskEvent::CorrectivePlanAdopted { .. }
+            | TaskEvent::FailedChecklistRemediationProposed { .. } => {
                 (SpecSyncTriggerKindV1::LifecycleOther, None)
             }
             TaskEvent::AuthorizeQaCorrection { .. } => {

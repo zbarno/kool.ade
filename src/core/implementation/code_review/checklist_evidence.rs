@@ -39,7 +39,7 @@ pub(in crate::core::implementation::code_review) fn aggregate_receipt_matches(
             .any(|reference| reference == &format!("review-receipt-sha256:{}", digest(&bytes)))
 }
 
-fn complete_direction_matrix(receipt: &super::CodeReviewReceiptV1) -> bool {
+pub(super) fn complete_direction_matrix(receipt: &super::CodeReviewReceiptV1) -> bool {
     let mut direction_items = receipt
         .requirements
         .iter()

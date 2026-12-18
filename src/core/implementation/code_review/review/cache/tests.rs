@@ -150,6 +150,7 @@ fn terminal_rejection_allows_only_a_fresh_corrective_review_subject() {
                 instruction: "Keep application checks bound".into(),
             },
         ],
+        failed_checklist: None,
     };
 
     assert_ne!(receipt.author_run_id, receipt.reviewer_run_id);

@@ -4,12 +4,16 @@ mod consolidated_repair;
 #[cfg(test)]
 mod context;
 mod corrective_plan;
+#[cfg(test)]
+mod failed_checklist_adoption;
 mod interrupted_guidance;
 mod submit;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 pub(super) use context::{latest_context, latest_context_for};
+#[cfg(test)]
+pub(crate) use failed_checklist_adoption::adopt_failed_checklist_for_test;
 pub(super) use interrupted_guidance::{
     context as interrupted_context, validate as validate_interrupted_guidance,
 };
@@ -23,6 +27,18 @@ pub(super) fn validated_blocking_scope(
     Vec<String>,
 )> {
     consolidated_repair::current_blocking_scope(project, task)
+}
+
+#[cfg(test)]
+pub(crate) fn current_blocking_scope_for_test(
+    project: &crate::app::session::Project,
+    task: &crate::core::lifecycle::TaskRecord,
+) -> anyhow::Result<(
+    crate::core::implementation::ManagerCodeReviewFindings,
+    crate::core::lifecycle::GateReceipt,
+    Vec<String>,
+)> {
+    validated_blocking_scope(project, task)
 }
 
 pub(super) fn task_context(

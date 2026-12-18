@@ -9,6 +9,7 @@ impl super::super::TaskRecord {
         plan.well_formed()
             && plan.task_spec_sha256 == self.task_spec_sha256.clone().unwrap_or_default()
             && plan.approved_plan_sha256 == self.approved_plan_sha256
+            && self.failed_checklist_is_anchored(plan)
             && self.consolidated_repair.as_ref().is_some_and(|grant| {
                 grant.corrective_plan.as_ref().is_some_and(|anchor| {
                     anchor.well_formed()
@@ -20,11 +21,12 @@ impl super::super::TaskRecord {
                         && super::digest(&plan.prior_grant).as_deref()
                             == Some(anchor.prior_grant_sha256.as_str())
                         && plan.prior_grant.consumed
-                        && plan.prior_grant.corrective_plan.is_none()
                         && plan.prior_grant.task_uid == self.task_uid
                         && plan.prior_grant.approved_plan_sha256 == self.approved_plan_sha256
                         && Self::preserves_prior_grant_chain(plan)
-                        && super::digest(&plan.items).as_deref()
+                        && self.corrective_plan_provenance_is_valid(plan)
+                        && super::plan_items_sha256(&plan.items, plan.failed_checklist.as_deref())
+                            .as_deref()
                             == Some(anchor.plan_items_sha256.as_str())
                         && {
                             let prefix_len = if self.review_history.last().is_some_and(|review| {
@@ -51,6 +53,91 @@ impl super::super::TaskRecord {
                         && self.corrective_plan_bindings_are_ordered(plan)
                 })
             })
+    }
+
+    fn failed_checklist_is_anchored(&self, plan: &super::CorrectivePlanV1) -> bool {
+        let Some(failed) = plan.failed_checklist.as_ref() else {
+            return true;
+        };
+        let Some((index, receipt)) = self
+            .review_history
+            .iter()
+            .enumerate()
+            .find(|(_, receipt)| receipt.receipt_uid == failed.rejected_receipt_uid)
+        else {
+            return false;
+        };
+        let evidence_digest = format!("review-receipt-sha256:{}", failed.review_receipt_sha256);
+        failed.prior_plan.as_ref().failed_checklist.is_none()
+            && plan.decision_uid == failed.revised_decision_uid
+            && plan.rejected_receipt_uid == failed.rejected_receipt_uid
+            && plan.rejected_head_sha == failed.rejected_head_sha
+            && plan.rejected_diff_sha256 == failed.rejected_diff_sha256
+            && plan.rejected_subject_sha256 == failed.rejected_subject_sha256
+            && plan.blocking_finding_ids == failed.blocking_finding_ids
+            && super::failed_checklist::revised_items_match(failed, &plan.items)
+            && receipt.actor == crate::core::lifecycle::GateActor::IndependentReviewer
+            && receipt.decision == crate::core::lifecycle::GateDecision::ChangesRequested
+            && receipt.subject_uid == self.task_uid
+            && receipt.subject_sha256 == failed.rejected_diff_sha256
+            && receipt.validate().is_ok()
+            && receipt
+                .prompt_role()
+                .is_some_and(super::eligibility::is_code_reviewer)
+            && receipt
+                .evidence_refs
+                .iter()
+                .any(|reference| reference == "review-checklist-evidence:v1")
+            && receipt
+                .evidence_refs
+                .iter()
+                .any(|reference| reference == "checklist-test-bindings-v1")
+            && receipt
+                .evidence_refs
+                .iter()
+                .any(|reference| reference == &evidence_digest)
+            && index + 1 >= self.review_history.len().saturating_sub(1)
+    }
+
+    fn corrective_plan_provenance_is_valid(&self, plan: &super::CorrectivePlanV1) -> bool {
+        let Some(failed) = plan.failed_checklist.as_ref() else {
+            return plan.prior_grant.corrective_plan.is_none();
+        };
+        let prior = &failed.prior_plan;
+        let Some(anchor) = plan.prior_grant.corrective_plan.as_ref() else {
+            return false;
+        };
+        let Some(receipt_index) = self
+            .review_history
+            .iter()
+            .position(|receipt| receipt.receipt_uid == prior.rejected_receipt_uid)
+        else {
+            return false;
+        };
+        anchor.well_formed()
+            && prior.failed_checklist.is_none()
+            && plan.prior_grant.consumed
+            && plan.prior_grant.direction_decision_uid == prior.decision_uid
+            && plan.prior_grant.source_message_id == prior.source_message_id
+            && plan.prior_grant.source_context_sha256 == prior.source_context_sha256
+            && plan.prior_grant.direction_sha256 == prior.direction_sha256
+            && plan.prior_grant.review_receipt_uid == prior.rejected_receipt_uid
+            && plan.prior_grant.review_diff_sha256 == prior.rejected_diff_sha256
+            && plan.prior_grant.reviewed_head_sha == prior.rejected_head_sha
+            && plan.prior_grant.review_subject_sha256 == prior.rejected_subject_sha256
+            && plan.prior_grant.blocking_finding_ids == prior.blocking_finding_ids
+            && plan.prior_grant.prior_review_bindings == prior.prior_review_bindings
+            && anchor.task_spec_sha256 == prior.task_spec_sha256
+            && prior.task_spec_sha256 == self.task_spec_sha256.clone().unwrap_or_default()
+            && prior.approved_plan_sha256 == self.approved_plan_sha256
+            && anchor.prior_grant_decision_uid == prior.prior_grant.direction_decision_uid
+            && super::digest(&prior.prior_grant).as_deref()
+                == Some(anchor.prior_grant_sha256.as_str())
+            && super::plan_items_sha256(&prior.items, prior.failed_checklist.as_deref()).as_deref()
+                == Some(anchor.plan_items_sha256.as_str())
+            && super::digest(&self.review_history[..=receipt_index]).as_deref()
+                == Some(anchor.review_history_sha256.as_str())
+            && anchor.review_history_revision == plan.prior_grant.authorized_at_revision
     }
 
     fn corrective_plan_bindings_are_ordered(&self, plan: &super::CorrectivePlanV1) -> bool {

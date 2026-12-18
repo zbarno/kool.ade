@@ -83,15 +83,20 @@ impl TaskRecord {
     }
 
     pub fn can_begin_consolidated_repair(&self) -> bool {
+        let ordinary_attempt_ceiling = MAX_REVIEW_ATTEMPTS - 1
+            + usize::from(self.qa_correction_authorization.is_some())
+                * MAX_REPAIR_ATTEMPTS as usize;
+        let corrective_attempt_allowance = usize::from(
+            self.corrective_plan
+                .as_ref()
+                .is_some_and(|plan| plan.failed_checklist.is_some()),
+        );
         self.phase == TaskPhase::Repairing
             && self.repair_attempts >= MAX_REPAIR_ATTEMPTS
-            && ((self.repair_attempts as usize)
-                < MAX_REVIEW_ATTEMPTS - 1
-                    + usize::from(self.qa_correction_authorization.is_some())
-                        * MAX_REPAIR_ATTEMPTS as usize
+            && ((self.repair_attempts as usize) < ordinary_attempt_ceiling
                 || self.corrective_dispatch_is_valid()
-                    && self.repair_attempts as usize
-                        == MAX_REVIEW_ATTEMPTS - 1 + MAX_REPAIR_ATTEMPTS as usize)
+                    && (self.repair_attempts as usize)
+                        <= ordinary_attempt_ceiling + corrective_attempt_allowance)
             && self.review_history.len() < self.max_review_history()
             && self
                 .consolidated_repair
@@ -165,6 +170,11 @@ impl TaskRecord {
             + usize::from(self.qa_correction_authorization.is_some())
                 * (MAX_REPAIR_ATTEMPTS as usize + 1)
             + usize::from(self.corrective_plan.is_some())
+            + usize::from(
+                self.corrective_plan
+                    .as_ref()
+                    .is_some_and(|plan| plan.failed_checklist.is_some()),
+            )
     }
 
     pub(super) fn qa_correction_anchor_is_valid(

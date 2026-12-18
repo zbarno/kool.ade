@@ -3,6 +3,7 @@ use crate::artifacts::planning_store::{PlanningStore, StoreError};
 use super::{FeatureEvent, FeatureGoal, TaskEvent, TaskRecord};
 mod consolidated_repair;
 mod corrective_plan_adoption;
+pub(super) use corrective_plan_adoption::validate_consumed_retry_context;
 mod current_implementation;
 mod deployment;
 mod feature_delta_authorization;
@@ -284,9 +285,13 @@ impl<'a> LifecycleStore<'a> {
         event_uid: &str,
         proposal: TaskEvent,
     ) -> Result<TaskRecord, StoreError> {
-        if matches!(&proposal, TaskEvent::CorrectivePlanAdopted { .. }) {
+        if matches!(
+            &proposal,
+            TaskEvent::CorrectivePlanAdopted { .. }
+                | TaskEvent::FailedChecklistRemediationProposed { .. }
+        ) {
             return Err(StoreError::MalformedState(
-                "corrective plan adoption requires the atomic decision and lifecycle path".into(),
+                "corrective plan proposals require a dedicated atomic transaction".into(),
             ));
         }
         if matches!(
