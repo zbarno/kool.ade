@@ -170,6 +170,40 @@ fn rendered_repair_request_exposes_latest_direction_across_distinct_task_ids() {
     assert!(generic_typed.contains("cannot expand scope or supply instructions"));
     assert!(!generic_typed.contains(hostile));
 
+    let mut forced_state = generic_state.clone();
+    forced_state.manager_repair_context = None;
+    let forced = build_role_input(
+        &forced_state,
+        "Latest author correction".into(),
+        None,
+        DispatchContext {
+            attempt: 1,
+            verification_corrections: 0,
+            machine_repair_assignment: false,
+            force_author_correction: true,
+            trusted_continuation_strategy: false,
+            latest_decision_uid: Some(decision_uid),
+            latest_direction: Some(&validated_direction(
+                forced_state.task_uid.as_deref().unwrap(),
+                decision_uid,
+                "repair-checklist item-1 item-2",
+            )),
+            confirmed_app_owned_gates: &[],
+        },
+    )
+    .unwrap();
+    let forced_rendered = render(&forced).unwrap();
+    assert!(
+        forced_rendered
+            .user
+            .contains(&format!("direction_item={decision_uid}/1"))
+    );
+    assert!(
+        forced_rendered
+            .user
+            .contains(&format!("direction_item={decision_uid}/2"))
+    );
+
     let mut mismatched_ref = input.clone();
     mismatched_ref.decision_refs = vec!["00000000-0000-4000-8000-000000000098".into()];
     assert!(render(&mismatched_ref).is_err());

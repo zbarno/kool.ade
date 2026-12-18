@@ -1,5 +1,6 @@
 use super::*;
 mod attempts;
+pub(in crate::core::implementation) use attempts::verify::validate_direction_checklist_evidence;
 mod checks;
 mod recovery;
 
@@ -67,6 +68,7 @@ pub(in crate::core::implementation) fn prepare_verified(
             user_context,
             latest_decision_uid,
             validated_direction,
+            force_author_correction,
             &head,
             correction_baseline.as_deref(),
         )? {

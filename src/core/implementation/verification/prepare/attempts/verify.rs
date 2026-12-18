@@ -1,6 +1,7 @@
 use super::*;
 mod evidence;
 pub(in crate::core::implementation::verification::prepare) use evidence::validate_batch_work_evidence;
+pub(crate) use evidence::validate_direction_checklist_evidence;
 
 pub(super) enum ReportCheckResult {
     Passed(Report),
@@ -18,6 +19,7 @@ pub(super) struct VerificationHandoff<'a> {
     pub(super) delivered_known_failure_feedback: Option<&'a str>,
     pub(super) qa_correction_author:
         Option<&'a anyhow::Result<crate::harness::ReviewExecutionIdentity>>,
+    pub(super) force_author_correction: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -38,6 +40,7 @@ pub(super) fn run(
     let VerificationHandoff {
         delivered_known_failure_feedback,
         qa_correction_author,
+        force_author_correction,
     } = handoff;
     let mut failure = None;
     let mut verification_failure = false;
@@ -72,6 +75,16 @@ pub(super) fn run(
     {
         return Ok(ReportCheckResult::Failed {
             detail: error.to_string(),
+            verification_failure,
+        });
+    }
+    if force_author_correction
+        && state.manager_repair_context.is_none()
+        && let Err(error) =
+            validate_direction_checklist_evidence(&report, latest_direction, latest_decision_uid)
+    {
+        return Ok(ReportCheckResult::Failed {
+            detail: format!("{error:#}"),
             verification_failure,
         });
     }

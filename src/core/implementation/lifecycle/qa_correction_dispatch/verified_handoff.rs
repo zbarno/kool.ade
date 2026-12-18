@@ -87,6 +87,11 @@ pub(in crate::core::implementation::lifecycle) fn reconcile_verified_handoff(
     let report: crate::core::implementation::report::Report =
         serde_json::from_slice(&report_bytes)?;
     crate::core::implementation::report::validate_report(&report, &state.ticket_text)?;
+    crate::core::implementation::verification::validate_direction_checklist_evidence(
+        &report,
+        validated_direction,
+        policy_latest_uid,
+    )?;
     let handoff_path = dir.join(QA_CORRECTION_PRECOMMIT_HANDOFF_FILE);
     let handoff_metadata = std::fs::symlink_metadata(&handoff_path)?;
     anyhow::ensure!(

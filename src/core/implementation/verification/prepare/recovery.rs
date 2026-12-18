@@ -31,6 +31,7 @@ pub(super) fn resume_if_present(
     user_context: Option<&str>,
     latest_decision_uid: Option<&str>,
     latest_direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
+    force_author_correction: bool,
     expected_head: &str,
     correction_baseline: Option<&str>,
 ) -> anyhow::Result<bool> {
@@ -75,6 +76,23 @@ pub(super) fn resume_if_present(
         if candidate_requires_fail_closed(&candidate, explicit_resume_pending) {
             return Err(do_not_retry(
                 "Accepted multi-finding code-review report lacks per-work-item acceptance evidence while verification outcome is unresolved",
+            ));
+        }
+        AcceptedCandidate::clear(dir)?;
+        return Ok(false);
+    }
+    if force_author_correction
+        && state.manager_repair_context.is_none()
+        && super::attempts::verify::validate_direction_checklist_evidence(
+            &candidate.report,
+            latest_direction,
+            latest_decision_uid,
+        )
+        .is_err()
+    {
+        if candidate_requires_fail_closed(&candidate, explicit_resume_pending) {
+            return Err(do_not_retry(
+                "Accepted author-correction report lacks exact evidence for the latest direction checklist while verification outcome is unresolved",
             ));
         }
         AcceptedCandidate::clear(dir)?;

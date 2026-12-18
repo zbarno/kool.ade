@@ -58,6 +58,14 @@ pub(in crate::core::implementation::verification::prepare) fn validate_batch_wor
             duplicate.join(", ")
         );
     }
+    validate_direction_checklist_evidence(report, direction, latest_decision_uid)
+}
+
+pub(crate) fn validate_direction_checklist_evidence(
+    report: &Report,
+    direction: Option<&crate::core::planning_work::TaskDecisionRecordV1>,
+    latest_decision_uid: Option<&str>,
+) -> anyhow::Result<()> {
     let Some(items) =
         crate::core::implementation::repair_checklist::items(direction, latest_decision_uid)?
     else {
@@ -244,6 +252,33 @@ mod batch_evidence_tests {
         assert!(
             validate_batch_work_evidence(&report(&empty), &repair, Some(&direction), Some(uid))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn forced_author_correction_requires_exact_current_direction_checklist_without_manager() {
+        let uid = "00000000-0000-4000-8000-000000000011";
+        let direction = crate::core::implementation::repair_checklist::tests::direction(
+            "repair-checklist item-1 item-2",
+        );
+        let valid = report(&format!(
+            "direction_item={uid}/1 First correction completed with concrete evidence. direction_item={uid}/2 Second correction completed with concrete evidence."
+        ));
+        validate_direction_checklist_evidence(&valid, Some(&direction), Some(uid)).unwrap();
+
+        let partial = report(&format!(
+            "direction_item={uid}/1 First correction completed with concrete evidence."
+        ));
+        assert!(
+            validate_direction_checklist_evidence(&partial, Some(&direction), Some(uid)).is_err()
+        );
+        assert!(
+            validate_direction_checklist_evidence(
+                &valid,
+                Some(&direction),
+                Some("00000000-0000-4000-8000-000000000099")
+            )
+            .is_err()
         );
     }
 }
