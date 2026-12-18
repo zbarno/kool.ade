@@ -110,6 +110,76 @@ fn target_fallback_preserves_report_and_prunes_only_empty_debug_directories() {
 }
 
 #[test]
+fn post_report_doc_key_tracks_only_the_observed_report_and_rejects_malformed_entries() {
+    use crate::persistence::execution_records::{
+        ExecutionWorkspaceEntryKindV1 as Kind, ExecutionWorkspaceEntryV1 as Entry,
+    };
+    let mut producer = key();
+    producer.mode = ExecutionModeV1::Verification;
+    producer.command =
+        vec!["cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast".into()];
+    let mut entries = ["target", "target/nextest", "target/nextest/default"]
+        .map(|path| Entry {
+            relative_path: path.into(),
+            kind: Kind::Directory,
+            sha256: None,
+            size_bytes: 0,
+            mode: 0o755,
+        })
+        .to_vec();
+    entries.push(Entry {
+        relative_path: "target/nextest/default/nextest.xml".into(),
+        kind: Kind::File,
+        sha256: Some("a".repeat(64)),
+        size_bytes: 10,
+        mode: 0o644,
+    });
+    let report = crate::execution::docker::sandbox::staging::NextestReportObservation {
+        sha256: "b".repeat(64),
+        size_bytes: 11,
+    };
+    let first = producer.doc_key_after_report(&entries, &report).unwrap();
+    let changed_report = crate::execution::docker::sandbox::staging::NextestReportObservation {
+        sha256: "d".repeat(64),
+        size_bytes: 12,
+    };
+    assert_ne!(
+        first.id().unwrap(),
+        producer
+            .doc_key_after_report(&entries, &changed_report)
+            .unwrap()
+            .id()
+            .unwrap()
+    );
+    let mut unrelated = entries.clone();
+    unrelated.push(Entry {
+        relative_path: "README.md".into(),
+        kind: Kind::File,
+        sha256: Some("c".repeat(64)),
+        size_bytes: 4,
+        mode: 0o644,
+    });
+    assert_ne!(
+        first.id().unwrap(),
+        producer
+            .doc_key_after_report(&unrelated, &report)
+            .unwrap()
+            .id()
+            .unwrap()
+    );
+    let mut malformed = entries;
+    malformed.pop();
+    malformed.push(Entry {
+        relative_path: "target/nextest/default/nextest.xml".into(),
+        kind: Kind::Directory,
+        sha256: None,
+        size_bytes: 0,
+        mode: 0o755,
+    });
+    assert!(producer.doc_key_after_report(&malformed, &report).is_none());
+}
+
+#[test]
 fn target_fallback_prunes_the_five_generated_empty_directories_without_a_report() {
     use crate::persistence::execution_records::{
         ExecutionWorkspaceEntryKindV1 as Kind, ExecutionWorkspaceEntryV1 as Entry,

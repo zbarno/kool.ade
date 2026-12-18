@@ -115,6 +115,11 @@ impl CargoArtifactStore {
         {
             return Ok(Some((archive, false)));
         }
+        if let Some(producer) = super::report_handoff::lookup(&self.root, key)
+            && let Some(archive) = self.get(&producer)?
+        {
+            return Ok(Some((archive, false)));
+        }
         let id = key.dependency_id()?;
         let lock = self.lock()?;
         let alias = self.get_locked(&id, Some(&id), None);

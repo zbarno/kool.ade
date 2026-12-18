@@ -206,8 +206,9 @@ pub(super) async fn finish_command(
         },
     )
     .await;
-    let artifacts = match synchronized {
-        Ok(Some(artifacts)) => {
+    let (artifacts, nextest_report) = match synchronized {
+        Ok(Some(result)) => {
+            let artifacts = result.artifacts;
             if stage_out_expected {
                 state::persist_stage_out(
                     execution,
@@ -215,7 +216,7 @@ pub(super) async fn finish_command(
                     Some(&artifacts),
                 )?;
             }
-            artifacts
+            (artifacts, result.nextest_report)
         }
         Ok(None) => return Ok(()),
         Err(error) => {
@@ -254,6 +255,7 @@ pub(super) async fn finish_command(
             container_id,
             request,
             snapshot,
+            nextest_report.as_ref(),
         )
         .await;
     } else {

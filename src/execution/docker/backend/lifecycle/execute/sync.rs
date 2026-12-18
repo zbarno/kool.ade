@@ -15,7 +15,7 @@ pub(super) use cancellation::{WorkspaceSyncRequest, sync_workspace_if_active};
 
 pub(in crate::execution::docker::backend::lifecycle) async fn sync_workspace(
     request: WorkspaceSyncRequest<'_>,
-) -> Result<Vec<crate::execution::contract::ArtifactManifestEntryV1>, ExecutionError> {
+) -> Result<WorkspaceSyncResult, ExecutionError> {
     let WorkspaceSyncRequest {
         backend,
         container_id,
@@ -32,10 +32,16 @@ pub(in crate::execution::docker::backend::lifecycle) async fn sync_workspace(
     } = request;
     if private_files_attached {
         backend.verify_authorization(authorization_generation)?;
-        return Ok(Vec::new());
+        return Ok(WorkspaceSyncResult {
+            artifacts: Vec::new(),
+            nextest_report: None,
+        });
     }
     if !writable && artifact_paths.is_empty() {
-        return Ok(Vec::new());
+        return Ok(WorkspaceSyncResult {
+            artifacts: Vec::new(),
+            nextest_report: None,
+        });
     }
     backend.verify_authorization(authorization_generation)?;
     let archive = tokio::time::timeout(
@@ -53,19 +59,34 @@ pub(in crate::execution::docker::backend::lifecycle) async fn sync_workspace(
                 false,
             ));
         };
-        staging::synchronize_with_optional_nextest_report(
-            workspace,
-            snapshot,
-            &archive,
-            budget,
-            artifact_paths,
-            source_output_paths,
-            retain_nextest_report
-                .then(|| (backend.resolver.staging_root(), execution_id.to_owned())),
-        )
+        let (artifacts, nextest_report) =
+            staging::synchronize_with_optional_nextest_report_observation(
+                workspace,
+                snapshot,
+                &archive,
+                budget,
+                artifact_paths,
+                source_output_paths,
+                retain_nextest_report
+                    .then(|| (backend.resolver.staging_root(), execution_id.to_owned())),
+            )?;
+        Ok(WorkspaceSyncResult {
+            artifacts,
+            nextest_report,
+        })
     } else {
-        staging::collect_artifacts(&archive, budget, artifact_paths)
+        staging::collect_artifacts(&archive, budget, artifact_paths).map(|artifacts| {
+            WorkspaceSyncResult {
+                artifacts,
+                nextest_report: None,
+            }
+        })
     }
+}
+
+pub(in crate::execution::docker::backend::lifecycle) struct WorkspaceSyncResult {
+    pub artifacts: Vec<crate::execution::contract::ArtifactManifestEntryV1>,
+    pub nextest_report: Option<staging::NextestReportObservation>,
 }
 
 #[cfg(target_os = "linux")]

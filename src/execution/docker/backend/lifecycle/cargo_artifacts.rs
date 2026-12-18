@@ -3,6 +3,7 @@
 mod container;
 mod failure;
 mod key;
+mod report_handoff;
 mod store;
 #[cfg(test)]
 mod tests;

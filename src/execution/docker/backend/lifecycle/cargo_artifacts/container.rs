@@ -98,6 +98,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn publish_after_succ
     container_id: &str,
     request: &crate::execution::contract::ExecutionRequestV1,
     snapshot: Option<&crate::execution::docker::sandbox::WorkspaceSnapshot>,
+    nextest_report: Option<&crate::execution::docker::sandbox::staging::NextestReportObservation>,
 ) {
     let Some(snapshot) = snapshot else {
         return;
@@ -154,6 +155,9 @@ pub(in crate::execution::docker::backend::lifecycle) async fn publish_after_succ
     .await
     .is_ok_and(|joined| joined.is_ok_and(|valid| valid.unwrap_or(false)))
     {
+        if super::report_handoff::publication_is_active(backend, request) {
+            super::report_handoff::register_after_report(&key, snapshot, nextest_report);
+        }
         eprintln!(
             "cargo_artifact_cache result=already_published bytes=0 elapsed_ms={}",
             started.elapsed().as_millis()
@@ -203,6 +207,7 @@ pub(in crate::execution::docker::backend::lifecycle) async fn publish_after_succ
     let poll_cancellation = std::sync::Arc::clone(&cancellation);
     let authorization_verifier = backend.authorization_verifier.clone();
     let authorization_generation = request.authorization_generation.clone();
+    let key_for_publish = key.clone();
     let publication_deadline =
         deadline.min(tokio::time::Instant::now() + publication_budget(archive.len() as u64));
     let publication_guard = move || {
@@ -222,7 +227,12 @@ pub(in crate::execution::docker::backend::lifecycle) async fn publish_after_succ
         publication_deadline,
         tokio::task::spawn_blocking(move || {
             store
-                .put_pair_with_guards(&key, &archive, publication_guard, publication_poll)
+                .put_pair_with_guards(
+                    &key_for_publish,
+                    &archive,
+                    publication_guard,
+                    publication_poll,
+                )
                 .and_then(|_| store.usage_bytes())
                 .map(|store_bytes| (archive.len(), store_bytes))
         }),
@@ -241,11 +251,16 @@ pub(in crate::execution::docker::backend::lifecycle) async fn publish_after_succ
             };
             log_publish_issue(reason, started);
         }
-        Ok(Ok(Ok((archive_bytes, store_bytes)))) => eprintln!(
-            "cargo_artifact_cache result=published bytes={archive_bytes} store_bytes={store_bytes} storage_limit_bytes={} elapsed_ms={}",
-            24_u64 * 1024 * 1024 * 1024,
-            started.elapsed().as_millis()
-        ),
+        Ok(Ok(Ok((archive_bytes, store_bytes)))) => {
+            if super::report_handoff::publication_is_active(backend, request) {
+                super::report_handoff::register_after_report(&key, snapshot, nextest_report);
+            }
+            eprintln!(
+                "cargo_artifact_cache result=published bytes={archive_bytes} store_bytes={store_bytes} storage_limit_bytes={} elapsed_ms={}",
+                24_u64 * 1024 * 1024 * 1024,
+                started.elapsed().as_millis()
+            );
+        }
     }
 }
 
