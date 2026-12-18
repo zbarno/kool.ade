@@ -1,5 +1,6 @@
 use super::*;
 mod binding;
+mod corrective_author;
 mod explicit_resume;
 mod storage;
 
@@ -10,6 +11,7 @@ mod known_failure;
 pub(in crate::core::implementation::verification::prepare) use candidate::{
     AcceptedCandidate, AcceptedInputStale,
 };
+pub(super) use corrective_author::accepted_corrective_author_identity;
 pub(in crate::core::implementation) use explicit_resume::arm_explicit_deadline_resume;
 pub(in crate::core::implementation) use explicit_resume::arm_explicit_local_verification_resume;
 #[cfg(test)]
@@ -98,6 +100,32 @@ pub(super) fn resume_if_present(
         AcceptedCandidate::clear(dir)?;
         return Ok(false);
     }
+    let opt_in_new_tests = if let Some(repair) = state.manager_repair_context.as_ref() {
+        match super::attempts::new_rust_test_gate::validate_before_checks(
+            &candidate.report,
+            repair,
+            latest_direction,
+            latest_decision_uid,
+            &state.task_repository,
+            runner,
+        ) {
+            Ok(citations) => citations,
+            Err(error) => {
+                let detail = format!("{error:#}");
+                if candidate_requires_fail_closed(&candidate, explicit_resume_pending) {
+                    return Err(do_not_retry(format!(
+                        "Accepted opt-in new Rust test evidence failed while verification outcome was unresolved. {detail}"
+                    )));
+                }
+                state.detail = detail;
+                save(dir, state)?;
+                AcceptedCandidate::clear(dir)?;
+                return Ok(false);
+            }
+        }
+    } else {
+        None
+    };
     let task_gates = initial_reconciliation::support::required_task_checks_at_commit(
         &state.task_repository,
         runner,
@@ -188,12 +216,34 @@ pub(super) fn resume_if_present(
         }
         Err(error) => return Err(error),
     }
+    let verified_tests = match super::attempts::new_rust_test_gate::validate_after_checks(
+        opt_in_new_tests.as_deref(),
+        &evidence,
+    ) {
+        Ok(bindings) => bindings,
+        Err(error) => {
+            let detail = format!("{error:#}");
+            if candidate_requires_fail_closed(&candidate, explicit_resume_pending) {
+                return Err(do_not_retry(format!(
+                    "Accepted opt-in new Rust test evidence failed while verification outcome was unresolved. {detail}"
+                )));
+            }
+            state.detail = detail;
+            save(dir, state)?;
+            AcceptedCandidate::clear(dir)?;
+            return Ok(false);
+        }
+    };
     ensure_same_head(runner, state, expected_head)?;
     if let Err(error) = runner.git(&state.task_repository, &["diff", "--check"]) {
         AcceptedCandidate::clear(dir)?;
         return Err(error);
     }
     candidate.report.verification = plan.commands;
+    super::attempts::new_rust_test_gate::attach_verified_commands(
+        &mut candidate.report,
+        verified_tests.as_deref(),
+    )?;
     let qa_correction_author = if let Some(planning_store) = planning_store
         && let Some(task_uid) = state.task_uid.as_deref()
         && let Some(task) = crate::core::lifecycle::LifecycleStore::new(planning_store)
@@ -214,6 +264,8 @@ pub(super) fn resume_if_present(
     } else {
         None
     };
+    let corrective_author =
+        corrective_author::candidate_author_if_required(planning_store, state, &candidate)?;
     let result = super::super::commit::finalize_verified(
         planning_store,
         dir,
@@ -224,6 +276,7 @@ pub(super) fn resume_if_present(
             head: expected_head,
             correction_baseline,
             qa_correction_author: qa_correction_author.as_ref(),
+            corrective_author: corrective_author.as_ref(),
         },
     );
     AcceptedCandidate::clear(dir)?;

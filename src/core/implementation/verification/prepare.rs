@@ -96,6 +96,14 @@ pub(in crate::core::implementation) fn prepare_verified(
             user_context,
             latest_decision_uid,
         )?;
+        let corrective_author = recovery::accepted_corrective_author_identity(
+            planning_store,
+            dir,
+            state,
+            runner,
+            user_context,
+            latest_decision_uid,
+        )?;
         let result = commit::finalize_verified(
             planning_store,
             dir,
@@ -106,6 +114,7 @@ pub(in crate::core::implementation) fn prepare_verified(
                 head: &head,
                 correction_baseline: correction_baseline.as_deref(),
                 qa_correction_author: qa_correction_author.as_ref(),
+                corrective_author: corrective_author.as_ref(),
             },
         );
         recovery::AcceptedCandidate::clear(dir)?;

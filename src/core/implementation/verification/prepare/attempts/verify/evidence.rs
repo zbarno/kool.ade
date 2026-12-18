@@ -68,8 +68,54 @@ pub(in crate::core::implementation::verification::prepare) fn validate_batch_wor
             missing.join(", "),
             duplicate.join(", ")
         );
+    } else if !repair.is_runtime_qa()
+        && crate::core::implementation::repair_checklist::items(direction, latest_decision_uid)?
+            .is_some()
+        && crate::core::implementation::repair_checklist::requires_new_rust_tests(direction)
+    {
+        validate_single_checklist_work_evidence(report, &repair.work_id)?;
     }
     validate_direction_checklist_evidence(report, direction, latest_decision_uid)
+}
+
+fn validate_single_checklist_work_evidence(report: &Report, work_id: &str) -> anyhow::Result<()> {
+    let marker = format!("work_id={work_id}");
+    let mut count = 0usize;
+    let mut substantive = false;
+    let mut separate_row = true;
+    for criterion in &report.acceptance_criteria {
+        let tokens = criterion.evidence.split_whitespace().collect::<Vec<_>>();
+        for (index, _) in tokens
+            .iter()
+            .enumerate()
+            .filter(|(_, token)| **token == marker)
+        {
+            count += 1;
+            separate_row &= index == 0
+                && tokens
+                    .iter()
+                    .filter(|token| token.starts_with("work_id="))
+                    .count()
+                    == 1
+                && !tokens
+                    .iter()
+                    .any(|token| token.starts_with("direction_item="));
+            substantive |= tokens[index + 1..]
+                .iter()
+                .filter(|token| {
+                    !token.starts_with("work_id=") && !token.starts_with("direction_item=")
+                })
+                .flat_map(|token| token.chars())
+                .filter(|ch| ch.is_alphanumeric())
+                .count()
+                >= 12;
+        }
+    }
+    anyhow::ensure!(
+        count == 1 && substantive && separate_row,
+        "Checklist repair report needs exactly one standalone work_id marker with separate substantive acceptance_criteria evidence for its assigned finding"
+    );
+    Ok(())
 }
 
 pub(crate) fn validate_direction_checklist_evidence(

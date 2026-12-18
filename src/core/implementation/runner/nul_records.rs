@@ -7,6 +7,7 @@ use std::{
 
 const MAX_CAPTURE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 100_000;
+const MAX_GREP_PATHS: usize = 4_096;
 static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
 
 struct TemporaryOutput {
@@ -81,7 +82,39 @@ pub(super) fn capture_bytes(
     Ok(fs::read(&temporary.output)?)
 }
 
+pub(super) fn grep_nul_records(
+    runner: &Runner,
+    cwd: &Path,
+    args: &[&str],
+    max_bytes: u64,
+) -> anyhow::Result<(Vec<String>, bool)> {
+    let temporary = TemporaryOutput::create()?;
+    let exit_code = runner.git_to_file_allow_no_match(cwd, args, &temporary.output, max_bytes)?;
+    let metadata = fs::metadata(&temporary.output)?;
+    anyhow::ensure!(
+        metadata.len() <= max_bytes,
+        "Git output exceeded its bounded capture limit"
+    );
+    let bytes = fs::read(&temporary.output)?;
+    if exit_code == 1 {
+        anyhow::ensure!(
+            bytes.is_empty(),
+            "Git grep returned output with no-match status"
+        );
+        return Ok((Vec::new(), false));
+    }
+    anyhow::ensure!(
+        exit_code == 0,
+        "Git grep returned an unexpected exit status"
+    );
+    Ok((parse_with_limit(&bytes, MAX_GREP_PATHS)?, true))
+}
+
 fn parse(bytes: &[u8]) -> anyhow::Result<Vec<String>> {
+    parse_with_limit(bytes, MAX_RECORDS)
+}
+
+fn parse_with_limit(bytes: &[u8], max_records: usize) -> anyhow::Result<Vec<String>> {
     if bytes.is_empty() {
         return Ok(Vec::new());
     }
@@ -96,8 +129,8 @@ fn parse(bytes: &[u8]) -> anyhow::Result<Vec<String>> {
             "Git NUL-delimited inventory contains an empty record"
         );
         anyhow::ensure!(
-            records.len() < MAX_RECORDS,
-            "Git NUL-delimited inventory exceeded the 100,000 record limit"
+            records.len() < max_records,
+            "Git NUL-delimited inventory exceeded its record limit"
         );
         records.push(
             std::str::from_utf8(bytes)

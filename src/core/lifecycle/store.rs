@@ -2,6 +2,7 @@ use crate::artifacts::planning_store::{PlanningStore, StoreError};
 
 use super::{FeatureEvent, FeatureGoal, TaskEvent, TaskRecord};
 mod consolidated_repair;
+mod corrective_plan_adoption;
 mod current_implementation;
 mod deployment;
 mod feature_delta_authorization;
@@ -283,6 +284,11 @@ impl<'a> LifecycleStore<'a> {
         event_uid: &str,
         proposal: TaskEvent,
     ) -> Result<TaskRecord, StoreError> {
+        if matches!(&proposal, TaskEvent::CorrectivePlanAdopted { .. }) {
+            return Err(StoreError::MalformedState(
+                "corrective plan adoption requires the atomic decision and lifecycle path".into(),
+            ));
+        }
         if matches!(
             &proposal,
             TaskEvent::RuntimeQaRequested(request) if request.target_id.is_none()
@@ -303,14 +309,40 @@ impl<'a> LifecycleStore<'a> {
             TaskEvent::ConsolidatedRepairAuthorized { authorization } => {
                 Some(authorization.clone())
             }
+            TaskEvent::CorrectivePlanAdopted { authorization, .. } => {
+                Some((**authorization).clone())
+            }
             TaskEvent::ConsolidatedRepairDispatchClaimed { .. } => {
                 self.load_task(task_uid)?.consolidated_repair.clone()
             }
+            TaskEvent::BeginConsolidatedRepair => self
+                .load_task(task_uid)?
+                .consolidated_repair
+                .filter(|authorization| authorization.corrective_plan.is_some()),
             _ => None,
         };
         if let Some(authorization) = authorization_to_validate.as_ref() {
             let task = self.load_task(task_uid)?;
-            consolidated_repair::validate_direction(self.store, &task, authorization)?;
+            if let TaskEvent::CorrectivePlanAdopted { plan, .. } = &proposal {
+                consolidated_repair::validate_corrective_plan(
+                    self.store,
+                    &task,
+                    authorization,
+                    plan,
+                )?;
+            } else if authorization.corrective_plan.is_some() {
+                let plan = task.corrective_plan.as_ref().ok_or_else(|| {
+                    StoreError::MalformedState("corrective dispatch has no adopted plan".into())
+                })?;
+                consolidated_repair::validate_corrective_plan(
+                    self.store,
+                    &task,
+                    authorization,
+                    plan,
+                )?;
+            } else {
+                consolidated_repair::validate_direction(self.store, &task, authorization)?;
+            }
         }
         task_transition::apply_task_event(
             self.store,

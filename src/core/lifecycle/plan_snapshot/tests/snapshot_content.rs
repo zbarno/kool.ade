@@ -29,6 +29,60 @@ fn snapshot_is_stable_content_addressed_and_detects_edits() {
 }
 
 #[test]
+fn review_evidence_snapshot_roundtrips_and_binds_its_optional_selector() {
+    let base = spec().replace("CHG-021", "FEATURE-TEST");
+    let identified =
+        ArtifactIdentity::preserve_markdown(&base, None, "FEATURE-TEST", "Report exports").unwrap();
+    let identity = ArtifactIdentity::from_markdown(&identified)
+        .unwrap()
+        .unwrap();
+    let base_contract = crate::core::workflow::feature_contract(&base);
+    let absent =
+        PlanSnapshotV1::from_feature("FEATURE-TEST", &identity, &base, &base_contract).unwrap();
+    let absent_wire = serde_json::to_vec(&absent).unwrap();
+    assert!(!String::from_utf8_lossy(&absent_wire).contains("reviewEvidence"));
+    assert_eq!(
+        serde_json::from_slice::<PlanSnapshotV1>(&absent_wire).unwrap(),
+        absent
+    );
+    assert_eq!(
+        absent.content_hash,
+        PlanSnapshotV1::from_feature("FEATURE-TEST", &identity, &base, &base_contract)
+            .unwrap()
+            .content_hash
+    );
+
+    let markdown = format!("{base}\n## Review Evidence\n\nsealed-workspace-byte-integrity-v1\n");
+    let contract = crate::core::workflow::feature_contract(&markdown);
+    let selected =
+        PlanSnapshotV1::from_feature("FEATURE-TEST", &identity, &markdown, &contract).unwrap();
+    assert_eq!(
+        selected.review_evidence,
+        Some(ReviewEvidenceSelectorV1::SealedWorkspaceByteIntegrityV1)
+    );
+    assert_ne!(selected.content_hash, absent.content_hash);
+    assert_ne!(selected.uid, absent.uid);
+
+    let record = serde_json::json!({"data": &selected});
+    assert_eq!(
+        record["data"]["reviewEvidence"],
+        "sealed-workspace-byte-integrity-v1"
+    );
+    let decoded: PlanSnapshotV1 = serde_json::from_value(record["data"].clone()).unwrap();
+    decoded.validate().unwrap();
+    assert_eq!(decoded, selected);
+
+    let mut unknown = serde_json::to_value(&selected).unwrap();
+    unknown["reviewEvidence"] = serde_json::json!("unknown-selector");
+    assert!(serde_json::from_value::<PlanSnapshotV1>(unknown).is_err());
+
+    let mut tampered = serde_json::to_value(selected).unwrap();
+    tampered.as_object_mut().unwrap().remove("reviewEvidence");
+    let tampered: PlanSnapshotV1 = serde_json::from_value(tampered).unwrap();
+    assert!(tampered.validate().is_err());
+}
+
+#[test]
 fn current_schema_binds_capability_goal_and_requirement_details() {
     let (identity, markdown) = identified(&spec());
     let contract = crate::core::workflow::feature_contract(&markdown);

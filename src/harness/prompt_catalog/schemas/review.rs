@@ -25,12 +25,36 @@ pub enum ReviewOutcomeV1 {
     BlockingFindings,
     ReviewUnable,
 }
-#[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CoverageV1 {
     pub requirement: String,
     pub status: CoverageStatus,
     pub evidence: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checklist_observation: Option<ChecklistObservationV1>,
+}
+
+impl std::fmt::Debug for CoverageV1 {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut coverage = formatter.debug_struct("CoverageV1");
+        coverage
+            .field("requirement", &self.requirement)
+            .field("status", &self.status)
+            .field("evidence", &self.evidence);
+        if let Some(observation) = &self.checklist_observation {
+            coverage.field("checklist_observation", observation);
+        }
+        coverage.finish()
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChecklistObservationV1 {
+    pub file: String,
+    pub observation: String,
+    pub command: String,
 }
 #[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

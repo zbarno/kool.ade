@@ -172,6 +172,8 @@ pub(crate) fn review_change_with_verdict(
     )>,
     crate::artifacts::planning_store::StoreError,
 > {
+    super::require_supported_review_evidence_issuance(snapshot)
+        .map_err(crate::artifacts::planning_store::StoreError::MalformedState)?;
     store::review_change_with_verdict(planning_store, snapshot, receipt, Some(verdict))
 }
 
@@ -194,6 +196,8 @@ pub(crate) fn arbitration_change(
     )>,
     crate::artifacts::planning_store::StoreError,
 > {
+    super::require_supported_review_evidence_issuance(snapshot)
+        .map_err(crate::artifacts::planning_store::StoreError::MalformedState)?;
     store::arbitration_change(
         planning_store,
         snapshot,

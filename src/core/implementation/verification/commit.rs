@@ -1,10 +1,14 @@
 use super::*;
 use sha2::Digest as _;
+mod corrective;
+mod lifecycle;
 
 pub(in crate::core::implementation::verification) struct VerifiedCommitBinding<'a> {
     pub(in crate::core::implementation::verification) head: &'a str,
     pub(in crate::core::implementation::verification) correction_baseline: Option<&'a str>,
     pub(in crate::core::implementation::verification) qa_correction_author:
+        Option<&'a crate::harness::ReviewExecutionIdentity>,
+    pub(in crate::core::implementation::verification) corrective_author:
         Option<&'a crate::harness::ReviewExecutionIdentity>,
 }
 
@@ -41,6 +45,7 @@ pub(super) fn finalize_verified(
         head,
         correction_baseline,
         qa_correction_author,
+        corrective_author,
     } = binding;
     anyhow::ensure!(
         runner.git(&state.task_repository, &["rev-parse", "HEAD"])? == head,
@@ -213,41 +218,46 @@ pub(super) fn finalize_verified(
         return Ok(());
     }
     state.verified_head = Some(runner.git(&state.task_repository, &["rev-parse", "HEAD"])?);
-    if let Some(planning_store) = planning_store
-        && let Some(task_uid) = state.task_uid.as_deref()
-    {
-        let diff_path = dir.join("code-review-subject.patch");
-        runner.git_to_file_bounded(
-            &state.task_repository,
-            &["diff", "--binary", &format!("{}...HEAD", state.base_commit)],
-            &diff_path,
-            super::super::MAX_REVIEW_DIFF_BYTES,
-        )?;
-        let diff_sha256 = format!("{:x}", sha2::Sha256::digest(std::fs::read(diff_path)?));
-        super::super::lifecycle::record_implementation_finished(
-            planning_store,
-            task_uid,
-            &diff_sha256,
-        )?;
-    }
+    let lifecycle_diff_sha256 =
+        lifecycle::candidate_diff_sha256(planning_store, dir, state, runner)?;
     state.task_repository_commits.insert(
         state.task_repository.to_string_lossy().into_owned(),
         state.verified_head.clone().unwrap(),
     );
     state.detail = report.summary.clone();
-    crate::artifacts::atomic_write(
-        &dir.join("verified-report.json"),
-        &serde_json::to_string_pretty(&report)?,
-    )?;
-    crate::artifacts::atomic_write(&dir.join("pr-body.md"), &pr_body(state, &report))?;
     if changed_paths.is_empty() {
         // An evidence-only ticket completes at its unchanged immutable base.
         state.merged_commit = state.verified_head.clone();
         state.status = ImplementationStatus::Completed;
-        save(dir, state)?;
+        persist_verified_candidate(dir, state, &report)?;
+        lifecycle::record_implementation_finished(
+            planning_store,
+            state.task_uid.as_deref(),
+            lifecycle_diff_sha256.as_deref(),
+        )?;
         return Ok(());
     }
     state.status = ImplementationStatus::ReadyToPublish;
+    corrective::persist_author_if_required(planning_store, dir, state, &report, corrective_author)?;
+    persist_verified_candidate(dir, state, &report)?;
+    lifecycle::record_implementation_finished(
+        planning_store,
+        state.task_uid.as_deref(),
+        lifecycle_diff_sha256.as_deref(),
+    )?;
+    Ok(())
+}
+
+fn persist_verified_candidate(
+    dir: &Path,
+    state: &Implementation,
+    report: &Report,
+) -> anyhow::Result<()> {
+    crate::artifacts::atomic_write(
+        &dir.join("verified-report.json"),
+        &serde_json::to_string_pretty(report)?,
+    )?;
+    crate::artifacts::atomic_write(&dir.join("pr-body.md"), &pr_body(state, report))?;
     save(dir, state)
 }
 

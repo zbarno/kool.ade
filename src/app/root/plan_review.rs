@@ -6,8 +6,9 @@ use std::sync::{
 };
 #[path = "plan_review/evidence.rs"]
 pub(crate) mod evidence;
-#[cfg(not(test))]
 mod prepare;
+#[path = "plan_review/recovery.rs"]
+pub(crate) mod recovery;
 #[path = "plan_review/verdict.rs"]
 pub(crate) mod verdict;
 #[path = "plan_review/worker.rs"]
@@ -33,6 +34,8 @@ pub(crate) struct PlanReviewOutcome {
     /// Kept in the local activity message; persisted verdict text stays sanitized.
     pub review_error: Option<String>,
     pub arbitration: Option<ArbitrationContext>,
+    pub persisted_receipt: Option<crate::core::lifecycle::GateReceipt>,
+    pub recovery_revision: Option<String>,
     requirements: Vec<String>,
 }
 

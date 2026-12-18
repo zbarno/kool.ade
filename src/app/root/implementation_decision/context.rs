@@ -1,4 +1,4 @@
-use super::{ChatMessage, ChatRole};
+use crate::domain::{ChatMessage, ChatRole};
 
 pub(in crate::app::root) fn latest_context(
     messages: &[ChatMessage],

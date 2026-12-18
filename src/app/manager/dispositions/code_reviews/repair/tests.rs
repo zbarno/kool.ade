@@ -44,6 +44,7 @@ fn scoped_repair_accepts_distinct_subject_and_gate_diff_digests_only_for_exact_r
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,
@@ -173,6 +174,7 @@ fn exhausted_repair_authorization_is_exact_subject_single_use_and_plan_bound() {
         authorized_at_revision: 1,
         consumed: false,
         prior_review_bindings: Vec::new(),
+        corrective_plan: None,
     };
     let task = TaskRecord {
         schema_version: 1,
@@ -194,6 +196,7 @@ fn exhausted_repair_authorization_is_exact_subject_single_use_and_plan_bound() {
         review_history: vec![receipt],
         repair_attempts: 3,
         consolidated_repair: Some(authorization.clone()),
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,
@@ -207,6 +210,10 @@ fn exhausted_repair_authorization_is_exact_subject_single_use_and_plan_bound() {
     assert!(batching::consolidated_repair_authorized(
         &task, &subject, &head
     ));
+    assert!(!task.can_accept_repair_review());
+    let mut exhausted_without_authorization = task.clone();
+    exhausted_without_authorization.consolidated_repair = None;
+    assert!(!exhausted_without_authorization.can_accept_repair_review());
     assert!(!batching::consolidated_repair_authorized(
         &task,
         &"f".repeat(64),
@@ -219,6 +226,7 @@ fn exhausted_repair_authorization_is_exact_subject_single_use_and_plan_bound() {
     ));
     let mut spent = task.clone();
     spent.consolidated_repair.as_mut().unwrap().consumed = true;
+    assert!(spent.can_accept_repair_review());
     assert!(!batching::consolidated_repair_authorized(
         &spent, &subject, &head
     ));

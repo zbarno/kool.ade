@@ -61,6 +61,13 @@ pub(crate) fn next_arbitration(project: &mut Project) -> Option<CodeReviewArbitr
             "The contested code-review subject is stale; refresh Manager evidence before arbitration.",
         );
     }
+    if task.repair_budget_exhausted() && !task.can_accept_repair_review() {
+        return mark_attention(
+            project,
+            index,
+            "The repair task has no remaining authorized review or repair transition; arbitration was not dispatched.",
+        );
+    }
     let summary = match implementation::manager_findings_for_task(
         &project.state.planning_store.root,
         &state.ticket,

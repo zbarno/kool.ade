@@ -144,6 +144,7 @@ pub(in crate::execution::docker::qa_container::tests::browser_rootless::task_run
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,

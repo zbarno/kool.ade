@@ -34,6 +34,7 @@ fn forged_screenshot_id_cannot_authorize_a_visual_qa_pass() {
             pass: true,
             outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::Pass),
             coverage: vec![CoverageV1 {
+                checklist_observation: None,
                 requirement: request.requirement_ids[0].clone(),
                 status: CoverageStatus::Pass,
                 evidence: vec![screenshots[0].id.clone()],

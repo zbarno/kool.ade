@@ -100,6 +100,7 @@ fn review_unable_verdict() -> crate::harness::prompt_catalog::ReviewVerdictV1 {
         outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::ReviewUnable),
         coverage: ["REQ-001", "REQ-002"]
             .map(|id| crate::harness::prompt_catalog::CoverageV1 {
+                checklist_observation: None,
                 requirement: id.into(),
                 status: crate::harness::prompt_catalog::CoverageStatus::Untested,
                 evidence: vec![],

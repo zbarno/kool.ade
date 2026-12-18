@@ -127,10 +127,14 @@ pub(crate) fn next_plan_arbitration(
     {
         return None;
     }
-    let index = project.planning_work.iter().position(|work| {
-        work.key.starts_with("task:manager-plan-contest:")
-            && work.status == WorkStatus::NeedsAttention
-            && work
+    let original = project.planning_work.clone();
+    let mut changed = false;
+    let mut selected_index = None;
+    for index in 0..project.planning_work.len() {
+        let work = &project.planning_work[index];
+        if !work.key.starts_with("task:manager-plan-contest:")
+            || work.status != WorkStatus::NeedsAttention
+            || work
                 .detail
                 .lines()
                 .filter(|line| {
@@ -138,9 +142,50 @@ pub(crate) fn next_plan_arbitration(
                         || line.starts_with("Independent arbitration receipt: ")
                 })
                 .count()
-                < super::MAX_PLAN_ARBITRATION_ATTEMPTS
-    })?;
-    let original = project.planning_work.clone();
+                >= super::MAX_PLAN_ARBITRATION_ATTEMPTS
+        {
+            continue;
+        }
+        let Some(feature_id) = work.feature_id.as_deref() else {
+            continue;
+        };
+        if let Some((_, markdown)) = project
+            .state
+            .active_features
+            .iter()
+            .find(|(id, _)| id == feature_id)
+        {
+            let selector =
+                crate::core::lifecycle::plan_snapshot::review_evidence_selector(markdown);
+            if !matches!(&selector, Ok(None)) {
+                let error = match selector {
+                    Ok(Some(_)) => "this plan selects sealed-workspace-byte-integrity-v1 review evidence, which this runtime can read from existing receipts but cannot collect for a new review; use a compatible runtime capable of collecting the selected evidence before issuing a new review or arbitration receipt".to_owned(),
+                    Err(error) => error,
+                    Ok(None) => unreachable!("only non-empty or invalid selectors are blocked"),
+                };
+                let work = &mut project.planning_work[index];
+                if !work
+                    .detail
+                    .lines()
+                    .any(|line| line.starts_with("Arbitration blocked: "))
+                {
+                    work.detail.push_str(&format!(
+                        "\n\nArbitration blocked: {error}. The contest remains in Needs attention with its attempt budget unchanged. Update the plan or use a compatible runtime before requesting a new arbitration receipt."
+                    ));
+                    changed = true;
+                }
+                continue;
+            }
+        }
+        selected_index = Some(index);
+        break;
+    }
+    let Some(index) = selected_index else {
+        if changed && project.save_planning_work().is_err() {
+            project.planning_work = original;
+        }
+        return None;
+    };
     let work = &project.planning_work[index];
     let value = |name: &str| {
         work.detail

@@ -18,6 +18,7 @@ pub(super) fn lifecycle_view() -> crate::ui::task_detail::LifecycleView {
             acceptance_criteria: Vec::new(),
         }],
         consolidated_repair_approval: None,
+        corrective_plan_adoption: None,
         task_revision: 1,
         code_review: None,
         code_review_attempts: Vec::new(),

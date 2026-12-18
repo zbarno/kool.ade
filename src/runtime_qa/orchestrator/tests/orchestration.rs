@@ -40,6 +40,7 @@ fn immutable_approved_run_persists_report_and_returns_gate_receipt() {
             pass: true,
             outcome: Some(ReviewOutcomeV1::Pass),
             coverage: vec![CoverageV1 {
+                checklist_observation: None,
                 requirement: request.requirement_ids[0].clone(),
                 status: CoverageStatus::Pass,
                 evidence: vec![

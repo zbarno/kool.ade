@@ -2,6 +2,7 @@ use super::*;
 
 mod dispatch_gates;
 mod evidence_rejection;
+pub(super) mod new_rust_test_gate;
 mod no_progress;
 mod report;
 pub(super) mod verify;
@@ -290,6 +291,24 @@ pub(super) fn run(
         } else {
             None
         };
+        let corrective_author = if let Some(planning_store) = planning_store
+            && let Some(task_uid) = state.task_uid.as_deref()
+            && let Some(task) = crate::core::lifecycle::LifecycleStore::new(planning_store)
+                .task_for_planning_item(task_uid)?
+            && task.corrective_plan.is_some()
+            && matches!(
+                task.phase,
+                crate::core::lifecycle::TaskPhase::Repairing
+                    | crate::core::lifecycle::TaskPhase::Running
+            ) {
+            Some(harness.current_execution_identity().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Corrective implementation cannot be verified without its author identity"
+                )
+            }))
+        } else {
+            None
+        };
         let check_result = verify::run(
             activity_root,
             dir,
@@ -304,6 +323,7 @@ pub(super) fn run(
             verify::VerificationHandoff {
                 delivered_known_failure_feedback: delivered_known_failure_feedback.as_deref(),
                 qa_correction_author: qa_correction_author.as_ref(),
+                corrective_author: corrective_author.as_ref(),
                 force_author_correction,
             },
             response.parsed,

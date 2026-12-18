@@ -76,6 +76,11 @@ pub(super) fn manager_repair_assignment(
     if !repair.is_runtime_qa() {
         let mut checklist = String::new();
         append_direction_checklist(&mut checklist, direction, latest_decision_uid)?;
+        if crate::core::implementation::repair_checklist::requires_new_rust_tests(direction)
+            && !checklist.is_empty()
+        {
+            checklist.push_str(" When the latest validated direction contains the standalone require-new-rust-tests marker, every direction_item evidence row must include exactly one changed-path=src/file.rs and exactly one new-test=rust_test_name field, separated by whitespace. Each named test must be a distinct newly added Rust regression test in its cited changed file.");
+        }
         if !checklist.is_empty() {
             assignments[0].push_str(" Required application-validated checklist:");
             assignments[0].push_str(&checklist);

@@ -40,6 +40,47 @@ fn precommit_receipt_rejects_a_different_parent_or_tree() {
     ));
 }
 
+#[test]
+/// Simulates interruption at the former lifecycle/report gap: the recoverable report and state
+/// must already be durable before the lifecycle transition can be attempted.
+fn verified_candidate_is_persisted_before_lifecycle_advancement() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state: Implementation = serde_json::from_value(serde_json::json!({
+        "ticket": "task.md",
+        "ticket_text": "# Task\n\nFeature: 00000000-0000-4000-8000-000000000001\n",
+        "branch": "topic/task",
+        "base": "main",
+        "base_commit": "a".repeat(40),
+        "task_repository": dir.path().join("task"),
+        "task_repository_kind": "clone",
+        "status": "verifying",
+        "detail": ""
+    }))
+    .unwrap();
+    state.verified_head = Some("b".repeat(40));
+    state.status = ImplementationStatus::ReadyToPublish;
+    let report = Report {
+        status: ReportStatus::Complete,
+        blocker_disposition: BlockerDisposition::None,
+        summary: "verified corrective candidate".into(),
+        acceptance_criteria: Vec::new(),
+        verification: Vec::new(),
+        remaining: Vec::new(),
+        human_choices: Vec::new(),
+    };
+
+    persist_verified_candidate(dir.path(), &state, &report).unwrap();
+
+    let saved_report: Report =
+        serde_json::from_slice(&std::fs::read(dir.path().join("verified-report.json")).unwrap())
+            .unwrap();
+    let saved_state =
+        crate::core::implementation::read_state_file(&dir.path().join("state.json")).unwrap();
+    assert_eq!(saved_report.summary, report.summary);
+    assert_eq!(saved_state.verified_head, state.verified_head);
+    assert_eq!(saved_state.status, ImplementationStatus::ReadyToPublish);
+}
+
 #[cfg(test)]
 #[test]
 /// This exercises `finalize_verified` against Git, proving a no-edit correction exits before the
@@ -125,6 +166,7 @@ fn no_edit_correction_preserves_verified_artifacts() {
             head: &baseline,
             correction_baseline: Some(&baseline),
             qa_correction_author: None,
+            corrective_author: None,
         },
     );
 

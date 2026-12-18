@@ -101,6 +101,7 @@ fn prepared_cache_must_match_the_runtime_planning_item_identity() {
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,

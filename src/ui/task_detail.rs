@@ -92,6 +92,11 @@ pub enum Command {
         draft: String,
         binding: ConsolidatedRepairApprovalBinding,
     },
+    AdoptCorrectivePlan {
+        ticket: String,
+        binding: CorrectivePlanAdoptionBinding,
+        instructions: Vec<String>,
+    },
     AskQuestion {
         ticket: String,
         draft: String,

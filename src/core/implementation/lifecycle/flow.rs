@@ -1,7 +1,11 @@
 use super::*;
+mod corrective_recovery;
 mod finalize;
 mod policy;
 mod qa_dispatch;
+#[cfg(test)]
+#[path = "flow/tests.rs"]
+mod tests;
 
 pub(in crate::core::implementation::lifecycle) use policy::{
     author_correction_budget_blocked, author_correction_selected, correction_publication_mode,
@@ -54,6 +58,12 @@ pub(in crate::core::implementation) fn execute(
     )?;
     let qa_author_correction = qa_stage == Some(QaCorrectionStage::Author);
     let qa_reviewer_recovery = qa_stage == Some(QaCorrectionStage::ReviewerRecovery);
+    // Verification can advance a saved candidate from Repairing to ReReview.
+    // Keep the entry snapshot so fresh author work is not mistaken for recovery.
+    let saved_candidate_pending_at_entry =
+        corrective_recovery::saved_candidate_pending(lifecycle_task.as_ref(), state);
+    let corrective_reviewer_only = corrective_recovery::is_re_review(lifecycle_task.as_ref())
+        || saved_candidate_pending_at_entry;
     let publication_mode = correction_publication_mode(qa_stage.is_some(), publication_mode);
     let exhausted_repair_correction = !review_refresh_resume
         && lifecycle_task.as_ref().is_some_and(|task| {
@@ -104,7 +114,7 @@ pub(in crate::core::implementation) fn execute(
         && exhausted_author_dispatch_blocked(
             exhausted_repair,
             exhausted_repair_correction,
-            review_unable_retry_resume,
+            review_unable_retry_resume || corrective_reviewer_only,
         )
     {
         anyhow::bail!("Lifecycle repair budget is exhausted; author dispatch is blocked");
@@ -190,9 +200,20 @@ pub(in crate::core::implementation) fn execute(
             author_correction,
             lifecycle_task.as_ref().is_some_and(|task| {
                 task.phase == crate::core::lifecycle::TaskPhase::Repairing || qa_stage.is_some()
-            }),
-            qa_reviewer_recovery,
+            }) || corrective_reviewer_only,
+            qa_reviewer_recovery || corrective_reviewer_only,
         )?;
+        resume_saved_candidate_if_pending(saved_candidate_pending_at_entry, || {
+            corrective_recovery::resume_saved_candidate(
+                planning_store,
+                lifecycle_task.as_ref(),
+                dir,
+                state,
+                runner,
+                policy.latest_decision_uid,
+                policy.validated_direction,
+            )
+        })?;
         if let Some(prior_head) = prior_reviewed_head {
             ensure_direction_candidate_changed(&prior_head, state.verified_head.as_deref())?;
         }
@@ -220,6 +241,13 @@ pub(in crate::core::implementation) fn execute(
         })
         .transpose()?
         .flatten();
+    // Verification recovery can restore an accepted corrective candidate and
+    // advance its task from Repairing to a fresh review phase. Resolve the
+    // saved author against that refreshed phase, not only the entry snapshot.
+    let corrective_review_subject = corrective_recovery::saved_author_required(
+        corrective_reviewer_only,
+        corrective_recovery::is_re_review(lifecycle_task.as_ref()),
+    );
     if qa_stage.is_some() {
         let task = lifecycle_task
             .as_ref()
@@ -238,17 +266,30 @@ pub(in crate::core::implementation) fn execute(
             policy.validated_direction,
         )?;
     }
-    let author_identity = if qa_stage.is_some() {
+    let author_identity = if corrective_review_subject {
+        let saved = super::code_review::verified_saved_author_identity(dir, state)?;
+        if let Some(proof) = review_unable_retry_proof.as_ref() {
+            let retry =
+                super::code_review::verified_author_identity(dir, state, harness, Some(proof))?;
+            anyhow::ensure!(
+                retry.execution_id == saved.execution_id && retry.session_id == saved.session_id,
+                "Review retry author does not match the saved verified author identity"
+            );
+        }
+        saved
+    } else if qa_stage.is_some() {
         super::code_review::verified_qa_correction_author_identity(dir, state)?
     } else {
-        super::code_review::verified_author_identity(
+        super::code_review::verified_author_identity_for_review(
             dir,
             state,
+            lifecycle_task.as_ref(),
             harness,
             review_unable_retry_proof.as_ref(),
+            runner,
         )?
     };
-    let review_result = super::code_review::review_verified(
+    let review_result = super::code_review::review_verified_with_retry_proof(
         Some(planning_store),
         dir,
         state,
@@ -256,14 +297,16 @@ pub(in crate::core::implementation) fn execute(
         harness,
         runner,
         Some(&author_identity),
+        review_unable_retry_proof.as_ref(),
     );
-    let review_result = match persist_lifecycle_review_result(review_result, || {
+    let review_result = match persist_lifecycle_review_result(review_result, |proof| {
         super::code_review::persist_lifecycle_review(
             planning_store,
             dir,
             state,
             runner,
             Some(&author_identity),
+            proof,
             review_unable_retry_proof.as_ref(),
         )?;
         Ok(())
@@ -283,4 +326,14 @@ pub(in crate::core::implementation) fn execute(
         review_refresh_resume,
         review_result,
     )
+}
+
+fn resume_saved_candidate_if_pending(
+    pending_at_entry: bool,
+    resume: impl FnOnce() -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    if pending_at_entry {
+        resume()?;
+    }
+    Ok(())
 }

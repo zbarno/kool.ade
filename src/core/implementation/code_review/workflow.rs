@@ -122,12 +122,11 @@ pub(crate) fn review_aggregate(
                 && task.approved_plan_sha256 == input.snapshot.content_hash
                 && task.feature_uid == input.snapshot.feature_uid
                 && task.reviewed_code_subject_sha256.as_deref() == Some(&child.subject_hash)
-                && task
-                    .code_review
-                    .as_ref()
-                    .is_some_and(|gate| gate.reviewer_run_id.as_deref()
-                        == Some(&child.reviewer_run_id)
-                        && gate.decision == crate::core::lifecycle::GateDecision::Approved)
+                && task.code_review.as_ref().is_some_and(|gate| {
+                    gate.reviewer_run_id.as_deref() == Some(&child.reviewer_run_id)
+                        && gate.decision == crate::core::lifecycle::GateDecision::Approved
+                        && super::checklist_evidence::aggregate_receipt_matches(gate, &child)
+                })
                 && child.base_sha == child_base
                 && task.reviewed_code_head_sha.as_ref() == Some(expected)
                 && receipt::is_approved_verdict(&child.verdict),
@@ -172,6 +171,7 @@ pub(crate) fn review_aggregate(
         report,
         app_verification: None,
         repair_checklist: None,
+        checklist_test_bindings: None,
         approved_reference: None,
         review_policy_context: None,
         requirements: &requirements,
@@ -203,7 +203,22 @@ pub(crate) fn review_aggregate(
             |request| harness.execute_review(request, reviewer),
         )?
     };
-    let verdict = super::verdict::check(&response, &subject, &evidence_ids, &requirements, &paths)?;
+    let verdict = super::verdict::check(
+        &response,
+        &subject,
+        &evidence_ids,
+        &requirements,
+        &paths,
+        super::verdict::ChecklistValidationContext {
+            checklist_requirement_ids: None,
+            has_application_verification: false,
+            paths: &paths,
+            diff_text: &diff,
+            report_summary: validation,
+            application_commands: &[],
+            checklist_bindings: &[],
+        },
+    )?;
     Ok(AggregateReview {
         diff_sha256: digest(diff.as_bytes()),
         authors,

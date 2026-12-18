@@ -162,6 +162,7 @@ pub(super) fn execute_reviewed_run(
                         .map(|screenshot| screenshot.id.clone())
                         .chain([evidence.actions[0].index.to_string()])
                         .collect(),
+                    checklist_observation: None,
                 }],
                 findings: vec![],
                 untested: vec![],

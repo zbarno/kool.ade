@@ -67,6 +67,7 @@ pub(super) fn completed(feature_uid: &str, work_uid: &str, head: &str) -> TaskRe
         review_history: vec![review],
         repair_attempts: 0,
         consolidated_repair: None,
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: Some(policy_receipt(&task_uid)),
         qa_execution: Some(QaExecutionStateV1 {

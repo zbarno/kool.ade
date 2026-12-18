@@ -10,15 +10,19 @@ use std::{
 const MAX_EVIDENCE_ITEM: usize = 12 * 1024;
 const RECEIPT_FILE: &str = "code-review-v1.json";
 
+pub(super) mod checklist_evidence;
 mod recovery;
 mod subject;
 mod verdict;
+use receipt::load_receipt_with_bytes;
 pub(in crate::core::implementation) use recovery::{
     ReviewUnableRetryProof, has_fresh_explicit_direction,
     resume_review_unable_without_verification, task_spec_matches_state,
 };
+pub(in crate::core::implementation) use review::{VerifiedReviewOutcome, VerifiedReviewProof};
 use subject::ReviewSubject;
 
+#[cfg(test)]
 pub(super) fn review_verified(
     planning_store: Option<&crate::artifacts::planning_store::PlanningStore>,
     dir: &Path,
@@ -27,7 +31,30 @@ pub(super) fn review_verified(
     harness: &dyn AiHarness,
     runner: &Runner,
     author_identity: Option<&ReviewExecutionIdentity>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<VerifiedReviewOutcome> {
+    review_verified_with_retry_proof(
+        planning_store,
+        dir,
+        state,
+        lifecycle_task,
+        harness,
+        runner,
+        author_identity,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // Keep the established review entry point stable for existing callers.
+pub(super) fn review_verified_with_retry_proof(
+    planning_store: Option<&crate::artifacts::planning_store::PlanningStore>,
+    dir: &Path,
+    state: &Implementation,
+    lifecycle_task: Option<&crate::core::lifecycle::TaskRecord>,
+    harness: &dyn AiHarness,
+    runner: &Runner,
+    author_identity: Option<&ReviewExecutionIdentity>,
+    retry_proof: Option<&ReviewUnableRetryProof>,
+) -> anyhow::Result<VerifiedReviewOutcome> {
     review_verified_inner(review::ReviewInvocation {
         planning_store,
         dir,
@@ -37,6 +64,7 @@ pub(super) fn review_verified(
         runner,
         arbitration: None,
         arbitration_author: author_identity,
+        retry_proof,
     })
 }
 
@@ -61,6 +89,23 @@ pub(super) fn verified_author_identity(
     review::resolve_review_author(dir, head, harness, None)
 }
 
+pub(super) fn verified_author_identity_for_review(
+    dir: &Path,
+    state: &Implementation,
+    lifecycle_task: Option<&crate::core::lifecycle::TaskRecord>,
+    harness: &dyn AiHarness,
+    retry_proof: Option<&ReviewUnableRetryProof>,
+    runner: &Runner,
+) -> anyhow::Result<ReviewExecutionIdentity> {
+    if retry_proof.is_none()
+        && let Some(author) =
+            review::verified_approved_resume_author(dir, state, lifecycle_task, runner)?
+    {
+        return Ok(author);
+    }
+    verified_author_identity(dir, state, harness, retry_proof)
+}
+
 pub(in crate::core::implementation) fn verified_qa_correction_author_identity(
     dir: &Path,
     state: &Implementation,
@@ -69,6 +114,25 @@ pub(in crate::core::implementation) fn verified_qa_correction_author_identity(
         anyhow::anyhow!("Independent code review is blocked: verified task head is missing")
     })?;
     review::load_saved_verified_author_identity(dir, head)
+}
+
+pub(in crate::core::implementation) fn verified_saved_author_identity(
+    dir: &Path,
+    state: &Implementation,
+) -> anyhow::Result<ReviewExecutionIdentity> {
+    let head = state.verified_head.as_deref().ok_or_else(|| {
+        anyhow::anyhow!("Independent code review is blocked: verified task head is missing")
+    })?;
+    review::load_saved_verified_author_identity(dir, head)
+}
+
+pub(in crate::core::implementation) fn persist_verified_author_identity(
+    dir: &Path,
+    head: &str,
+    report: &[u8],
+    author: &ReviewExecutionIdentity,
+) -> anyhow::Result<()> {
+    review::persist_verified_author_identity(dir, head, report, author)
 }
 
 pub(in crate::core::implementation) fn persist_qa_correction_author_identity(
@@ -138,6 +202,10 @@ pub(super) fn arbitrate_persisted_finding(
         .task_for_planning_item(&context.task_uid)?
         .ok_or_else(|| anyhow::anyhow!("Contested code-review task no longer exists"))?;
     anyhow::ensure!(
+        !task.repair_budget_exhausted() || task.can_accept_repair_review(),
+        "Contested code-review task has exhausted its authorized repair transition"
+    );
+    anyhow::ensure!(
         task.phase == crate::core::lifecycle::TaskPhase::Repairing
             && task.reviewed_code_subject_sha256.as_deref() == Some(&context.subject_hash)
             && task.reviewed_code_head_sha.as_deref() == state.verified_head.as_deref(),
@@ -158,7 +226,7 @@ pub(super) fn arbitrate_persisted_finding(
         session_id: prior.author_session_id.clone(),
         runtime_qa_screenshot_review: None,
     };
-    if let Err(error) = review_verified_for_arbitration(
+    let outcome = review_verified_for_arbitration(
         planning_store,
         &dir,
         &state,
@@ -166,10 +234,7 @@ pub(super) fn arbitrate_persisted_finding(
         harness,
         runner,
         context,
-    ) && is_provider_capability_expiry(&error)
-    {
-        return Err(error);
-    }
+    )?;
     let reviewed = load_receipt(&dir, &context.task_uid)?
         .ok_or_else(|| anyhow::anyhow!("Code-review arbitration did not persist a receipt"))?;
     anyhow::ensure!(
@@ -179,7 +244,15 @@ pub(super) fn arbitrate_persisted_finding(
             && reviewed.diff_hash == prior.diff_hash,
         "Code-review arbitration did not create a new independent current-subject receipt"
     );
-    persist_lifecycle_review(planning_store, &dir, &state, runner, Some(&author), None)?;
+    persist_lifecycle_review(
+        planning_store,
+        &dir,
+        &state,
+        runner,
+        Some(&author),
+        &outcome.proof,
+        None,
+    )?;
     manager_findings_for_task(state_root, ticket, &context.task_uid)?
         .ok_or_else(|| anyhow::anyhow!("Code-review arbitration receipt could not be loaded"))
 }
@@ -192,7 +265,7 @@ pub(super) fn review_verified_for_arbitration(
     harness: &dyn AiHarness,
     runner: &Runner,
     context: &CodeReviewArbitrationContext,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<VerifiedReviewOutcome> {
     let prior =
         load_receipt(dir, state.task_uid.as_deref().unwrap_or_default())?.ok_or_else(|| {
             anyhow::anyhow!("Contested code finding has no validated prior review receipt")
@@ -221,6 +294,7 @@ pub(super) fn review_verified_for_arbitration(
         runner,
         arbitration: Some(context),
         arbitration_author: Some(&author),
+        retry_proof: None,
     })
 }
 
@@ -245,20 +319,39 @@ pub(super) fn persist_lifecycle_review(
     state: &Implementation,
     runner: &Runner,
     expected_author: Option<&ReviewExecutionIdentity>,
+    proof: &VerifiedReviewProof,
     retry_proof: Option<&ReviewUnableRetryProof>,
 ) -> anyhow::Result<bool> {
-    let Some(task_uid) = state.task_uid.as_deref() else {
-        return Ok(false);
-    };
-    let Some(receipt) = load_receipt(dir, task_uid)? else {
-        return Ok(false);
-    };
+    let task_uid = state
+        .task_uid
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("verified review proof has no planning task identity"))?;
+    anyhow::ensure!(
+        proof.task_uid == task_uid,
+        "review proof belongs to a different task"
+    );
+    let lifecycle_binding = proof.lifecycle_binding.as_ref().ok_or_else(|| {
+        anyhow::anyhow!("verified review proof has no preparation lifecycle binding")
+    })?;
+    let (receipt, receipt_bytes) = load_receipt_with_bytes(dir, task_uid)?.ok_or_else(|| {
+        anyhow::anyhow!("validated CodeReviewer receipt disappeared before lifecycle handoff")
+    })?;
+    ensure_review_receipt_bytes(proof, &receipt_bytes)?;
+    anyhow::ensure!(
+        receipt.subject_hash == proof.subject_hash
+            && receipt.head_sha == proof.head_sha
+            && receipt.diff_hash == proof.diff_hash
+            && receipt.author_run_id == proof.author_run_id
+            && receipt.author_session_id == proof.author_session_id,
+        "CodeReviewer receipt no longer matches its validated review outcome"
+    );
+    let lifecycle_task =
+        lifecycle_binding.validate_current(planning_store, dir, state, &receipt)?;
     // Older tasks can have a stable Markdown identity and independent review
     // receipt without a lifecycle record. Publication uses the same explicit
     // legacy fallback when no lifecycle task exists; keep review persistence
     // consistent with that contract. Existing records remain strictly gated.
-    let lifecycle_store = crate::core::lifecycle::LifecycleStore::new(planning_store);
-    let Some(task) = lifecycle_store.task_for_planning_item(task_uid)? else {
+    let Some(task) = lifecycle_task else {
         return Ok(false);
     };
     // Retrying an already recorded failed review can re-encounter its receipt
@@ -281,6 +374,14 @@ pub(super) fn persist_lifecycle_review(
     Ok(true)
 }
 
+fn ensure_review_receipt_bytes(proof: &VerifiedReviewProof, bytes: &[u8]) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        digest(bytes) == proof.receipt_sha256,
+        "CodeReviewer receipt changed after its validated review outcome"
+    );
+    Ok(())
+}
+
 fn skip_recorded_failed_review_retry(
     task: &crate::core::lifecycle::TaskRecord,
     receipt: &CodeReviewReceiptV1,
@@ -300,6 +401,17 @@ fn skip_recorded_failed_review_retry(
                 && gate.reviewer_session_id.as_deref() == Some(receipt.reviewer_session_id.as_str())
         })
 }
+
+fn has_recorded_failed_review_gate(
+    task: &crate::core::lifecycle::TaskRecord,
+    receipt: &CodeReviewReceiptV1,
+) -> bool {
+    skip_recorded_failed_review_retry(task, receipt)
+        && task
+            .code_review
+            .as_ref()
+            .is_some_and(|gate| task.review_history.last() == Some(gate))
+}
 #[cfg(test)]
 #[path = "code_review/tests.rs"]
 mod tests;
@@ -308,13 +420,11 @@ mod support;
 use support::{digest, ensure_identity, git_head, is_uuid, requirement_matrix};
 
 mod receipt;
-use receipt::{
-    CodeReviewReceiptV1, is_approved_verdict, load_receipt,
-    same_code_failed_review_requires_manager_resolution, uses_current_prompt, validate_receipt,
-};
+use receipt::{CodeReviewReceiptV1, is_approved_verdict, load_receipt, validate_receipt};
 mod manager_findings;
 pub(crate) use manager_findings::{
-    ManagerCodeReviewFindings, finding_fingerprint, manager_findings_for_task, receipt_binding,
+    ManagerCodeReviewFindings, finding_fingerprint, manager_findings_for_interrupted_repair,
+    manager_findings_for_task, receipt_binding,
 };
 
 #[cfg(target_os = "linux")]

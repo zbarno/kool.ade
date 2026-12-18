@@ -117,3 +117,72 @@ fn reconfirming_the_same_plan_uses_current_product_without_rewriting_lifecycle_c
         )
     );
 }
+
+// Production boundary: replay into an advanced file-backed lifecycle record
+// must preserve its event history and reject receipts for another plan subject.
+// Unit validation cannot prove the persisted revision stays unchanged; synthetic
+// Git/filesystem fixture only, moderate setup, no external services.
+#[test]
+fn reviewed_plan_replay_preserves_advanced_lifecycle_and_rejects_changed_subject() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let (uid, _) = traceability::support::reviewed_feature(
+        &fixture,
+        &mut store,
+        "CHG-984",
+        "CHG-984-advanced-replay",
+    );
+    let lifecycle = LifecycleStore::new(&store);
+    let feature = lifecycle.load_feature(&uid).unwrap();
+    let plan = crate::core::lifecycle::plan_snapshot::load_persisted(
+        &store,
+        feature.plan_snapshot_uid.as_deref().unwrap(),
+    )
+    .unwrap()
+    .unwrap();
+    let readiness_refs = feature.readiness_evidence_refs.clone();
+    let user = crate::core::lifecycle::plan_snapshot::user_confirmation_receipt(&store, &plan)
+        .unwrap()
+        .unwrap();
+    let review = crate::core::lifecycle::plan_snapshot::plan_review_receipt(&store, &plan)
+        .unwrap()
+        .unwrap();
+    lifecycle
+        .apply_feature_event(
+            &uid,
+            feature.revision,
+            &uuid::Uuid::new_v4().to_string(),
+            crate::core::lifecycle::FeatureEvent::TaskGraphCreated {
+                plan_sha256: plan.content_hash.clone(),
+            },
+        )
+        .unwrap();
+    let advanced_revision = store.revision().unwrap();
+
+    let replayed = LifecycleStore::new(&store)
+        .reconcile_reviewed_plan(
+            &plan,
+            "replayed draft",
+            readiness_refs.clone(),
+            &user,
+            &review,
+        )
+        .unwrap();
+    assert_eq!(replayed.phase, FeaturePhase::Executing);
+    assert_eq!(store.revision().unwrap(), advanced_revision);
+
+    let mut changed_subject = review;
+    changed_subject.subject_sha256 = "0".repeat(64);
+    assert!(
+        LifecycleStore::new(&store)
+            .reconcile_reviewed_plan(
+                &plan,
+                "replayed draft",
+                readiness_refs,
+                &user,
+                &changed_subject,
+            )
+            .is_err()
+    );
+    assert_eq!(store.revision().unwrap(), advanced_revision);
+}

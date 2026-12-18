@@ -46,11 +46,19 @@ pub(in crate::core::implementation) fn resume_review_unable_without_verification
     let Some(receipt) = prior else {
         return Ok(None);
     };
+    if is_pure_review_unable(&receipt)
+        && state.verified_head.as_deref() == Some(receipt.head_sha.as_str())
+        && task.implementation_sha256.as_deref() == Some(receipt.diff_hash.as_str())
+        && has_checklist_evidence(&receipt)
+    {
+        validate_retry_checklist_binding(planning_store, state, &task, &receipt)?;
+    }
     if !is_pure_review_unable(&receipt)
         || state.verified_head.as_deref() != Some(receipt.head_sha.as_str())
         || task.reviewed_code_head_sha.as_deref() != Some(receipt.head_sha.as_str())
         || task.implementation_sha256.as_deref() != Some(receipt.diff_hash.as_str())
-        || !skip_recorded_failed_review_retry(&task, &receipt)
+        || !has_recorded_failed_review_gate(&task, &receipt)
+        || task.review_history.last() != task.code_review.as_ref()
     {
         return Ok(None);
     }
@@ -79,6 +87,48 @@ pub(in crate::core::implementation) fn resume_review_unable_without_verification
         save_retry_prior_receipt(dir, &receipt)?;
     }
     Ok(Some(proof))
+}
+
+fn has_checklist_evidence(receipt: &CodeReviewReceiptV1) -> bool {
+    receipt
+        .evidence_ids
+        .iter()
+        .any(|id| id == "validated-repair-checklist-v1")
+}
+
+fn validate_retry_checklist_binding(
+    planning_store: &crate::artifacts::planning_store::PlanningStore,
+    state: &Implementation,
+    task: &crate::core::lifecycle::TaskRecord,
+    receipt: &CodeReviewReceiptV1,
+) -> anyhow::Result<()> {
+    let checklist = super::review::evidence::consumed_repair_checklist(
+        Some(planning_store),
+        Some(task),
+        state.task_uid.as_deref(),
+        &receipt.diff_hash,
+    )?
+    .ok_or_else(|| anyhow::anyhow!("evidence-only retry lost its validated consumed checklist"))?;
+    let requirements = super::review::evidence::requirements_with_checklist(
+        &state.ticket_text,
+        &receipt.task_uid,
+        Some(&checklist),
+    )?;
+    let legacy_review_unable = is_pure_review_unable(receipt)
+        && receipt
+            .evidence_ids
+            .iter()
+            .any(|id| id == "validated-repair-checklist-v1")
+        && !receipt
+            .requirements
+            .iter()
+            .any(|id| id.starts_with("direction_item="))
+        && !checklist.requirement_ids.is_empty();
+    anyhow::ensure!(
+        requirements == receipt.requirements || legacy_review_unable,
+        "evidence-only retry changed the validated checklist requirement matrix"
+    );
+    Ok(())
 }
 
 pub(in crate::core::implementation) fn task_spec_matches_state(
@@ -124,6 +174,16 @@ fn load_retry_prior_receipt(
     Ok(Some(receipt))
 }
 
+pub(super) fn retry_prior_receipt_matches(
+    dir: &Path,
+    receipt: &CodeReviewReceiptV1,
+) -> anyhow::Result<bool> {
+    let Some(saved) = load_retry_prior_receipt(dir, &receipt.task_uid)? else {
+        return Ok(false);
+    };
+    Ok(super::digest(&serde_json::to_vec(&saved)?) == super::digest(&serde_json::to_vec(receipt)?))
+}
+
 fn save_retry_prior_receipt(dir: &Path, receipt: &CodeReviewReceiptV1) -> anyhow::Result<()> {
     if let Some(existing) = load_retry_prior_receipt(dir, &receipt.task_uid)? {
         anyhow::ensure!(
@@ -154,6 +214,7 @@ fn prior_receipt_backup_survives_primary_replacement_until_cleared() {
     let dir = tempfile::tempdir().unwrap();
     let prior = super::tests::receipt();
     save_retry_prior_receipt(dir.path(), &prior).unwrap();
+    assert!(retry_prior_receipt_matches(dir.path(), &prior).unwrap());
     let mut replacement = prior.clone();
     replacement.subject_hash = "f".repeat(64);
     replacement.verdict.subject_hash = replacement.subject_hash.clone();
@@ -162,6 +223,7 @@ fn prior_receipt_backup_survives_primary_replacement_until_cleared() {
         serde_json::to_vec(&replacement).unwrap(),
     )
     .unwrap();
+    assert!(!retry_prior_receipt_matches(dir.path(), &replacement).unwrap());
 
     let saved = load_retry_prior_receipt(dir.path(), &prior.task_uid)
         .unwrap()
@@ -176,4 +238,24 @@ fn prior_receipt_backup_survives_primary_replacement_until_cleared() {
             .unwrap()
             .is_none()
     );
+}
+
+#[cfg(test)]
+#[test]
+fn checklist_retry_is_distinguished_from_an_ordinary_receipt() {
+    let mut receipt = super::tests::receipt();
+    assert!(!has_checklist_evidence(&receipt));
+
+    receipt.requirements = vec!["direction_item=ordinary literal acceptance criterion".into()];
+    assert!(!has_checklist_evidence(&receipt));
+
+    receipt
+        .evidence_ids
+        .push("validated-repair-checklist-v1".into());
+    assert!(has_checklist_evidence(&receipt));
+    receipt.requirements.extend([
+        "direction_item=00000000-0000-4000-8000-000000000021/1".into(),
+        "direction_item=00000000-0000-4000-8000-000000000021/2".into(),
+    ]);
+    assert!(has_checklist_evidence(&receipt));
 }

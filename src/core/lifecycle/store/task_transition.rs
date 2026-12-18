@@ -4,8 +4,8 @@ use crate::core::lifecycle::TaskPhase;
 use super::{
     FeatureGoal, LifecycleEventKind, Snapshot, TaskEvent, TaskRecord,
     records::{
-        append_transition_with_additional_checks, encode_record, event_path, event_record,
-        feature_path, now_unix_ms, pr_work_item_path, stale, task_actor, task_path,
+        AdditionalTransition, append_transition_with_additional_checks, encode_record, event_path,
+        event_record, feature_path, now_unix_ms, pr_work_item_path, stale, task_actor, task_path,
     },
 };
 
@@ -27,6 +27,11 @@ pub(super) fn apply_task_event(
     event_uid: &str,
     proposal: TaskEvent,
 ) -> Result<TaskRecord, StoreError> {
+    if matches!(&proposal, TaskEvent::CorrectivePlanAdopted { .. }) {
+        return Err(StoreError::MalformedState(
+            "corrective plan adoption requires the atomic decision and lifecycle path".into(),
+        ));
+    }
     if matches!(
         &proposal,
         TaskEvent::RuntimeQaNotApplicable {
@@ -54,6 +59,23 @@ pub(super) fn apply_task_event(
     if actual != expected_revision || snapshot.record.revision != expected_revision {
         return Err(stale(&path, expected_revision, actual));
     }
+    let corrective_owner_check = match &proposal {
+        TaskEvent::ConsolidatedRepairDispatchClaimed { .. }
+        | TaskEvent::BeginConsolidatedRepair => snapshot
+            .record
+            .consolidated_repair
+            .as_ref()
+            .filter(|authorization| authorization.corrective_plan.is_some())
+            .map(|authorization| {
+                super::consolidated_repair::corrective_owner_revision_check(
+                    store,
+                    &snapshot.record,
+                    authorization,
+                )
+            })
+            .transpose()?,
+        _ => None,
+    };
     if matches!(
         &proposal,
         TaskEvent::ReconcileSpec { .. }
@@ -194,6 +216,19 @@ pub(super) fn apply_task_event(
             event_path,
             event,
             additional,
+        )?;
+    } else if let Some(owner_check) = corrective_owner_check {
+        append_transition_with_additional_checks(
+            store,
+            &path,
+            &snapshot,
+            expected_revision,
+            event_path,
+            event,
+            AdditionalTransition {
+                changes: Vec::new(),
+                checks: vec![owner_check],
+            },
         )?;
     } else {
         super::records::append_transition(

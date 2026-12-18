@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 
 use crate::artifacts::planning_store::{PlanningStore, StoreError};
 
+#[cfg(test)]
+mod tests;
+
 pub(crate) fn revision(store: &PlanningStore) -> Result<String, StoreError> {
     store.validate_root()?;
     let root_metadata = match std::fs::symlink_metadata(&store.root) {
@@ -92,6 +95,7 @@ fn is_independent_record_path(relative: &Path) -> bool {
         Path::new("state/questions"),
         Path::new("state/readiness"),
         Path::new("state/tasks"),
+        Path::new("state/probe-receipts"),
         Path::new("planning/items"),
         Path::new("planning/questions"),
     ]

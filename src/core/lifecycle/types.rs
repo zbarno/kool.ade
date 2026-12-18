@@ -78,7 +78,11 @@ impl GateReceipt {
         use crate::harness::prompt_catalog::PromptRole;
         matches!(
             self.prompt_role(),
-            Some(PromptRole::PlanReviewer | PromptRole::PlanReviewerV2)
+            Some(
+                PromptRole::PlanReviewer
+                    | PromptRole::PlanReviewerV4Historical
+                    | PromptRole::PlanReviewerV2
+            )
         )
     }
 
@@ -127,6 +131,7 @@ impl GateReceipt {
                                 matches!(
                                     role,
                                     crate::harness::prompt_catalog::PromptRole::PlanReviewer
+                                        | crate::harness::prompt_catalog::PromptRole::PlanReviewerV4Historical
                                         | crate::harness::prompt_catalog::PromptRole::PlanReviewerV2
                                         | crate::harness::prompt_catalog::PromptRole::CodeReviewer
                                         | crate::harness::prompt_catalog::PromptRole::CodeReviewerV3

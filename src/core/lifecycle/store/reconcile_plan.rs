@@ -60,7 +60,6 @@ impl LifecycleStore<'_> {
             .read_record::<Snapshot<FeatureGoal>>(&feature_path)
         {
             let (snapshot, actual) = existing;
-            validate_partial(&snapshot, actual, plan)?;
             let existing_events = self.events_for_feature(&plan.feature_uid)?;
             let prefix_len = actual.min(expected_event_uids.len() as u64) as usize;
             for (index, expected_uid) in expected_event_uids.iter().take(prefix_len).enumerate() {
@@ -69,10 +68,12 @@ impl LifecycleStore<'_> {
                 } else {
                     LifecycleEventKind::Feature(transitions[index - 1].clone())
                 };
-                if !existing_events
-                    .iter()
-                    .any(|record| record.uid == *expected_uid && record.event == expected_event)
-                {
+                if !existing_events.iter().any(|record| {
+                    record.uid == *expected_uid
+                        && record.event == expected_event
+                        && record.expected_revision == index as u64
+                        && record.feature_revision_after == Some(index as u64 + 1)
+                }) {
                     return Err(StoreError::MalformedState(
                         "lifecycle plan snapshot has an invalid transition prefix".into(),
                     ));
@@ -87,8 +88,16 @@ impl LifecycleStore<'_> {
                     &original_user,
                     review_receipt,
                 )?;
+                if matches!(
+                    snapshot.record.phase,
+                    FeaturePhase::Decomposing | FeaturePhase::Executing | FeaturePhase::Complete
+                ) {
+                    validate_readiness(self.store, plan, &readiness_evidence_refs)?;
+                    return Ok(snapshot.record);
+                }
                 snapshot.record
             } else {
+                validate_partial(&snapshot, actual, plan)?;
                 self.apply_reviewed_plan_suffix(
                     snapshot.record,
                     actual,
@@ -141,6 +150,33 @@ impl LifecycleStore<'_> {
         }
         Ok(goal)
     }
+}
+
+fn validate_readiness(
+    store: &crate::artifacts::planning_store::PlanningStore,
+    plan: &PlanSnapshotV1,
+    expected_refs: &[String],
+) -> Result<(), StoreError> {
+    crate::core::lifecycle::plan_snapshot::require_current_readiness(store, plan)
+        .map_err(StoreError::MalformedState)?;
+    let (readiness, _) = crate::core::planning::QuestionStore::new(store)
+        .load_readiness(&plan.feature_uid)?
+        .ok_or_else(|| StoreError::MalformedState("readiness evidence is missing".into()))?;
+    let mut current_refs = readiness.evidence_refs;
+    current_refs.extend(
+        readiness
+            .acceptance_tests
+            .into_iter()
+            .map(|test| test.test_ref),
+    );
+    current_refs.sort();
+    current_refs.dedup();
+    if current_refs != expected_refs {
+        return Err(StoreError::MalformedState(
+            "reviewed plan readiness evidence no longer matches the persisted assessment".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn validate_partial(

@@ -231,6 +231,7 @@ fn passing_receipt(
         coverage: requirements
             .iter()
             .map(|requirement| crate::harness::prompt_catalog::CoverageV1 {
+                checklist_observation: None,
                 requirement: requirement.clone(),
                 status: CoverageStatus::Pass,
                 evidence: vec![evidence_id.into()],

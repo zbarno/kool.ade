@@ -204,6 +204,7 @@ fn decode(
                 .map(RoleOutputV1::PlanningTurn)
         }
         PromptRole::PlanReviewer
+        | PromptRole::PlanReviewerV4Historical
         | PromptRole::PlanReviewerV2
         | PromptRole::PlanReviewerV1
         | PromptRole::CodeReviewer

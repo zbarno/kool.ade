@@ -30,6 +30,8 @@ pub enum PromptRole {
     PlannerConversationV6,
     PlannerConversationV7,
     PlanReviewer,
+    /// Persisted v4 plan-review receipts remain verifiable but are never issued.
+    PlanReviewerV4Historical,
     PlanReviewerV2,
     PlanReviewerV1,
     Decomposer,
@@ -65,6 +67,7 @@ impl PromptRole {
             Self::PlannerConversationV6 => "planner_conversation/v6",
             Self::PlannerConversationV7 => "planner_conversation/v7",
             Self::PlanReviewer => "plan_reviewer/v3",
+            Self::PlanReviewerV4Historical => "plan_reviewer/v4",
             Self::PlanReviewerV2 => "plan_reviewer/v2",
             Self::PlanReviewerV1 => "plan_reviewer/v1",
             Self::Decomposer => "decomposer/v2",
@@ -96,6 +99,7 @@ impl PromptRole {
             Self::PlannerConversationV6 => "PlanningTurnResponseV1",
             Self::PlannerConversationV7 => "PlanningTurnResponseV1",
             Self::PlanReviewer
+            | Self::PlanReviewerV4Historical
             | Self::PlanReviewerV2
             | Self::PlanReviewerV1
             | Self::CodeReviewer
@@ -134,6 +138,9 @@ impl PromptRole {
             }
             Self::PlanReviewer | Self::PlanReviewerV2 => {
                 include_str!("../../../prompts/v2/plan_review.system.md")
+            }
+            Self::PlanReviewerV4Historical => {
+                include_str!("../../../prompts/v4/plan_review.system.md")
             }
             Self::PlanReviewerV1 => include_str!("../../../prompts/v1/plan_review.system.md"),
             Self::Decomposer => include_str!("../../../prompts/v2/decomposer.system.md"),
@@ -185,6 +192,9 @@ impl PromptRole {
                 include_str!("../../../prompts/v7/planner_conversation.user.md")
             }
             Self::PlanReviewer => include_str!("../../../prompts/v3/plan_review.user.md"),
+            Self::PlanReviewerV4Historical => {
+                include_str!("../../../prompts/v4/plan_review.user.md")
+            }
             Self::PlanReviewerV2 => include_str!("../../../prompts/v2/plan_review.user.md"),
             Self::PlanReviewerV1 => include_str!("../../../prompts/v1/plan_review.user.md"),
             Self::Decomposer => include_str!("../../../prompts/v2/decomposer.user.md"),
@@ -237,6 +247,7 @@ impl PromptRole {
             Self::BootstrapConversation => "no_tools; typed_suggestions_only",
             Self::PlanReviewer
             | Self::PlanReviewerV2
+            | Self::PlanReviewerV4Historical
             | Self::PlanReviewerV1
             | Self::CodeReviewer
             | Self::CodeReviewerV3

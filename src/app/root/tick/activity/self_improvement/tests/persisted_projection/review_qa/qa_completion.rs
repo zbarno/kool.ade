@@ -70,6 +70,7 @@ pub(super) fn run_and_record(
             pass: true,
             outcome: Some(ReviewOutcomeV1::Pass),
             coverage: vec![CoverageV1 {
+                checklist_observation: None,
                 requirement: request.requirement_ids[0].clone(),
                 status: CoverageStatus::Pass,
                 evidence: vec![

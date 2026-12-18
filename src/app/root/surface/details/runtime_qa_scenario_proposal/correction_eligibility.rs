@@ -145,6 +145,7 @@ mod tests {
             review_history: vec![receipt; 8],
             repair_attempts: 8,
             consolidated_repair: None,
+            corrective_plan: None,
             qa_correction_authorization: None,
             runtime_qa: None,
             qa_execution: None,

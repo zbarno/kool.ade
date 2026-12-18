@@ -123,3 +123,72 @@ fn reviewer_diagnostics_distinguish_provider_failure_from_rejected_evidence() {
         assert!(!verdict.pass);
     }
 }
+
+#[test]
+fn persisted_review_recovery_preserves_receipt_and_rejects_stale_or_changed_state() {
+    use crate::core::lifecycle::plan_snapshot::{plan_review_receipt, plan_review_verdict};
+
+    let _shield = crate::core::gitops::test_support::shield("plan-review-unit-recovery");
+    let (mut app, root, _) = crate::app::root::feature_approval_test_support::setup();
+    crate::app::root::feature_approval_test_support::record_test_plan_review(
+        &mut app,
+        "CHG-004",
+        crate::core::lifecycle::GateDecision::Approved,
+    );
+
+    let crate::app::root::Screen::Connected(project) = &app.screen else {
+        panic!("approval fixture remains connected")
+    };
+    let original = super::prepare::recover_persisted_review(project, "CHG-004")
+        .unwrap()
+        .expect("persisted approved review is recoverable");
+    let revision = original.recovery_revision.clone().unwrap();
+    let markdown = project
+        .state
+        .active_features
+        .iter()
+        .find(|(id, _)| id == "CHG-004")
+        .unwrap()
+        .1
+        .as_str();
+    let identity = crate::domain::ArtifactIdentity::from_markdown(markdown)
+        .unwrap()
+        .unwrap();
+    let snapshot = crate::core::lifecycle::plan_snapshot::from_feature_with_author(
+        &project.state.planning_store,
+        "CHG-004",
+        &identity,
+        markdown,
+        &crate::core::workflow::feature_contract(markdown),
+    )
+    .unwrap();
+    let receipt_before = plan_review_receipt(&project.state.planning_store, &snapshot)
+        .unwrap()
+        .unwrap();
+    let verdict_before = plan_review_verdict(&project.state.planning_store, &snapshot)
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(original.persisted_receipt.as_ref(), Some(&receipt_before));
+    assert_eq!(original.verdict, verdict_before);
+    assert_eq!(
+        super::recovery::validate_persisted_review(project, &original, &revision).unwrap(),
+        revision
+    );
+    assert_eq!(
+        plan_review_receipt(&project.state.planning_store, &snapshot).unwrap(),
+        Some(receipt_before.clone()),
+        "recovery does not replace the original receipt UID or timestamp"
+    );
+    assert!(
+        super::recovery::validate_persisted_review(project, &original, "stale-revision").is_err()
+    );
+
+    let mut changed = original;
+    changed.persisted_receipt.as_mut().unwrap().receipt_uid =
+        "00000000-0000-4000-8000-000000000099".into();
+    assert!(super::recovery::validate_persisted_review(project, &changed, &revision).is_err());
+
+    drop(app);
+    crate::app::root::feature_approval_test_support::remove_fixture_root(&root);
+}

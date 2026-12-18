@@ -9,6 +9,8 @@ struct SnapshotContent<'a, R> {
     feature_id: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     capability_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_evidence: Option<super::ReviewEvidenceSelectorV1>,
     original_goal_ref: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     original_goal: Option<&'a str>,
@@ -43,6 +45,7 @@ fn current_content_hash(snapshot: &PlanSnapshotV1) -> Result<String, String> {
         feature_uid: &snapshot.feature_uid,
         feature_id: &snapshot.feature_id,
         capability_id: snapshot.capability_id.as_deref(),
+        review_evidence: snapshot.review_evidence,
         original_goal_ref: &snapshot.original_goal_ref,
         original_goal: Some(&snapshot.original_goal),
         intent: &snapshot.intent,

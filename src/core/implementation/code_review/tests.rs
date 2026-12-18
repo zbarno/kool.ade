@@ -1,4 +1,57 @@
 use super::*;
+use crate::core::implementation::code_review::receipt::uses_current_prompt;
+
+#[test]
+fn replacing_a_receipt_after_validation_invalidates_the_handoff_proof() {
+    let validated_bytes = br#"{"verdict":"approved"}"#;
+    let proof = VerifiedReviewProof {
+        lifecycle_binding: None,
+        receipt_sha256: digest(validated_bytes),
+        task_uid: "00000000-0000-4000-8000-000000000001".into(),
+        subject_hash: "a".repeat(64),
+        head_sha: "head".into(),
+        diff_hash: "b".repeat(64),
+        author_run_id: "00000000-0000-4000-8000-000000000002".into(),
+        author_session_id: "00000000-0000-4000-8000-000000000003".into(),
+    };
+    assert!(ensure_review_receipt_bytes(&proof, validated_bytes).is_ok());
+    assert!(ensure_review_receipt_bytes(&proof, br#"{"verdict":"changes_requested"}"#).is_err());
+}
+
+#[test]
+fn cached_review_evidence_must_match_the_freshly_built_manifest_exactly() {
+    let current = [
+        "validated-repair-checklist-v1".to_owned(),
+        "diff-0".to_owned(),
+        "verified-test-report-0".to_owned(),
+        "application-verification-results-v1".to_owned(),
+    ]
+    .into_iter()
+    .collect();
+    let exact = vec![
+        "validated-repair-checklist-v1".to_owned(),
+        "diff-0".to_owned(),
+        "verified-test-report-0".to_owned(),
+        "application-verification-results-v1".to_owned(),
+    ];
+    assert!(receipt::has_exact_evidence_set(&exact, &current));
+
+    let missing_item = vec![
+        "validated-repair-checklist-v1".to_owned(),
+        "diff-0".to_owned(),
+        "verified-test-report-0".to_owned(),
+    ];
+    assert!(!receipt::has_exact_evidence_set(&missing_item, &current));
+
+    let duplicate_item = vec![
+        "validated-repair-checklist-v1".to_owned(),
+        "diff-0".to_owned(),
+        "verified-test-report-0".to_owned(),
+        "application-verification-results-v1".to_owned(),
+        "application-verification-results-v1".to_owned(),
+    ];
+    assert!(!receipt::has_exact_evidence_set(&duplicate_item, &current));
+}
 
 #[allow(clippy::too_many_arguments)]
 fn same_code_failed_review_requires_manager_resolution(
@@ -95,6 +148,7 @@ fn receipt_for_role(role: crate::harness::prompt_catalog::PromptRole) -> CodeRev
             pass: true,
             outcome: Some(crate::harness::prompt_catalog::ReviewOutcomeV1::Pass),
             coverage: vec![crate::harness::prompt_catalog::CoverageV1 {
+                checklist_observation: None,
                 requirement: "AC-1".into(),
                 status: crate::harness::prompt_catalog::CoverageStatus::Pass,
                 evidence: vec!["verified-test-report-0".into()],
@@ -147,6 +201,7 @@ fn retry_skips_only_the_exact_failed_receipt_already_recorded_by_lifecycle() {
         review_history: Vec::new(),
         repair_attempts: 0,
         consolidated_repair: None,
+        corrective_plan: None,
         qa_correction_authorization: None,
         runtime_qa: None,
         qa_execution: None,

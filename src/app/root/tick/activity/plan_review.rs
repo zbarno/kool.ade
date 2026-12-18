@@ -39,31 +39,40 @@ pub(super) fn advance_plan_review(project: &mut crate::app::session::Project) {
             } else {
                 crate::core::lifecycle::GateDecision::ChangesRequested
             };
-            let receipt = crate::core::lifecycle::GateReceipt {
-                receipt_uid: uuid::Uuid::new_v4().hyphenated().to_string(),
-                subject_uid: outcome.snapshot_uid.clone(),
-                subject_sha256: outcome.snapshot_hash.clone(),
-                actor: crate::core::lifecycle::GateActor::IndependentReviewer,
-                decision,
-                recorded_at_unix_ms: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis()
-                    .min(u64::MAX as u128) as u64,
-                evidence_refs: outcome.evidence_refs.clone(),
-                prompt_sha256: Some(outcome.prompt.identity_sha256()),
-                prompt_manifest: Some(outcome.prompt),
-                reviewer_run_id: Some(outcome.reviewer_run_id),
-                author_run_id: Some(outcome.author_run_id),
-                reviewer_session_id: Some(outcome.reviewer_session_id),
-                author_session_id: Some(outcome.author_session_id),
-            };
+            let receipt = outcome.persisted_receipt.clone().unwrap_or_else(|| {
+                crate::core::lifecycle::GateReceipt {
+                    receipt_uid: uuid::Uuid::new_v4().hyphenated().to_string(),
+                    subject_uid: outcome.snapshot_uid.clone(),
+                    subject_sha256: outcome.snapshot_hash.clone(),
+                    actor: crate::core::lifecycle::GateActor::IndependentReviewer,
+                    decision,
+                    recorded_at_unix_ms: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis()
+                        .min(u64::MAX as u128) as u64,
+                    evidence_refs: outcome.evidence_refs.clone(),
+                    prompt_sha256: Some(outcome.prompt.identity_sha256()),
+                    prompt_manifest: Some(outcome.prompt.clone()),
+                    reviewer_run_id: Some(outcome.reviewer_run_id.clone()),
+                    author_run_id: Some(outcome.author_run_id.clone()),
+                    reviewer_session_id: Some(outcome.reviewer_session_id.clone()),
+                    author_session_id: Some(outcome.author_session_id.clone()),
+                }
+            });
             let Some(expected_revision) = expected_revision else {
                 return;
             };
             let arbitration_failed =
                 outcome.arbitration.is_some() && (review_error || review_unable);
-            let persisted = if arbitration_failed {
+            let persisted = if outcome.persisted_receipt.is_some() {
+                crate::app::root::plan_review::recovery::validate_persisted_review(
+                    project,
+                    &outcome,
+                    &expected_revision,
+                )
+                .map_err(anyhow::Error::msg)
+            } else if arbitration_failed {
                 Err(anyhow::anyhow!(
                     "independent arbitration did not produce a usable verdict"
                 ))

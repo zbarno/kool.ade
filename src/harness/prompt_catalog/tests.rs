@@ -46,6 +46,8 @@ mod planner_turn;
 
 #[path = "tests/evidence.rs"]
 mod evidence;
+#[path = "tests/historical_plan_review_v4.rs"]
+mod historical_plan_review_v4;
 #[path = "tests/manifest.rs"]
 mod manifest;
 #[path = "tests/provider_parity.rs"]

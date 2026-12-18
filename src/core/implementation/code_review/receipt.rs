@@ -84,6 +84,13 @@ pub(super) fn load_receipt(
     dir: &Path,
     task_uid: &str,
 ) -> anyhow::Result<Option<CodeReviewReceiptV1>> {
+    Ok(load_receipt_with_bytes(dir, task_uid)?.map(|(receipt, _)| receipt))
+}
+
+pub(super) fn load_receipt_with_bytes(
+    dir: &Path,
+    task_uid: &str,
+) -> anyhow::Result<Option<(CodeReviewReceiptV1, Vec<u8>)>> {
     let path = dir.join(RECEIPT_FILE);
     let meta = match fs::symlink_metadata(&path) {
         Ok(meta) => meta,
@@ -94,13 +101,26 @@ pub(super) fn load_receipt(
         meta.is_file() && !meta.file_type().is_symlink(),
         "CodeReviewer receipt is not a regular file"
     );
-    let receipt: CodeReviewReceiptV1 = serde_json::from_slice(&fs::read(path)?)?;
+    let bytes = fs::read(path)?;
+    let receipt: CodeReviewReceiptV1 = serde_json::from_slice(&bytes)?;
     anyhow::ensure!(
         receipt.task_uid == task_uid,
         "CodeReviewer receipt belongs to a different task"
     );
     validate_receipt(&receipt)?;
-    Ok(Some(receipt))
+    Ok(Some((receipt, bytes)))
+}
+
+pub(super) fn has_exact_evidence_set(
+    saved: &[String],
+    current: &std::collections::HashSet<String>,
+) -> bool {
+    saved.len() == current.len()
+        && saved
+            .iter()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>()
+            == *current
 }
 
 pub(super) fn validate_receipt(receipt: &CodeReviewReceiptV1) -> anyhow::Result<()> {

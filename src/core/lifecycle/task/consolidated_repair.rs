@@ -65,6 +65,7 @@ impl TaskRecord {
             && self.repair_attempts >= MAX_REPAIR_ATTEMPTS
             && self.review_history.len() < self.max_review_history()
             && authorization.consumed == claimed
+            && (authorization.corrective_plan.is_none() || self.corrective_dispatch_is_valid())
             && authorization.review_subject_sha256 == subject
             && authorization.reviewed_head_sha == head
             && authorization.task_uid == self.task_uid
@@ -84,10 +85,13 @@ impl TaskRecord {
     pub fn can_begin_consolidated_repair(&self) -> bool {
         self.phase == TaskPhase::Repairing
             && self.repair_attempts >= MAX_REPAIR_ATTEMPTS
-            && (self.repair_attempts as usize)
+            && ((self.repair_attempts as usize)
                 < MAX_REVIEW_ATTEMPTS - 1
                     + usize::from(self.qa_correction_authorization.is_some())
                         * MAX_REPAIR_ATTEMPTS as usize
+                || self.corrective_dispatch_is_valid()
+                    && self.repair_attempts as usize
+                        == MAX_REVIEW_ATTEMPTS - 1 + MAX_REPAIR_ATTEMPTS as usize)
             && self.review_history.len() < self.max_review_history()
             && self
                 .consolidated_repair
@@ -116,10 +120,12 @@ impl TaskRecord {
         &self,
         authorization: &super::super::ConsolidatedRepairAuthorizationV1,
     ) -> bool {
-        let qa_extra_approval = self.qa_correction_authorization.as_ref().is_none_or(|qa| {
-            self.qa_correction_anchor_is_valid(qa)
-                && authorization.authorized_at_revision > qa.authorized_at_revision
-        });
+        let qa_extra_approval = self.corrective_plan.is_none()
+            && authorization.corrective_plan.is_none()
+            && self.qa_correction_authorization.as_ref().is_none_or(|qa| {
+                self.qa_correction_anchor_is_valid(qa)
+                    && authorization.authorized_at_revision > qa.authorized_at_revision
+            });
         let first = self.consolidated_repair.is_none()
             && self.repair_attempts == MAX_REPAIR_ATTEMPTS
             && authorization.prior_review_bindings.is_empty();
@@ -158,9 +164,13 @@ impl TaskRecord {
         MAX_REVIEW_ATTEMPTS
             + usize::from(self.qa_correction_authorization.is_some())
                 * (MAX_REPAIR_ATTEMPTS as usize + 1)
+            + usize::from(self.corrective_plan.is_some())
     }
 
-    fn qa_correction_anchor_is_valid(&self, qa: &super::QaCorrectionAuthorizationV1) -> bool {
+    pub(super) fn qa_correction_anchor_is_valid(
+        &self,
+        qa: &super::QaCorrectionAuthorizationV1,
+    ) -> bool {
         self.review_history.len() > MAX_REVIEW_ATTEMPTS
             && (self.review_history.len() != MAX_REVIEW_ATTEMPTS + 1
                 || (self.repair_attempts as usize + 2 == self.review_history.len()
@@ -195,7 +205,8 @@ impl TaskRecord {
         &self,
         authorization: &super::super::ConsolidatedRepairAuthorizationV1,
     ) -> bool {
-        authorization.task_uid == self.task_uid
+        authorization.corrective_plan.is_none()
+            && authorization.task_uid == self.task_uid
             && authorization.approved_plan_sha256 == self.approved_plan_sha256
             && authorization.direction_revision > 0
             && authorization.direction_created_at_unix_ms

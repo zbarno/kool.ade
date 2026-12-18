@@ -1,56 +1,107 @@
+mod current_direction;
+#[cfg(test)]
+mod tests;
+
 use crate::{
-    artifacts::planning_store::{PlanningStore, StoreError},
-    core::lifecycle::ConsolidatedRepairAuthorizationV1,
+    artifacts::planning_store::{PlanningStore, RecordRevisionCheck, StoreError, paths},
+    core::{
+        lifecycle::{ConsolidatedRepairAuthorizationV1, CorrectivePlanV1, TaskRecord},
+        planning_work,
+    },
 };
 
 pub(super) fn validate_direction(
     store: &PlanningStore,
-    task: &crate::core::lifecycle::TaskRecord,
+    task: &TaskRecord,
     authorization: &ConsolidatedRepairAuthorizationV1,
 ) -> Result<(), StoreError> {
-    use sha2::Digest as _;
-    let work = crate::core::planning_work::load(store).map_err(|error| {
+    current_direction::load(store, task, authorization).map(|_| ())
+}
+
+pub(super) fn validate_corrective_plan(
+    store: &PlanningStore,
+    task: &TaskRecord,
+    authorization: &ConsolidatedRepairAuthorizationV1,
+    plan: &CorrectivePlanV1,
+) -> Result<(), StoreError> {
+    let direction = current_direction::load(store, task, authorization)?;
+    validate_plan_for_direction(task, authorization, plan, &direction)
+}
+
+pub(super) fn validate_corrective_plan_in_work(
+    store: &PlanningStore,
+    task: &TaskRecord,
+    authorization: &ConsolidatedRepairAuthorizationV1,
+    plan: &CorrectivePlanV1,
+    work: &[planning_work::Work],
+) -> Result<(), StoreError> {
+    let direction = current_direction::load_from_work(store, task, authorization, work)?;
+    validate_plan_for_direction(task, authorization, plan, &direction)
+}
+
+/// Fence grant-consuming lifecycle writes against the exact durable TaskIntent
+/// owner whose direction authorized the corrective plan.
+pub(super) fn corrective_owner_revision_check(
+    store: &PlanningStore,
+    task: &TaskRecord,
+    authorization: &ConsolidatedRepairAuthorizationV1,
+) -> Result<RecordRevisionCheck, StoreError> {
+    let work = planning_work::load(store).map_err(|error| {
         StoreError::MalformedState(format!(
             "cannot validate durable repair direction: {error:#}"
         ))
     })?;
-    let durable_direction = work.iter().find_map(|item| {
-        item.task_decisions
-            .iter()
-            .find(|decision| decision.decision_uid == authorization.direction_decision_uid)
-            .map(|decision| (item, decision))
+    let direction = current_direction::load_from_work(store, task, authorization, &work)?;
+    let mut owners = work.iter().filter(|item| {
+        item.uid == direction.task_intent_uid
+            && item.parent_uid.is_none()
+            && item.kind.starts_task_intent()
+            && item.task_intent_root_uid() == Some(item.uid.as_str())
     });
-    let valid = durable_direction.is_some_and(|(owner, decision)| {
-        decision.validate().is_ok()
-            && owner.task_intent_root_uid() == Some(owner.uid.as_str())
-            && decision.task_intent_uid == owner.uid
-            && decision.task_intent_cycle_uid == owner.task_intent_cycle_uid
-            && decision.task_uid == task.task_uid
-            && decision.approved_plan_sha256 == task.approved_plan_sha256
-            && decision.task_spec_sha256 == task.task_spec_sha256.clone().unwrap_or_default()
-            && decision.affected_requirement_ids == task.approved_requirement_ids
-            && decision.source_message_id == authorization.source_message_id
-            && decision.source_context_sha256 == authorization.source_context_sha256
-            && decision.created_revision == authorization.direction_revision
-            && decision.created_at_unix_ms == authorization.direction_created_at_unix_ms
-            && decision.authorization_receipt.subject_sha256 == authorization.direction_sha256
-            && decision.status == crate::core::planning_work::TaskDecisionStatusV1::Active
-            && decision.source
-                == crate::core::planning_work::TaskDecisionSourceV1::ExplicitImplementationDirection
-            && decision.authorization_receipt.recorded_at_unix_ms
-                > task
-                    .code_review
-                    .as_ref()
-                    .map(|receipt| receipt.recorded_at_unix_ms)
-                    .unwrap_or(u64::MAX)
-            && format!("{:x}", sha2::Sha256::digest(decision.text.as_bytes()))
-                == authorization.direction_sha256
-    });
-    if valid {
+    let root = owners.next().ok_or_else(|| {
+        StoreError::MalformedState("consolidated repair TaskIntent owner is missing".into())
+    })?;
+    if owners.next().is_some() {
+        return Err(StoreError::MalformedState(
+            "consolidated repair TaskIntent owner is ambiguous".into(),
+        ));
+    }
+    Ok(RecordRevisionCheck {
+        path: format!("{}/{}.json", paths::WORK_RECORDS, root.uid),
+        expected_revision: root.record_revision,
+    })
+}
+
+fn validate_plan_for_direction(
+    task: &TaskRecord,
+    authorization: &ConsolidatedRepairAuthorizationV1,
+    plan: &CorrectivePlanV1,
+    direction: &planning_work::TaskDecisionRecordV1,
+) -> Result<(), StoreError> {
+    let parsed = crate::core::lifecycle::CorrectivePlanItemV1::parse_direction(
+        &direction.decision_uid,
+        &direction.text,
+    )
+    .map_err(|error| {
+        StoreError::MalformedState(format!(
+            "durable corrective checklist is invalid: {error:#}"
+        ))
+    })?;
+    if direction.source_message_id == plan.source_message_id
+        && direction.source_context_sha256 == plan.source_context_sha256
+        && direction.authorization_receipt.subject_sha256 == plan.direction_sha256
+        && plan.items == parsed
+        && plan.decision_uid == authorization.direction_decision_uid
+        && plan.task_spec_sha256 == task.task_spec_sha256.clone().unwrap_or_default()
+        && plan.approved_plan_sha256 == task.approved_plan_sha256
+        && authorization.task_uid == task.task_uid
+        && authorization.approved_plan_sha256 == task.approved_plan_sha256
+    {
         Ok(())
     } else {
         Err(StoreError::MalformedState(
-            "consolidated repair approval requires a current durable user direction".into(),
+            "corrective plan must exactly match the current durable operator checklist and task"
+                .into(),
         ))
     }
 }

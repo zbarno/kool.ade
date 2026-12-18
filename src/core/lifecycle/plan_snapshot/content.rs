@@ -16,6 +16,65 @@ pub(super) fn section(markdown: &str, title: &str) -> String {
     output.join("\n").trim().to_owned()
 }
 
+pub(crate) fn review_evidence_selector(
+    markdown: &str,
+) -> Result<Option<super::ReviewEvidenceSelectorV1>, String> {
+    use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
+
+    let mut current_heading = None;
+    let mut headings = Vec::new();
+    for (event, range) in Parser::new(markdown).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                current_heading = Some((level, String::new(), range.start, range.end));
+            }
+            Event::Text(text) | Event::Code(text) => {
+                if let Some((_, title, _, _)) = &mut current_heading {
+                    title.push_str(&text);
+                }
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some(mut heading) = current_heading.take() {
+                    heading.3 = range.end;
+                    headings.push(heading);
+                }
+            }
+            _ => {}
+        }
+    }
+    let matching: Vec<_> = headings
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (level, title, _, _))| {
+            (*level == HeadingLevel::H2 && title.trim() == "Review Evidence").then_some(index)
+        })
+        .collect();
+    if matching.is_empty() {
+        return Ok(None);
+    }
+    if matching.len() != 1 {
+        return Err("Review Evidence must appear exactly once".into());
+    }
+    let index = matching[0];
+    let body_start = headings[index].3;
+    let body_end = headings
+        .iter()
+        .skip(index + 1)
+        .find_map(|(level, _, start, _)| {
+            (*level == HeadingLevel::H1 || *level == HeadingLevel::H2).then_some(*start)
+        })
+        .unwrap_or(markdown.len());
+    let body = markdown
+        .get(body_start..body_end)
+        .ok_or("Review Evidence heading has invalid source offsets")?;
+    match body.trim() {
+        "sealed-workspace-byte-integrity-v1" => Ok(Some(
+            super::ReviewEvidenceSelectorV1::SealedWorkspaceByteIntegrityV1,
+        )),
+        _ => Err("Review Evidence must name an exact supported selector".into()),
+    }
+}
+
 pub(super) fn list(text: &str) -> Vec<String> {
     text.lines()
         .map(str::trim)

@@ -6,7 +6,8 @@ mod model;
 mod persistence;
 mod readiness;
 mod task_goal;
-pub use model::{PlanRequirementV1, PlanSnapshotV1};
+pub(crate) use content::review_evidence_selector;
+pub use model::{PlanRequirementV1, PlanSnapshotV1, ReviewEvidenceSelectorV1};
 pub(crate) use persistence::recorded_review_decision;
 #[cfg(test)]
 pub(crate) use persistence::review_change;
@@ -27,6 +28,17 @@ pub(crate) fn current_readiness(
     snapshot: &PlanSnapshotV1,
 ) -> Result<(), String> {
     require_current_readiness(store, snapshot).map(|_| ())
+}
+
+/// Prevent this runtime from issuing fresh receipts when a plan selects
+/// evidence that it can preserve and read but cannot collect.
+pub(crate) fn require_supported_review_evidence_issuance(
+    snapshot: &PlanSnapshotV1,
+) -> Result<(), String> {
+    if snapshot.review_evidence.is_some() {
+        return Err("this plan selects sealed-workspace-byte-integrity-v1 review evidence, which this runtime can read from existing receipts but cannot collect for a new review; use a compatible runtime capable of collecting the selected evidence before issuing a new review or arbitration receipt".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn confirmed_product_spec_hash(

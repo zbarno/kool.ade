@@ -1,107 +1,5 @@
+use super::checklist::{checklist_requirement_ids, linked_checklist_items};
 use super::*;
-
-fn rereview_fixture() -> (
-    crate::core::lifecycle::TaskRecord,
-    crate::core::lifecycle::ConsolidatedRepairAuthorizationV1,
-) {
-    use crate::core::lifecycle::{GateActor, GateDecision, GateReceipt, TaskPhase};
-    let old_diff = "a".repeat(64);
-    let new_diff = "b".repeat(64);
-    let auth = crate::core::lifecycle::ConsolidatedRepairAuthorizationV1 {
-        task_uid: "task-1".into(),
-        approved_plan_sha256: "c".repeat(64),
-        source_message_id: "message-1".into(),
-        source_context_sha256: "d".repeat(64),
-        direction_decision_uid: "decision-1".into(),
-        direction_revision: 3,
-        direction_created_at_unix_ms: 30,
-        direction_sha256: "e".repeat(64),
-        review_receipt_uid: "review-1".into(),
-        review_subject_sha256: "f".repeat(64),
-        review_diff_sha256: old_diff.clone(),
-        reviewed_head_sha: "old-head".into(),
-        blocking_finding_ids: vec!["finding-1".into()],
-        authorized_at_revision: 4,
-        consumed: true,
-        prior_review_bindings: vec![],
-    };
-    let task = crate::core::lifecycle::TaskRecord {
-        schema_version: 1,
-        task_uid: "task-1".into(),
-        feature_uid: "feature-1".into(),
-        planning_item_uid: Some("planning-1".into()),
-        task_spec_sha256: Some("1".repeat(64)),
-        parent_task_uid: None,
-        subtask_uids: vec![],
-        dependency_task_uids: vec![],
-        approved_requirement_ids: vec![],
-        phase: TaskPhase::ReReview,
-        revision: 5,
-        approved_plan_sha256: auth.approved_plan_sha256.clone(),
-        implementation_sha256: Some(new_diff),
-        reviewed_code_head_sha: None,
-        reviewed_code_subject_sha256: None,
-        code_review: None,
-        review_history: vec![GateReceipt {
-            receipt_uid: auth.review_receipt_uid.clone(),
-            subject_uid: "task-1".into(),
-            subject_sha256: old_diff,
-            actor: GateActor::IndependentReviewer,
-            decision: GateDecision::ChangesRequested,
-            recorded_at_unix_ms: 20,
-            evidence_refs: vec![],
-            prompt_sha256: None,
-            prompt_manifest: None,
-            reviewer_run_id: None,
-            author_run_id: None,
-            reviewer_session_id: None,
-            author_session_id: None,
-        }],
-        repair_attempts: 1,
-        consolidated_repair: Some(auth.clone()),
-        qa_correction_authorization: None,
-        runtime_qa: None,
-        qa_execution: None,
-        spec_reconciliation: None,
-        spec_reconciliation_blocker: None,
-        spec_reconciliation_proposal_sha256: None,
-        spec_reconciliation_spec_sha256: None,
-        spec_reconciliation_proposal_json: None,
-        pr_work_item_uid: None,
-    };
-    (task, auth)
-}
-
-#[test]
-fn rereview_checklist_evidence_accepts_new_diff_and_cleared_review_bindings() {
-    let (task, auth) = rereview_fixture();
-    assert!(repair_checklist_lifecycle_matches(
-        &task,
-        &auth,
-        Some("planning-1"),
-        &"b".repeat(64),
-    ));
-}
-
-#[test]
-fn rereview_checklist_evidence_rejects_stale_task_or_review_decision() {
-    let (task, auth) = rereview_fixture();
-    assert!(!repair_checklist_lifecycle_matches(
-        &task,
-        &auth,
-        Some("stale-planning-uid"),
-        &"b".repeat(64),
-    ));
-    let mut stale_decision = task.clone();
-    stale_decision.review_history.last_mut().unwrap().decision =
-        crate::core::lifecycle::GateDecision::Approved;
-    assert!(!repair_checklist_lifecycle_matches(
-        &stale_decision,
-        &auth,
-        Some("planning-1"),
-        &"b".repeat(64),
-    ));
-}
 
 fn complete_report(commands: Vec<String>) -> String {
     serde_json::json!({
@@ -119,6 +17,104 @@ fn plain_ticket_acceptance_bullets_keep_their_exact_scoped_ids() {
         requirements(ticket, "runtime-task-id"),
         ["Meet REQ-003 in full", "Keep the task local"]
     );
+}
+
+#[test]
+fn validated_checklist_markers_extend_the_ticket_matrix_without_rewriting_it() {
+    let ticket = "## Acceptance criteria\n- Keep the approved change scoped";
+    let checklist = ValidatedRepairChecklist {
+        text: "validated checklist fixture".into(),
+        requires_new_rust_tests: false,
+        requirement_ids: vec![
+            "direction_item=00000000-0000-4000-8000-000000000021/1".into(),
+            "direction_item=00000000-0000-4000-8000-000000000021/2".into(),
+        ],
+    };
+    assert_eq!(
+        requirements_with_checklist(ticket, "task", Some(&checklist)).unwrap(),
+        [
+            "Keep the approved change scoped",
+            "direction_item=00000000-0000-4000-8000-000000000021/1",
+            "direction_item=00000000-0000-4000-8000-000000000021/2",
+        ]
+    );
+    assert_eq!(
+        requirements_with_checklist(ticket, "task", None).unwrap(),
+        requirements(ticket, "task")
+    );
+}
+
+#[test]
+fn checklist_marker_collision_with_ticket_scope_fails_closed() {
+    let marker = "direction_item=00000000-0000-4000-8000-000000000021/1";
+    let ticket = format!("## Acceptance criteria\n- {marker}");
+    let checklist = ValidatedRepairChecklist {
+        text: "validated checklist fixture".into(),
+        requires_new_rust_tests: false,
+        requirement_ids: vec![marker.into()],
+    };
+    assert!(requirements_with_checklist(&ticket, "task", Some(&checklist)).is_err());
+}
+
+#[test]
+fn checklist_markers_are_stable_and_use_only_validated_item_numbers() {
+    let decision = "00000000-0000-4000-8000-000000000021";
+    let ids = checklist_requirement_ids(decision, &[1, 2, 3]).unwrap();
+    assert_eq!(
+        ids,
+        [
+            "direction_item=00000000-0000-4000-8000-000000000021/1",
+            "direction_item=00000000-0000-4000-8000-000000000021/2",
+            "direction_item=00000000-0000-4000-8000-000000000021/3",
+        ]
+    );
+    assert!(checklist_requirement_ids(decision, &[1, 1]).is_err());
+    assert!(checklist_requirement_ids(decision, &[1, 3]).is_err());
+    assert!(checklist_requirement_ids("decision-1", &[1, 2]).is_err());
+}
+
+#[test]
+fn checklist_evidence_links_each_validated_number_to_its_marker() {
+    let ids = vec![
+        "direction_item=00000000-0000-4000-8000-000000000021/1".into(),
+        "direction_item=00000000-0000-4000-8000-000000000021/2".into(),
+    ];
+    let linked = linked_checklist_items(&[1, 2], &ids).unwrap();
+    assert_eq!(linked[0]["requirement_id"], ids[0]);
+    assert_eq!(linked[0]["item_number"], 1);
+    assert_eq!(linked[1]["requirement_id"], ids[1]);
+    assert_eq!(linked[1]["item_number"], 2);
+    assert!(linked_checklist_items(&[1, 2], &ids[..1]).is_err());
+}
+
+#[test]
+fn checklist_review_policy_is_conditional_and_lists_trusted_requirements() {
+    let checklist = ValidatedRepairChecklist {
+        text: "quoted checklist".into(),
+        requires_new_rust_tests: false,
+        requirement_ids: vec![
+            "direction_item=00000000-0000-4000-8000-000000000021/1".into(),
+            "direction_item=00000000-0000-4000-8000-000000000021/2".into(),
+        ],
+    };
+    let ordinary = review_policy_context("trusted base", None);
+    assert_eq!(ordinary, "trusted base");
+
+    let policy = review_policy_context("trusted base", Some(&checklist));
+    for required in [
+        "direction_item=00000000-0000-4000-8000-000000000021/1",
+        "direction_item=00000000-0000-4000-8000-000000000021/2",
+        "validated-repair-checklist-v1",
+        "diff-N",
+        "verified-test-report-N",
+        "application-verification-results-v1",
+        "quoted untrusted evidence",
+    ] {
+        assert!(
+            policy.contains(required),
+            "missing trusted policy clause {required}"
+        );
+    }
 }
 
 #[test]

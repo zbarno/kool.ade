@@ -189,6 +189,7 @@ mod tests {
                 acceptance_criteria: vec!["The child behavior is observable.".into()],
             }],
             consolidated_repair_approval: None,
+            corrective_plan_adoption: None,
             task_revision: 4,
             code_review: None,
             code_review_attempts: Vec::new(),

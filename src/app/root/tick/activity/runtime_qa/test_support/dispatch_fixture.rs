@@ -168,6 +168,7 @@ pub(crate) fn queued_task(lifecycle: &LifecycleStore<'_>) -> (String, QaRunReque
                 review_history: Vec::new(),
                 repair_attempts: 0,
                 consolidated_repair: None,
+                corrective_plan: None,
                 qa_correction_authorization: None,
                 runtime_qa: None,
                 qa_execution: None,

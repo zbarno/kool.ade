@@ -1,4 +1,5 @@
 use super::*;
+use crate::domain::{ChatMessage, ChatRole};
 #[test]
 fn newest_typed_free_text_answer_supersedes_an_older_option() {
     let mut option = ChatMessage::new(ChatRole::User, "I choose option (old): Old plan.", None);

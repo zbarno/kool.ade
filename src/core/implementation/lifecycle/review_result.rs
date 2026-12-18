@@ -5,16 +5,17 @@ pub(super) enum LifecycleReviewResult {
 }
 
 pub(super) fn persist_lifecycle_review_result(
-    result: anyhow::Result<()>,
-    persist: impl FnOnce() -> anyhow::Result<()>,
+    result: anyhow::Result<super::super::code_review::VerifiedReviewOutcome>,
+    persist: impl FnOnce(&super::super::code_review::VerifiedReviewProof) -> anyhow::Result<()>,
 ) -> anyhow::Result<LifecycleReviewResult> {
     match result {
         Err(error) if super::super::code_review::is_provider_capability_expiry(&error) => {
             Ok(LifecycleReviewResult::Expired(error))
         }
-        verdict => {
-            persist()?;
-            Ok(LifecycleReviewResult::Verdict(verdict))
+        Err(error) => Ok(LifecycleReviewResult::Verdict(Err(error))),
+        Ok(outcome) => {
+            persist(&outcome.proof)?;
+            Ok(LifecycleReviewResult::Verdict(outcome.verdict))
         }
     }
 }

@@ -69,6 +69,7 @@ fn post_qa_changes_requested_allows_bounded_fresh_consolidated_repairs() {
         authorized_at_revision: task.revision,
         consumed: false,
         prior_review_bindings,
+        corrective_plan: None,
     };
     let mut six_repair_history = task.clone();
     six_repair_history.repair_attempts = 6;
@@ -243,6 +244,7 @@ fn post_qa_changes_requested_allows_bounded_fresh_consolidated_repairs() {
         authorized_at_revision: task.revision,
         consumed: false,
         prior_review_bindings,
+        corrective_plan: None,
     };
     let mut duplicate_binding = next_authorization.clone();
     let existing_binding = duplicate_binding.prior_review_bindings[0].clone();

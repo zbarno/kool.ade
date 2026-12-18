@@ -1,4 +1,7 @@
 use super::*;
+#[path = "three_repositories/fixture.rs"]
+mod fixture;
+use fixture::seed_distinct_lifecycle_identity;
 
 /// Production boundary: concurrent workers resolve three approved Git intents
 /// through task persistence, repository routing and real clone allocation.
@@ -8,6 +11,7 @@ use super::*;
 #[test]
 fn concurrent_three_tasks_keep_repository_scoped_refs_and_isolated_clones() {
     let sandbox = Sandbox::new();
+    seed_distinct_lifecycle_identity(&sandbox, &sandbox.ticket);
     let root_sha = sandbox.git(&sandbox.repo, &["rev-parse", "refs/heads/main"]);
     let root_status = sandbox.git(&sandbox.repo, &["status", "--porcelain"]);
     for branch in ["task/source-b", "integration"] {
@@ -99,6 +103,7 @@ fn concurrent_three_tasks_keep_repository_scoped_refs_and_isolated_clones() {
         "TASK-002",
         "Root task",
     );
+    seed_distinct_lifecycle_identity(&sandbox, second);
     let third = "planning/tasks/feature/003-api-task.md";
     super::super::super::sandbox::write_lifecycle_task_with_main_intent(
         &sandbox,
@@ -107,6 +112,7 @@ fn concurrent_three_tasks_keep_repository_scoped_refs_and_isolated_clones() {
         "TASK-003",
         "API task",
     );
+    seed_distinct_lifecycle_identity(&sandbox, third);
     set_intent(&sandbox, &sandbox.ticket, "root", "main", "main", &root_sha);
     set_intent(
         &sandbox,
@@ -206,6 +212,13 @@ fn concurrent_three_tasks_keep_repository_scoped_refs_and_isolated_clones() {
         assert_eq!(persisted.destination_branch, state.destination_branch);
         assert_eq!(persisted.task_repository, state.task_repository);
     }
+    let review_snapshot = fixture::review_snapshot(&sandbox, third);
+    let api_state_dir = state_dir(&sandbox.planning_store.root, third).unwrap();
+    let author_identity_path = api_state_dir.join("verified-author-identity-v1.json");
+    let author_identity_before = fs::read(&author_identity_path).unwrap();
+    let approved_review_path = api_state_dir.join("code-review-v1.json");
+    let approved_review_before = fs::read(&approved_review_path).unwrap();
+
     let resumed_api = super::super::run_on_worker(&sandbox, third).unwrap();
     assert_eq!(resumed_api.repository_id.as_deref(), Some("api"));
     assert_eq!(resumed_api.source_ref.as_deref(), Some("release/3.0"));
@@ -213,6 +226,17 @@ fn concurrent_three_tasks_keep_repository_scoped_refs_and_isolated_clones() {
     assert_eq!(resumed_api.destination_branch.as_deref(), Some("stable"));
     assert_eq!(resumed_api.task_repository, states[2].task_repository);
     assert_eq!(resumed_api.status, ImplementationStatus::AwaitingApproval);
+    assert_eq!(
+        fs::read(&author_identity_path).unwrap(),
+        author_identity_before,
+        "approved ordinary resume preserves the original verified author proof bytes"
+    );
+    assert_eq!(
+        fs::read(&approved_review_path).unwrap(),
+        approved_review_before,
+        "approved ordinary resume preserves the exact approved review receipt bytes"
+    );
+    fixture::assert_review_preserved(&sandbox, review_snapshot);
     let marker = states[0].task_repository.join("clone-isolation-marker.txt");
     fs::write(&marker, "private to first clone\n").unwrap();
     assert!(marker.is_file());

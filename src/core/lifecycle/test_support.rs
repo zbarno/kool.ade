@@ -102,6 +102,7 @@ pub(crate) fn approve_and_review_feature(
         .requirements
         .iter()
         .map(|requirement| crate::harness::prompt_catalog::CoverageV1 {
+            checklist_observation: None,
             requirement: requirement.stable_id.clone(),
             status: crate::harness::prompt_catalog::CoverageStatus::Pass,
             evidence: vec![format!("plan:{}", snapshot.uid)],

@@ -30,6 +30,9 @@ pub struct PlanSnapshotV1 {
     /// Stable product capability key, when this plan defines an installable capability.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability_id: Option<String>,
+    /// Optional app-owned evidence probe explicitly selected by the plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_evidence: Option<ReviewEvidenceSelectorV1>,
     pub original_goal_ref: String,
     pub original_goal: String,
     pub intent: String,
@@ -58,6 +61,12 @@ pub struct PlanSnapshotV1 {
     pub author_run_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_session_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewEvidenceSelectorV1 {
+    SealedWorkspaceByteIntegrityV1,
 }
 
 impl PlanSnapshotV1 {
@@ -129,6 +138,7 @@ impl PlanSnapshotV1 {
         let scope = list(&section(markdown, "Scope"));
         let capability_id = section(markdown, "Capability ID");
         let capability_id = (!capability_id.is_empty()).then_some(capability_id);
+        let review_evidence = content::review_evidence_selector(markdown)?;
         let non_goals = scope
             .iter()
             .filter(|item| {
@@ -153,6 +163,7 @@ impl PlanSnapshotV1 {
             feature_uid: identity.uid.clone(),
             feature_id: feature_id.to_owned(),
             capability_id,
+            review_evidence,
             original_goal_ref: original_goal.map_or_else(
                 || format!("feature:{feature_id}"),
                 |(reference, _)| reference.to_owned(),
