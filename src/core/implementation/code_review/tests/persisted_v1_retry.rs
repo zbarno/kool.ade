@@ -226,8 +226,18 @@ fn failed_v1_receipt(
         build_artifacts: &[],
         runtime_qa_receipt_ids: &[],
         existing_review_attempt_ids: &[],
+        repair_checklist_sha256: None,
     };
+    let legacy_subject = serde_json::to_value(&subject).unwrap();
+    assert!(legacy_subject.get("repair_checklist_sha256").is_none());
     let subject_hash = digest(&serde_json::to_vec(&subject).unwrap());
+    let mut checklist_subject = subject.clone();
+    let checklist_digest = "f".repeat(64);
+    checklist_subject.repair_checklist_sha256 = Some(&checklist_digest);
+    assert_ne!(
+        subject_hash,
+        digest(&serde_json::to_vec(&checklist_subject).unwrap())
+    );
     let mut receipt = receipt_for_role(crate::harness::prompt_catalog::PromptRole::CodeReviewerV1);
     receipt.task_uid = state.task_uid.clone().unwrap();
     receipt.feature_uid = feature_uid;
