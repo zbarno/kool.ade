@@ -46,13 +46,16 @@ pub(super) fn cited_binding(
     {
         return None;
     }
-    let paths = tokens
+    let fields = crate::core::implementation::repair_checklist::report_citation_fields(&tokens)?;
+    let paths = fields
         .iter()
-        .filter_map(|token| token.strip_prefix("changed-path="))
+        .filter(|(_, key, _)| *key == "changed-path")
+        .map(|(_, _, value)| *value)
         .collect::<Vec<_>>();
-    let tests = tokens
+    let tests = fields
         .iter()
-        .filter_map(|token| token.strip_prefix("new-test="))
+        .filter(|(_, key, _)| *key == "new-test")
+        .map(|(_, _, value)| *value)
         .collect::<Vec<_>>();
     if paths.len() != 1
         || tests.len() != 1
@@ -60,20 +63,24 @@ pub(super) fn cited_binding(
         || paths[0].len() > 192
         || !paths[0].chars().all(|character| !character.is_control())
         || tests[0].len() > 128
-        || crate::core::implementation::repair_checklist::test_leaf(tests[0]).is_none()
+        || crate::core::implementation::repair_checklist::reported_test_name(tests[0]).is_none()
     {
         return None;
     }
     let prose_chars = tokens
         .iter()
         .skip(1)
-        .filter(|token| !token.starts_with("changed-path=") && !token.starts_with("new-test="))
+        .enumerate()
+        .filter(|(offset, _)| !fields.iter().any(|(index, _, _)| index == &(*offset + 1)))
+        .map(|(_, token)| token)
         .flat_map(|token| token.chars())
         .filter(|character| character.is_alphanumeric())
         .count();
     if prose_chars < 12 {
         return None;
     }
-    let test = crate::core::implementation::repair_checklist::test_leaf(tests[0])?;
+    let test = crate::core::implementation::repair_checklist::test_leaf(
+        crate::core::implementation::repair_checklist::reported_test_name(tests[0])?,
+    )?;
     Some((paths[0].to_owned(), test.to_owned()))
 }

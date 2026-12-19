@@ -213,6 +213,87 @@ fn test_guard_if_let_struct_pattern_body_is_removed_as_one_range() {
 }
 
 #[test]
+fn cfg_test_call_statements_are_excluded_without_swallowing_production_code() {
+    let reviewed = b"pub fn save() { persist(); }";
+    let guarded_only =
+        b"pub fn save() { #[cfg(test)] probe().map_err(|x| { convert(x) })?; persist(); }";
+    assert!(!has_non_test_token_delta(reviewed, guarded_only));
+
+    let production_delta =
+        b"pub fn save() { #[cfg(test)] probe().map_err(|x| { convert(x) })?; persist_changed(); }";
+    assert!(has_non_test_token_delta(reviewed, production_delta));
+}
+
+#[test]
+fn cfg_test_call_closures_and_nested_macros_are_excluded_as_one_statement() {
+    let reviewed = br#"
+        pub fn save() {
+            #[cfg(test)] persist(format!("{value}", value = probe()));
+            #[cfg(test)] PROBE.with(|slot| { if let Some(f) = slot.borrow_mut().take() { f(data); } });
+            persist();
+        }
+    "#;
+    let guarded_only = br#"
+        pub fn save() {
+            #[cfg(test)] persist(format!("{value}", value = probe()));
+            #[cfg(test)] PROBE.with(|slot| { if let Some(f) = slot.borrow_mut().take() { f(updated_data); } });
+            persist();
+        }
+    "#;
+    assert!(!has_non_test_token_delta(reviewed, guarded_only));
+
+    let production_delta = br#"
+        pub fn save() {
+            #[cfg(test)] persist(format!("{value}", value = probe()));
+            #[cfg(test)] PROBE.with(|slot| { if let Some(f) = slot.borrow_mut().take() { f(updated_data); } });
+            persist_changed();
+        }
+    "#;
+    assert!(has_non_test_token_delta(reviewed, production_delta));
+}
+
+#[test]
+fn ambiguous_or_malformed_cfg_test_calls_fail_closed() {
+    for source in [
+        b"pub fn save() { #[cfg(test)] persist() }".as_slice(),
+        b"pub fn save() { #[cfg(test)] persist(,); }".as_slice(),
+        b"pub fn save() { #[cfg(test)] persist(format!(\"x\"); }".as_slice(),
+        b"pub fn save() { #[cfg(test)] ::persist(); }".as_slice(),
+        b"pub fn save() { #[cfg(test)] persist(#[allow(unused)] probe); }".as_slice(),
+        b"pub fn save() { #[cfg(test)] persist() + format!(\"x\"); }".as_slice(),
+        b"pub fn save() { #[cfg(test)] vec![1].clear(); persist(); }".as_slice(),
+        b"pub fn save() { #[cfg(test)] helper! {}.clear(); persist(); }".as_slice(),
+        b"pub fn save() { #[cfg(test)] if true {}.then(|| {}); persist(); }".as_slice(),
+    ] {
+        assert!(!has_non_test_token_delta(b"pub fn save() {}", source));
+    }
+}
+
+#[test]
+fn guarded_if_keeps_unambiguous_production_tails_in_the_comparison() {
+    for (reviewed, current) in [
+        (
+            b"pub fn repair() -> i32 { #[cfg(test)] if true {}; 1 }".as_slice(),
+            b"pub fn repair() -> i32 { #[cfg(test)] if true {}; 2 }".as_slice(),
+        ),
+        (
+            b"pub fn repair() -> i32 { #[cfg(test)] if true {} 1 }".as_slice(),
+            b"pub fn repair() -> i32 { #[cfg(test)] if true {} 2 }".as_slice(),
+        ),
+        (
+            b"pub fn repair() { #[cfg(test)] if true {} value }".as_slice(),
+            b"pub fn repair() { #[cfg(test)] if true {} changed }".as_slice(),
+        ),
+        (
+            b"pub fn repair() { #[cfg(test)] if true {} save() }".as_slice(),
+            b"pub fn repair() { #[cfg(test)] if true {} persist() }".as_slice(),
+        ),
+    ] {
+        assert!(has_non_test_token_delta(reviewed, current));
+    }
+}
+
+#[test]
 fn inconclusive_rust_is_rejected() {
     assert!(!has_non_test_token_delta(
         b"pub fn repair() { 1 }",

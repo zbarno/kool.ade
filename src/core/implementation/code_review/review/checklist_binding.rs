@@ -29,25 +29,34 @@ pub(in crate::core::implementation::code_review) fn report_bindings(
             matches.len() == 1,
             "each new-test checklist item must have one exact bound report entry"
         );
-        let fields = words(&matches[0].evidence)
+        let tokens = words(&matches[0].evidence).collect::<Vec<_>>();
+        let citations =
+            crate::core::implementation::repair_checklist::report_citation_fields(&tokens)
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "new-test checklist report binding has malformed citation fields"
+                    )
+                })?;
+        let fields = tokens
+            .iter()
             .filter_map(|word| word.split_once('='))
             .collect::<Vec<_>>();
-        let changed_paths = fields
+        let changed_paths = citations
             .iter()
-            .filter(|(key, _)| *key == "changed-path")
-            .map(|(_, v)| *v)
+            .filter(|(_, key, _)| *key == "changed-path")
+            .map(|(_, _, value)| *value)
             .collect::<Vec<_>>();
-        let new_tests = fields
+        let new_tests = citations
             .iter()
-            .filter(|(key, _)| *key == "new-test")
-            .map(|(_, v)| *v)
+            .filter(|(_, key, _)| *key == "new-test")
+            .map(|(_, _, value)| *value)
             .collect::<Vec<_>>();
         let command_hashes = fields
             .iter()
             .filter(|(key, _)| *key == "new-test-command-sha256")
             .map(|(_, value)| *value)
             .collect::<Vec<_>>();
-        let (Some(changed_path), Some(new_test), Some(command_hash)) = (
+        let (Some(changed_path), Some(raw_new_test), Some(command_hash)) = (
             changed_paths.first(),
             new_tests.first(),
             command_hashes.first(),
@@ -57,10 +66,16 @@ pub(in crate::core::implementation::code_review) fn report_bindings(
             );
         };
         anyhow::ensure!(
-            changed_paths.len() == 1
-                && new_tests.len() == 1
-                && command_hashes.len() == 1
-                && !changed_path.is_empty()
+            changed_paths.len() == 1 && new_tests.len() == 1 && command_hashes.len() == 1,
+            "new-test checklist report bindings must include exactly one path, test name, and command hash per item"
+        );
+        let new_test =
+            crate::core::implementation::repair_checklist::reported_test_name(raw_new_test)
+                .ok_or_else(|| {
+                    anyhow::anyhow!("new-test checklist report binding has an invalid test name")
+                })?;
+        anyhow::ensure!(
+            !changed_path.is_empty()
                 && changed_path.len() <= 1024
                 && !new_test.is_empty()
                 && new_test.len() <= 256
@@ -68,7 +83,7 @@ pub(in crate::core::implementation::code_review) fn report_bindings(
                 && command_hash
                     .bytes()
                     .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-                && tests.insert((*new_test).to_owned()),
+                && tests.insert(new_test.to_owned()),
             "new-test checklist report bindings must be bounded with a distinct test name per item"
         );
         let commands = parsed
@@ -83,7 +98,7 @@ pub(in crate::core::implementation::code_review) fn report_bindings(
         bindings.push(NewTestBinding {
             requirement: requirement.clone(),
             changed_path: (*changed_path).to_owned(),
-            new_test: (*new_test).to_owned(),
+            new_test: new_test.to_owned(),
             command: commands[0].as_str().to_owned(),
         });
     }
@@ -129,13 +144,13 @@ mod tests {
     #[test]
     fn each_new_test_marker_has_a_distinct_exact_report_path_and_test_name() {
         let good = report(
-            "direction_item=00000000-0000-4000-8000-000000000021/1 changed-path=src/a.rs new-test=review_a",
+            "direction_item=00000000-0000-4000-8000-000000000021/1 `changed-path=src/a.rs` `new-test=review_mod::review_a`.",
             "direction_item=00000000-0000-4000-8000-000000000021/2 changed-path=src/b.rs new-test=review_b",
         );
         let bindings = report_bindings(&good, &checklist()).unwrap();
         assert_eq!(bindings.len(), 2);
         assert_eq!(bindings[0].changed_path, "src/a.rs");
-        assert_eq!(bindings[0].new_test, "review_a");
+        assert_eq!(bindings[0].new_test, "review_mod::review_a");
         assert_eq!(bindings[0].command, "cargo test");
 
         let duplicate = report(
@@ -149,6 +164,33 @@ mod tests {
             "direction_item=00000000-0000-4000-8000-000000000021/2 changed-path=src/tests.rs new-test=review_b",
         );
         assert_eq!(report_bindings(&same_file, &checklist()).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn punctuated_and_clean_names_cannot_bind_the_same_test_twice() {
+        let duplicate = report(
+            "direction_item=00000000-0000-4000-8000-000000000021/1 changed-path=src/a.rs new-test=review_mod::review_a.",
+            "direction_item=00000000-0000-4000-8000-000000000021/2 changed-path=src/b.rs new-test=review_mod::review_a",
+        );
+        assert!(report_bindings(&duplicate, &checklist()).is_err());
+
+        let punctuated_duplicate = report(
+            "direction_item=00000000-0000-4000-8000-000000000021/1 changed-path=src/a.rs new-test=review_mod::review_a.",
+            "direction_item=00000000-0000-4000-8000-000000000021/2 changed-path=src/b.rs new-test=review_mod::review_a.",
+        );
+        assert!(report_bindings(&punctuated_duplicate, &checklist()).is_err());
+
+        let multiple_raw_tokens = report(
+            "direction_item=00000000-0000-4000-8000-000000000021/1 changed-path=src/a.rs new-test=review_a new-test=review_a.",
+            "direction_item=00000000-0000-4000-8000-000000000021/2 changed-path=src/b.rs new-test=review_b",
+        );
+        assert!(report_bindings(&multiple_raw_tokens, &checklist()).is_err());
+
+        let mixed_wrapped_duplicate = report(
+            "direction_item=00000000-0000-4000-8000-000000000021/1 changed-path=src/a.rs `changed-path=src/a.rs` new-test=review_a",
+            "direction_item=00000000-0000-4000-8000-000000000021/2 changed-path=src/b.rs new-test=review_b",
+        );
+        assert!(report_bindings(&mixed_wrapped_duplicate, &checklist()).is_err());
     }
 
     #[test]

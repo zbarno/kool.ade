@@ -162,6 +162,9 @@ pub(super) fn run(
         let outcome = match provider_result {
             Ok(outcome) => {
                 previous_provider_failure = None;
+                if evidence_strategy_to_deliver {
+                    evidence_rejection.mark_strategy_applied();
+                }
                 if no_progress_strategy_to_deliver {
                     no_progress.mark_strategy_applied()?;
                 }
@@ -255,9 +258,6 @@ pub(super) fn run(
                 }
             }
         };
-        if evidence_strategy_to_deliver {
-            evidence_rejection.mark_strategy_applied();
-        }
         if let Some(handle) = span_guard {
             handle.close(crate::core::time_accrual::StopReason::Completed);
         }
@@ -348,7 +348,7 @@ pub(super) fn run(
         )?;
         let (failure, verification_failure, checklist_rejection) = match check_result {
             verify::ReportCheckResult::Passed(report) => {
-                evidence_rejection.observe("", None);
+                evidence_rejection.observe(None);
                 super::super::interrupted_context::clear(state);
                 break report;
             }
@@ -369,11 +369,9 @@ pub(super) fn run(
             } => (detail, verification_failure, checklist_evidence_rejection),
         };
         let evidence_observation = if checklist_rejection {
-            let revision =
-                super::checkpoint::workspace_revision(runner, dir, &state.task_repository)?;
-            evidence_rejection.observe(&revision, Some(&failure))
+            evidence_rejection.observe(Some(&failure))
         } else {
-            evidence_rejection.observe("", None)
+            evidence_rejection.observe(None)
         };
         let phase = if verification_failure {
             "verification"

@@ -57,7 +57,7 @@ fn blocked_report(evidence: &[&str]) -> Report {
 #[test]
 fn cited_binding_accepts_qualified_names_and_inspects_the_parsed_leaf() {
     let evidence = format!(
-        "direction_item={DECISION_UID}/1 changed-path=src/repair.rs new-test=repair::loads_state qualified test evidence is specific"
+        "direction_item={DECISION_UID}/1 changed-path=src/repair.rs new-test=repair::loads_state. qualified test evidence is specific"
     );
     let report = blocked_report(&[&evidence]);
     assert_eq!(
@@ -69,6 +69,27 @@ fn cited_binding_accepts_qualified_names_and_inspects_the_parsed_leaf() {
         "direction_item={DECISION_UID}/1 changed-path=src/repair.rs new-test=repair::::loads_state qualified test evidence is specific"
     );
     assert!(cited_binding(&blocked_report(&[&invalid]), DECISION_UID, 1).is_none());
+}
+
+#[test]
+fn cited_binding_accepts_wrapped_fields_without_counting_them_as_prose() {
+    let valid = format!(
+        "direction_item={DECISION_UID}/1 `changed-path=src/repair.rs` `new-test=repair::loads_state`. specific regression evidence"
+    );
+    assert_eq!(
+        cited_binding(&blocked_report(&[&valid]), DECISION_UID, 1),
+        Some(("src/repair.rs".into(), "loads_state".into()))
+    );
+
+    let fields_only = format!(
+        "direction_item={DECISION_UID}/1 `changed-path=src/repair.rs` `new-test=repair::loads_state`"
+    );
+    assert!(cited_binding(&blocked_report(&[&fields_only]), DECISION_UID, 1).is_none());
+
+    let malformed = format!(
+        "direction_item={DECISION_UID}/1 `changed-path=src/repair.rs `new-test=repair::loads_state` specific regression evidence"
+    );
+    assert!(cited_binding(&blocked_report(&[&malformed]), DECISION_UID, 1).is_none());
 }
 
 #[path = "blocked_report_repair_tests.rs"]

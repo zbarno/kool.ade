@@ -1,4 +1,5 @@
 const MAX_ATTRIBUTE_PREFIX_TOKENS: usize = 16_384;
+mod guarded_calls;
 mod guarded_ranges;
 
 pub(super) fn without_cfg_test_items(tokens: Vec<String>) -> Option<Vec<String>> {
@@ -224,7 +225,8 @@ fn test_item_end(tokens: &[String], item: usize) -> Option<usize> {
         "fn" => item_body_end(tokens, item + 1),
         "use" | "let" => guarded_ranges::semicolon_end(tokens, item),
         "if" => guarded_ranges::if_expression_end(tokens, item),
-        _ => guarded_ranges::macro_item_end(tokens, item),
+        _ => guarded_calls::statement_end(tokens, item)
+            .or_else(|| guarded_ranges::macro_item_end(tokens, item)),
     }
 }
 

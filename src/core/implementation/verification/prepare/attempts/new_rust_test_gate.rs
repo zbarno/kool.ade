@@ -123,13 +123,23 @@ pub(in crate::core::implementation::verification::prepare) fn validate_before_ch
             issues.push(format!("item {item} stacks checklist markers"));
             continue;
         }
-        let paths = tokens
+        let Some(fields) =
+            crate::core::implementation::repair_checklist::report_citation_fields(&tokens)
+        else {
+            issues.push(format!(
+                "item {item} has malformed path or test citation fields"
+            ));
+            continue;
+        };
+        let paths = fields
             .iter()
-            .filter_map(|token| token.strip_prefix("changed-path="))
+            .filter(|(_, key, _)| *key == "changed-path")
+            .map(|(_, _, value)| *value)
             .collect::<Vec<_>>();
-        let tests = tokens
+        let tests = fields
             .iter()
-            .filter_map(|token| token.strip_prefix("new-test="))
+            .filter(|(_, key, _)| *key == "new-test")
+            .map(|(_, _, value)| *value)
             .collect::<Vec<_>>();
         if paths.len() != 1 || tests.len() != 1 {
             issues.push(format!(
@@ -141,7 +151,9 @@ pub(in crate::core::implementation::verification::prepare) fn validate_before_ch
             .iter()
             .skip(1)
             .take_while(|token| !token.starts_with("work_id="))
-            .filter(|token| !token.starts_with("changed-path=") && !token.starts_with("new-test="));
+            .enumerate()
+            .filter(|(offset, _)| !fields.iter().any(|(index, _, _)| index == &(*offset + 1)))
+            .map(|(_, token)| token);
         let prose_chars = prose
             .flat_map(|token| token.chars())
             .filter(|character| character.is_alphanumeric())
@@ -156,7 +168,9 @@ pub(in crate::core::implementation::verification::prepare) fn validate_before_ch
             ));
             continue;
         }
-        let Some(test) = crate::core::implementation::repair_checklist::test_leaf(tests[0]) else {
+        let Some(reported_test) =
+            crate::core::implementation::repair_checklist::reported_test_name(tests[0])
+        else {
             issues.push(format!(
                 "item {item} has an invalid changed path or Rust test name"
             ));
@@ -164,7 +178,8 @@ pub(in crate::core::implementation::verification::prepare) fn validate_before_ch
         };
         if required_tests.get(&item).is_some_and(|required| {
             !crate::core::implementation::repair_checklist::required_test_name_matches(
-                required, tests[0],
+                required,
+                reported_test,
             )
         }) {
             issues.push(format!(
@@ -173,11 +188,18 @@ pub(in crate::core::implementation::verification::prepare) fn validate_before_ch
             ));
             continue;
         }
+        let Some(test) = crate::core::implementation::repair_checklist::test_leaf(reported_test)
+        else {
+            issues.push(format!(
+                "item {item} has an invalid changed path or Rust test name"
+            ));
+            continue;
+        };
         citations.push(Citation {
             item: usize::from(item),
             marker: marker.to_owned(),
             test: test.to_owned(),
-            reported_test: tests[0].to_owned(),
+            reported_test: reported_test.to_owned(),
             changed_path: paths[0].to_owned(),
         });
     }
