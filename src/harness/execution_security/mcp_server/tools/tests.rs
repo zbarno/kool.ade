@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "tests/retry_expiry.rs"]
+mod retry_expiry;
+
 fn planner_binding() -> crate::artifacts::reference_selection::PlannerReferenceBinding {
     crate::artifacts::reference_selection::PlannerReferenceBinding {
         project_id: uuid::Uuid::nil(),
@@ -249,50 +252,8 @@ fn implementation_tools_are_exactly_the_shared_policy_surface() {
     }
 }
 
-#[test]
-fn implementation_bash_defers_canonical_full_suite_without_claiming_a_result() {
-    let mut config = config(BoundaryAccess::Implementation);
-    config.confirmed_app_owned_gates =
-        vec![crate::harness::AppOwnedFullSuiteGate::NextestLockedAllTargets];
-    let response = call(
-        Path::new("/tmp/mcp/absent-server.json"),
-        &config,
-        "koolade_bash",
-        &json!({
-            "command": "cargo +1.98.1 nextest run --locked --all-targets --no-fail-fast"
-        }),
-    );
-    assert_eq!(response["isError"], true);
-    let text = response["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("was not executed"));
-    assert!(text.contains("not a test result"));
-    assert!(text.contains("Run a focused test"));
-}
-
-#[test]
-fn response_timeout_is_reported_as_unknown_outcome_not_docker_unavailability() {
-    let diagnostic = diagnose_session_error(
-        anyhow::Error::new(
-            crate::harness::execution_security::SessionResponseReadTimeout(std::io::Error::from(
-                std::io::ErrorKind::TimedOut,
-            )),
-        ),
-        300,
-    );
-    assert!(diagnostic.contains("outcome is unknown"));
-    assert!(diagnostic.contains("Never blindly replay a write"));
-    assert!(!diagnostic.contains("Docker execution session is unavailable"));
-}
-
-#[test]
-fn connect_or_write_timeout_is_not_reported_as_a_response_timeout() {
-    let diagnostic = diagnose_session_error(
-        anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut)),
-        300,
-    );
-    assert!(diagnostic.contains("Docker execution session is unavailable"));
-    assert!(!diagnostic.contains("outcome is unknown"));
-}
+#[path = "tests/execution_outcomes.rs"]
+mod execution_outcomes;
 
 fn config(access: BoundaryAccess) -> ServerConfig {
     ServerConfig {

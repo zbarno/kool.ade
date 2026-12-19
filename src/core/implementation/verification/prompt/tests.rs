@@ -4,6 +4,10 @@ use crate::core::implementation::{
 };
 use std::path::Path;
 
+#[path = "tests/advisory_compaction.rs"]
+mod advisory_compaction;
+#[path = "tests/implementation_request_bounds.rs"]
+mod implementation_request_bounds;
 #[path = "tests/interrupted_context.rs"]
 mod interrupted_context;
 #[path = "tests/validated_direction.rs"]

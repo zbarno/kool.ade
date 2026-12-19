@@ -1,11 +1,7 @@
 use crate::execution::session::ExecutionSession;
 use serde::{Deserialize, Serialize};
 use std::{
-    io::{BufRead, BufReader, Read, Write},
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
+    os::unix::{fs::PermissionsExt, net::UnixListener},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -48,6 +44,16 @@ struct ToolRequest {
     timeout_seconds: u64,
     #[serde(default)]
     diagnostic_strategy: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RetryExpiryRequest {
+    session_id: String,
+    capability_id: String,
+    task_id: String,
+    workspace_id: String,
+    access: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -102,6 +108,7 @@ pub(crate) struct DependencyRelayStartResponse {
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 enum BridgeRequest {
+    RetryExpiry(RetryExpiryRequest),
     PlannerReference(PlannerReferenceRequest),
     CacheStage(Box<CacheStageRequest>),
     DependencyStart(DependencyRelayStart),
@@ -122,6 +129,7 @@ pub(super) struct SessionBridge {
     pub binding: SessionBinding,
     socket_path: PathBuf,
     planner_reference: Option<Arc<crate::artifacts::reference_selection::PlannerReferenceLease>>,
+    check_handoff: Option<super::ImplementationCheckHandoffBuffer>,
 }
 
 impl SessionBridge {
@@ -165,6 +173,13 @@ impl SessionBridge {
         let check_handoff = (binding.access == "implementation")
             .then(|| super::ImplementationCheckHandoff::bridge_buffer(&binding.workspace_id))
             .flatten();
+        if let Some(handoff) = &check_handoff {
+            crate::harness::execution_security::activate_implementation_retry_session(
+                handoff,
+                &binding.session_id,
+            );
+        }
+        let thread_check_handoff = check_handoff.clone();
         let thread_planner_reference = planner_reference.clone();
         let worker = thread::Builder::new()
             .name("koolade-execution-session".into())
@@ -178,7 +193,7 @@ impl SessionBridge {
                                 &thread_binding,
                                 &cancel,
                                 thread_resource_bridge.as_deref(),
-                                check_handoff.as_ref(),
+                                thread_check_handoff.as_ref(),
                                 thread_planner_reference.as_deref(),
                             );
                         }
@@ -188,6 +203,14 @@ impl SessionBridge {
                         Err(_) => break,
                     }
                 }
+            })
+            .inspect_err(|_error| {
+                if let Some(handoff) = &check_handoff {
+                    crate::harness::execution_security::deactivate_implementation_retry_session(
+                        handoff,
+                        &binding.session_id,
+                    );
+                }
             })?;
         Ok(Self {
             stop,
@@ -195,6 +218,7 @@ impl SessionBridge {
             binding,
             socket_path,
             planner_reference,
+            check_handoff,
         })
     }
 }
@@ -213,155 +237,21 @@ impl Drop for SessionBridge {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+        if let Some(handoff) = &self.check_handoff {
+            crate::harness::execution_security::deactivate_implementation_retry_session(
+                handoff,
+                &self.binding.session_id,
+            );
+        }
         let _ = std::fs::remove_file(&self.socket_path);
     }
 }
 
-pub(super) fn call(
-    config_path: &Path,
-    binding: &SessionBinding,
-    command: &str,
-    timeout_seconds: u64,
-) -> anyhow::Result<ToolResponse> {
-    call_with_strategy(config_path, binding, command, timeout_seconds, None)
-}
-
-pub(super) fn call_with_strategy(
-    config_path: &Path,
-    binding: &SessionBinding,
-    command: &str,
-    timeout_seconds: u64,
-    diagnostic_strategy: Option<&str>,
-) -> anyhow::Result<ToolResponse> {
-    call_with_read_timeout(
-        config_path,
-        binding,
-        command,
-        timeout_seconds,
-        diagnostic_strategy,
-        Duration::from_secs(
-            timeout_seconds.clamp(
-                1,
-                crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS,
-            ) + crate::harness::execution_security::BRIDGE_RESPONSE_GRACE_SECONDS,
-        ),
-    )
-}
-
-fn call_with_read_timeout(
-    config_path: &Path,
-    binding: &SessionBinding,
-    command: &str,
-    timeout_seconds: u64,
-    diagnostic_strategy: Option<&str>,
-    read_timeout: Duration,
-) -> anyhow::Result<ToolResponse> {
-    let socket_path = config_path
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("MCP config has no private parent directory"))?
-        .join("e.sock");
-    let mut stream = UnixStream::connect(socket_path)?;
-    stream.set_read_timeout(Some(read_timeout))?;
-    let request = ToolRequest {
-        session_id: binding.session_id.clone(),
-        capability_id: binding.capability_id.clone(),
-        task_id: binding.task_id.clone(),
-        workspace_id: binding.workspace_id.clone(),
-        access: binding.access.clone(),
-        command: command.to_owned(),
-        timeout_seconds,
-        diagnostic_strategy: diagnostic_strategy.map(str::to_owned),
-    };
-    serde_json::to_writer(&mut stream, &request)?;
-    stream.write_all(b"\n")?;
-    stream.flush()?;
-    let mut line = Vec::new();
-    BufReader::new(stream)
-        .take((MESSAGE_LIMIT + 1) as u64)
-        .read_until(b'\n', &mut line)
-        .map_err(|error| {
-            if matches!(
-                error.kind(),
-                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-            ) {
-                anyhow::Error::new(super::SessionResponseReadTimeout(error))
-            } else {
-                anyhow::Error::new(error)
-            }
-        })?;
-    anyhow::ensure!(
-        line.len() <= MESSAGE_LIMIT,
-        "Execution tool response exceeds size limit"
-    );
-    Ok(serde_json::from_slice(&line)?)
-}
-
-pub(crate) fn request_dependency(
-    config_path: &Path,
-    binding: &SessionBinding,
-    need: crate::harness::DependencyNeed,
-) -> anyhow::Result<DependencyRelayStartResponse> {
-    let socket_path = config_path
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("MCP config has no private parent directory"))?
-        .join("e.sock");
-    let mut stream = UnixStream::connect(socket_path)?;
-    let request = DependencyRelayStart {
-        session_id: binding.session_id.clone(),
-        capability_id: binding.capability_id.clone(),
-        task_id: binding.task_id.clone(),
-        workspace_id: binding.workspace_id.clone(),
-        access: binding.access.clone(),
-        need,
-    };
-    serde_json::to_writer(&mut stream, &BridgeRequest::DependencyStart(request))?;
-    stream.write_all(b"\n")?;
-    stream.flush()?;
-    let mut line = Vec::new();
-    BufReader::new(stream)
-        .take(MESSAGE_LIMIT as u64 + 1)
-        .read_until(b'\n', &mut line)?;
-    anyhow::ensure!(
-        line.len() <= MESSAGE_LIMIT,
-        "Dependency relay response exceeds the limit"
-    );
-    serde_json::from_slice(&line).map_err(Into::into)
-}
-
-pub(super) fn request_planner_reference(
-    config_path: &Path,
-    binding: &SessionBinding,
-    planner_binding: &crate::artifacts::reference_selection::PlannerReferenceBinding,
-    offset: usize,
-) -> anyhow::Result<PlannerReferenceResponse> {
-    let socket_path = config_path
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("MCP config has no private parent directory"))?
-        .join("e.sock");
-    let mut stream = UnixStream::connect(socket_path)?;
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let request = PlannerReferenceRequest {
-        session_id: binding.session_id.clone(),
-        capability_id: binding.capability_id.clone(),
-        task_id: binding.task_id.clone(),
-        workspace_id: binding.workspace_id.clone(),
-        access: binding.access.clone(),
-        planner_binding: planner_binding.clone(),
-        offset,
-    };
-    serde_json::to_writer(&mut stream, &request)?;
-    stream.write_all(b"\n")?;
-    stream.flush()?;
-    let mut line = Vec::new();
-    BufReader::new(stream)
-        .take((MESSAGE_LIMIT + 1) as u64)
-        .read_until(b'\n', &mut line)?;
-    anyhow::ensure!(
-        line.len() <= MESSAGE_LIMIT,
-        "Planner reference chunk exceeds size limit"
-    );
-    Ok(serde_json::from_slice(&line)?)
-}
+mod client;
+pub(crate) use client::request_dependency;
+pub(super) use client::{
+    call, call_with_strategy, expire_retry_for_session, request_planner_reference,
+};
 
 #[cfg(test)]
 #[path = "session_bridge/teardown_tests.rs"]

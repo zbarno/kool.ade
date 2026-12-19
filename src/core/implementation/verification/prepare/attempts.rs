@@ -156,6 +156,9 @@ pub(super) fn run(
         let mut stage_out_archive_failure = check_handoff
             .as_ref()
             .and_then(crate::harness::execution_security::ImplementationCheckHandoff::take_stage_out_archive_failure);
+        let mut focused_deferral = check_handoff.as_ref().and_then(
+            crate::harness::execution_security::ImplementationCheckHandoff::take_focused_libtest_deferral,
+        );
         let outcome = match provider_result {
             Ok(outcome) => {
                 previous_provider_failure = None;
@@ -170,6 +173,8 @@ pub(super) fn run(
             }
             Err(error) => {
                 stage_out_archive_failure = None;
+                focused_deferral = None;
+                no_progress::clear_focused_deferral_sequence(&mut no_progress);
                 runner.remaining()?;
                 let detail = error.detail();
                 crate::artifacts::atomic_write(
@@ -267,13 +272,14 @@ pub(super) fn run(
         machine_repair_assignment = response.machine_repair_assignment;
         machine_repair_context = response.machine_repair_context;
         let blocked_report = response.blocked_report;
-        let no_progress_observation = no_progress::observe_report(
+        let no_progress_observation = no_progress::observe_report_with_focused_deferral(
             &mut no_progress,
             runner,
             dir,
             &state.task_repository,
             response.parsed.as_ref().ok(),
             stage_out_archive_failure,
+            focused_deferral.map(|signal| signal.names_sha256),
         )?;
         let report_path = response.report_path;
         let outcome = response.outcome;

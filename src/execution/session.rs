@@ -27,6 +27,9 @@ mod remote;
 mod remote_dependency;
 mod request;
 mod retry;
+#[cfg(test)]
+#[path = "session/retryguard_test_support.rs"]
+mod retryguard_test_support;
 mod run;
 mod rust_build;
 mod system_image;
@@ -162,6 +165,14 @@ impl ExecutionSession {
 
     pub fn authorization_generation(&self) -> &str {
         &self.authorization_generation
+    }
+
+    pub(crate) fn destination_sha(&self) -> Option<&str> {
+        self.destination_sha.as_deref()
+    }
+
+    pub(crate) fn execution_image_digest(&self) -> Result<String, ExecutionError> {
+        self.selected_image_digest()
     }
 
     pub(crate) fn authorization_verifier(

@@ -4,7 +4,53 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 #[cfg(any(unix, test))]
+mod command;
+#[cfg(any(unix, test))]
 mod failure_tracker;
+#[cfg(test)]
+use command::focused_test_filter;
+#[cfg(any(unix, test))]
+use command::{is_focused_offline_cargo_check, tracked_test_filter};
+#[cfg(any(unix, test))]
+pub(crate) use failure_tracker::FailureEvidence;
+#[cfg(test)]
+mod legacy;
+#[cfg(unix)]
+mod session_retry;
+#[cfg(test)]
+pub(crate) use legacy::{
+    check_before_focused_test, record_failed_focused_test_with_strategy_digest,
+    record_stage_out_archive_outcome, record_successful_focused_check,
+    record_successful_source_inspection,
+};
+#[cfg(unix)]
+pub(crate) use session_retry::{
+    activate_changed_source_retry_session, arm_changed_source_retry,
+    changed_source_retry_session_is_active, check_before_focused_test_for_session,
+    clear_changed_source_retry_for_session, deactivate_changed_source_retry_session,
+    expire_changed_source_retry_for_session, reconcile_focused_test_passes_for_session,
+    record_failed_focused_test_with_source,
+    record_failed_focused_test_with_strategy_digest_for_session,
+    record_stage_out_archive_outcome_for_session, record_successful_focused_check_for_session,
+    record_successful_source_inspection_for_session,
+};
+
+#[cfg(test)]
+pub(crate) fn reconcile_focused_test_passes(
+    buffer: &Handoff,
+    command: &str,
+    stdout: &str,
+    stderr: &str,
+) {
+    failure_tracker::clear_passed_focused_tests(buffer, command, stdout, stderr);
+}
+
+#[cfg(test)]
+pub(crate) fn test_focused_failure_snapshot(
+    buffer: &Handoff,
+) -> Vec<(String, u8, Option<[u8; 32]>)> {
+    failure_tracker::test_focused_failure_snapshot(buffer)
+}
 
 #[cfg(test)]
 mod tests;
@@ -13,10 +59,14 @@ mod tests;
 pub(crate) struct HandoffState {
     commands: Vec<String>,
     stage_out_archive_command: Option<[u8; 32]>,
+    focused_libtest_deferral: Option<[u8; 32]>,
+    // Execution-local membership lets a full run reconcile cases after tracker eviction.
+    focused_libtest_deferred_names: Option<Vec<String>>,
+    focused_libtest_deferral_generation: u64,
+    #[cfg(any(unix, test))]
+    active_bridge_session_id: Option<String>,
     #[cfg(any(unix, test))]
     failures: Vec<failure_tracker::FailedTest>,
-    #[cfg(any(unix, test))]
-    diagnostic_strategy: Option<[u8; 32]>,
     #[cfg(any(unix, test))]
     compiler_failure: Option<failure_tracker::CompilerFailure>,
 }
@@ -24,6 +74,11 @@ pub(crate) struct HandoffState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StageOutArchiveFailure {
     pub(crate) command_sha256: [u8; 32],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FocusedLibtestDeferral {
+    pub(crate) names_sha256: [u8; 32],
 }
 
 pub(crate) type Handoff = Arc<Mutex<HandoffState>>;
@@ -81,6 +136,16 @@ impl CheckHandoffGuard {
             .map(|command_sha256| StageOutArchiveFailure { command_sha256 })
     }
 
+    pub(crate) fn take_focused_libtest_deferral(&self) -> Option<FocusedLibtestDeferral> {
+        self.active
+            .commands
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .focused_libtest_deferral
+            .take()
+            .map(|names_sha256| FocusedLibtestDeferral { names_sha256 })
+    }
+
     #[cfg(test)]
     pub(crate) fn record_successful_command(&self, command: &str) {
         record_successful_focused_check(&self.active.commands, command, "", "");
@@ -111,39 +176,7 @@ impl Drop for CheckHandoffGuard {
     }
 }
 
-#[cfg(any(unix, test))]
-pub(crate) fn record_successful_focused_check(
-    buffer: &Handoff,
-    command: &str,
-    stdout: &str,
-    stderr: &str,
-) {
-    failure_tracker::clear_passed_focused_tests(buffer, command, stdout, stderr);
-    if !is_focused_offline_cargo_check(command) {
-        return;
-    }
-    let mut commands = buffer.lock().unwrap_or_else(|error| error.into_inner());
-    if commands.commands.len() < 8 && !commands.commands.iter().any(|saved| saved == command) {
-        commands.commands.push(command.to_owned());
-    }
-}
-
-#[cfg(unix)]
-pub(crate) fn record_stage_out_archive_outcome(buffer: &Handoff, command: &str, failed: bool) {
-    use sha2::Digest as _;
-    let command_sha256: [u8; 32] = sha2::Sha256::digest(command.as_bytes()).into();
-    let mut state = buffer.lock().unwrap_or_else(|error| error.into_inner());
-    if failed {
-        state.stage_out_archive_command = Some(command_sha256);
-    } else if state.stage_out_archive_command == Some(command_sha256)
-        || is_cargo_test_or_check_outcome(command)
-    {
-        state.stage_out_archive_command = None;
-    }
-}
-
-#[cfg(unix)]
-fn is_cargo_test_or_check_outcome(command: &str) -> bool {
+pub(super) fn is_cargo_test_or_check_outcome(command: &str) -> bool {
     let mut words = command.split_whitespace();
     if words.next() != Some("cargo") {
         return false;
@@ -160,119 +193,6 @@ fn is_cargo_test_or_check_outcome(command: &str) -> bool {
 }
 
 #[cfg(any(unix, test))]
-pub(crate) fn record_failed_focused_test(
-    buffer: &Handoff,
-    command: &str,
-    stdout: &str,
-    stderr: &str,
-) -> Option<String> {
-    failure_tracker::record_failed_focused_test(buffer, command, stdout, stderr)
-}
-
-#[cfg(unix)]
-pub(crate) fn check_before_focused_test(
-    buffer: &Handoff,
-    command: &str,
-    diagnostic_strategy: Option<&str>,
-) -> Option<String> {
-    failure_tracker::check_before_command(buffer, command, diagnostic_strategy)
-}
-
-#[cfg(unix)]
-pub(crate) fn record_successful_source_inspection(buffer: &Handoff, command: &str) {
-    failure_tracker::record_successful_source_inspection(buffer, command);
-}
-
-#[cfg(any(unix, test))]
-fn is_focused_offline_cargo_check(command: &str) -> bool {
-    focused_test_filter(command).is_some()
-        || matches!(
-            command.split(' ').collect::<Vec<_>>().as_slice(),
-            ["cargo", "check", "--locked", "--offline", "--tests"]
-                | [
-                    "cargo",
-                    "+1.98.1",
-                    "check",
-                    "--locked",
-                    "--offline",
-                    "--tests"
-                ]
-        )
-}
-
-#[cfg(any(unix, test))]
-fn focused_test_filter(command: &str) -> Option<&str> {
-    focused_test_filter_with_limit(command, 100)
-}
-
-#[cfg(any(unix, test))]
-fn tracked_test_filter(command: &str) -> Option<&str> {
-    focused_test_filter_with_limit(command, 160)
-}
-
-#[cfg(any(unix, test))]
-fn focused_test_filter_with_limit(command: &str, max_filter_len: usize) -> Option<&str> {
-    if !command.is_ascii()
-        || command.len() > 320
-        || command.trim() != command
-        || command.contains([
-            '\n', '\r', '\t', ';', '|', '&', '>', '<', '`', '$', '\\', '\'',
-        ])
-        || command.contains("  ")
-    {
-        return None;
-    }
-    let words = command.split(' ').collect::<Vec<_>>();
-    match words.as_slice() {
-        ["cargo", "test", "--locked", "--offline", "--lib", filter]
-        | [
-            "cargo",
-            "+1.98.1",
-            "test",
-            "--locked",
-            "--offline",
-            "--lib",
-            filter,
-        ] if safe_test_filter(filter, max_filter_len) => Some(filter),
-        _ => None,
-    }
-}
-
-#[cfg(any(unix, test))]
-fn safe_test_filter(filter: &str, max_len: usize) -> bool {
-    !filter.is_empty()
-        && filter.len() <= max_len
-        && (filter.contains('_') || filter.contains("::"))
-        && filter.split("::").all(|part| {
-            !part.is_empty()
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        })
-        && crate::harness::safe_activity_text(filter) == filter
-        && !contains_token_marker(filter)
-        && filter
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b':')
-}
-
-#[cfg(any(unix, test))]
-fn contains_token_marker(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
-    [
-        "ghp_",
-        "gho_",
-        "ghu_",
-        "ghs_",
-        "ghr_",
-        "github_pat_",
-        "xoxb-",
-        "xoxp-",
-        "aiza",
-        "ya29.",
-        "sk-",
-    ]
-    .iter()
-    .any(|marker| lower.contains(marker))
-        || (value.len() >= 48 && value.starts_with("eyJ") && value.matches('.').count() >= 2)
+pub(crate) fn focused_diagnostic_strategy_digest(strategy: Option<&str>) -> Option<[u8; 32]> {
+    strategy.and_then(failure_tracker::strategy_digest)
 }

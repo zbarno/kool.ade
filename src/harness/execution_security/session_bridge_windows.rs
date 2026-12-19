@@ -72,6 +72,13 @@ pub(super) fn call_with_strategy(
     anyhow::bail!("Docker execution sessions are unavailable on Windows")
 }
 
+pub(super) fn expire_retry_for_session(
+    _config_path: &Path,
+    _binding: &SessionBinding,
+) -> anyhow::Result<()> {
+    anyhow::bail!("Application session retry expiry is unavailable on Windows")
+}
+
 pub(crate) fn stage_cache(
     _config_path: &Path,
     _binding: &SessionBinding,

@@ -32,7 +32,7 @@ fn delayed_bridge_response_uses_the_injected_socket_read_timeout() {
         target_arch: None,
     };
 
-    let error = match call_with_read_timeout(
+    let error = match super::client::call_with_read_timeout(
         &directory.path().join("server.json"),
         &binding,
         "true",

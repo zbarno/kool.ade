@@ -96,8 +96,8 @@ fn bound_session_bridge_defers_repeated_libtest_failures_and_resets_on_strategy_
         false,
         "test parser::accepts_header_and_body ... FAILED\ntest result: FAILED. 0 passed; 1 failed",
     );
-    assert!(record_check_outcome(&buffer, first_command, &failed).is_none());
-    assert!(record_check_outcome(&buffer, overlapping_command, &failed).is_some());
+    assert!(record_check_outcome(&buffer, first_command, &failed, None, None).is_none());
+    assert!(record_check_outcome(&buffer, overlapping_command, &failed, None, None).is_some());
 
     let config_path = scratch.path().join("mcp-config.json");
     for command in [first_command, overlapping_command] {
@@ -122,9 +122,16 @@ fn bound_session_bridge_defers_repeated_libtest_failures_and_resets_on_strategy_
     // This synthetic backend exit status exercises bridge completion only;
     // it has no libtest records and is not treated as a test pass.
     assert_eq!(strategy_call.exit_code, Some(0));
+    assert!(
+        preflight_tool_request(
+            &tool_request(&bridge.binding, first_command),
+            &bridge.binding,
+            Some(&buffer),
+        )
+        .unwrap()
+        .is_some()
+    );
 
-    assert!(record_check_outcome(&buffer, first_command, &failed).is_none());
-    assert!(record_check_outcome(&buffer, overlapping_command, &failed).is_some());
     let zero_tests = synthetic_output(
         Some(0),
         None,
@@ -132,7 +139,16 @@ fn bound_session_bridge_defers_repeated_libtest_failures_and_resets_on_strategy_
         false,
         "test result: ok. 0 passed; 0 failed",
     );
-    assert!(record_check_outcome(&buffer, overlapping_command, &zero_tests).is_none());
+    assert!(record_check_outcome(&buffer, overlapping_command, &zero_tests, None, None).is_none());
+    let unchanged_retry = preflight_tool_request(
+        &tool_request(&bridge.binding, first_command),
+        &bridge.binding,
+        Some(&buffer),
+    )
+    .unwrap()
+    .expect("zero libtest cases cannot reset the repeated failure");
+    assert!(unchanged_retry.is_error);
+    assert!(unchanged_retry.exit_code.is_none());
     assert!(
         preflight_tool_request(
             &tool_request(&bridge.binding, first_command),
@@ -149,7 +165,7 @@ fn bound_session_bridge_defers_repeated_libtest_failures_and_resets_on_strategy_
         false,
         "test parser::accepts_header_and_body ... ok\ntest result: ok. 1 passed; 0 failed",
     );
-    assert!(record_check_outcome(&buffer, overlapping_command, &passed_test).is_none());
+    assert!(record_check_outcome(&buffer, overlapping_command, &passed_test, None, None).is_none());
     assert!(
         preflight_tool_request(
             &tool_request(&bridge.binding, first_command),
@@ -208,11 +224,73 @@ fn infrastructure_timeout_and_cancellation_results_never_enter_the_failure_track
             stdout,
         ),
     ] {
-        assert!(record_check_outcome(&buffer, command, &output).is_none());
+        assert!(record_check_outcome(&buffer, command, &output, None, None).is_none());
     }
     assert!(
         crate::harness::execution_security::check_implementation_focused_test(
             &buffer, command, None
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn mixed_libtest_exit_clears_exact_passes_then_tracks_failures_without_success_credit() {
+    // Production boundary: bridge execution outcomes reconcile names against
+    // the shared handoff state. This verifies the mixed-exit branch and gate
+    // receipt behavior beyond the parser unit tests; no Docker or SSH, low setup.
+    let workspace_id = "project:task:source";
+    let _guard =
+        crate::harness::execution_security::ImplementationCheckHandoff::begin(workspace_id);
+    let buffer =
+        crate::harness::execution_security::ImplementationCheckHandoff::bridge_buffer(workspace_id)
+            .unwrap();
+    let a = "cargo test --locked --offline --lib parser::accepts_a";
+    let b = "cargo test --locked --offline --lib parser::accepts_b";
+    let broad = "cargo test --locked --offline --lib parser::accepts";
+    let fail_a = synthetic_output(
+        Some(101),
+        None,
+        false,
+        false,
+        "test parser::accepts_a ... FAILED\ntest result: FAILED. 0 passed; 1 failed",
+    );
+    let fail_b = synthetic_output(
+        Some(101),
+        None,
+        false,
+        false,
+        "test parser::accepts_b ... FAILED\ntest result: FAILED. 0 passed; 1 failed",
+    );
+    for _ in 0..2 {
+        record_check_outcome(&buffer, a, &fail_a, None, None);
+        record_check_outcome(&buffer, b, &fail_b, None, None);
+    }
+
+    let mixed = synthetic_output(
+        Some(101),
+        None,
+        false,
+        false,
+        "test parser::accepts_a ... ok\ntest parser::accepts_b ... FAILED\ntest result: FAILED. 1 passed; 1 failed",
+    );
+    let strategy = [7; 32];
+    assert!(record_check_outcome(&buffer, broad, &mixed, Some(strategy), None).is_none());
+
+    assert_eq!(
+        crate::harness::execution_security::test_implementation_focused_failure_snapshot(&buffer),
+        vec![("parser::accepts_b".to_owned(), 1, Some(strategy))]
+    );
+    assert!(_guard.commands().is_empty());
+    assert!(
+        crate::harness::execution_security::check_implementation_focused_test(&buffer, a, None)
+            .is_none()
+    );
+    assert!(
+        crate::harness::execution_security::check_implementation_focused_test(
+            &buffer,
+            b,
+            Some("inspect the second parser case")
         )
         .is_none()
     );

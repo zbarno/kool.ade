@@ -2,7 +2,9 @@ use super::{BridgeRequest, CACHE_HEADER_LIMIT, MESSAGE_LIMIT, SessionBinding, To
 mod capacity;
 mod check_handoff;
 mod dependency;
+mod request_auth;
 mod response;
+mod retryguard;
 mod stage_out_diagnostic;
 use crate::execution::session::ExecutionSession;
 #[cfg(test)]
@@ -10,6 +12,7 @@ use capacity::retry_until_deadline;
 use capacity::run_tool_command_with_capacity_retry;
 use check_handoff::preflight_tool_request;
 use dependency::prepare_remote_dependency;
+use request_auth::clear_retry_for_authenticated_non_tool;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
@@ -42,7 +45,15 @@ pub(super) fn serve_request(
         "Execution request header exceeds size limit"
     );
     let request: BridgeRequest = serde_json::from_slice(&line)?;
+    clear_retry_for_authenticated_non_tool(line.len(), &request, binding, check_handoff)?;
     let request = match request {
+        BridgeRequest::RetryExpiry(request) => {
+            anyhow::ensure!(
+                line.len() <= MESSAGE_LIMIT,
+                "Retry expiry request exceeds size limit"
+            );
+            return check_handoff::serve_retry_expiry(&mut stream, request, binding, check_handoff);
+        }
         BridgeRequest::PlannerReference(request) => {
             anyhow::ensure!(
                 line.len() <= MESSAGE_LIMIT,
@@ -153,6 +164,10 @@ pub(super) fn serve_request(
             return Ok(());
         }
         BridgeRequest::DependencyStart(request) => {
+            anyhow::ensure!(
+                line.len() <= MESSAGE_LIMIT,
+                "Dependency relay request exceeds size limit"
+            );
             verify_binding(
                 &request.session_id,
                 &request.capability_id,
@@ -179,6 +194,15 @@ pub(super) fn serve_request(
             request
         }
     };
+    if cancel.load(Ordering::Acquire)
+        && let Some(handoff) = check_handoff
+    {
+        crate::harness::execution_security::expire_implementation_changed_source_retry_for_session(
+            handoff,
+            "",
+            &binding.session_id,
+        );
+    }
     if let Some(response) = preflight_tool_request(&request, binding, check_handoff)? {
         serde_json::to_writer(&mut stream, &response)?;
         stream.write_all(b"\n")?;
@@ -207,7 +231,18 @@ pub(super) fn serve_request(
     let output = run_tool_command_with_capacity_retry(session, &request.command, timeout, cancel);
     done.store(true, Ordering::Release);
     let _ = cancel_watcher.join();
-    let response = response::tool_response(&request.command, output, check_handoff);
+    let strategy_digest =
+        crate::harness::execution_security::implementation_diagnostic_strategy_digest(
+            request.diagnostic_strategy.as_deref(),
+        );
+    let response = response::tool_response_for_session(
+        &request.command,
+        strategy_digest,
+        output,
+        session,
+        binding,
+        check_handoff,
+    );
     serde_json::to_writer(&mut stream, &response)?;
     stream.write_all(b"\n")?;
     stream.flush()?;

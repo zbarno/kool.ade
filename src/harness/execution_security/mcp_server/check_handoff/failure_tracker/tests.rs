@@ -1,4 +1,5 @@
 use super::super::HandoffState;
+use super::libtest_output::safe_test_name;
 use super::*;
 
 fn buffer() -> Handoff {
@@ -27,21 +28,81 @@ fn repeated_failures_across_overlapping_filters_block_the_next_run() {
 }
 
 #[test]
-fn changed_strategy_unblocks_without_retaining_strategy_or_raw_output() {
+fn changed_strategy_resets_only_the_intersecting_case_without_retaining_raw_output() {
     let buffer = buffer();
     let output = "test parser::accepts_header_and_body ... FAILED\nAuthorization: Bearer secret";
     record_failed_focused_test(&buffer, A, output, "");
     record_failed_focused_test(&buffer, B, output, "");
-    assert!(check_before_command(&buffer, A, Some("derive values from protocol bounds")).is_none());
+    let strategy = "derive values from protocol bounds";
+    assert!(check_before_command(&buffer, A, Some(strategy)).is_none());
+    record_failed_focused_test_with_strategy_digest(
+        &buffer,
+        A,
+        output,
+        "",
+        strategy_digest(strategy),
+    );
     let state = buffer.lock().unwrap();
-    assert_eq!(state.failures.len(), 0);
+    assert_eq!(state.failures.len(), 1);
+    assert_eq!(state.failures[0].failures, 1);
+    assert_eq!(
+        state.failures[0].diagnostic_strategy,
+        strategy_digest(strategy)
+    );
     assert!(
         state
             .failures
             .iter()
             .all(|failure| !failure.name.contains("secret"))
     );
-    assert!(state.diagnostic_strategy.is_some());
+}
+
+#[test]
+fn unrelated_and_alternating_strategies_preserve_each_repeated_case() {
+    let buffer = buffer();
+    let a = "cargo test --locked --offline --lib parser::accepts_header";
+    let b = "cargo test --locked --offline --lib serializer::writes_header";
+    let a_failure = "test parser::accepts_header ... FAILED";
+    let b_failure = "test serializer::writes_header ... FAILED";
+    record_failed_focused_test(&buffer, a, a_failure, "");
+    record_failed_focused_test(&buffer, a, a_failure, "");
+    record_failed_focused_test(&buffer, b, b_failure, "");
+    record_failed_focused_test(&buffer, b, b_failure, "");
+
+    let strategy_b = "inspect serializer contract";
+    let digest_b = strategy_digest(strategy_b);
+    assert!(check_before_command(&buffer, b, Some(strategy_b)).is_none());
+    record_failed_focused_test_with_strategy_digest(&buffer, b, b_failure, "", digest_b);
+    assert!(check_before_command(&buffer, a, None).is_some());
+    assert!(check_before_command(&buffer, b, Some(strategy_b)).is_none());
+    record_failed_focused_test_with_strategy_digest(&buffer, b, b_failure, "", digest_b);
+    assert!(check_before_command(&buffer, b, Some(strategy_b)).is_some());
+
+    let strategy_a = "derive parser inputs";
+    let digest_a = strategy_digest(strategy_a);
+    assert!(check_before_command(&buffer, a, Some(strategy_a)).is_none());
+    record_failed_focused_test_with_strategy_digest(&buffer, a, a_failure, "", digest_a);
+    assert!(check_before_command(&buffer, a, Some(strategy_a)).is_none());
+    record_failed_focused_test_with_strategy_digest(&buffer, a, a_failure, "", digest_a);
+    assert!(check_before_command(&buffer, a, Some(strategy_a)).is_some());
+}
+
+#[test]
+fn failed_case_remembers_strategy_across_alternating_unrelated_filters() {
+    let buffer = buffer();
+    let a = "cargo test --locked --offline --lib parser::accepts_header";
+    let unrelated = "cargo test --locked --offline --lib serializer::writes_header";
+    let output = "test parser::accepts_header ... FAILED";
+    let strategy = "derive parser inputs from the contract";
+    record_failed_focused_test(&buffer, a, output, "");
+    record_failed_focused_test(&buffer, a, output, "");
+
+    assert!(check_before_command(&buffer, a, Some(strategy)).is_none());
+    assert!(check_before_command(&buffer, unrelated, Some("inspect serializer inputs")).is_none());
+    let digest = strategy_digest(strategy);
+    record_failed_focused_test_with_strategy_digest(&buffer, a, output, "", digest);
+    record_failed_focused_test_with_strategy_digest(&buffer, a, output, "", digest);
+    assert!(check_before_command(&buffer, a, Some(strategy)).is_some());
 }
 
 #[test]
@@ -49,10 +110,24 @@ fn unchanged_strategy_does_not_unblock_a_repeated_failure() {
     let buffer = buffer();
     let strategy = "derive inputs from boundary contract";
     let output = "test parser::accepts_header_and_body ... FAILED";
+    let digest = strategy_digest(strategy);
     assert!(check_before_command(&buffer, A, Some(strategy)).is_none());
-    record_failed_focused_test(&buffer, A, output, "");
+    record_failed_focused_test_with_strategy_digest(&buffer, A, output, "", digest);
     record_failed_focused_test(&buffer, B, output, "");
     assert!(check_before_command(&buffer, A, Some(strategy)).is_some());
+}
+
+#[test]
+fn allowed_strategy_is_remembered_even_when_no_matching_test_is_reported() {
+    let buffer = buffer();
+    let strategy = "inspect the parser boundary and choose representative cases";
+    let output = "test parser::accepts_header ... FAILED";
+    record_failed_focused_test(&buffer, A, output, "");
+    record_failed_focused_test(&buffer, A, output, "");
+
+    assert!(check_before_command(&buffer, A, Some(strategy)).is_none());
+    assert!(check_before_command(&buffer, A, Some(strategy)).is_some());
+    assert_eq!(buffer.lock().unwrap().failures[0].failures, 2);
 }
 
 #[test]
@@ -71,6 +146,13 @@ fn long_exact_filter_tracks_broad_failures_requires_new_strategy_and_keeps_succe
     let deferred = check_before_command(&buffer, &exact, None).unwrap();
     assert!(deferred.contains("Inspect the failure"));
     assert!(deferred.contains("verify that the intended edits actually applied"));
+    assert!(deferred.contains("After changing the source, run a successful standalone"));
+    assert!(deferred.contains("`cargo check --locked --offline --tests`"));
+    assert!(deferred.contains("immediately issue exactly one focused test retry"));
+    assert!(deferred.contains("exact filter from the most recent failed focused test command"));
+    assert!(deferred.contains("Do not narrow that filter"));
+    assert!(deferred.contains("consumes the one-time retry opportunity without running a test"));
+    assert!(deferred.contains("with no intervening command"));
 
     super::super::record_successful_focused_check(
         &buffer,
@@ -200,3 +282,12 @@ fn malformed_or_unrelated_records_do_not_count_and_successful_runs_are_not_failu
 
 #[path = "tests/compiler.rs"]
 mod compiler;
+
+#[path = "tests/strategy.rs"]
+mod strategy;
+
+#[path = "tests/retryguard.rs"]
+mod retryguard;
+
+#[path = "tests/reconcile.rs"]
+mod reconcile;

@@ -35,6 +35,42 @@ pub(super) fn bound(c: CorrectionContext<'_>) -> (String, String, String) {
     )
 }
 
+pub(super) fn fit(c: &CorrectionContext<'_>, budget: usize) -> (String, String, String) {
+    let total = c.prior_failure.len() + c.feedback.len() + c.previous_response.len();
+    if total <= budget {
+        return bound(CorrectionContext {
+            prior_failure: c.prior_failure,
+            feedback: c.feedback,
+            previous_response: c.previous_response,
+        });
+    }
+
+    // Compact the worker response and stale failure first. Spend the remaining
+    // bytes on current feedback, which carries the latest corrective action.
+    let response_budget = c.previous_response.len().min(1024).min(budget / 8);
+    let prior_budget = c.prior_failure.len().min(1024).min(budget / 8);
+    let feedback_budget = budget.saturating_sub(response_budget + prior_budget);
+    let feedback = fit_feedback(c.feedback, feedback_budget);
+    let prior_budget = prior_budget.min(budget.saturating_sub(feedback.len() + response_budget));
+    let prior = bounded_prior_failure(c.prior_failure, prior_budget);
+    let response_budget = response_budget.min(budget.saturating_sub(feedback.len() + prior.len()));
+    let response = excerpt(c.previous_response, response_budget);
+    (prior, feedback, response)
+}
+
+fn fit_feedback(input: &str, budget: usize) -> String {
+    let excerpt = feedback_excerpt(input, budget);
+    if excerpt.len() <= budget {
+        excerpt
+    } else {
+        excerpt_of_excerpt(&excerpt, budget)
+    }
+}
+
+fn excerpt_of_excerpt(input: &str, budget: usize) -> String {
+    excerpt(input, budget)
+}
+
 pub(super) fn bounded_diagnostic(input: &str) -> String {
     feedback_excerpt(input, MAX_CONTEXT_BYTES)
 }
@@ -90,6 +126,10 @@ fn excerpt(input: &str, budget: usize) -> String {
     )
 }
 
+pub(super) fn compact_diagnostic(input: &str, budget: usize) -> String {
+    excerpt(input, budget)
+}
+
 fn char_boundary_at_or_after(input: &str, index: usize) -> usize {
     input
         .char_indices()
@@ -106,6 +146,10 @@ fn char_boundary_at_or_before(input: &str, index: usize) -> usize {
         .last()
         .unwrap_or(0)
 }
+
+#[cfg(test)]
+#[path = "correction_context/adaptive_fit.rs"]
+mod adaptive_fit;
 
 #[cfg(test)]
 mod tests {

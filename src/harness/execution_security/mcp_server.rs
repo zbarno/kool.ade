@@ -11,13 +11,28 @@ mod resource;
 mod tools;
 
 pub(crate) use check_handoff::CheckHandoffGuard;
+#[cfg(unix)]
+pub(crate) use check_handoff::FailureEvidence;
 pub(crate) use check_handoff::StageOutArchiveFailure;
 #[cfg(unix)]
 pub(crate) use check_handoff::{
-    Handoff, check_before_focused_test, record_failed_focused_test,
+    Handoff, activate_changed_source_retry_session, arm_changed_source_retry,
+    changed_source_retry_session_is_active, check_before_focused_test_for_session,
+    clear_changed_source_retry_for_session, deactivate_changed_source_retry_session,
+    expire_changed_source_retry_for_session, focused_diagnostic_strategy_digest,
+    reconcile_focused_test_passes_for_session, record_failed_focused_test_with_source,
+    record_failed_focused_test_with_strategy_digest_for_session,
+    record_stage_out_archive_outcome_for_session, record_successful_focused_check_for_session,
+    record_successful_source_inspection_for_session,
+};
+#[cfg(test)]
+pub(crate) use check_handoff::{
+    check_before_focused_test, record_failed_focused_test_with_strategy_digest,
     record_stage_out_archive_outcome, record_successful_focused_check,
     record_successful_source_inspection,
 };
+#[cfg(test)]
+pub(crate) use check_handoff::{reconcile_focused_test_passes, test_focused_failure_snapshot};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
