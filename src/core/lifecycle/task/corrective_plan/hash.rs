@@ -95,4 +95,51 @@ fn checklist_digest_preserves_ordinary_hash_and_anchors_failed_mapping_after_rel
     failed.bindings[0].finding_id = "finding-b".into();
     failed.bindings[1].finding_id = "finding-a".into();
     assert_ne!(original, plan_items_sha256(&items, Some(&failed)).unwrap());
+
+    let changed_item = |item: &CorrectivePlanItemV1, test_name: &str| CorrectivePlanItemV1 {
+        item_uid: item.item_uid.clone(),
+        instruction: format!(
+            "{} require-source-change=src/example.rs require-new-rust-test={test_name}",
+            item.instruction
+        ),
+    };
+    let mut mixed = failed.clone();
+    mixed.failed_item_indexes = vec![0];
+    mixed.prior_plan.failed_checklist = Some(Box::new(failed.clone()));
+    let proof_item = |item: &CorrectivePlanItemV1, test_name: &str| CorrectivePlanItemV1 {
+        item_uid: item.item_uid.clone(),
+        instruction: format!(
+            "require-new-rust-tests Replace the prior instruction with a focused regression require-source-change=src/example.rs require-new-rust-test={test_name} require-test-calls=_verify_repaired,_assert_repaired"
+        ),
+    };
+    let mixed_items = vec![
+        proof_item(&items[0], "_proof_repairs_first"),
+        items[1].clone(),
+    ];
+    assert!(super::failed_checklist::revised_items_match_for_contract(
+        &mixed,
+        &mixed_items
+    ));
+
+    let all_failed_items = vec![
+        changed_item(&items[0], "repairs_first"),
+        changed_item(&items[1], "repairs_second"),
+    ];
+    assert!(super::failed_checklist::revised_items_match_for_contract(
+        &failed,
+        &all_failed_items
+    ));
+
+    let mut named_passed = mixed;
+    named_passed.prior_plan.items[1]
+        .instruction
+        .push_str(" require-new-rust-test=already_present_at_reviewed_head");
+    let named_passed_items = vec![
+        proof_item(&named_passed.prior_plan.items[0], "_proof_repairs_first"),
+        named_passed.prior_plan.items[1].clone(),
+    ];
+    assert!(!super::failed_checklist::revised_items_match_for_contract(
+        &named_passed,
+        &named_passed_items
+    ));
 }

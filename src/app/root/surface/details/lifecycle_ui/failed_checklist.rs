@@ -1,6 +1,6 @@
 use crate::{
     app::session::Project,
-    core::lifecycle::{GateActor, GateDecision, TaskPhase, TaskRecord},
+    core::lifecycle::TaskRecord,
     ui::task_detail::{FailedChecklistItemView, FailedChecklistView},
 };
 use std::{
@@ -11,6 +11,11 @@ use std::{
     },
     time::{Duration, Instant},
 };
+mod eligibility;
+
+pub(super) fn allows_evidence_correction_action(view: &FailedChecklistView) -> bool {
+    eligibility::allows_evidence_correction_action(view)
+}
 
 struct Cache {
     successful: HashMap<String, (Instant, FailedChecklistView)>,
@@ -29,7 +34,7 @@ pub(super) fn for_task(
     ticket: &str,
     task: &TaskRecord,
 ) -> Option<FailedChecklistView> {
-    if !eligible(task) {
+    if !eligibility::eligible(task) {
         return None;
     }
     let subject = task.reviewed_code_subject_sha256.as_deref()?;
@@ -162,55 +167,6 @@ fn insert_retry(state: &mut Cache, key: String, retry_at: Instant) {
     state.retry_after.insert(key, retry_at);
 }
 
-fn eligible(task: &TaskRecord) -> bool {
-    let (Some(plan), Some(grant), Some(review)) = (
-        task.corrective_plan.as_ref(),
-        task.consolidated_repair.as_ref(),
-        task.code_review.as_ref(),
-    ) else {
-        return false;
-    };
-    task.validate().is_ok()
-        && task.phase == TaskPhase::Repairing
-        && plan.failed_checklist.is_none()
-        && plan.prior_grant.task_uid == task.task_uid
-        && plan.decision_uid == grant.direction_decision_uid
-        && review.receipt_uid != plan.rejected_receipt_uid
-        && task.reviewed_code_head_sha.as_deref() != Some(plan.rejected_head_sha.as_str())
-        && task.implementation_sha256.as_deref() != Some(plan.rejected_diff_sha256.as_str())
-        && task.reviewed_code_subject_sha256.as_deref()
-            != Some(plan.rejected_subject_sha256.as_str())
-        && grant.consumed
-        && grant.corrective_plan.is_some()
-        && task.review_history.len() == task.max_review_history()
-        && task.review_history.last() == Some(review)
-        && review.actor == GateActor::IndependentReviewer
-        && review.decision == GateDecision::ChangesRequested
-        && review.subject_uid == task.task_uid
-        && review.validate().is_ok()
-        && review.recorded_at_unix_ms > grant.direction_created_at_unix_ms
-        && task.review_history[..task.review_history.len().saturating_sub(1)]
-            .iter()
-            .all(|prior| {
-                prior.recorded_at_unix_ms < review.recorded_at_unix_ms
-                    && prior.receipt_uid != review.receipt_uid
-                    && prior.subject_sha256 != review.subject_sha256
-                    && prior.reviewer_run_id != review.reviewer_run_id
-                    && prior.reviewer_session_id != review.reviewer_session_id
-            })
-        && review.reviewer_run_id.is_some()
-        && review.reviewer_session_id.is_some()
-        && task
-            .reviewed_code_head_sha
-            .as_deref()
-            .is_some_and(|sha| sha.len() == 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        && task
-            .reviewed_code_subject_sha256
-            .as_deref()
-            .is_some_and(|sha| sha.len() == 64 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        && task.implementation_sha256.as_deref() == Some(review.subject_sha256.as_str())
-}
-
 fn load_view(
     planning_store: crate::artifacts::planning_store::PlanningStore,
     ticket: &str,
@@ -220,6 +176,31 @@ fn load_view(
     let evidence =
         crate::core::implementation::failed_checklist_evidence(&planning_store, ticket, task)
             .ok()?;
+    let evidence_correction = plan
+        .failed_checklist
+        .as_ref()
+        .is_some_and(|failed| failed.prior_plan.failed_checklist.is_none());
+    if plan.failed_checklist.is_some() && !evidence_correction {
+        return None;
+    }
+    let alias_proofs = evidence
+        .alias_proofs
+        .iter()
+        .map(
+            |proof| crate::ui::task_detail::FailedChecklistAliasProofView {
+                item_index: proof.item_index,
+                item_uid: proof.item_uid.clone(),
+                changed_path: proof.changed_path.clone(),
+                test_name: proof.test_name.clone(),
+                source_blob_sha256: proof.source_blob_sha256.clone(),
+            },
+        )
+        .collect::<Vec<_>>();
+    if evidence_correction && alias_proofs.is_empty()
+        || !evidence_correction && !alias_proofs.is_empty()
+    {
+        return None;
+    }
     let review = task.code_review.as_ref()?;
     if !review
         .evidence_refs
@@ -288,11 +269,34 @@ fn load_view(
     if !findings_by_item.is_empty() || !items.iter().any(|item| !item.finding_ids.is_empty()) {
         return None;
     }
+    if evidence_correction && !proofs_bind_failed_items(&plan.items, &items, &alias_proofs) {
+        return None;
+    }
     Some(FailedChecklistView {
         prior_decision_uid: plan.decision_uid.clone(),
         review_sha256: evidence.review_sha256,
+        evidence_correction,
+        alias_proofs,
         items,
     })
+}
+
+fn proofs_bind_failed_items(
+    plan_items: &[crate::core::lifecycle::CorrectivePlanItemV1],
+    items: &[FailedChecklistItemView],
+    proofs: &[crate::ui::task_detail::FailedChecklistAliasProofView],
+) -> bool {
+    !proofs.is_empty()
+        && proofs.iter().all(|proof| {
+            plan_items
+                .get(usize::from(proof.item_index))
+                .is_some_and(|item| item.item_uid == proof.item_uid)
+                && items
+                    .get(usize::from(proof.item_index))
+                    .is_some_and(|item| {
+                        item.prior_item_uid == proof.item_uid && !item.finding_ids.is_empty()
+                    })
+        })
 }
 
 #[cfg(test)]

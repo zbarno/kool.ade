@@ -1,4 +1,7 @@
 use super::super::*;
+mod evidence_correction;
+mod ordinary_amendment;
+use ordinary_amendment::{build_revised_instructions, valid_binding};
 
 pub(super) fn paint(
     ui: &mut egui::Ui,
@@ -8,10 +11,17 @@ pub(super) fn paint(
     checklist: &crate::ui::task_detail::FailedChecklistView,
 ) {
     ui.separator();
-    ui.label(RichText::new("Amend the rejected checklist").strong());
-    ui.label(
-        "Explicit approval authorizes one changed candidate. The Manager may claim and dispatch it on the next tick; a separate validated claim is required. This does not approve completion, QA, or a pull request.",
-    );
+    let title = if checklist.evidence_correction {
+        "Correct rejected checklist evidence"
+    } else {
+        "Amend the rejected checklist"
+    };
+    ui.label(RichText::new(title).strong());
+    ui.label(if checklist.evidence_correction {
+        "A failed item used a direct test alias rejected by the current validator. Explicit approval authorizes one changed candidate, followed by a fresh independent review and all normal verification and QA gates. Rejection is terminal. This does not approve completion or a pull request."
+    } else {
+        "Explicit approval authorizes one changed candidate. The Manager may claim and dispatch it on the next tick; a separate validated claim is required. This does not approve completion, QA, or a pull request."
+    });
     if !valid_binding(checklist) {
         ui.label(
             RichText::new("The checklist review details are invalid; no amendment can be sent.")
@@ -25,9 +35,25 @@ pub(super) fn paint(
         "Review receipt SHA-256: {}",
         checklist.review_sha256
     ));
+    if checklist.evidence_correction {
+        ui.label("Trusted direct-alias proof from the reviewed source blob:");
+        for proof in &checklist.alias_proofs {
+            ui.label(format!(
+                "Failed item {}: {} in {} (source blob SHA-256 {})",
+                usize::from(proof.item_index) + 1,
+                proof.test_name,
+                proof.changed_path,
+                proof.source_blob_sha256
+            ));
+        }
+    }
 
     let control_id = egui::Id::new((
-        "failed_checklist_amendment",
+        if checklist.evidence_correction {
+            "failed_checklist_evidence_correction"
+        } else {
+            "failed_checklist_amendment"
+        },
         state.ticket,
         binding.task_uid.as_str(),
         binding.task_revision,
@@ -69,15 +95,21 @@ pub(super) fn paint(
                         ui.label("Passed in the rejected review; this instruction will be preserved unchanged.");
                     } else {
                         ui.label(format!("Failed review findings: {}", item.finding_ids.join(", ")));
-                        ui.label(format!("Resolution addition for failed item {}", index + 1));
+                        let field_label = if checklist.evidence_correction {
+                            format!("Complete replacement instructions for failed item {}", index + 1)
+                        } else {
+                            format!("Resolution addition for failed item {}", index + 1)
+                        };
+                        ui.label(field_label);
                         ui.push_id((control_id, item.prior_item_uid.as_str()), |ui| {
                             let response = ui.add(
                                 egui::TextEdit::multiline(&mut additions[index])
                                     .desired_width(f32::INFINITY)
-                                    .hint_text(format!(
-                                        "Resolution addition for failed item {}: append a specific resolution…",
-                                        index + 1
-                                    )),
+                                    .hint_text(if checklist.evidence_correction {
+                                        "Replace the entire failed instruction; include fresh test, source-change, and test-call markers…".to_owned()
+                                    } else {
+                                        format!("Resolution addition for failed item {}: append a specific resolution…", index + 1)
+                                    }),
                             );
                             additions_changed |= response.changed();
                         });
@@ -86,13 +118,63 @@ pub(super) fn paint(
             }
         });
 
-    let revised = build_revised_instructions(checklist, &additions).ok();
+    let revised = if checklist.evidence_correction {
+        evidence_correction::build_instructions(checklist, &additions)
+    } else {
+        build_revised_instructions(checklist, &additions)
+    }
+    .ok();
     if additions_changed
         || !approval_matches_candidate(approved, approved_candidate.as_ref(), revised.as_ref())
     {
         approved = false;
     }
-    ui.label("Each failed item needs a specific resolution, exactly one valid require-source-change=src/path.rs marker, and one unique require-new-rust-test=rust_identifier marker. The original require-new-rust-tests requirement is preserved.");
+    if checklist.evidence_correction {
+        ui.label("Replace every failed instruction in full. Each replacement needs a fresh unique require-new-rust-test=rust_identifier, require-source-change=src/file.rs, and require-test-calls=ident1,ident2. Passed instructions remain identical. The application revalidates the exact rejected head, diff, review, Manager dispositions, task owner and cycle, and approved plan at submission.");
+        ui.monospace(format!("Rejected head: {}", binding.rejected_head_sha));
+        ui.monospace(format!("Rejected diff: {}", binding.rejected_diff_sha256));
+        ui.monospace(format!(
+            "Rejected subject: {}",
+            binding.rejected_subject_sha256
+        ));
+        ui.monospace(format!(
+            "Rejected review receipt: {}",
+            binding.rejected_receipt_uid
+        ));
+        ui.label(format!(
+            "Blocking findings: {}",
+            binding.blocking_finding_ids.join(", ")
+        ));
+        let lifecycle = state.view.lifecycle.as_ref();
+        for (label, receipt) in [
+            (
+                "Latest code review",
+                lifecycle.and_then(|view| view.code_review.as_ref()),
+            ),
+            (
+                "Latest Runtime QA",
+                lifecycle.and_then(|view| view.runtime_qa.as_ref()),
+            ),
+            (
+                "Latest specification reconciliation",
+                lifecycle.and_then(|view| view.spec_reconciliation.as_ref()),
+            ),
+        ] {
+            if let Some(receipt) = receipt {
+                ui.label(format!(
+                    "{label}: {:?} (receipt {})",
+                    receipt.decision, receipt.receipt_uid
+                ));
+            } else {
+                ui.label(format!(
+                    "{label}: no persisted receipt is available in this view."
+                ));
+            }
+        }
+        ui.label("This changed candidate must pass all normal verification and QA gates and receive a fresh independent review. A later rejection ends this correction path.");
+    } else {
+        ui.label("Each failed item needs a specific resolution, exactly one valid require-source-change=src/path.rs marker, and one unique require-new-rust-test=rust_identifier marker. The original require-new-rust-tests requirement is preserved.");
+    }
     ui.checkbox(
         &mut approved,
         "I explicitly approve this complete revised checklist for one changed candidate.",
@@ -113,8 +195,12 @@ pub(super) fn paint(
     if ui
         .add_enabled(
             enabled,
-            egui::Button::new("Send revised checklist for final independent review")
-                .fill(theme::BLUE),
+            egui::Button::new(if checklist.evidence_correction {
+                "Submit evidence correction for one changed candidate"
+            } else {
+                "Send revised checklist for final independent review"
+            })
+            .fill(theme::BLUE),
         )
         .clicked()
         && let Some(revised) = revised
@@ -136,104 +222,6 @@ fn approval_matches_candidate(
     revised: Option<&Vec<String>>,
 ) -> bool {
     approved && revised.is_some() && approved_candidate == revised
-}
-
-fn valid_binding(checklist: &crate::ui::task_detail::FailedChecklistView) -> bool {
-    use std::collections::HashSet;
-
-    let valid_sha = checklist.review_sha256.len() == 64
-        && checklist
-            .review_sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit());
-    if uuid::Uuid::parse_str(&checklist.prior_decision_uid).is_err()
-        || !valid_sha
-        || checklist.items.is_empty()
-    {
-        return false;
-    }
-    let mut item_ids = HashSet::new();
-    let mut has_failed = false;
-    checklist.items.iter().all(|item| {
-        let mut item_findings = HashSet::new();
-        let valid_item = !item.prior_item_uid.trim().is_empty()
-            && uuid::Uuid::parse_str(&item.prior_item_uid).is_ok()
-            && item_ids.insert(item.prior_item_uid.as_str())
-            && !item.instruction.trim().is_empty()
-            && item.finding_ids.iter().all(|finding| {
-                !finding.trim().is_empty() && item_findings.insert(finding.as_str())
-            });
-        has_failed |= !item.finding_ids.is_empty();
-        valid_item
-    }) && has_failed
-}
-
-fn build_revised_instructions(
-    checklist: &crate::ui::task_detail::FailedChecklistView,
-    additions: &[String],
-) -> Result<Vec<String>, &'static str> {
-    if !valid_binding(checklist) || additions.len() != checklist.items.len() {
-        return Err("invalid failed-checklist binding");
-    }
-    if !checklist.items[0]
-        .instruction
-        .split_whitespace()
-        .any(|token| token == "require-new-rust-tests")
-    {
-        return Err("the original first instruction must retain require-new-rust-tests");
-    }
-    let mut revised = Vec::with_capacity(checklist.items.len());
-    let mut marker_text = String::from("require-new-rust-tests repair-checklist");
-    for (index, (item, addition)) in checklist.items.iter().zip(additions).enumerate() {
-        marker_text.push_str(&format!(" item-{}", index + 1));
-        if item.finding_ids.is_empty() {
-            revised.push(item.instruction.clone());
-        } else {
-            let addition = addition.trim();
-            if addition.is_empty() {
-                return Err("every failed item needs a resolution addition");
-            }
-            let tokens = addition.split_whitespace().collect::<Vec<_>>();
-            let sources = tokens
-                .iter()
-                .filter_map(|token| token.strip_prefix("require-source-change"))
-                .collect::<Vec<_>>();
-            let tests = tokens
-                .iter()
-                .filter(|token| {
-                    token.starts_with("require-new-rust-test")
-                        && !token.starts_with("require-new-rust-tests")
-                })
-                .collect::<Vec<_>>();
-            let source_path = sources.first().and_then(|source| source.strip_prefix('='));
-            if sources.len() != 1 || tests.len() != 1 {
-                return Err(
-                    "each failed item needs exactly one valid source path and Rust test marker",
-                );
-            }
-            if source_path
-                .filter(|path| {
-                    crate::core::implementation::repair_checklist::safe_required_source_path(path)
-                })
-                .is_none()
-            {
-                return Err("each failed item needs one valid production source path");
-            }
-            let Some(test_name) = tests[0].strip_prefix("require-new-rust-test=") else {
-                return Err("each failed item needs a valid Rust test name");
-            };
-            if !crate::core::implementation::repair_checklist::rust_identifier(test_name) {
-                return Err("each failed item needs a valid Rust test name");
-            }
-            marker_text.push_str(&format!(" {addition}"));
-            revised.push(format!("{} {addition}", item.instruction));
-        }
-    }
-    crate::core::implementation::repair_checklist::preflight_source_change_markers(&marker_text)
-        .map_err(|_| "failed-item source-change and test markers are invalid")?;
-    crate::core::lifecycle::CorrectivePlanItemV1::direction_text(&revised)
-        .map_err(|_| "revised checklist instructions are invalid")?;
-    Ok(revised)
 }
 
 #[cfg(test)]

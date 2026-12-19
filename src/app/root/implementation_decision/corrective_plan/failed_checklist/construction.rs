@@ -1,8 +1,12 @@
 use super::super::hash;
 
 mod decisions;
+mod evidence_correction;
 
 pub(super) use decisions::{amended_plan, make_decision};
+pub(super) use evidence_correction::{
+    exact_alias_proofs_match, validate_evidence_correction_contract,
+};
 
 pub(super) fn same_unique_ids(left: &[String], right: &[String]) -> bool {
     fn canonical(ids: &[String]) -> Option<Vec<&str>> {
@@ -99,7 +103,15 @@ pub(super) fn current_binding_matches(
         && summary.subject_hash == binding.rejected_subject_sha256
         && review.receipt_uid == binding.rejected_receipt_uid
         && same_unique_ids(blockers, &binding.blocking_finding_ids)
-        && plan.failed_checklist.is_none()
+        && (plan.failed_checklist.is_none()
+            || binding
+                .failed_checklist
+                .as_ref()
+                .is_some_and(|view| view.evidence_correction)
+                && plan
+                    .failed_checklist
+                    .as_ref()
+                    .is_some_and(|failed| failed.prior_plan.failed_checklist.is_none()))
         && grant.consumed
         && grant.corrective_plan.is_some()
         && task.review_history.len() == task.max_review_history()

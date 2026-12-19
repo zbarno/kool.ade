@@ -132,7 +132,22 @@ pub fn for_ticket(
     let (current_code_review, code_review_load_error, code_review_dispositions) =
         code_review::details(project, &task);
     let failed_checklist = super::failed_checklist::for_task(project, ticket, &task);
-    let corrective_plan_adoption = if task.can_offer_corrective_plan() {
+    let failed_checklist_action_allowed = failed_checklist
+        .as_ref()
+        .is_none_or(super::failed_checklist::allows_evidence_correction_action);
+    let terminal_evidence_correction = task
+        .corrective_plan
+        .as_ref()
+        .and_then(|plan| plan.failed_checklist.as_ref())
+        .is_some_and(|failed| failed.prior_plan.failed_checklist.is_some());
+    let corrective_plan_adoption = if !failed_checklist_action_allowed {
+        None
+    } else if !terminal_evidence_correction
+        && !failed_checklist
+            .as_ref()
+            .is_some_and(|checklist| checklist.evidence_correction)
+        && task.can_offer_corrective_plan()
+    {
         super::super::super::super::implementation_decision::validated_blocking_scope(
             project, &task,
         )
@@ -152,21 +167,37 @@ pub fn for_ticket(
         })
     } else {
         failed_checklist.and_then(|failed_checklist| {
-            let mut blocking_finding_ids = failed_checklist
+            let (summary, review, blocking_finding_ids) =
+                super::super::super::super::implementation_decision::validated_blocking_scope(
+                    project, &task,
+                )
+                .ok()?;
+            let mut checklist_finding_ids = failed_checklist
                 .items
                 .iter()
                 .flat_map(|item| item.finding_ids.iter().cloned())
                 .collect::<Vec<_>>();
-            blocking_finding_ids.sort();
-            blocking_finding_ids.dedup();
+            checklist_finding_ids.sort();
+            checklist_finding_ids.dedup();
+            let mut validated_finding_ids = blocking_finding_ids.clone();
+            validated_finding_ids.sort();
+            validated_finding_ids.dedup();
+            if checklist_finding_ids != validated_finding_ids
+                || summary.head_sha != task.reviewed_code_head_sha.as_deref()?
+                || summary.diff_hash != task.implementation_sha256.as_deref()?
+                || summary.subject_hash != task.reviewed_code_subject_sha256.as_deref()?
+                || review.receipt_uid != task.code_review.as_ref()?.receipt_uid
+            {
+                return None;
+            }
             Some(crate::ui::task_detail::CorrectivePlanAdoptionBinding {
                 task_uid: task.task_uid.clone(),
                 planning_item_uid: planning_item_uid.to_owned(),
                 task_revision: task.revision,
-                rejected_head_sha: task.reviewed_code_head_sha.clone()?,
-                rejected_diff_sha256: task.implementation_sha256.clone()?,
-                rejected_subject_sha256: task.reviewed_code_subject_sha256.clone()?,
-                rejected_receipt_uid: task.code_review.as_ref()?.receipt_uid.clone(),
+                rejected_head_sha: summary.head_sha,
+                rejected_diff_sha256: summary.diff_hash,
+                rejected_subject_sha256: summary.subject_hash,
+                rejected_receipt_uid: review.receipt_uid,
                 blocking_finding_ids,
                 failed_checklist: Some(failed_checklist),
             })

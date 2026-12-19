@@ -44,6 +44,7 @@ pub(super) fn confirmed_app_owned_commands(
 }
 
 mod prepare;
+pub(in crate::core::implementation) use prepare::is_direct_test_forwarder;
 pub(super) use prepare::prepare_verified;
 pub(super) use prepare::validate_direction_checklist_evidence;
 pub(in crate::core::implementation) use prepare::{

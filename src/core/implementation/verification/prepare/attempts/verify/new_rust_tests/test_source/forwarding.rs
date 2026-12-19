@@ -1,11 +1,16 @@
 use super::*;
 
-pub(super) fn is_direct_forwarder(code: &str, candidate: usize, body: &str) -> bool {
+pub(super) fn is_direct_forwarder(
+    declarations: &str,
+    code: &str,
+    candidate: usize,
+    body: &str,
+) -> bool {
     let Some(callee) = direct_call(body) else {
         return false;
     };
-    let tokens = tokens(code);
-    let candidate_module = module_scope_at_candidate(code, candidate);
+    let tokens = tokens(declarations);
+    let candidate_module = module_scope_at_candidate(declarations, candidate);
     let mut braces = Vec::new();
     for (index, token) in tokens.iter().enumerate() {
         match token.text {
@@ -23,11 +28,11 @@ pub(super) fn is_direct_forwarder(code: &str, candidate: usize, body: &str) -> b
                 let function_name = tokens[index + 1];
                 if function_name.text != callee
                     || module_scope(&braces) != candidate_module
-                    || inside_macro_definition(code, token.start)
+                    || inside_macro_definition(declarations, token.start)
                 {
                     continue;
                 }
-                if test_body(code, token.start, function_name.end).is_some() {
+                if test_body(declarations, code, token.start, function_name.end).is_some() {
                     return true;
                 }
             }

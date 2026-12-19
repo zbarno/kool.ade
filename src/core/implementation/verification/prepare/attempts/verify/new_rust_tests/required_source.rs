@@ -3,7 +3,7 @@ const MAX_REQUIRED_SOURCE_PATH_BYTES: usize = 192;
 
 pub(super) fn changed_from_reviewed(repo: &Path, runner: &Runner, head: &str, path: &str) -> bool {
     if !crate::core::implementation::repair_checklist::safe_required_source_path(path)
-        || ensure_regular_no_symlink(repo, path).is_err()
+        || super::required_test_calls::ensure_regular_no_symlink(repo, path).is_err()
     {
         return false;
     }

@@ -13,7 +13,7 @@ const RECEIPT_FILE: &str = "code-review-v1.json";
 pub(super) mod checklist_evidence;
 mod failed_checklist;
 mod recovery;
-mod subject;
+pub(in crate::core::implementation::code_review) mod subject;
 mod verdict;
 use receipt::load_receipt_with_bytes;
 pub(in crate::core::implementation) use recovery::{
@@ -23,6 +23,7 @@ pub(in crate::core::implementation) use recovery::{
 pub(in crate::core::implementation) use review::{VerifiedReviewOutcome, VerifiedReviewProof};
 use subject::ReviewSubject;
 
+pub(crate) use failed_checklist::alias_proof::FailedChecklistAliasProof;
 pub(crate) use failed_checklist::failed_checklist_evidence;
 
 #[cfg(test)]
@@ -418,6 +419,8 @@ fn has_recorded_failed_review_gate(
 #[cfg(test)]
 #[path = "code_review/tests.rs"]
 mod tests;
+#[cfg(test)]
+use tests::receipt as test_receipt;
 
 mod support;
 use support::{digest, ensure_identity, git_head, is_uuid, requirement_matrix};

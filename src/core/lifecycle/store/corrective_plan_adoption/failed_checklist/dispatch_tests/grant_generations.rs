@@ -6,16 +6,20 @@ use crate::core::{
     },
 };
 
+#[path = "grant_generations/nested_alias_proof.rs"]
+mod nested_alias_proof;
+
 #[test]
 fn dispatch_accepts_three_distinct_grant_generations() {
     let task = task();
-    let (root, grants) = grant_generations(&task);
+    let (root, grants) = grant_generations(&task, 3);
 
     validate_grant_generations_for_owner(
         &[root],
         &task,
         &[&grants[0], &grants[1], &grants[2]],
         None,
+        false,
     )
     .unwrap();
 }
@@ -23,7 +27,7 @@ fn dispatch_accepts_three_distinct_grant_generations() {
 #[test]
 fn dispatch_rejects_a_modified_prior_grant_binding() {
     let task = task();
-    let (root, mut grants) = grant_generations(&task);
+    let (root, mut grants) = grant_generations(&task, 3);
     grants[1].direction_sha256 = "0".repeat(64);
 
     assert!(
@@ -32,6 +36,7 @@ fn dispatch_rejects_a_modified_prior_grant_binding() {
             &task,
             &[&grants[0], &grants[1], &grants[2]],
             None,
+            false,
         )
         .is_err()
     );
@@ -40,7 +45,7 @@ fn dispatch_rejects_a_modified_prior_grant_binding() {
 #[test]
 fn adoption_rejects_a_missing_oldest_direction() {
     let task = task();
-    let (mut root, grants) = grant_generations(&task);
+    let (mut root, grants) = grant_generations(&task, 3);
     root.task_decisions.remove(0);
 
     assert!(
@@ -49,6 +54,7 @@ fn adoption_rejects_a_missing_oldest_direction() {
             &task,
             &[&grants[2], &grants[1], &grants[0]],
             None,
+            false,
         )
         .is_err()
     );
@@ -57,7 +63,7 @@ fn adoption_rejects_a_missing_oldest_direction() {
 #[test]
 fn dispatch_rejects_an_oldest_direction_moved_to_another_intent() {
     let task = task();
-    let (mut root, grants) = grant_generations(&task);
+    let (mut root, grants) = grant_generations(&task, 3);
     let mut moved = root.task_decisions.remove(0);
     let moved_root_uid = id();
     let moved_cycle_uid = id();
@@ -73,16 +79,20 @@ fn dispatch_rejects_an_oldest_direction_moved_to_another_intent() {
             &task,
             &[&grants[2], &grants[1], &grants[0]],
             None,
+            false,
         )
         .is_err()
     );
 }
 
-fn grant_generations(task: &TaskRecord) -> (Work, Vec<ConsolidatedRepairAuthorizationV1>) {
+fn grant_generations(
+    task: &TaskRecord,
+    count: u64,
+) -> (Work, Vec<ConsolidatedRepairAuthorizationV1>) {
     let root_uid = id();
     let cycle_uid = id();
     let mut root = new_root(task, &root_uid, &cycle_uid);
-    let grants = (1..=3)
+    let grants = (1..=count)
         .map(|generation| {
             let input = DecisionFixture {
                 root_uid: root_uid.clone(),

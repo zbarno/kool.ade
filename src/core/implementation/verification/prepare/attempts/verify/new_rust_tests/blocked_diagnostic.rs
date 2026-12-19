@@ -1,5 +1,7 @@
 use super::*;
+mod binding;
 mod references;
+use binding::{cited_binding, reviewed_path_exists, safe_report_path_for_display};
 
 const MAX_DIAGNOSTIC_BYTES: usize = 1_500;
 const MAX_REFERENCES: usize = 5;
@@ -36,7 +38,7 @@ pub(in crate::core::implementation::verification::prepare::attempts::verify) fn 
     let items = checklist.items;
     let reviewed_head = &repair.reviewed_head_sha;
 
-    let changed = match changed_rust_paths(repo, runner, reviewed_head) {
+    let changed = match super::competing_tests::changed_rust_paths(repo, runner, reviewed_head) {
         Ok(changed) => changed,
         Err(_) => {
             let mut output =
@@ -116,6 +118,8 @@ pub(in crate::core::implementation::verification::prepare::attempts::verify) fn 
                     && crate::core::implementation::repair_checklist::required_test_name_matches(
                         required, test,
                     )
+                    && super::competing_tests::exists(repo, &changed, path, test).ok()
+                        == Some(false)
                     && matches!(
                         contains_new_test(repo, runner, reviewed_head, path, test),
                         Ok(test_source::TestFunctionEvidence::Substantive)
@@ -127,12 +131,57 @@ pub(in crate::core::implementation::verification::prepare::attempts::verify) fn 
                 format!("Item {number}: required new test {required} is absent or unsupported by its cited changed source.")
             });
         }
+        if let Some(required) = checklist.required_test_calls.get(number) {
+            let contract = cited_binding(report, latest_decision_uid.unwrap_or_default(), *number)
+                .filter(|(path, _)| changed.contains(path))
+                .and_then(|(path, test)| {
+                    if super::competing_tests::exists(repo, &changed, &path, &test).ok()? {
+                        return None;
+                    }
+                    super::contains_new_test(repo, runner, reviewed_head, &path, &test)
+                        .ok()
+                        .filter(|evidence| {
+                            *evidence == super::test_source::TestFunctionEvidence::Substantive
+                        })
+                        .and_then(|_| {
+                            super::required_test_calls::evidence(repo, &path, &test, required)
+                        })
+                });
+            match contract {
+                Some(evidence) if evidence.missing_calls.is_empty() && evidence.has_assertion => {
+                    lines.push(format!(
+                        "Item {number}: required direct calls and assertion macro are present."
+                    ));
+                }
+                Some(evidence) => {
+                    lines.push(format!(
+                        "Item {number}: required test evidence is {}.",
+                        super::required_test_calls::details(&evidence)
+                    ));
+                }
+                None => lines.push(format!(
+                    "Item {number}: required test calls and assertion are unverified because the exact cited new test is unavailable."
+                )),
+            }
+        }
         match cited_binding(report, latest_decision_uid.unwrap_or_default(), *number) {
             Some((path, test)) if changed.contains(&path) && used_tests.insert(test.clone()) => {
                 match contains_new_test(repo, runner, reviewed_head, &path, &test) {
-                    Ok(test_source::TestFunctionEvidence::Substantive) => lines.push(format!(
-                        "Item {number}: exact cited binding is supported by changed source."
-                    )),
+                    Ok(test_source::TestFunctionEvidence::Substantive) => {
+                        match super::competing_tests::exists(
+                            repo, &changed, &path, &test,
+                        ) {
+                            Ok(true) => lines.push(format!(
+                                "Item {number}: cited test `{test}` also has a new declaration in another changed Rust file; binding rejected."
+                            )),
+                            Ok(false) => lines.push(format!(
+                                "Item {number}: exact cited binding is supported by changed source."
+                            )),
+                            Err(_) => lines.push(format!(
+                                "Item {number}: competing new-test declarations are inconclusive against changed source."
+                            )),
+                        }
+                    }
                     Ok(test_source::TestFunctionEvidence::DirectTestForwarder) => lines.push(format!(
                         "Item {number}: cited test only forwards to another test in the same module; add assertions for the changed behavior."
                     )),
@@ -177,80 +226,6 @@ pub(in crate::core::implementation::verification::prepare::attempts::verify) fn 
     }
     output.push_str(footer);
     Some(output)
-}
-
-fn safe_report_path_for_display(path: &str) -> bool {
-    safe_rust_path(path)
-        && path.len() <= 96
-        && path
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'/' | b'.'))
-}
-
-fn reviewed_path_exists(repo: &Path, runner: &Runner, head: &str, path: &str) -> bool {
-    if !safe_rust_path(path) {
-        return false;
-    }
-    let object = format!("{head}:{path}");
-    runner
-        .git_output_bounded(repo, &["cat-file", "-e", &object], 64)
-        .is_ok()
-}
-
-fn cited_binding(report: &Report, decision_uid: &str, number: u8) -> Option<(String, String)> {
-    let marker = format!("direction_item={decision_uid}/{number}");
-    let rows = report
-        .acceptance_criteria
-        .iter()
-        .filter(|criterion| {
-            criterion
-                .evidence
-                .split_whitespace()
-                .any(|token| token == marker.as_str())
-        })
-        .collect::<Vec<_>>();
-    if rows.len() != 1 || rows[0].evidence.split_whitespace().next() != Some(marker.as_str()) {
-        return None;
-    }
-    let evidence = &rows[0].evidence;
-    let tokens = evidence.split_whitespace().collect::<Vec<_>>();
-    if tokens
-        .iter()
-        .skip(1)
-        .any(|token| token.starts_with("direction_item=") || token.starts_with("work_id="))
-    {
-        return None;
-    }
-    let paths = tokens
-        .iter()
-        .filter_map(|token| token.strip_prefix("changed-path="))
-        .collect::<Vec<_>>();
-    let tests = tokens
-        .iter()
-        .filter_map(|token| token.strip_prefix("new-test="))
-        .collect::<Vec<_>>();
-    if paths.len() != 1
-        || tests.len() != 1
-        || !safe_rust_path(paths[0])
-        || paths[0].len() > 192
-        || !paths[0].chars().all(|character| !character.is_control())
-        || tests[0].len() > 128
-        || crate::core::implementation::repair_checklist::test_leaf(tests[0]).is_none()
-    {
-        return None;
-    }
-    let prose_chars = tokens
-        .iter()
-        .skip(1)
-        .filter(|token| !token.starts_with("changed-path=") && !token.starts_with("new-test="))
-        .flat_map(|token| token.chars())
-        .filter(|character| character.is_alphanumeric())
-        .count();
-    if prose_chars < 12 {
-        return None;
-    }
-    let test = crate::core::implementation::repair_checklist::test_leaf(tests[0])?;
-    Some((paths[0].to_owned(), test.to_owned()))
 }
 
 #[cfg(test)]

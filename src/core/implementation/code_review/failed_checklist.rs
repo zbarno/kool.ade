@@ -3,8 +3,10 @@ use crate::artifacts::planning_store::PlanningStore;
 use crate::core::lifecycle::{GateActor, GateDecision, TaskPhase, TaskRecord};
 use std::time::{Duration, Instant};
 mod adoption;
+pub(super) mod alias_proof;
 mod diagnostics;
 mod helpers;
+mod subject;
 mod validation;
 use adoption::{prior_evidence_plan, verify_active_evidence};
 use diagnostics::{ensure_state, invalid_state};
@@ -22,6 +24,8 @@ mod tests;
 pub(crate) struct FailedChecklistEvidence {
     pub(crate) review_sha256: String,
     pub(crate) pairs: Vec<(String, String)>,
+    pub(crate) failed_item_indexes: Vec<u8>,
+    pub(crate) alias_proofs: Vec<alias_proof::FailedChecklistAliasProof>,
 }
 
 pub(crate) fn failed_checklist_evidence(
@@ -237,6 +241,7 @@ fn failed_checklist_evidence_inner(
     )?;
     let expected = expected_items(plan)?;
     validate_failed_verdict(&receipt, &expected)?;
+    let failed_item_indexes = validation::failed_item_indexes(&receipt, &expected)?;
 
     let author = crate::harness::ReviewExecutionIdentity {
         execution_id: receipt.author_run_id.clone(),
@@ -262,21 +267,30 @@ fn failed_checklist_evidence_inner(
         active_plan,
     )?;
     validate_test_marker(&direction.text)?;
-    let checklist = super::review::evidence::ValidatedRepairChecklist {
-        text: String::new(),
-        requirement_ids: expected.keys().cloned().collect(),
-        requires_new_rust_tests: true,
-    };
-    let bindings = super::review::checklist_binding::report_bindings(&report_text, &checklist)?;
-    ensure_state(
-        bindings.len() == expected.len()
-            && exactly_once(&receipt.evidence_ids, "checklist-test-bindings-v1"),
-        "complete-generated-checklist-report-bindings",
+    validation::validate_report_bindings(&report_text, &expected, &receipt)?;
+    let alias_proofs = subject::aliases_for_plan(
+        subject::RejectedSubjectInput {
+            store: planning_store,
+            state: &state,
+            task,
+            plan,
+            authorization,
+            current_authorization,
+            active_plan,
+            receipt: &receipt,
+            report: &report_text,
+            runner,
+        },
+        &expected,
     )?;
     let evidence = FailedChecklistEvidence {
         review_sha256,
         pairs: pairs(&receipt, &expected)?,
+        failed_item_indexes,
+        alias_proofs,
     };
-    verify_active_evidence(active_plan, &evidence)?;
+    if !current_authorization.consumed {
+        verify_active_evidence(active_plan, &evidence)?;
+    }
     Ok(evidence)
 }

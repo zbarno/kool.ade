@@ -6,6 +6,7 @@ use blocked_report::failed_report;
 pub(super) use evidence::ChecklistMarkerRejection;
 pub(in crate::core::implementation::verification::prepare) use evidence::validate_batch_work_evidence;
 pub(crate) use evidence::validate_direction_checklist_evidence;
+pub(in crate::core::implementation) use new_rust_tests::is_direct_test_forwarder;
 pub(in crate::core::implementation::verification::prepare) use new_rust_tests::validate_opt_in_checklist;
 
 pub(super) enum ReportCheckResult {

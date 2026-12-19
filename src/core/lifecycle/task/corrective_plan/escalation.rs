@@ -24,6 +24,12 @@ impl TaskRecord {
         let Some(review) = self.code_review.as_ref() else {
             return false;
         };
+        let proof_recovery = failed.prior_plan.failed_checklist.is_some()
+            && failed
+                .prior_plan
+                .failed_checklist
+                .as_ref()
+                .is_some_and(|prior| prior.prior_plan.failed_checklist.is_none());
         let mut expected_bindings = grant.prior_review_bindings.clone();
         expected_bindings.push(super::super::ConsolidatedRepairReviewBindingV1 {
             review_receipt_uid: grant.review_receipt_uid.clone(),
@@ -44,7 +50,7 @@ impl TaskRecord {
         self.validate().is_ok()
             && proposal.well_formed()
             && self.phase == TaskPhase::Repairing
-            && current.failed_checklist.is_none()
+            && (current.failed_checklist.is_none() || proof_recovery)
             && self.review_history.len() == self.max_review_history()
             && failed.prior_plan.as_ref() == current
             && proposal.prior_grant == *grant

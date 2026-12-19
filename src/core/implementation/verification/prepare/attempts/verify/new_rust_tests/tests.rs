@@ -50,6 +50,22 @@ fn accepts_new_rust_test_declarations_and_rejects_comments_or_plain_functions() 
         "macro_rules! fake { () => { #[test] fn macro_body() { assert!(true); } } }",
         "macro_body"
     ));
+    assert!(!has_test_function(
+        "const _: &str = stringify! { #[test] fn regression() { load(); save(); assert!(true); } };",
+        "regression"
+    ));
+    assert!(!has_test_function(
+        "const _: &str = stringify!(#[test]); fn regression() { load(); save(); assert!(true); }",
+        "regression"
+    ));
+    assert!(!test_source::has_test_function_declaration(
+        "const _: &str = stringify!(#[test]); fn regression() { load(); save(); assert!(true); }",
+        "regression"
+    ));
+    assert!(has_test_function(
+        "#[test] fn regression() { load(); save(); assert!(true); }",
+        "regression"
+    ));
     assert!(has_test_function(
         "#[test]\nfn foo() { assert!(true); }\n#[test]\nfn foo_extended() { assert!(true); }",
         "foo"

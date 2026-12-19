@@ -182,7 +182,7 @@ pub(super) fn review_verified_inner(
         existing_review_attempt_ids: &existing_review_attempt_ids,
         repair_checklist_sha256: repair_checklist_hash.as_deref(),
     };
-    let subject_hash = digest(&serde_json::to_vec(&subject)?);
+    let subject_hash = subject_sha256(&subject)?;
     let review_policy_context =
         evidence::review_policy_context(REVIEW_POLICY_CONTEXT, repair_checklist.as_ref());
     let app_verification_json = app_verification
@@ -303,4 +303,10 @@ pub(super) fn review_verified_inner(
         Ok(())
     };
     Ok(VerifiedReviewOutcome { proof, verdict })
+}
+
+pub(in crate::core::implementation::code_review) fn subject_sha256(
+    subject: &subject::ReviewSubject<'_>,
+) -> anyhow::Result<String> {
+    Ok(digest(&serde_json::to_vec(subject)?))
 }

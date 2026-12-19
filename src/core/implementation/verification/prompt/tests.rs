@@ -6,6 +6,8 @@ use std::path::Path;
 
 #[path = "tests/interrupted_context.rs"]
 mod interrupted_context;
+#[path = "tests/validated_direction.rs"]
+mod validated_direction;
 #[path = "tests/verification_expiry.rs"]
 mod verification_expiry;
 

@@ -12,8 +12,24 @@ pub(super) fn prior_evidence_plan<'a>(
             .review_history
             .last()
             .ok_or_else(|| super::invalid_state("adopted-checklist-latest-review"))?;
+        let is_saved_rejection = failed.rejected_receipt_uid == latest.receipt_uid
+            && failed.rejected_head_sha == active_plan.rejected_head_sha
+            && failed.rejected_diff_sha256 == latest.subject_sha256
+            && failed.rejected_subject_sha256 == active_plan.rejected_subject_sha256;
+        if current_authorization.consumed && !is_saved_rejection {
+            anyhow::ensure!(
+                latest.receipt_uid != active_plan.rejected_receipt_uid
+                    && latest.subject_sha256 != active_plan.rejected_diff_sha256
+                    && task.reviewed_code_head_sha.as_deref()
+                        != Some(active_plan.rejected_head_sha.as_str())
+                    && failed.prior_plan.failed_checklist.is_none(),
+                "invalid fresh rejection after consumed checklist grant"
+            );
+            return Ok((active_plan, current_authorization));
+        }
         anyhow::ensure!(
             !current_authorization.consumed
+                && is_saved_rejection
                 && failed.rejected_receipt_uid == latest.receipt_uid
                 && failed.rejected_receipt_uid == active_plan.rejected_receipt_uid
                 && failed.rejected_head_sha == active_plan.rejected_head_sha
@@ -25,7 +41,11 @@ pub(super) fn prior_evidence_plan<'a>(
         let prior_plan = failed.prior_plan.as_ref();
         let prior_authorization = &active_plan.prior_grant;
         anyhow::ensure!(
-            prior_plan.failed_checklist.is_none() && prior_authorization.consumed,
+            prior_authorization.consumed
+                && prior_plan
+                    .failed_checklist
+                    .as_ref()
+                    .is_none_or(|previous| { previous.prior_plan.failed_checklist.is_none() }),
             "invalid prior recovery"
         );
         Ok((prior_plan, prior_authorization))

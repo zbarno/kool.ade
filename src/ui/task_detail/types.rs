@@ -124,7 +124,18 @@ pub struct CorrectivePlanAdoptionBinding {
 pub struct FailedChecklistView {
     pub prior_decision_uid: String,
     pub review_sha256: String,
+    pub evidence_correction: bool,
+    pub alias_proofs: Vec<FailedChecklistAliasProofView>,
     pub items: Vec<FailedChecklistItemView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FailedChecklistAliasProofView {
+    pub item_index: u8,
+    pub item_uid: String,
+    pub changed_path: String,
+    pub test_name: String,
+    pub source_blob_sha256: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

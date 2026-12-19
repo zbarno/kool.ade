@@ -1,5 +1,6 @@
 use super::*;
 mod attempts;
+pub(in crate::core::implementation) use attempts::verify::is_direct_test_forwarder;
 pub(in crate::core::implementation) use attempts::verify::validate_direction_checklist_evidence;
 mod checks;
 mod recovery;

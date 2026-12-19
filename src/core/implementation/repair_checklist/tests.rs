@@ -163,6 +163,59 @@ fn required_test_marker_allows_partial_item_opt_in() {
 }
 
 #[test]
+fn required_test_calls_parse_as_bounded_distinct_item_evidence() {
+    let uid = "00000000-0000-4000-8000-000000000011";
+    let parsed = parse(
+        Some(&direction(
+            "require-new-rust-tests repair-checklist item-1 require-new-rust-test=regression require-test-calls=load_state,Repository_save item-2 preserve",
+        )),
+        Some(uid),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        parsed.required_test_calls.get(&1),
+        Some(&vec!["load_state".to_owned(), "Repository_save".to_owned()])
+    );
+    assert!(!parsed.required_test_calls.contains_key(&2));
+    assert!(preflight_source_change_markers(
+        "require-new-rust-tests repair-checklist item-1 require-test-calls=load_state item-2 preserve"
+    )
+    .is_ok());
+}
+
+#[test]
+fn required_test_calls_reject_malformed_duplicate_and_misplaced_markers() {
+    let uid = "00000000-0000-4000-8000-000000000011";
+    for text in [
+        "require-new-rust-tests repair-checklist item-1 require-test-calls= item-2 preserve",
+        "require-new-rust-tests repair-checklist item-1 require-test-calls=load_state, item-2 preserve",
+        "require-new-rust-tests repair-checklist item-1 require-test-calls=load_state,load_state item-2 preserve",
+        "require-new-rust-tests repair-checklist item-1 require-test-calls=9invalid item-2 preserve",
+        "require-new-rust-tests repair-checklist item-1 require-test-calls=load_state,,save_state item-2 preserve",
+        "require-new-rust-tests repair-checklist item-1 require-test-calls=if item-2 preserve",
+        "require-new-rust-tests repair-checklist item-1 require-test-calls=async item-2 preserve",
+        "require-new-rust-tests repair-checklist item-1 require-test-calls=load_state require-test-calls=save_state item-2 preserve",
+        "require-test-calls=load_state require-new-rust-tests repair-checklist item-1 one item-2 two",
+        "repair-checklist item-1 require-test-calls=load_state item-2 preserve",
+    ] {
+        assert!(parse(Some(&direction(text)), Some(uid)).is_err(), "{text}");
+        assert!(preflight_source_change_markers(text).is_err(), "{text}");
+    }
+    let too_many = (0..9)
+        .map(|index| format!("call_{index}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let too_long = "a".repeat(65);
+    for calls in [too_many, too_long] {
+        let text = format!(
+            "require-new-rust-tests repair-checklist item-1 require-test-calls={calls} item-2 preserve"
+        );
+        assert!(parse(Some(&direction(&text)), Some(uid)).is_err());
+    }
+}
+
+#[test]
 fn legacy_unmarked_checklists_and_source_marker_rules_remain_compatible() {
     let uid = "00000000-0000-4000-8000-000000000011";
     let parsed = parse(

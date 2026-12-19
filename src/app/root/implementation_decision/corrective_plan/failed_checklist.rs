@@ -37,8 +37,6 @@ pub(super) fn adopt(
         .failed_checklist
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("The failed checklist binding is missing."))?;
-    let revised_instructions = revised_instruction_set(instructions)?;
-
     let document = project
         .task_documents
         .iter()
@@ -93,6 +91,8 @@ pub(super) fn adopt(
         .corrective_plan
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("The adopted corrective checklist is missing."))?;
+    validate_evidence_correction_contract(checklist, prior_plan, instructions)?;
+    let revised_instructions = revised_instruction_set(instructions)?;
     let prior_direction = owner
         .task_decisions
         .iter()
@@ -107,6 +107,10 @@ pub(super) fn adopt(
         ticket,
         &task,
     )?;
+    anyhow::ensure!(
+        exact_alias_proofs_match(checklist, &evidence.alias_proofs),
+        "The direct-alias proof changed or is unavailable. Refresh Task Details."
+    );
     let bindings = exact_bindings(checklist, prior_plan)?;
     anyhow::ensure!(
         evidence.review_sha256 == checklist.review_sha256
@@ -129,10 +133,27 @@ pub(super) fn adopt(
     let source_message_id = uuid::Uuid::new_v4().hyphenated().to_string();
     let source_context_sha256 = super::hash(
         format!(
-            "Failed checklist amendment for task {}; prior decision {}; review receipt {}; findings: {}",
+            "Failed checklist decision for task {}; prior decision {}; rejected head {}; diff {}; subject {}; review receipt {}; review evidence {}; alias proof digest {}; findings: {}",
             task.task_uid,
             checklist.prior_decision_uid,
+            summary.head_sha,
+            summary.diff_hash,
+            summary.subject_hash,
             review.receipt_uid,
+            evidence.review_sha256,
+            super::hash(&serde_json::to_vec(
+                &evidence
+                    .alias_proofs
+                    .iter()
+                    .map(|proof| (
+                        proof.item_index,
+                        proof.item_uid.as_str(),
+                        proof.changed_path.as_str(),
+                        proof.test_name.as_str(),
+                        proof.source_blob_sha256.as_str(),
+                    ))
+                    .collect::<Vec<_>>(),
+            )?),
             current_blockers.join(", ")
         )
         .as_bytes(),
@@ -239,4 +260,9 @@ pub(super) fn adopt(
 }
 
 mod construction;
-use construction::*;
+use construction::{
+    amended_authorization, amended_plan, current_binding_matches, exact_alias_proofs_match,
+    exact_bindings, exact_evidence_pairs_match, make_decision, prior_direction_matches,
+    revised_instruction_set, same_unique_ids, unique_binding_finding_ids,
+    validate_evidence_correction_contract,
+};

@@ -45,6 +45,25 @@ pub(super) fn validate_test_marker(direction_text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+pub(super) fn validate_report_bindings(
+    report: &str,
+    expected: &BTreeMap<String, String>,
+    receipt: &CodeReviewReceiptV1,
+) -> anyhow::Result<()> {
+    let checklist = super::super::review::evidence::ValidatedRepairChecklist {
+        text: String::new(),
+        requirement_ids: expected.keys().cloned().collect(),
+        requires_new_rust_tests: true,
+    };
+    let bindings = super::super::review::checklist_binding::report_bindings(report, &checklist)?;
+    anyhow::ensure!(
+        bindings.len() == expected.len()
+            && super::exactly_once(&receipt.evidence_ids, "checklist-test-bindings-v1"),
+        "complete generated checklist report bindings are required"
+    );
+    Ok(())
+}
+
 pub(super) fn validate_failed_verdict(
     receipt: &CodeReviewReceiptV1,
     expected: &BTreeMap<String, String>,
@@ -168,4 +187,30 @@ pub(super) fn pairs(
     }
     anyhow::ensure!(!result.is_empty(), "invalid pairs");
     Ok(result.into_iter().collect())
+}
+
+pub(super) fn failed_item_indexes(
+    receipt: &CodeReviewReceiptV1,
+    expected: &BTreeMap<String, String>,
+) -> anyhow::Result<Vec<u8>> {
+    use crate::harness::prompt_catalog::CoverageStatus;
+    let mut indexes = receipt
+        .verdict
+        .coverage
+        .iter()
+        .filter(|row| row.status == CoverageStatus::Fail)
+        .filter_map(|row| {
+            let item_uid = expected.get(&row.requirement)?;
+            expected
+                .iter()
+                .find_map(|(marker, uid)| (uid == item_uid).then_some(marker))
+                .and_then(|marker| marker.rsplit('/').next())
+                .and_then(|number| number.parse::<u8>().ok())
+                .and_then(|number| number.checked_sub(1))
+        })
+        .collect::<Vec<_>>();
+    indexes.sort_unstable();
+    indexes.dedup();
+    anyhow::ensure!(!indexes.is_empty(), "invalid failed checklist indexes");
+    Ok(indexes)
 }
