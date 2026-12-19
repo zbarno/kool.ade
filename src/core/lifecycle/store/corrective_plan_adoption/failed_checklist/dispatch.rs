@@ -11,7 +11,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
-use super::evidence::evidence_pairs;
+use super::evidence::{alias_proof::validate_alias_proof, evidence_pairs};
 mod batch;
 mod current_ticket;
 mod grant_generations;
@@ -71,16 +71,21 @@ pub(in crate::core::lifecycle::store) fn revalidate_dispatch(
         authorization,
         plan,
     )?;
-    validate_grant_generations(
-        store,
-        work,
-        task,
-        &[
-            authorization,
-            &plan.prior_grant,
-            &failed.prior_plan.prior_grant,
-        ],
-    )?;
+    let include_original_grant = failed.prior_plan.failed_checklist.is_some();
+    let mut grants = vec![
+        authorization,
+        &plan.prior_grant,
+        &failed.prior_plan.prior_grant,
+    ];
+    if let Some(original) = failed
+        .prior_plan
+        .failed_checklist
+        .as_deref()
+        .map(|nested| &nested.prior_plan.prior_grant)
+    {
+        grants.push(original);
+    }
+    validate_grant_generations(store, work, task, &grants, include_original_grant)?;
 
     let workflow =
         task_docs::load_workflow(store).map_err(|_| invalid("planning workflow is unavailable"))?;
@@ -111,6 +116,11 @@ pub(in crate::core::lifecycle::store) fn revalidate_dispatch(
     if evidence.review_sha256 != failed.review_receipt_sha256 {
         return Err(invalid("failed-checklist receipt digest is stale"));
     }
+    validate_alias_proof(
+        &evidence.alias_proofs,
+        &evidence.failed_item_indexes,
+        &failed.prior_plan,
+    )?;
     let mut expected_bindings = evidence_pairs(&evidence.pairs, &failed.prior_plan)?;
     let mut recorded_bindings = failed.bindings.clone();
     expected_bindings.sort_by(binding_order);

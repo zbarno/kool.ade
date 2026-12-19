@@ -136,11 +136,10 @@ impl TaskRecord {
                     + usize::from(self.qa_correction_authorization.is_some())
                         * MAX_REPAIR_ATTEMPTS as usize
                     + usize::from(self.corrective_plan.is_some())
-                    + usize::from(
-                        self.corrective_plan
-                            .as_ref()
-                            .is_some_and(|plan| plan.failed_checklist.is_some()),
-                    )
+                    + self
+                        .corrective_plan
+                        .as_ref()
+                        .map_or(0, super::corrective_plan::remediation_attempt_allowance)
             || self
                 .qa_correction_authorization
                 .as_ref()

@@ -133,7 +133,7 @@ pub(super) fn exhausted_task_for_adoption(
         source_context_sha256: "3".repeat(64),
         direction_decision_uid: id(),
         direction_revision: prior.direction_revision + 1,
-        direction_created_at_unix_ms: 13,
+        direction_created_at_unix_ms: final_review.recorded_at_unix_ms + 1,
         direction_sha256: "4".repeat(64),
         review_receipt_uid: final_review.receipt_uid.clone(),
         review_subject_sha256: "5".repeat(64),

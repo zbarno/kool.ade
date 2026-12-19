@@ -201,9 +201,32 @@ pub(in crate::core::implementation::code_review) fn consumed_repair_checklist(
         matches,
         "active consumed repair checklist direction binding is stale"
     );
+    validated_repair_checklist(task, auth, direction)
+}
+
+pub(in crate::core::implementation::code_review) fn validated_repair_checklist(
+    task: &crate::core::lifecycle::TaskRecord,
+    auth: &crate::core::lifecycle::ConsolidatedRepairAuthorizationV1,
+    direction: &crate::core::planning_work::TaskDecisionRecordV1,
+) -> anyhow::Result<Option<ValidatedRepairChecklist>> {
+    anyhow::ensure!(
+        auth.consumed
+            && auth.task_uid == task.task_uid
+            && direction.decision_uid == auth.direction_decision_uid
+            && direction.task_uid == task.task_uid
+            && direction.feature_uid == task.feature_uid
+            && direction.approved_plan_sha256 == task.approved_plan_sha256
+            && direction.task_spec_sha256 == task.task_spec_sha256.clone().unwrap_or_default()
+            && direction.source_message_id == auth.source_message_id
+            && direction.source_context_sha256 == auth.source_context_sha256
+            && direction.created_revision == auth.direction_revision
+            && direction.created_at_unix_ms == auth.direction_created_at_unix_ms
+            && direction.authorization_receipt.subject_sha256 == auth.direction_sha256,
+        "historical consumed repair checklist binding is stale"
+    );
     let Some(items) = crate::core::implementation::repair_checklist::items(
         Some(direction),
-        Some(&bundle.latest_decision_uid),
+        Some(&direction.decision_uid),
     )?
     else {
         return Ok(None);

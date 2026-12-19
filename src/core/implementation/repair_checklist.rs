@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
+mod test_calls;
 
 pub(crate) struct Checklist {
     pub(crate) items: Vec<u8>,
     pub(crate) required_sources: BTreeMap<u8, String>,
     pub(crate) required_tests: BTreeMap<u8, String>,
+    pub(crate) required_test_calls: BTreeMap<u8, Vec<String>>,
 }
 
 /// Optional syntax is standalone `repair-checklist` plus contiguous `item-1`..`item-N`
@@ -40,8 +42,11 @@ pub(crate) fn preflight_source_change_markers(text: &str) -> anyhow::Result<()> 
 }
 
 pub(crate) fn has_item_level_markers(text: &str) -> bool {
-    text.split_whitespace()
-        .any(|token| token.starts_with("require-source-change") || is_singular_test_marker(token))
+    text.split_whitespace().any(|token| {
+        token.starts_with("require-source-change")
+            || is_singular_test_marker(token)
+            || token.starts_with("require-test-calls")
+    })
 }
 
 fn is_singular_test_marker(token: &str) -> bool {
@@ -69,7 +74,9 @@ fn parse_text(text: &str) -> anyhow::Result<Option<Checklist>> {
     let trigger = triggers[0];
     anyhow::ensure!(
         !tokens[..trigger].iter().any(|token| {
-            token.starts_with("require-source-change") || is_singular_test_marker(token)
+            token.starts_with("require-source-change")
+                || is_singular_test_marker(token)
+                || token.starts_with("require-test-calls")
         }),
         "Item-level repair markers must follow the repair-checklist"
     );
@@ -119,6 +126,7 @@ fn parse_text(text: &str) -> anyhow::Result<Option<Checklist>> {
     let mut active_item = None;
     let mut required_sources = BTreeMap::new();
     let mut required_tests = BTreeMap::new();
+    let mut required_test_calls = BTreeMap::new();
     let mut distinct_tests = std::collections::BTreeSet::new();
     for token in tokens.iter().skip(trigger + 1) {
         if let Some(number) = numbers
@@ -168,11 +176,31 @@ fn parse_text(text: &str) -> anyhow::Result<Option<Checklist>> {
                 "Required Rust test names must be distinct across checklist items"
             );
         }
+        if token.starts_with("require-test-calls") {
+            let Some(calls) = token.strip_prefix("require-test-calls=") else {
+                anyhow::bail!(
+                    "Invalid required test calls marker; use require-test-calls=call_one,call_two"
+                );
+            };
+            let Some(number) = active_item else {
+                anyhow::bail!("Required test calls marker must follow its checklist item marker");
+            };
+            let names = test_calls::parse(calls).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Invalid required test calls; use one to eight distinct Rust identifiers"
+                )
+            })?;
+            anyhow::ensure!(
+                required_test_calls.insert(number, names).is_none(),
+                "Checklist item has duplicate required test calls markers"
+            );
+        }
     }
     Ok(Some(Checklist {
         items: numbers,
         required_sources,
         required_tests,
+        required_test_calls,
     }))
 }
 

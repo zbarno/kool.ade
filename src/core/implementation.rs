@@ -64,9 +64,9 @@ pub use board_states::{
     BOARD_COLUMNS, board_column, load_board_states, load_board_states_with_store,
 };
 pub(crate) use code_review::{
-    CodeReviewArbitrationContext, ManagerCodeReviewFindings, failed_checklist_evidence,
-    finding_fingerprint, manager_findings_for_interrupted_repair, manager_findings_for_task,
-    receipt_binding,
+    CodeReviewArbitrationContext, FailedChecklistAliasProof, ManagerCodeReviewFindings,
+    failed_checklist_evidence, finding_fingerprint, manager_findings_for_interrupted_repair,
+    manager_findings_for_task, receipt_binding,
 };
 pub use controller::Controller;
 pub(crate) use controller::ProjectStartRequest;

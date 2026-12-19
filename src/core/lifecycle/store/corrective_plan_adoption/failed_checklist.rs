@@ -18,6 +18,7 @@ use crate::{
 };
 
 use direction::{decision_bundle, validate_new_decision, validate_root_binding};
+use evidence::alias_proof::validate_alias_proof;
 use evidence::{evidence_pairs, validate_current_findings, validate_disposition_work};
 
 pub(in crate::core::lifecycle::store) use dispatch::revalidate_dispatch;
@@ -107,6 +108,12 @@ pub(super) fn adopt(
         .cloned()
         .ok_or_else(|| invalid("current corrective-plan grant is missing"))?;
     let oldest_grant = prior_plan.prior_grant.clone();
+    let original_grant = failed
+        .prior_plan
+        .failed_checklist
+        .as_deref()
+        .map(|nested| nested.prior_plan.prior_grant.clone());
+    let include_original_grant = original_grant.is_some();
     validate_new_decision(&decision, task, root, &prior_direction, &proposal.0)?;
     if work
         .iter()
@@ -127,6 +134,11 @@ pub(super) fn adopt(
         return Err(invalid("failed-checklist receipt digest is stale"));
     }
     let pairs = evidence_pairs(&evidence.pairs, failed.prior_plan.as_ref())?;
+    validate_alias_proof(
+        &evidence.alias_proofs,
+        &evidence.failed_item_indexes,
+        failed.prior_plan.as_ref(),
+    )?;
     let summary = implementation::manager_findings_for_task(&store.root, ticket, planning_item_uid)
         .map_err(|_| invalid("current review findings are unavailable"))?
         .ok_or_else(|| invalid("current review findings are missing"))?;
@@ -161,19 +173,24 @@ pub(super) fn adopt(
     snapshot.updated_at_ms = now_unix_ms();
 
     work[root_index].task_decisions.push(decision);
+    let mut grants = vec![
+        snapshot
+            .record
+            .consolidated_repair
+            .as_ref()
+            .ok_or_else(|| invalid("adopted corrective-plan grant is missing"))?,
+        &current_grant,
+        &oldest_grant,
+    ];
+    if let Some(original) = original_grant.as_ref() {
+        grants.push(original);
+    }
     validate_grant_generations(
         store,
         &work,
         &snapshot.record,
-        &[
-            snapshot
-                .record
-                .consolidated_repair
-                .as_ref()
-                .ok_or_else(|| invalid("adopted corrective-plan grant is missing"))?,
-            &current_grant,
-            &oldest_grant,
-        ],
+        &grants,
+        include_original_grant,
     )?;
     let root = &mut work[root_index];
     let directions = decision_bundle(root, &snapshot.record)?;

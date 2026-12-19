@@ -11,12 +11,19 @@ pub(in crate::core::lifecycle::store::corrective_plan_adoption::failed_checklist
     work: &[Work],
     task: &TaskRecord,
     grants: &[&ConsolidatedRepairAuthorizationV1],
+    include_original_grant: bool,
 ) -> Result<(), StoreError> {
     let immutable_owner =
         crate::core::lifecycle::plan_snapshot::workflow_task_intent(store, &task.feature_uid)
             .map_err(|_| invalid("immutable TaskIntent owner is unavailable"))?;
     let immutable_owner = immutable_owner.map(|owner| owner.to_string());
-    validate_grant_generations_for_owner(work, task, grants, immutable_owner.as_deref())
+    validate_grant_generations_for_owner(
+        work,
+        task,
+        grants,
+        immutable_owner.as_deref(),
+        include_original_grant,
+    )
 }
 
 pub(in crate::core::lifecycle::store::corrective_plan_adoption::failed_checklist) fn validate_grant_generations_for_owner(
@@ -24,10 +31,12 @@ pub(in crate::core::lifecycle::store::corrective_plan_adoption::failed_checklist
     task: &TaskRecord,
     grants: &[&ConsolidatedRepairAuthorizationV1],
     immutable_owner: Option<&str>,
+    include_original_grant: bool,
 ) -> Result<(), StoreError> {
-    if grants.len() != 3 {
+    let expected_generations = if include_original_grant { 4 } else { 3 };
+    if grants.len() != expected_generations {
         return Err(invalid(
-            "failed-checklist dispatch requires three grant generations",
+            "failed-checklist grant ancestry has an unexpected generation count",
         ));
     }
     if grants.iter().enumerate().any(|(index, grant)| {

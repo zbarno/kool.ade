@@ -52,6 +52,55 @@ fn validated_direction(
 }
 
 #[test]
+fn latest_checklist_markers_require_fresh_direct_tests_and_bounded_evidence() {
+    use crate::core::implementation::ManagerRepairContextV1;
+
+    let task_uid = "00000000-0000-4000-8000-000000000004";
+    let decision_uid = "00000000-0000-4000-8000-000000000099";
+    let repair = ManagerRepairContextV1 {
+        work_id: "00000000-0000-4000-8000-000000000021".into(),
+        task_uid: task_uid.into(),
+        finding_id: "review-finding-7".into(),
+        finding_fingerprint: Some("a".repeat(64)),
+        reviewed_subject_hash: "b".repeat(64),
+        reviewed_head_sha: "c".repeat(40),
+        evidence_ref: "code-review-finding:0123456789abcdef01234567".into(),
+        manager_reason: "A required behavior is missing.".into(),
+        finding_record: "The required behavior needs correction.".into(),
+        reviewed_receipt_binding: None,
+        code_review_findings: Vec::new(),
+    };
+    let direction = validated_direction(
+        task_uid,
+        decision_uid,
+        "require-new-rust-tests repair-checklist item-1 require-test-calls=load_state item-2 require-test-calls=save_state",
+    );
+    let assignment = super::super::manager_repair_assignment(
+        &repair,
+        Some(task_uid),
+        Some(&direction),
+        Some(decision_uid),
+    )
+    .unwrap();
+    let request = &assignment[0];
+
+    assert!(request.contains("latest validated direction's explicit markers"));
+    assert!(request.contains(&format!("direction_item={decision_uid}/1")));
+    assert!(request.contains(&format!("direction_item={decision_uid}/2")));
+    assert!(request.contains("do not infer replacement from prose"));
+    assert!(
+        request.contains("every checklist item needs its own fresh, distinct Rust regression test")
+    );
+    assert!(request.contains("including items already passing"));
+    assert!(request.contains("require-test-calls=call_one,call_two"));
+    assert!(request.contains("directly call each function named"));
+    assert!(request.contains("substantive assertions for the requested behavior"));
+    assert!(request.contains("Honor require-new-rust-test=rust_identifier exactly"));
+    assert!(request.contains("require-source-change=src/path.rs"));
+    assert!(request.len() <= 4096);
+}
+
+#[test]
 // Exercises the production typed-request builder and renderer with distinct lifecycle/runtime
 // task IDs. No external services; setup is synthetic state plus an in-memory render.
 fn rendered_repair_request_exposes_latest_direction_across_distinct_task_ids() {

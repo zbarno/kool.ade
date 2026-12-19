@@ -4,6 +4,9 @@ use crate::core::lifecycle::{
     QaExecutionStatusV1, TaskEvent, TaskPhase, plan_items_sha256,
 };
 
+#[path = "positive/proof_specific.rs"]
+mod proof_specific;
+
 pub(super) fn adoption_keeps_qa_history_gate(
     bounded: &TaskRecord,
     plan: CorrectivePlanV1,
@@ -179,7 +182,9 @@ pub(super) fn adoption_keeps_qa_history_gate(
         .map(|receipt| receipt.recorded_at_unix_ms)
         .max()
         .unwrap()
+        .max(created_at)
         + 1;
+    assert!(changed_head_review.recorded_at_unix_ms > created_at);
     changed_head_review.reviewer_run_id = Some(uuid::Uuid::new_v4().to_string());
     changed_head_review.reviewer_session_id = Some(uuid::Uuid::new_v4().to_string());
     assert!(adopted.review_history.iter().all(|prior| {
@@ -281,6 +286,7 @@ pub(super) fn adoption_keeps_qa_history_gate(
             .is_err()
     );
     assert_eq!(adopted, rejected_state);
+    proof_specific::exercise(&mut adopted, &direction);
 }
 
 fn sha256(bytes: &[u8]) -> String {

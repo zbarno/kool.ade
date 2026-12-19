@@ -75,9 +75,21 @@ pub(crate) fn prepare_corrective_adoption(
         task.code_review.as_ref().unwrap().receipt_uid
     );
     let source_context_sha256 = hash(source_context.as_bytes());
+    let latest_authorization_time = task
+        .review_history
+        .iter()
+        .map(|review| review.recorded_at_unix_ms)
+        .chain(std::iter::once(
+            task.consolidated_repair
+                .as_ref()
+                .unwrap()
+                .direction_created_at_unix_ms,
+        ))
+        .max()
+        .unwrap();
     let created_at_unix_ms = chrono::Utc::now()
         .timestamp_millis()
-        .max(task.code_review.as_ref().unwrap().recorded_at_unix_ms as i64 + 1)
+        .max(latest_authorization_time.saturating_add(1) as i64)
         as u64;
     let direction = decision_from_parts(
         &task,

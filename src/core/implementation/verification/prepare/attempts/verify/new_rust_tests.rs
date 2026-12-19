@@ -2,16 +2,24 @@ use super::*;
 use crate::core::implementation::repair_checklist::rust_identifier;
 use std::collections::BTreeSet;
 mod blocked_diagnostic;
+mod competing_tests;
 mod required_source;
+mod required_test_calls;
 mod reviewed_commit;
 mod source_tokens;
 mod test_source;
 pub(super) use blocked_diagnostic::blocked_report_diagnostic;
+use competing_tests::safe_rust_path;
 #[cfg(test)]
 mod tests;
 
 const MAX_DIFF_BYTES: u64 = 512 * 1024;
 const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
+
+pub(in crate::core::implementation) fn is_direct_test_forwarder(source: &str, name: &str) -> bool {
+    test_source::test_function_evidence(source, name)
+        == test_source::TestFunctionEvidence::DirectTestForwarder
+}
 
 pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_checklist(
     report: &Report,
@@ -66,15 +74,15 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
     let Some(reviewed_head) =
         (!repair.reviewed_head_sha.is_empty()).then_some(repair.reviewed_head_sha.as_str())
     else {
-        if !required_sources.is_empty() {
+        if !required_sources.is_empty() || !checklist.required_test_calls.is_empty() {
             return Ok(Some(evidence::ChecklistMarkerRejection(
-                "Checklist source-change evidence requires the exact reviewed head.".into(),
+                "Checklist source-change and required test-call evidence require the exact reviewed head.".into(),
             )));
         }
         return Ok(None);
     };
     let decision_uid = latest_decision_uid.unwrap_or_default();
-    let changed = changed_rust_paths(repo, runner, reviewed_head)?;
+    let changed = competing_tests::changed_rust_paths(repo, runner, reviewed_head)?;
     let mut used_tests = BTreeSet::new();
     let mut rejected = Vec::new();
 
@@ -123,7 +131,7 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
             ));
             continue;
         }
-        if !safe_rust_path(path) {
+        if !competing_tests::safe_rust_path(path) {
             rejected.push((number, "has an unsafe or non-Rust changed-path".into()));
             continue;
         }
@@ -155,7 +163,8 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
             ));
             continue;
         }
-        match contains_new_test(repo, runner, reviewed_head, path, test)? {
+        let test_evidence = contains_new_test(repo, runner, reviewed_head, path, test)?;
+        match test_evidence {
             test_source::TestFunctionEvidence::Substantive => {}
             test_source::TestFunctionEvidence::DirectTestForwarder => rejected.push((
                 number,
@@ -169,6 +178,21 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
                     "does not add test `{test}` in its cited file compared with the reviewed head"
                 ),
             )),
+        }
+        if test_evidence == test_source::TestFunctionEvidence::Substantive
+            && competing_tests::exists(repo, &changed, path, test)?
+        {
+            rejected.push((
+                number,
+                format!(
+                    "has another new `{test}` test declaration in a different changed Rust file"
+                ),
+            ));
+        }
+        if let Some(required) = checklist.required_test_calls.get(&number)
+            && let Some(reason) = required_test_calls::rejection(repo, path, test, required)
+        {
+            rejected.push((number, reason));
         }
     }
     if rejected.is_empty() {
@@ -208,44 +232,6 @@ fn evidence_row<'a>(evidence: &'a str, marker: &str) -> Option<Vec<&'a str>> {
     row.iter().any(|token| !token.contains('=')).then_some(row)
 }
 
-fn safe_rust_path(path: &str) -> bool {
-    if !path.starts_with("src/") || !path.ends_with(".rs") || path.contains('\\') {
-        return false;
-    }
-    if path
-        .split('/')
-        .any(|part| part.is_empty() || part == "." || part == "..")
-    {
-        return false;
-    }
-    Path::new(path)
-        .components()
-        .all(|component| matches!(component, std::path::Component::Normal(_)))
-}
-
-fn changed_rust_paths(
-    repo: &Path,
-    runner: &Runner,
-    head: &str,
-) -> anyhow::Result<BTreeSet<String>> {
-    let tracked = runner.git_output_bounded(
-        repo,
-        &["diff", "--name-only", "-z", head, "--"],
-        MAX_DIFF_BYTES,
-    )?;
-    let untracked = runner.git_output_bounded(
-        repo,
-        &["ls-files", "--others", "--exclude-standard", "-z"],
-        MAX_DIFF_BYTES,
-    )?;
-    Ok(tracked
-        .split('\0')
-        .chain(untracked.split('\0'))
-        .filter(|path| !path.is_empty() && safe_rust_path(path))
-        .map(str::to_owned)
-        .collect())
-}
-
 fn contains_new_test(
     repo: &Path,
     runner: &Runner,
@@ -253,7 +239,7 @@ fn contains_new_test(
     path: &str,
     name: &str,
 ) -> anyhow::Result<test_source::TestFunctionEvidence> {
-    if ensure_regular_no_symlink(repo, path).is_err() {
+    if required_test_calls::ensure_regular_no_symlink(repo, path).is_err() {
         return Ok(test_source::TestFunctionEvidence::Missing);
     }
     let absolute = repo.join(path);
@@ -284,25 +270,4 @@ fn contains_new_test(
     } else {
         Ok(test_source::TestFunctionEvidence::Substantive)
     }
-}
-
-fn ensure_regular_no_symlink(repo: &Path, relative: &str) -> anyhow::Result<()> {
-    let mut current = repo.to_path_buf();
-    for component in Path::new(relative).components() {
-        let std::path::Component::Normal(component) = component else {
-            anyhow::bail!("Rust source path contains an unsafe component");
-        };
-        current.push(component);
-        let metadata = std::fs::symlink_metadata(&current)?;
-        anyhow::ensure!(
-            !metadata.file_type().is_symlink(),
-            "Rust source path traverses a symlink"
-        );
-    }
-    let metadata = std::fs::symlink_metadata(current)?;
-    anyhow::ensure!(
-        metadata.is_file(),
-        "Cited Rust source is not a regular file"
-    );
-    Ok(())
 }

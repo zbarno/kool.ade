@@ -4,8 +4,95 @@ fn view() -> FailedChecklistView {
     FailedChecklistView {
         prior_decision_uid: "decision".into(),
         review_sha256: "a".repeat(64),
+        evidence_correction: false,
+        alias_proofs: Vec::new(),
         items: Vec::new(),
     }
+}
+
+#[test]
+fn direct_alias_proofs_must_bind_a_failed_item_in_the_current_plan() {
+    let plan_items = vec![
+        crate::core::lifecycle::CorrectivePlanItemV1 {
+            item_uid: "item-0".into(),
+            instruction: "passed".into(),
+        },
+        crate::core::lifecycle::CorrectivePlanItemV1 {
+            item_uid: "item-1".into(),
+            instruction: "failed".into(),
+        },
+    ];
+    let items = vec![
+        FailedChecklistItemView {
+            prior_item_uid: "item-0".into(),
+            instruction: "passed".into(),
+            finding_ids: Vec::new(),
+        },
+        FailedChecklistItemView {
+            prior_item_uid: "item-1".into(),
+            instruction: "failed".into(),
+            finding_ids: vec!["finding-1".into()],
+        },
+    ];
+    let proof = crate::ui::task_detail::FailedChecklistAliasProofView {
+        item_index: 1,
+        item_uid: "item-1".into(),
+        changed_path: "src/synthetic.rs".into(),
+        test_name: "test_direct_alias".into(),
+        source_blob_sha256: "a".repeat(64),
+    };
+
+    assert!(proofs_bind_failed_items(
+        &plan_items,
+        &items,
+        std::slice::from_ref(&proof)
+    ));
+    let mut wrong_item = proof;
+    wrong_item.item_index = 0;
+    assert!(!proofs_bind_failed_items(
+        &plan_items,
+        &items,
+        std::slice::from_ref(&wrong_item)
+    ));
+}
+
+fn item(instruction: &str, finding_ids: &[&str]) -> FailedChecklistItemView {
+    FailedChecklistItemView {
+        prior_item_uid: "item".into(),
+        instruction: instruction.into(),
+        finding_ids: finding_ids
+            .iter()
+            .map(|finding| (*finding).into())
+            .collect(),
+    }
+}
+
+#[test]
+fn evidence_correction_projection_blocks_passed_items_with_fixed_test_names() {
+    let mut checklist = view();
+    checklist.evidence_correction = true;
+    checklist
+        .items
+        .push(item("passed require-new-rust-test=prior_test", &[]));
+
+    assert!(!super::eligibility::allows_evidence_correction_action(
+        &checklist
+    ));
+}
+
+#[test]
+fn evidence_correction_projection_allows_unfixed_passed_items_and_all_failed_items() {
+    let mut checklist = view();
+    checklist.evidence_correction = true;
+    checklist.items.push(item("passed item", &[]));
+    checklist.items.push(item(
+        "failed require-new-rust-test=prior_test",
+        &["finding-a"],
+    ));
+
+    assert!(super::eligibility::allows_evidence_correction_action(
+        &checklist
+    ));
 }
 
 #[test]

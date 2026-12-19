@@ -11,6 +11,7 @@ mod failed_checklist;
 mod hash;
 mod items;
 mod validation;
+pub(super) use failed_checklist::remediation_attempt_allowance;
 
 /// Immutable authorization anchor for the single terminal corrective plan.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

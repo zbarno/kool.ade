@@ -10,6 +10,8 @@ use crate::core::{
 use sha2::{Digest as _, Sha256};
 use std::path::Path;
 
+#[path = "production_evidence_current/ordinary_amendment.rs"]
+mod ordinary_amendment;
 #[path = "production_evidence_current/post_claim.rs"]
 mod post_claim;
 
@@ -269,9 +271,10 @@ pub(crate) fn assert_current_blockers(
     assert_eq!(recorded, expected);
 
     post_claim::assert_dispatch_authorized(store, &state_dir, task);
+    ordinary_amendment::assert_alias_evidence(store, repository_root, &state_dir, ticket, task);
 }
 
-fn finding_evidence_ref(
+pub(super) fn finding_evidence_ref(
     store: &PlanningStore,
     summary: &ManagerCodeReviewFindings,
     finding: &crate::harness::prompt_catalog::ReviewFindingV1,

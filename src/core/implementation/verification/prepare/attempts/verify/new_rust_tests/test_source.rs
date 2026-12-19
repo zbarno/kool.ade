@@ -1,4 +1,5 @@
 mod forwarding;
+pub(super) mod required_calls;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TestFunctionEvidence {
@@ -9,24 +10,25 @@ pub(super) enum TestFunctionEvidence {
 
 pub(super) fn test_function_evidence(source: &str, name: &str) -> TestFunctionEvidence {
     let code = mask_comments_and_literals(source);
-    for (function, _) in code.match_indices("fn") {
-        if !keyword_at(&code, function, "fn") {
+    let declarations = required_calls::declaration_source(source);
+    for (function, _) in declarations.match_indices("fn") {
+        if !keyword_at(&declarations, function, "fn") {
             continue;
         }
-        let Some((declared_name, after_name)) = function_name(&code, function) else {
+        let Some((declared_name, after_name)) = function_name(&declarations, function) else {
             continue;
         };
-        if declared_name != name || inside_macro_definition(&code, function) {
+        if declared_name != name || inside_macro_definition(&declarations, function) {
             continue;
         }
-        if let Some(body) = test_body(&code, function, after_name) {
+        if let Some(body) = test_body(&declarations, &code, function, after_name) {
             if !body
                 .chars()
                 .any(|character| character.is_ascii_alphanumeric() || character == '_')
             {
                 continue;
             }
-            if forwarding::is_direct_forwarder(&code, function, body) {
+            if forwarding::is_direct_forwarder(&declarations, &code, function, body) {
                 return TestFunctionEvidence::DirectTestForwarder;
             }
             return TestFunctionEvidence::Substantive;
@@ -37,16 +39,17 @@ pub(super) fn test_function_evidence(source: &str, name: &str) -> TestFunctionEv
 
 pub(super) fn has_test_function_declaration(source: &str, name: &str) -> bool {
     let code = mask_comments_and_literals(source);
-    for (function, _) in code.match_indices("fn") {
-        if !keyword_at(&code, function, "fn") {
+    let declarations = required_calls::declaration_source(source);
+    for (function, _) in declarations.match_indices("fn") {
+        if !keyword_at(&declarations, function, "fn") {
             continue;
         }
-        let Some((declared_name, after_name)) = function_name(&code, function) else {
+        let Some((declared_name, after_name)) = function_name(&declarations, function) else {
             continue;
         };
         if declared_name == name
-            && !inside_macro_definition(&code, function)
-            && test_body(&code, function, after_name).is_some()
+            && !inside_macro_definition(&declarations, function)
+            && test_body(&declarations, &code, function, after_name).is_some()
         {
             return true;
         }
@@ -84,8 +87,13 @@ fn function_name(code: &str, function: usize) -> Option<(&str, usize)> {
     })
 }
 
-fn test_body(code: &str, function: usize, after_name: usize) -> Option<&str> {
-    let prefix = &code[..function];
+fn test_body<'a>(
+    declarations: &str,
+    code: &'a str,
+    function: usize,
+    after_name: usize,
+) -> Option<&'a str> {
+    let prefix = &declarations[..function];
     let test_attribute = prefix
         .rfind("#[test]")
         .map(|index| (index, "#[test]"))
@@ -105,7 +113,7 @@ fn test_body(code: &str, function: usize, after_name: usize) -> Option<&str> {
     {
         return None;
     }
-    let attributes = &code[attribute..function];
+    let attributes = &declarations[attribute..function];
     let preceding_attributes = prefix
         .lines()
         .rev()

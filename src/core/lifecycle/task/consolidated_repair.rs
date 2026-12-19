@@ -1,10 +1,11 @@
 use super::{
-    ConsolidatedRepairAuthorizationV1, ConsolidatedRepairReviewBindingV1, MAX_REPAIR_ATTEMPTS,
-    MAX_REVIEW_ATTEMPTS, TaskPhase, TaskRecord,
+    ConsolidatedRepairReviewBindingV1, MAX_REPAIR_ATTEMPTS, MAX_REVIEW_ATTEMPTS, TaskPhase,
+    TaskRecord,
 };
 use crate::core::lifecycle::types::{GateActor, GateDecision, is_sha256, is_uuid};
 
 mod qa_history;
+mod saved_history;
 
 impl TaskRecord {
     pub fn can_receive_consolidated_repair_approval(&self) -> bool {
@@ -86,11 +87,10 @@ impl TaskRecord {
         let ordinary_attempt_ceiling = MAX_REVIEW_ATTEMPTS - 1
             + usize::from(self.qa_correction_authorization.is_some())
                 * MAX_REPAIR_ATTEMPTS as usize;
-        let corrective_attempt_allowance = usize::from(
-            self.corrective_plan
-                .as_ref()
-                .is_some_and(|plan| plan.failed_checklist.is_some()),
-        );
+        let corrective_attempt_allowance = self
+            .corrective_plan
+            .as_ref()
+            .map_or(0, super::corrective_plan::remediation_attempt_allowance);
         self.phase == TaskPhase::Repairing
             && self.repair_attempts >= MAX_REPAIR_ATTEMPTS
             && ((self.repair_attempts as usize) < ordinary_attempt_ceiling
@@ -170,11 +170,10 @@ impl TaskRecord {
             + usize::from(self.qa_correction_authorization.is_some())
                 * (MAX_REPAIR_ATTEMPTS as usize + 1)
             + usize::from(self.corrective_plan.is_some())
-            + usize::from(
-                self.corrective_plan
-                    .as_ref()
-                    .is_some_and(|plan| plan.failed_checklist.is_some()),
-            )
+            + self
+                .corrective_plan
+                .as_ref()
+                .map_or(0, super::corrective_plan::remediation_attempt_allowance)
     }
 
     pub(super) fn qa_correction_anchor_is_valid(
@@ -283,59 +282,5 @@ impl TaskRecord {
                                 && prior.reviewed_head_sha != binding.reviewed_head_sha
                         })
                 })
-    }
-
-    pub(super) fn valid_saved_consolidated_repair_history(
-        &self,
-        authorization: &ConsolidatedRepairAuthorizationV1,
-    ) -> bool {
-        let prior = &authorization.prior_review_bindings;
-        let attempts = self.repair_attempts as usize;
-        let base_attempts = MAX_REPAIR_ATTEMPTS as usize + prior.len();
-        let review_binding_matches = self.code_review.as_ref().is_some_and(|review| {
-            review.receipt_uid == authorization.review_receipt_uid
-                && review.subject_uid == self.task_uid
-                && review.subject_sha256 == authorization.review_diff_sha256
-                && review.actor == GateActor::IndependentReviewer
-                && review.decision == GateDecision::ChangesRequested
-                && self
-                    .review_history
-                    .last()
-                    .is_some_and(|last| last.receipt_uid == authorization.review_receipt_uid)
-                && self.implementation_sha256.as_deref()
-                    == Some(authorization.review_diff_sha256.as_str())
-                && self.reviewed_code_subject_sha256.as_deref()
-                    == Some(authorization.review_subject_sha256.as_str())
-                && self.reviewed_code_head_sha.as_deref()
-                    == Some(authorization.reviewed_head_sha.as_str())
-        });
-        prior.len() <= MAX_REVIEW_ATTEMPTS
-            && attempts >= base_attempts
-            && attempts <= base_attempts + authorization.consumed as usize
-            && (authorization.consumed && attempts > base_attempts || review_binding_matches)
-            && !prior.iter().any(|binding| {
-                !is_uuid(&binding.review_receipt_uid)
-                    || !is_sha256(&binding.review_subject_sha256)
-                    || !is_sha256(&binding.review_diff_sha256)
-                    || !crate::core::lifecycle::types::is_git_oid(&binding.reviewed_head_sha)
-                    || binding.review_receipt_uid == authorization.review_receipt_uid
-                    || binding.review_subject_sha256 == authorization.review_subject_sha256
-                    || binding.review_diff_sha256 == authorization.review_diff_sha256
-                    || binding.reviewed_head_sha == authorization.reviewed_head_sha
-                    || !self.review_history.iter().any(|review| {
-                        review.receipt_uid == binding.review_receipt_uid
-                            && review.subject_sha256 == binding.review_diff_sha256
-                            && review.actor == GateActor::IndependentReviewer
-                            && review.decision == GateDecision::ChangesRequested
-                    })
-            })
-            && !prior.iter().enumerate().any(|(index, binding)| {
-                prior[..index].iter().any(|other| {
-                    other.review_receipt_uid == binding.review_receipt_uid
-                        || other.review_subject_sha256 == binding.review_subject_sha256
-                        || other.review_diff_sha256 == binding.review_diff_sha256
-                        || other.reviewed_head_sha == binding.reviewed_head_sha
-                })
-            })
     }
 }

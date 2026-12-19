@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "required_test_calls_gate_tests.rs"]
+mod required_test_calls_gate_tests;
+
 /// Production boundary: the app-owned complete-report preflight checks the
 /// operator-selected source against the reviewed commit before verification
 /// planning. Parser tests cannot prove that a changed test file fails to stand
@@ -110,6 +113,111 @@ fn complete_report_preflight_requires_item_selected_production_source_change() {
     .unwrap()
     .unwrap();
     assert_eq!(citations.len(), 2);
+}
+
+/// Production boundary: both complete-report preflight and blocked-report
+/// recovery must reject a qualified citation when another changed Rust file,
+/// including an integration-test target outside `src/`, adds the same leaf
+/// test. Parser tests cannot prove changed-path scanning
+/// against the reviewed commit. Setup is a temporary Git fixture; Git only.
+#[test]
+fn competing_new_test_declarations_across_changed_files_are_rejected() {
+    let (fixture, head) = reviewed_fixture();
+    let repo = fixture.path();
+    let runner = runner();
+    std::fs::write(
+        repo.join("src/a.rs"),
+        "#[test]\nfn regression() { assert_eq!(2, 2); }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("src/b.rs"),
+        "#[test]\nfn second_regression() { assert_eq!(1, 1); }\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(repo.join("tests")).unwrap();
+    std::fs::write(
+        repo.join("tests/other.rs"),
+        "#[test]\nfn regression() { assert!(true); }\n",
+    )
+    .unwrap();
+    let opted_in_direction = direction(
+        "require-new-rust-tests repair-checklist item-1 exercise regression coverage item-2 preserve recovery behavior",
+    );
+    let evidence = format!(
+        "direction_item={DECISION_UID}/1 changed-path=src/a.rs new-test=b::regression independent regression evidence"
+    );
+    let second_evidence = format!(
+        "direction_item={DECISION_UID}/2 changed-path=src/b.rs new-test=second_regression distinct recovery evidence"
+    );
+    let complete = crate::core::implementation::report::Report {
+        status: crate::core::implementation::ReportStatus::Complete,
+        blocker_disposition: crate::core::implementation::BlockerDisposition::None,
+        summary: "Synthetic complete report.".into(),
+        acceptance_criteria: [evidence.clone(), second_evidence.clone()]
+            .into_iter()
+            .map(|evidence| crate::core::implementation::report::Criterion {
+                criterion: "Synthetic checklist item".into(),
+                evidence,
+            })
+            .collect(),
+        verification: vec!["cargo test --locked --lib".into()],
+        remaining: Vec::new(),
+        human_choices: Vec::new(),
+    };
+    let gate_error = crate::core::implementation::verification::prepare::attempts::new_rust_test_gate::validate_before_checks(
+        &complete,
+        &repair(&head),
+        Some(&opted_in_direction),
+        Some(DECISION_UID),
+        repo,
+        &runner,
+    )
+    .unwrap_err();
+    assert!(
+        gate_error
+            .to_string()
+            .contains("another new `regression` test declaration")
+    );
+
+    let blocked = blocked_report(&[&evidence, &second_evidence]);
+    let diagnostic = blocked_report_diagnostic(
+        &blocked,
+        Some(&repair(&head)),
+        Some("00000000-0000-4000-8000-000000000010"),
+        Some(&opted_in_direction),
+        Some(DECISION_UID),
+        repo,
+        &runner,
+    )
+    .unwrap();
+    assert!(diagnostic.contains("also has a new declaration in another changed Rust file"));
+
+    let opted_out = direction(
+        "repair-checklist item-1 exercise regression coverage item-2 preserve recovery behavior",
+    );
+    assert!(crate::core::implementation::verification::prepare::attempts::new_rust_test_gate::validate_before_checks(
+        &complete,
+        &repair(&head),
+        Some(&opted_out),
+        Some(DECISION_UID),
+        repo,
+        &runner,
+    )
+    .unwrap()
+    .is_none());
+    assert!(
+        blocked_report_diagnostic(
+            &blocked,
+            Some(&repair(&head)),
+            Some("00000000-0000-4000-8000-000000000010"),
+            Some(&opted_out),
+            Some(DECISION_UID),
+            repo,
+            &runner,
+        )
+        .is_none()
+    );
 }
 
 #[test]

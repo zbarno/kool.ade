@@ -122,7 +122,7 @@ pub(super) fn output_proves_test(output: &str, nextest: bool, cited_name: &str) 
                     && tokens[0] == "test"
                     && tokens[2] == "..."
                     && tokens[3] == "ok")
-                    .then_some(tokens[1])
+                    .then(|| tokens[1])
             };
             executed_name.is_some_and(|executed_name| {
                 if cited_name.contains("::") {
@@ -136,6 +136,10 @@ pub(super) fn output_proves_test(output: &str, nextest: bool, cited_name: &str) 
         .count();
     matched == 1
 }
+
+#[cfg(test)]
+#[path = "output/tests.rs"]
+mod tests;
 
 fn nextest_test_row<'a>(tokens: &[&'a str]) -> Option<&'a str> {
     if tokens.first() != Some(&"PASS") {
