@@ -1,5 +1,8 @@
 use super::{BoundaryAccess, ServerConfig, resource};
 use serde_json::{Value, json};
+
+mod expiry;
+use expiry::{diagnose_session_error, with_expiry_diagnostic};
 use std::path::{Path, PathBuf};
 
 mod command_deferral;
@@ -217,11 +220,22 @@ fn bash(
     config: &ServerConfig,
     arguments: &Value,
 ) -> Result<(String, bool), String> {
+    let expire_retry = || -> Result<(), String> {
+        if config.access != BoundaryAccess::Implementation {
+            return Ok(());
+        }
+        let binding = session_binding(config);
+        super::super::session_bridge::expire_retry_for_session(config_path, &binding).map_err(
+            |error| format!("Could not expire the application-owned focused retry: {error}"),
+        )
+    };
     let Some(command) = arguments["command"]
         .as_str()
         .filter(|value| !value.trim().is_empty() && value.len() <= 65_536)
     else {
-        return Err("A non-empty shell command up to 64 KiB is required".into());
+        let guidance =
+            "A non-empty shell command up to 64 KiB is required; no command was executed.";
+        return Err(with_expiry_diagnostic(guidance, expire_retry()));
     };
     if let Some(deferred) = command_deferral::defer(
         config.access,
@@ -229,27 +243,13 @@ fn bash(
         &config.confirmed_app_owned_gates,
         arguments.get("full_suite_diagnostic"),
     ) {
-        return Ok((deferred, true));
+        return Ok((with_expiry_diagnostic(&deferred, expire_retry()), true));
     }
     let timeout = arguments["timeout_seconds"].as_u64().unwrap_or(300).clamp(
         1,
         crate::harness::execution_security::MAX_COMMAND_TIMEOUT_SECONDS,
     );
-    let binding = super::super::session_bridge::SessionBinding {
-        session_id: config.session_id.clone(),
-        capability_id: config.capability_id.clone(),
-        target_id: config.target_id.clone().unwrap_or_else(|| "local".into()),
-        target_arch: config.target_arch.clone(),
-        task_id: config.task_id.clone(),
-        workspace_id: config.workspace_id.clone(),
-        access: match config.access {
-            BoundaryAccess::ReadOnly => "read_only".into(),
-            BoundaryAccess::InvestigationBroker => "investigation_broker".into(),
-            BoundaryAccess::Implementation => "implementation".into(),
-            BoundaryAccess::RuntimeQaScreenshotReview => "runtime_qa_screenshot_review".into(),
-            BoundaryAccess::ComputerUseOnly => "computer_use_only".into(),
-        },
-    };
+    let binding = session_binding(config);
     let output = super::super::session_bridge::call_with_strategy(
         config_path,
         &binding,
@@ -274,17 +274,21 @@ fn bash(
     Ok((text, output.is_error))
 }
 
-fn diagnose_session_error(error: anyhow::Error, timeout: u64) -> String {
-    if error
-        .downcast_ref::<super::super::SessionResponseReadTimeout>()
-        .is_some()
-    {
-        format!(
-            "Docker command response timed out after the {timeout}s command budget plus {}s bridge response grace. The command may have completed, so its outcome is unknown; inspect the task clone and command effects before deciding whether to retry. Never blindly replay a write. This timeout does not establish that Docker is unavailable.",
-            crate::harness::execution_security::BRIDGE_RESPONSE_GRACE_SECONDS
-        )
-    } else {
-        format!("Docker execution session is unavailable: {error:#}")
+fn session_binding(config: &ServerConfig) -> super::super::session_bridge::SessionBinding {
+    super::super::session_bridge::SessionBinding {
+        session_id: config.session_id.clone(),
+        capability_id: config.capability_id.clone(),
+        target_id: config.target_id.clone().unwrap_or_else(|| "local".into()),
+        target_arch: config.target_arch.clone(),
+        task_id: config.task_id.clone(),
+        workspace_id: config.workspace_id.clone(),
+        access: match config.access {
+            BoundaryAccess::ReadOnly => "read_only".into(),
+            BoundaryAccess::InvestigationBroker => "investigation_broker".into(),
+            BoundaryAccess::Implementation => "implementation".into(),
+            BoundaryAccess::RuntimeQaScreenshotReview => "runtime_qa_screenshot_review".into(),
+            BoundaryAccess::ComputerUseOnly => "computer_use_only".into(),
+        },
     }
 }
 

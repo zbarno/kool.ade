@@ -1,4 +1,5 @@
 use super::*;
+use crate::harness::execution_security::session_bridge::PlannerReferenceRequest;
 use std::time::Instant;
 
 #[path = "tests/check_handoff.rs"]
@@ -195,5 +196,96 @@ fn application_session_rejects_tool_requests_with_any_mismatched_binding() {
             verify_binding(session, capability, task, workspace, access, &binding).is_err(),
             "mismatched {field} must fail closed"
         );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn unauthenticated_or_oversized_non_tool_frames_preserve_armed_retry() {
+    // Production boundary: parsed bridge frames may expire a retry only after
+    // sender authentication and the ordinary message-size check. The armed
+    // retry is queried twice to prove each rejected frame leaves its one-shot
+    // retry available. This direct bridge helper check needs no Docker or SSH.
+    for (request_bytes, capability_id) in
+        [(128, "wrong-capability"), (MESSAGE_LIMIT + 1, "capability")]
+    {
+        let guard =
+            crate::harness::execution_security::ImplementationCheckHandoff::begin("workspace");
+        let buffer = crate::harness::execution_security::ImplementationCheckHandoff::bridge_buffer(
+            "workspace",
+        )
+        .unwrap();
+        let binding = SessionBinding {
+            session_id: "session".into(),
+            capability_id: "capability".into(),
+            task_id: "task".into(),
+            workspace_id: "workspace".into(),
+            access: "implementation".into(),
+            target_id: "local".into(),
+            target_arch: None,
+        };
+        crate::harness::execution_security::activate_implementation_retry_session(
+            &buffer, "session",
+        );
+        let command = "cargo test --locked --offline --lib parser::accepts_header";
+        let failure = "test parser::accepts_header ... FAILED";
+        for sequence in [1, 2] {
+            crate::harness::execution_security::record_implementation_failed_focused_test_with_source(
+                &buffer,
+                command,
+                failure,
+                "",
+                crate::harness::execution_security::ImplementationFailureEvidence::validated(
+                    None,
+                    [1; 32],
+                    sequence,
+                    "session",
+                ),
+            );
+        }
+        crate::harness::execution_security::arm_implementation_changed_source_retry(
+            &buffer, [2; 32], 3, "session",
+        );
+        let request = BridgeRequest::PlannerReference(PlannerReferenceRequest {
+            session_id: binding.session_id.clone(),
+            capability_id: capability_id.into(),
+            task_id: binding.task_id.clone(),
+            workspace_id: binding.workspace_id.clone(),
+            access: binding.access.clone(),
+            planner_binding: crate::artifacts::reference_selection::PlannerReferenceBinding {
+                project_id: uuid::Uuid::nil(),
+                workspace_id: binding.workspace_id.clone(),
+                task_id: binding.task_id.clone(),
+                feature_uid: "feature-uid".into(),
+                feature_id: "feature".into(),
+                spec_revision: "spec".into(),
+                plan_revision: None,
+            },
+            offset: 0,
+        });
+        let result = clear_retry_for_authenticated_non_tool(
+            request_bytes,
+            &request,
+            &binding,
+            Some(&buffer),
+        );
+        if capability_id == "wrong-capability" {
+            assert!(result.is_err());
+        } else {
+            assert!(result.is_ok());
+        }
+        assert!(
+            crate::harness::execution_security::check_implementation_focused_test_for_session(
+                &buffer, command, None, "session",
+            )
+            .is_none()
+        );
+        assert!(
+            crate::harness::execution_security::check_implementation_focused_test_for_session(
+                &buffer, command, None, "session",
+            )
+            .is_some()
+        );
+        drop(guard);
     }
 }

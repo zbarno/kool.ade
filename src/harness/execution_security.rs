@@ -130,16 +130,38 @@ pub(crate) fn verify_scriptable_invocation(
     ProfileProbeEvidence::probe(provider, executable, version.to_owned()).map(|_| ())
 }
 pub(crate) use mcp_server::CheckHandoffGuard as ImplementationCheckHandoff;
+#[cfg(unix)]
+pub(crate) use mcp_server::FailureEvidence as ImplementationFailureEvidence;
 pub(crate) use mcp_server::StageOutArchiveFailure as ImplementationStageOutArchiveFailure;
+#[cfg(all(test, unix))]
+pub(crate) use mcp_server::record_successful_source_inspection as record_implementation_source_inspection;
 pub(crate) use mcp_server::serve as serve_mcp_server;
 #[cfg(unix)]
 pub(crate) use mcp_server::{
     Handoff as ImplementationCheckHandoffBuffer,
+    activate_changed_source_retry_session as activate_implementation_retry_session,
+    arm_changed_source_retry as arm_implementation_changed_source_retry,
+    changed_source_retry_session_is_active as implementation_retry_session_is_active,
+    check_before_focused_test_for_session as check_implementation_focused_test_for_session,
+    clear_changed_source_retry_for_session as clear_implementation_changed_source_retry_for_session,
+    deactivate_changed_source_retry_session as deactivate_implementation_retry_session,
+    expire_changed_source_retry_for_session as expire_implementation_changed_source_retry_for_session,
+    focused_diagnostic_strategy_digest as implementation_diagnostic_strategy_digest,
+    reconcile_focused_test_passes_for_session as reconcile_implementation_focused_test_passes_for_session,
+    record_failed_focused_test_with_source as record_implementation_failed_focused_test_with_source,
+    record_failed_focused_test_with_strategy_digest_for_session as record_implementation_failed_focused_test_with_strategy_digest_for_session,
+    record_stage_out_archive_outcome_for_session as record_implementation_stage_out_archive_outcome_for_session,
+    record_successful_focused_check_for_session as record_implementation_focused_check_for_session,
+    record_successful_source_inspection_for_session as record_implementation_source_inspection_for_session,
+};
+#[cfg(test)]
+pub(crate) use mcp_server::{
     check_before_focused_test as check_implementation_focused_test,
-    record_failed_focused_test as record_implementation_failed_focused_test,
+    reconcile_focused_test_passes as reconcile_implementation_focused_test_passes,
+    record_failed_focused_test_with_strategy_digest as record_implementation_failed_focused_test_with_strategy_digest,
     record_stage_out_archive_outcome as record_implementation_stage_out_archive_outcome,
     record_successful_focused_check as record_implementation_focused_check,
-    record_successful_source_inspection as record_implementation_source_inspection,
+    test_focused_failure_snapshot as test_implementation_focused_failure_snapshot,
 };
 pub(crate) use profiles::{profile_block_reason, profile_evidence_id, task_execution_block_reason};
 pub(crate) use provider_contained_launch::{

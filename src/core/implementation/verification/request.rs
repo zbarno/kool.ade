@@ -35,6 +35,7 @@ pub(super) fn build(
     dispatch: DispatchContext<'_>,
     computer_use: Option<&crate::core::implementation::ComputerUseRunContext>,
 ) -> anyhow::Result<PlanningRequest> {
+    validate_implementation_prompt_size(&prompt)?;
     let prompt_input = build_role_input(state, prompt, approved_reference, dispatch)?;
     let role = prompt_input.role;
     let mut rendered =
@@ -95,10 +96,19 @@ pub(in crate::core::implementation::verification) fn render_role_request_for_tes
     approved_reference: Option<&str>,
     dispatch: DispatchContext<'_>,
 ) -> anyhow::Result<String> {
+    validate_implementation_prompt_size(&prompt)?;
     let input = build_role_input(state, prompt, approved_reference, dispatch)?;
     Ok(crate::harness::prompt_catalog::render(&input)
         .map_err(anyhow::Error::msg)?
         .user)
+}
+
+fn validate_implementation_prompt_size(prompt: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        prompt.len() <= crate::harness::prompt_catalog::MAX_EVIDENCE_BYTES,
+        "implementation request exceeds the mandatory prompt evidence limit"
+    );
+    Ok(())
 }
 
 fn access_for_role(
