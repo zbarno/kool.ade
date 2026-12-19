@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
+mod report_test_name;
 mod test_calls;
+pub(crate) use report_test_name::{report_citation_fields, reported_test_name, test_leaf};
 
 pub(crate) struct Checklist {
     pub(crate) items: Vec<u8>,
@@ -271,13 +273,6 @@ pub(crate) fn rust_identifier(name: &str) -> bool {
         .next()
         .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
         && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
-}
-
-pub(crate) fn test_leaf(name: &str) -> Option<&str> {
-    let mut parts = name.split("::");
-    let first = parts.next()?;
-    let last = name.rsplit("::").next()?;
-    (parts.all(rust_identifier) && rust_identifier(first) && rust_identifier(last)).then_some(last)
 }
 
 pub(crate) fn required_test_name_matches(required: &str, reported: &str) -> bool {

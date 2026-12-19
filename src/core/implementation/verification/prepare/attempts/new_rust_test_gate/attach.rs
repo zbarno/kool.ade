@@ -12,13 +12,31 @@ pub(in crate::core::implementation::verification::prepare) fn attach_verified_co
             .acceptance_criteria
             .iter_mut()
             .filter(|criterion| {
-                criterion.evidence.split_ascii_whitespace().next() == Some(&binding.marker)
-                    && criterion
-                        .evidence
-                        .contains(&format!("changed-path={}", binding.changed_path))
-                    && criterion
-                        .evidence
-                        .contains(&format!("new-test={}", binding.reported_test))
+                let tokens = criterion
+                    .evidence
+                    .split_ascii_whitespace()
+                    .collect::<Vec<_>>();
+                if tokens.first().copied() != Some(binding.marker.as_str()) {
+                    return false;
+                }
+                let Some(fields) =
+                    crate::core::implementation::repair_checklist::report_citation_fields(&tokens)
+                else {
+                    return false;
+                };
+                let paths = fields
+                    .iter()
+                    .filter(|(_, key, _)| *key == "changed-path")
+                    .collect::<Vec<_>>();
+                let tests = fields
+                    .iter()
+                    .filter(|(_, key, _)| *key == "new-test")
+                    .collect::<Vec<_>>();
+                paths.len() == 1
+                    && paths[0].2 == binding.changed_path
+                    && tests.len() == 1
+                    && crate::core::implementation::repair_checklist::reported_test_name(tests[0].2)
+                        == Some(binding.reported_test.as_str())
             })
             .collect::<Vec<_>>();
         anyhow::ensure!(

@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "required_source_gate_tests/guarded_macro_tests.rs"]
+mod guarded_macro_tests;
+
 #[path = "required_test_calls_gate_tests.rs"]
 mod required_test_calls_gate_tests;
 
@@ -17,12 +20,13 @@ fn complete_report_preflight_requires_item_selected_production_source_change() {
     let direction = direction(
         "require-new-rust-tests repair-checklist item-1 require-source-change=src/primary.rs item-2 preserve recovery behavior",
     );
-    let report = |evidence: [String; 2]| crate::core::implementation::report::Report {
+    let report = |evidence: &[String]| crate::core::implementation::report::Report {
         status: crate::core::implementation::ReportStatus::Complete,
         blocker_disposition: crate::core::implementation::BlockerDisposition::None,
         summary: "Synthetic complete report.".into(),
         acceptance_criteria: evidence
-            .into_iter()
+            .iter()
+            .cloned()
             .map(|evidence| crate::core::implementation::report::Criterion {
                 criterion: "Synthetic checklist item".into(),
                 evidence,
@@ -34,19 +38,20 @@ fn complete_report_preflight_requires_item_selected_production_source_change() {
     };
     let evidence = [
         format!(
-            "direction_item={DECISION_UID}/1 changed-path=src/changed.rs new-test=primary_regression the regression test covers the production behavior"
+            "direction_item={DECISION_UID}/1 changed-path=src/changed.rs new-test=primary_regression. the regression test covers the production behavior"
         ),
         format!(
-            "direction_item={DECISION_UID}/2 changed-path=src/changed.rs new-test=recovery_regression the second regression test covers recovery behavior"
+            "direction_item={DECISION_UID}/2 `changed-path=src/changed.rs` `new-test=recovery_regression` the second regression test covers recovery behavior"
         ),
     ];
+    let mut retained_report = report(&evidence);
     std::fs::write(
         repo.join("src/changed.rs"),
         "#[test]\nfn primary_regression() { assert_eq!(2, 2); }\n#[test]\nfn recovery_regression() { assert_eq!(3, 3); }\n",
     )
     .unwrap();
     let rejected = crate::core::implementation::verification::prepare::attempts::new_rust_test_gate::validate_before_checks(
-        &report(evidence.clone()),
+        &retained_report,
         &repair,
         Some(&direction),
         Some(DECISION_UID),
@@ -69,7 +74,7 @@ fn complete_report_preflight_requires_item_selected_production_source_change() {
         )
         .unwrap();
         assert!(crate::core::implementation::verification::prepare::attempts::new_rust_test_gate::validate_before_checks(
-            &report(evidence.clone()),
+            &retained_report,
             &repair,
             Some(&direction),
             Some(DECISION_UID),
@@ -80,7 +85,7 @@ fn complete_report_preflight_requires_item_selected_production_source_change() {
         std::fs::set_permissions(&primary, std::fs::Permissions::from_mode(original_mode)).unwrap();
         std::fs::remove_file(&primary).unwrap();
         assert!(crate::core::implementation::verification::prepare::attempts::new_rust_test_gate::validate_before_checks(
-            &report(evidence.clone()),
+            &retained_report,
             &repair,
             Some(&direction),
             Some(DECISION_UID),
@@ -90,7 +95,7 @@ fn complete_report_preflight_requires_item_selected_production_source_change() {
         .is_err());
         std::os::unix::fs::symlink(repo.join("src/changed.rs"), &primary).unwrap();
         assert!(crate::core::implementation::verification::prepare::attempts::new_rust_test_gate::validate_before_checks(
-            &report(evidence.clone()),
+            &retained_report,
             &repair,
             Some(&direction),
             Some(DECISION_UID),
@@ -103,7 +108,7 @@ fn complete_report_preflight_requires_item_selected_production_source_change() {
 
     std::fs::write(repo.join("src/primary.rs"), "pub fn primary() { 2 + 2; }\n").unwrap();
     let citations = crate::core::implementation::verification::prepare::attempts::new_rust_test_gate::validate_before_checks(
-        &report(evidence),
+        &retained_report,
         &repair,
         Some(&direction),
         Some(DECISION_UID),
@@ -113,6 +118,87 @@ fn complete_report_preflight_requires_item_selected_production_source_change() {
     .unwrap()
     .unwrap();
     assert_eq!(citations.len(), 2);
+    assert!(evidence[0].contains("new-test=primary_regression."));
+    let passing_output = serde_json::json!({
+        "command": "cargo test --lib",
+        "output": "running 2 tests\ntest primary_regression ... ok\ntest recovery_regression ... ok\ntest result: ok. 2 passed; 0 failed; 0 ignored",
+        "error": null,
+        "reused": false
+    });
+    let verified = crate::core::implementation::verification::prepare::attempts::new_rust_test_gate::validate_after_checks(
+        Some(citations.as_slice()),
+        std::slice::from_ref(&passing_output),
+    )
+    .unwrap()
+    .unwrap();
+    crate::core::implementation::verification::prepare::attempts::new_rust_test_gate::attach_verified_commands(
+        &mut retained_report,
+        Some(&verified),
+    )
+    .unwrap();
+    assert!(
+        retained_report.acceptance_criteria[0]
+            .evidence
+            .starts_with(&format!("{} new-test-command-sha256=", evidence[0]))
+    );
+    assert!(
+        retained_report.acceptance_criteria[1]
+            .evidence
+            .starts_with(&format!("{} new-test-command-sha256=", evidence[1]))
+    );
+    assert!(
+        retained_report
+            .acceptance_criteria
+            .iter()
+            .all(|criterion| criterion.evidence.contains("new-test-command-sha256="))
+    );
+    let non_test_claim = serde_json::json!({
+        "command": "cargo test --lib",
+        "output": "primary_regression passed successfully",
+        "error": null,
+        "reused": false
+    });
+    assert!(crate::core::implementation::verification::prepare::attempts::new_rust_test_gate::validate_after_checks(
+        Some(citations.as_slice()),
+        &[non_test_claim],
+    )
+    .is_err());
+}
+
+/// Production boundary: the existing reviewed-source gate decides whether a
+/// selected Rust file contains a production token delta. Parser tests cannot
+/// prove this Git-backed boundary still rejects a change consisting only of
+/// newly added `#[cfg(test)]` calls. Setup is a small temporary Git fixture;
+/// Git only, with no Docker, network, or test command.
+#[test]
+fn reviewed_source_gate_ignores_only_cfg_test_call_statement_changes() {
+    let (fixture, head) = reviewed_fixture();
+    let repo = fixture.path();
+    let current = repo.join("src/primary.rs");
+    std::fs::write(
+        &current,
+        "pub fn primary() { #[cfg(test)] persist().map_err(|x| { convert(x) })?; }\n",
+    )
+    .unwrap();
+    let runner = runner();
+    assert!(!crate::core::implementation::verification::prepare::attempts::verify::new_rust_tests::required_source::changed_from_reviewed(
+        repo,
+        &runner,
+        &head,
+        "src/primary.rs",
+    ));
+
+    std::fs::write(
+        &current,
+        "pub fn primary() { #[cfg(test)] persist().map_err(|x| { convert(x) })?; primary_impl(); }\n",
+    )
+    .unwrap();
+    assert!(crate::core::implementation::verification::prepare::attempts::verify::new_rust_tests::required_source::changed_from_reviewed(
+        repo,
+        &runner,
+        &head,
+        "src/primary.rs",
+    ));
 }
 
 /// Production boundary: both complete-report preflight and blocked-report

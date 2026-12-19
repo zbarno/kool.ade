@@ -96,13 +96,24 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
             rejected.push((number, "is missing its evidence row".to_owned()));
             continue;
         };
-        let paths = row
+        let Some(fields) =
+            crate::core::implementation::repair_checklist::report_citation_fields(&row)
+        else {
+            rejected.push((
+                number,
+                "has malformed changed-path or new-test citation fields".into(),
+            ));
+            continue;
+        };
+        let paths = fields
             .iter()
-            .filter_map(|token| token.strip_prefix("changed-path="))
+            .filter(|(_, key, _)| *key == "changed-path")
+            .map(|(_, _, value)| *value)
             .collect::<Vec<_>>();
-        let tests = row
+        let tests = fields
             .iter()
-            .filter_map(|token| token.strip_prefix("new-test="))
+            .filter(|(_, key, _)| *key == "new-test")
+            .map(|(_, _, value)| *value)
             .collect::<Vec<_>>();
         if paths.len() != 1 || tests.len() != 1 {
             rejected.push((
@@ -113,13 +124,16 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
             continue;
         }
         let path = paths[0];
-        let Some(test) = crate::core::implementation::repair_checklist::test_leaf(tests[0]) else {
+        let Some(reported_test) =
+            crate::core::implementation::repair_checklist::reported_test_name(tests[0])
+        else {
             rejected.push((number, "has an invalid new-test Rust function name".into()));
             continue;
         };
         if required_tests.get(&number).is_some_and(|required| {
             !crate::core::implementation::repair_checklist::required_test_name_matches(
-                required, tests[0],
+                required,
+                reported_test,
             )
         }) {
             rejected.push((
@@ -135,6 +149,11 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
             rejected.push((number, "has an unsafe or non-Rust changed-path".into()));
             continue;
         }
+        let Some(test) = crate::core::implementation::repair_checklist::test_leaf(reported_test)
+        else {
+            rejected.push((number, "has an invalid new-test Rust function name".into()));
+            continue;
+        };
         if !rust_identifier(test) {
             rejected.push((number, "has an invalid new-test Rust function name".into()));
             continue;

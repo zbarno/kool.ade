@@ -1,6 +1,17 @@
+use std::collections::VecDeque;
+
+use sha2::Digest;
+
+const RECENT_FAILURE_LIMIT: usize = 16;
+
 #[derive(Default)]
 pub(super) struct Tracker {
-    previous: Option<(String, String)>,
+    recent: VecDeque<Entry>,
+    strategy_to_deliver: Option<[u8; 32]>,
+}
+
+struct Entry {
+    failure: [u8; 32],
     strategy_applied: bool,
 }
 
@@ -11,24 +22,38 @@ pub(super) struct Observation {
 }
 
 impl Tracker {
-    pub(super) fn observe(&mut self, revision: &str, failure: Option<&str>) -> Observation {
+    pub(super) fn observe(&mut self, failure: Option<&str>) -> Observation {
         let Some(failure) = failure else {
             self.reset();
             return Observation::default();
         };
-        let current = (revision.to_owned(), failure.to_owned());
-        if self.previous.as_ref() != Some(&current) {
-            self.previous = Some(current);
-            self.strategy_applied = false;
+        let failure: [u8; 32] = sha2::Sha256::digest(failure.as_bytes()).into();
+        let Some(position) = self
+            .recent
+            .iter()
+            .position(|entry| entry.failure == failure)
+        else {
+            if self.recent.len() == RECENT_FAILURE_LIMIT {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(Entry {
+                failure,
+                strategy_applied: false,
+            });
             return Observation::default();
-        }
-        if self.strategy_applied {
-            self.reset();
+        };
+        let Some(entry) = self.recent.remove(position) else {
+            return Observation::default();
+        };
+        if entry.strategy_applied {
+            self.recent.push_back(entry);
             return Observation {
                 change_strategy: false,
                 pause: true,
             };
         }
+        self.recent.push_back(entry);
+        self.strategy_to_deliver = Some(failure);
         Observation {
             change_strategy: true,
             pause: false,
@@ -36,14 +61,21 @@ impl Tracker {
     }
 
     pub(super) fn mark_strategy_applied(&mut self) {
-        if self.previous.is_some() {
-            self.strategy_applied = true;
+        let Some(failure) = self.strategy_to_deliver.take() else {
+            return;
+        };
+        if let Some(entry) = self
+            .recent
+            .iter_mut()
+            .find(|entry| entry.failure == failure)
+        {
+            entry.strategy_applied = true;
         }
     }
 
     fn reset(&mut self) {
-        self.previous = None;
-        self.strategy_applied = false;
+        self.recent.clear();
+        self.strategy_to_deliver = None;
     }
 }
 
