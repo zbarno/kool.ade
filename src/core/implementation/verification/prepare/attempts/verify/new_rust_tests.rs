@@ -156,8 +156,14 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
             continue;
         }
         match contains_new_test(repo, runner, reviewed_head, path, test)? {
-            true => {}
-            false => rejected.push((
+            test_source::TestFunctionEvidence::Substantive => {}
+            test_source::TestFunctionEvidence::DirectTestForwarder => rejected.push((
+                number,
+                format!(
+                    "test `{test}` only calls another #[test] function in the same module and does not add an independent regression check; add setup and assertions for the behavior this item changes"
+                ),
+            )),
+            test_source::TestFunctionEvidence::Missing => rejected.push((
                 number,
                 format!(
                     "does not add test `{test}` in its cited file compared with the reviewed head"
@@ -174,7 +180,7 @@ pub(in crate::core::implementation::verification::prepare) fn validate_opt_in_ch
         .collect::<Vec<_>>()
         .join("; ");
     Ok(Some(evidence::ChecklistMarkerRejection(format!(
-        "Checklist new-test evidence rejected for item IDs [{}]: {detail}. Add a distinct #[test] or #[tokio::test] function in each cited changed Rust file, ensure both the test attribute and function are newly added after the exact reviewed_head_sha, and report exactly one changed-path=src/file.rs and new-test=rust_test_name per direction_item row. Correct the evidence and missing regression tests before verification; do not rerun suites solely to fix evidence formatting.",
+        "Checklist new-test evidence rejected for item IDs [{}]: {detail}. Add a distinct #[test] or #[tokio::test] function in each cited changed Rust file with setup and assertions that exercise the changed behavior; a test that only forwards to another test adds no independent coverage. Ensure both the test attribute and function are newly added after the exact reviewed_head_sha, and report exactly one changed-path=src/file.rs and new-test=rust_test_name per direction_item row. Correct the evidence and missing regression tests before verification; do not rerun suites solely to fix evidence formatting.",
         rejected
             .iter()
             .map(|(number, _)| format!("{decision_uid}/{number}"))
@@ -246,9 +252,9 @@ fn contains_new_test(
     head: &str,
     path: &str,
     name: &str,
-) -> anyhow::Result<bool> {
+) -> anyhow::Result<test_source::TestFunctionEvidence> {
     if ensure_regular_no_symlink(repo, path).is_err() {
-        return Ok(false);
+        return Ok(test_source::TestFunctionEvidence::Missing);
     }
     let absolute = repo.join(path);
     use std::io::Read as _;
@@ -264,15 +270,20 @@ fn contains_new_test(
         .open(&absolute)
         .and_then(|file| file.take(MAX_SOURCE_BYTES + 1).read_to_end(&mut source));
     if read.is_err() || source.len() as u64 > MAX_SOURCE_BYTES {
-        return Ok(false);
+        return Ok(test_source::TestFunctionEvidence::Missing);
     }
     let Ok(source) = std::str::from_utf8(&source) else {
-        return Ok(false);
+        return Ok(test_source::TestFunctionEvidence::Missing);
     };
-    if !test_source::has_test_function(source, name) {
-        return Ok(false);
+    let evidence = test_source::test_function_evidence(source, name);
+    if evidence != test_source::TestFunctionEvidence::Substantive {
+        return Ok(evidence);
     }
-    Ok(!reviewed_commit::contains_test(repo, runner, head, name)?)
+    if reviewed_commit::contains_test(repo, runner, head, name)? {
+        Ok(test_source::TestFunctionEvidence::Missing)
+    } else {
+        Ok(test_source::TestFunctionEvidence::Substantive)
+    }
 }
 
 fn ensure_regular_no_symlink(repo: &Path, relative: &str) -> anyhow::Result<()> {

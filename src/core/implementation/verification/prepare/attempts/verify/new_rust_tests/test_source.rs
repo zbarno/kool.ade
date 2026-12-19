@@ -1,28 +1,90 @@
-pub(super) fn has_test_function(source: &str, name: &str) -> bool {
+mod forwarding;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TestFunctionEvidence {
+    Missing,
+    Substantive,
+    DirectTestForwarder,
+}
+
+pub(super) fn test_function_evidence(source: &str, name: &str) -> TestFunctionEvidence {
     let code = mask_comments_and_literals(source);
-    let needle = "fn ";
-    for (function, _) in code.match_indices(needle) {
-        let name_start = function + needle.len();
-        if !code[name_start..].starts_with(name) {
+    for (function, _) in code.match_indices("fn") {
+        if !keyword_at(&code, function, "fn") {
             continue;
         }
-        let after_name = name_start + name.len();
-        if code[after_name..]
-            .chars()
-            .next()
-            .is_some_and(|character| character == '_' || character.is_ascii_alphanumeric())
-            || inside_macro_definition(&code, function)
+        let Some((declared_name, after_name)) = function_name(&code, function) else {
+            continue;
+        };
+        if declared_name != name || inside_macro_definition(&code, function) {
+            continue;
+        }
+        if let Some(body) = test_body(&code, function, after_name) {
+            if !body
+                .chars()
+                .any(|character| character.is_ascii_alphanumeric() || character == '_')
+            {
+                continue;
+            }
+            if forwarding::is_direct_forwarder(&code, function, body) {
+                return TestFunctionEvidence::DirectTestForwarder;
+            }
+            return TestFunctionEvidence::Substantive;
+        }
+    }
+    TestFunctionEvidence::Missing
+}
+
+pub(super) fn has_test_function_declaration(source: &str, name: &str) -> bool {
+    let code = mask_comments_and_literals(source);
+    for (function, _) in code.match_indices("fn") {
+        if !keyword_at(&code, function, "fn") {
+            continue;
+        }
+        let Some((declared_name, after_name)) = function_name(&code, function) else {
+            continue;
+        };
+        if declared_name == name
+            && !inside_macro_definition(&code, function)
+            && test_body(&code, function, after_name).is_some()
         {
-            continue;
-        }
-        if has_test_attribute(&code, function, after_name) {
             return true;
         }
     }
     false
 }
 
-fn has_test_attribute(code: &str, function: usize, after_name: usize) -> bool {
+fn keyword_at(code: &str, index: usize, keyword: &str) -> bool {
+    code[index..].starts_with(keyword)
+        && (index == 0
+            || !code[..index]
+                .chars()
+                .next_back()
+                .is_some_and(|character| character == '_' || character.is_alphanumeric()))
+        && code[index + keyword.len()..]
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace)
+}
+
+fn function_name(code: &str, function: usize) -> Option<(&str, usize)> {
+    let declaration = &code[function + 2..];
+    let name_offset = declaration.len() - declaration.trim_start().len();
+    let declaration = &declaration[name_offset..];
+    let name_end = declaration
+        .char_indices()
+        .find(|(_, character)| !(*character == '_' || character.is_alphanumeric()))
+        .map_or(declaration.len(), |(index, _)| index);
+    (name_end > 0).then(|| {
+        let name_start = function + 2 + name_offset;
+        (
+            &code[name_start..name_start + name_end],
+            name_start + name_end,
+        )
+    })
+}
+
+fn test_body(code: &str, function: usize, after_name: usize) -> Option<&str> {
     let prefix = &code[..function];
     let test_attribute = prefix
         .rfind("#[test]")
@@ -34,12 +96,14 @@ fn has_test_attribute(code: &str, function: usize, after_name: usize) -> bool {
                 .map(|index| (index, "#[tokio::test")),
         )
         .max_by_key(|(index, _)| *index);
-    let Some((attribute, marker)) = test_attribute else {
-        return false;
-    };
+    let (attribute, marker) = test_attribute?;
     let attribute_prefix = &prefix[attribute..];
-    if attribute_prefix.contains("fn ") || !attribute_prefix.starts_with(marker) {
-        return false;
+    if attribute_prefix
+        .match_indices("fn")
+        .any(|(index, _)| keyword_at(attribute_prefix, index, "fn"))
+        || !attribute_prefix.starts_with(marker)
+    {
+        return None;
     }
     let attributes = &code[attribute..function];
     let preceding_attributes = prefix
@@ -56,7 +120,7 @@ fn has_test_attribute(code: &str, function: usize, after_name: usize) -> bool {
         || attributes.contains("#[cfg(any())]")
         || attributes.contains("#[cfg(FALSE)]")
     {
-        return false;
+        return None;
     }
     if marker == "#[tokio::test" {
         let test_attribute = attributes
@@ -68,20 +132,14 @@ fn has_test_attribute(code: &str, function: usize, after_name: usize) -> bool {
             .split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
             .any(|part| part == "ignore")
         {
-            return false;
+            return None;
         }
     }
     let declaration = &code[after_name..];
-    let Some(open_paren) = declaration.find('(') else {
-        return false;
-    };
-    let Some(close_paren) = declaration[open_paren..].find(')') else {
-        return false;
-    };
+    let open_paren = declaration.find('(')?;
+    let close_paren = declaration[open_paren..].find(')')?;
     let signature_tail = &declaration[open_paren + close_paren + 1..];
-    let Some(body_start) = signature_tail.find('{') else {
-        return false;
-    };
+    let body_start = signature_tail.find('{')?;
     let body = &signature_tail[body_start..];
     let mut depth = 0usize;
     let mut body_end = None;
@@ -96,12 +154,9 @@ fn has_test_attribute(code: &str, function: usize, after_name: usize) -> bool {
             }
         }
     }
-    let Some(body_end) = body_end else {
-        return false;
-    };
-    body[1..body_end]
-        .chars()
-        .any(|character| character.is_ascii_alphanumeric() || character == '_')
+    let body_end = body_end?;
+    let contents = &body[1..body_end];
+    Some(contents)
 }
 
 fn inside_macro_definition(code: &str, function: usize) -> bool {
